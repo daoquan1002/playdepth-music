@@ -26,7 +26,9 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -36,6 +38,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,9 +51,11 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -98,15 +103,18 @@ import com.quandot.musicplayer.ui.AudioOutputUiState
 import com.quandot.musicplayer.ui.MusicViewModel
 import com.quandot.musicplayer.ui.components.ExpressiveLoadingIndicator
 import com.quandot.musicplayer.ui.components.usbDacStatisticsItems
+import com.quandot.musicplayer.util.PermissionHelper
 
 // Domain models & theme tokens (last)
 import com.quandot.musicplayer.model.LibraryScanState
 import com.quandot.musicplayer.model.NowPlayingBlendStyle
 import com.quandot.musicplayer.model.NowPlayingSeekbarStyle
 import com.quandot.musicplayer.model.NowPlayingStyle
-import com.quandot.musicplayer.ui.theme.AnimatedDetailSlot
 import com.quandot.musicplayer.ui.theme.M3Motion
+import com.quandot.musicplayer.ui.theme.ParallaxSlideOverSlot
+import com.quandot.musicplayer.ui.theme.parallaxUnderlay
 import com.quandot.musicplayer.ui.theme.rememberAdaptiveLayoutInfo
+import com.quandot.musicplayer.ui.theme.rememberParallaxSlideOverState
 import com.quandot.musicplayer.ui.theme.systemSafeInsets
 
 // ═══ Constants ═══
@@ -130,6 +138,10 @@ private const val DEFAULT_USB_MAX_VOLUME_STEPS = 100
 
 private const val WIDE_LAYOUT_BREAKPOINT_DP = 820
 private const val WIDE_CONTENT_MAX_WIDTH_DP = 900
+private const val TWO_PANE_MASTER_WIDTH_FRACTION = 0.34f
+private const val TWO_PANE_MASTER_MIN_WIDTH_DP = 300
+private const val TWO_PANE_MASTER_MAX_WIDTH_DP = 376
+private const val TWO_PANE_DETAIL_MAX_WIDTH_DP = 760
 
 private const val BYTES_PER_KB = 1024L
 private const val BYTES_PER_MB = 1024L * 1024L
@@ -162,6 +174,24 @@ private enum class SettingsSubPage {
     LIBRARY,
     DEBUG,
     BACKUP_RESTORE
+}
+
+private fun SettingsSubPage.titleResId(): Int = when (this) {
+    SettingsSubPage.APPEARANCE -> R.string.settings_cat_appearance_title
+    SettingsSubPage.PLAYBACK -> R.string.settings_cat_playback_title
+    SettingsSubPage.LYRICS -> R.string.settings_cat_lyrics_title
+    SettingsSubPage.LIBRARY -> R.string.settings_cat_library_title
+    SettingsSubPage.DEBUG -> R.string.settings_cat_debug_title
+    SettingsSubPage.BACKUP_RESTORE -> R.string.settings_cat_backup_title
+}
+
+private fun SettingsSubPage.icon(): ImageVector = when (this) {
+    SettingsSubPage.APPEARANCE -> Icons.Outlined.Palette
+    SettingsSubPage.PLAYBACK -> Icons.Outlined.Tune
+    SettingsSubPage.LYRICS -> Icons.AutoMirrored.Filled.Article
+    SettingsSubPage.LIBRARY -> Icons.Outlined.Storage
+    SettingsSubPage.DEBUG -> Icons.Outlined.BugReport
+    SettingsSubPage.BACKUP_RESTORE -> Icons.Outlined.SettingsBackupRestore
 }
 
 // ═══ Settings Screen ═══
@@ -209,9 +239,10 @@ fun SettingsScreen(
     val coroutineScope = rememberCoroutineScope()
     val clipboardManager = LocalClipboardManager.current
 
-    var showAboutScreen by remember { mutableStateOf(false) }
-    var showUsbDacStatsScreen by remember { mutableStateOf(false) }
-    var activeSubPage by remember { mutableStateOf<SettingsSubPage?>(null) }
+    var showAboutScreen by rememberSaveable { mutableStateOf(false) }
+    var showUsbDacStatsScreen by rememberSaveable { mutableStateOf(false) }
+    var activeSubPage by rememberSaveable { mutableStateOf<SettingsSubPage?>(null) }
+    var selectedTwoPanePage by rememberSaveable { mutableStateOf(SettingsSubPage.APPEARANCE) }
     var showExcludedFoldersDialog by remember { mutableStateOf(false) }
     var showCustomScanFoldersDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
@@ -232,18 +263,44 @@ fun SettingsScreen(
     var isIgnoringBatteryOpt by remember(powerManager) {
         mutableStateOf(powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: true)
     }
+    var hasAllFilesAccess by remember {
+        mutableStateOf(PermissionHelper.isAllFilesAccessGranted(context))
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, isActive, powerManager) {
         if (isActive) {
             isIgnoringBatteryOpt = powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+            hasAllFilesAccess = PermissionHelper.isAllFilesAccessGranted(context)
         }
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 isIgnoringBatteryOpt = powerManager?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+                hasAllFilesAccess = PermissionHelper.isAllFilesAccessGranted(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val enhancedAccessLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        val wasGranted = hasAllFilesAccess
+        val nowGranted = PermissionHelper.isAllFilesAccessGranted(context)
+        hasAllFilesAccess = nowGranted
+        if (!wasGranted && nowGranted) {
+            viewModel.loadMusic(forceRescan = true)
+        }
+    }
+
+    val openEnhancedAccessSettings: () -> Unit = {
+        runCatching {
+            enhancedAccessLauncher.launch(PermissionHelper.buildAllFilesAccessIntent(context))
+        }.recoverCatching {
+            enhancedAccessLauncher.launch(PermissionHelper.buildFallbackAllFilesAccessIntent())
+        }.recoverCatching {
+            enhancedAccessLauncher.launch(PermissionHelper.buildAppDetailsSettingsIntent(context))
+        }
     }
 
     val pickExcludedFolderLauncher = rememberLauncherForActivityResult(
@@ -408,129 +465,103 @@ fun SettingsScreen(
     val horizontalSafePad = safeInsets.only(WindowInsetsSides.Horizontal).asPaddingValues()
     val safeStart = maxOf(horizontalSafePad.calculateStartPadding(layoutDir) + layout.horizontalPadding, contentSidePadding)
     val safeEnd = maxOf(horizontalSafePad.calculateEndPadding(layoutDir) + layout.horizontalPadding, contentSidePadding)
+    val useTwoPane = layout.isTabletOrExpanded && layout.isLandscape && layout.screenWidthDp >= 840
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.surface)
-        ) {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.settings_title),
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBackClick) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.action_back)
-                        )
-                    }
-                },
-                windowInsets = safeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
+    val subPageSlideState = rememberParallaxSlideOverState()
+    val usbStatsSlideState = rememberParallaxSlideOverState()
+    val aboutSlideState = rememberParallaxSlideOverState()
+
+    var wasTwoPane by remember { mutableStateOf(useTwoPane) }
+    LaunchedEffect(useTwoPane) {
+        if (useTwoPane && activeSubPage != null) {
+            selectedTwoPanePage = activeSubPage!!
+            activeSubPage = null
+            subPageSlideState.snapClosed()
+        } else if (wasTwoPane && !useTwoPane && activeSubPage == null) {
+            activeSubPage = selectedTwoPanePage
+        }
+        wasTwoPane = useTwoPane
+    }
+
+    val onSelectCategory: (SettingsSubPage) -> Unit = { page ->
+        selectedTwoPanePage = page
+        if (!useTwoPane) {
+            activeSubPage = page
+        }
+    }
+
+    val renderCategoryItems: LazyListScope.(Boolean) -> Unit = { isTwoPane ->
+        item(key = "about_header", contentType = "settings_about_header") {
+            AboutHeaderCard(
+                onClick = { showAboutScreen = true }
             )
-
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Bottom)),
-                contentPadding = PaddingValues(
-                    start = safeStart,
-                    end = safeEnd,
-                    top = 6.dp,
-                    bottom = 20.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                item(key = "about_header", contentType = "settings_about_header") {
-                    AboutHeaderCard(
-                        onClick = { showAboutScreen = true }
-                    )
-                }
-
-                item(key = "cat_appearance", contentType = "settings_category") {
-                    SettingsCategoryButton(
-                        icon = Icons.Outlined.Palette,
-                        title = stringResource(R.string.settings_cat_appearance_title),
-                        onClick = { activeSubPage = SettingsSubPage.APPEARANCE }
-                    )
-                }
-
-                item(key = "cat_playback", contentType = "settings_category") {
-                    SettingsCategoryButton(
-                        icon = Icons.Outlined.Tune,
-                        title = stringResource(R.string.settings_cat_playback_title),
-                        onClick = { activeSubPage = SettingsSubPage.PLAYBACK }
-                    )
-                }
-
-                item(key = "cat_lyrics", contentType = "settings_category") {
-                    SettingsCategoryButton(
-                        icon = Icons.AutoMirrored.Filled.Article,
-                        title = stringResource(R.string.settings_cat_lyrics_title),
-                        onClick = { activeSubPage = SettingsSubPage.LYRICS }
-                    )
-                }
-
-                item(key = "cat_library", contentType = "settings_category") {
-                    SettingsCategoryButton(
-                        icon = Icons.Outlined.Storage,
-                        title = stringResource(R.string.settings_cat_library_title),
-                        badgeText = pluralStringResource(R.plurals.settings_song_badge, allSongs.size, allSongs.size),
-                        onClick = { activeSubPage = SettingsSubPage.LIBRARY }
-                    )
-                }
-
-                item(key = "cat_debug", contentType = "settings_category") {
-                    SettingsCategoryButton(
-                        icon = Icons.Outlined.BugReport,
-                        title = stringResource(R.string.settings_cat_debug_title),
-                        badgeText = formattedLogSize,
-                        onClick = { activeSubPage = SettingsSubPage.DEBUG }
-                    )
-                }
-
-                item(key = "cat_backup_restore", contentType = "settings_category") {
-                    SettingsCategoryButton(
-                        icon = Icons.Outlined.SettingsBackupRestore,
-                        title = stringResource(R.string.settings_cat_backup_title),
-                        onClick = { activeSubPage = SettingsSubPage.BACKUP_RESTORE }
-                    )
-                }
-            }
         }
 
-        AnimatedDetailSlot(
-            target = activeSubPage,
-            onBack = { activeSubPage = null },
-            backEnabled = isActive
-        ) { subPage ->
-            val pageTitle = when (subPage) {
-                SettingsSubPage.APPEARANCE -> stringResource(R.string.settings_cat_appearance_title)
-                SettingsSubPage.PLAYBACK -> stringResource(R.string.settings_cat_playback_title)
-                SettingsSubPage.LYRICS -> stringResource(R.string.settings_cat_lyrics_title)
-                SettingsSubPage.LIBRARY -> stringResource(R.string.settings_cat_library_title)
-                SettingsSubPage.DEBUG -> stringResource(R.string.settings_cat_debug_title)
-                SettingsSubPage.BACKUP_RESTORE -> stringResource(R.string.settings_cat_backup_title)
-            }
+        item(key = "cat_appearance", contentType = "settings_category") {
+            SettingsCategoryButton(
+                icon = Icons.Outlined.Palette,
+                title = stringResource(R.string.settings_cat_appearance_title),
+                selected = isTwoPane && selectedTwoPanePage == SettingsSubPage.APPEARANCE,
+                showChevron = !isTwoPane,
+                onClick = { onSelectCategory(SettingsSubPage.APPEARANCE) }
+            )
+        }
 
-            SettingsSubPageScaffold(
-                title = pageTitle,
-                safeInsets = safeInsets,
-                safeStart = safeStart,
-                safeEnd = safeEnd,
-                onBackClick = { activeSubPage = null }
-            ) {
-                when (subPage) {
+        item(key = "cat_playback", contentType = "settings_category") {
+            SettingsCategoryButton(
+                icon = Icons.Outlined.Tune,
+                title = stringResource(R.string.settings_cat_playback_title),
+                selected = isTwoPane && selectedTwoPanePage == SettingsSubPage.PLAYBACK,
+                showChevron = !isTwoPane,
+                onClick = { onSelectCategory(SettingsSubPage.PLAYBACK) }
+            )
+        }
+
+        item(key = "cat_lyrics", contentType = "settings_category") {
+            SettingsCategoryButton(
+                icon = Icons.AutoMirrored.Filled.Article,
+                title = stringResource(R.string.settings_cat_lyrics_title),
+                selected = isTwoPane && selectedTwoPanePage == SettingsSubPage.LYRICS,
+                showChevron = !isTwoPane,
+                onClick = { onSelectCategory(SettingsSubPage.LYRICS) }
+            )
+        }
+
+        item(key = "cat_library", contentType = "settings_category") {
+            SettingsCategoryButton(
+                icon = Icons.Outlined.Storage,
+                title = stringResource(R.string.settings_cat_library_title),
+                badgeText = pluralStringResource(R.plurals.settings_song_badge, allSongs.size, allSongs.size),
+                selected = isTwoPane && selectedTwoPanePage == SettingsSubPage.LIBRARY,
+                showChevron = !isTwoPane,
+                onClick = { onSelectCategory(SettingsSubPage.LIBRARY) }
+            )
+        }
+
+        item(key = "cat_debug", contentType = "settings_category") {
+            SettingsCategoryButton(
+                icon = Icons.Outlined.BugReport,
+                title = stringResource(R.string.settings_cat_debug_title),
+                badgeText = formattedLogSize,
+                selected = isTwoPane && selectedTwoPanePage == SettingsSubPage.DEBUG,
+                showChevron = !isTwoPane,
+                onClick = { onSelectCategory(SettingsSubPage.DEBUG) }
+            )
+        }
+
+        item(key = "cat_backup_restore", contentType = "settings_category") {
+            SettingsCategoryButton(
+                icon = Icons.Outlined.SettingsBackupRestore,
+                title = stringResource(R.string.settings_cat_backup_title),
+                selected = isTwoPane && selectedTwoPanePage == SettingsSubPage.BACKUP_RESTORE,
+                showChevron = !isTwoPane,
+                onClick = { onSelectCategory(SettingsSubPage.BACKUP_RESTORE) }
+            )
+        }
+    }
+
+    val renderSubPageItems: LazyListScope.(SettingsSubPage) -> Unit = { subPage ->
+        when (subPage) {
                     SettingsSubPage.APPEARANCE -> {
                         val supportsDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                         item(key = "appearance_theme_color_card") {
@@ -1343,6 +1374,35 @@ fun SettingsScreen(
                     }
 
                     SettingsSubPage.LIBRARY -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            item(key = "enhanced_storage_access_card") {
+                                Surface(
+                                    shape = RoundedCornerShape(28.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Box(modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)) {
+                                        SettingsActionRow(
+                                            icon = Icons.Outlined.FolderOpen,
+                                            title = stringResource(R.string.settings_enhanced_access_title),
+                                            subtitle = stringResource(
+                                                if (hasAllFilesAccess) R.string.settings_enhanced_access_desc_on
+                                                else R.string.settings_enhanced_access_desc_off
+                                            ),
+                                            trailingContent = {
+                                                Switch(
+                                                    checked = hasAllFilesAccess,
+                                                    onCheckedChange = { openEnhancedAccessSettings() }
+                                                )
+                                            },
+                                            onClick = openEnhancedAccessSettings
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         item(key = "short_audio_filter_card") {
                             val selectedIdx = DURATION_FILTER_OPTIONS_SEC.indexOf(minAudioDurationSec).takeIf { it >= 0 } ?: 1
                             SettingsSegmentedCard(
@@ -1435,8 +1495,7 @@ fun SettingsScreen(
                         item(key = "library_storage_card") {
                             SettingsSectionCard(
                                 icon = Icons.Outlined.Storage,
-                                title = stringResource(R.string.settings_library_title),
-                                badgeText = pluralStringResource(R.plurals.settings_song_badge, allSongs.size, allSongs.size)
+                                title = stringResource(R.string.settings_library_title)
                             ) {
                                 Spacer(modifier = Modifier.height(6.dp))
 
@@ -1531,8 +1590,7 @@ fun SettingsScreen(
                         item(key = "debug_logs_card") {
                             SettingsSectionCard(
                                 icon = Icons.Outlined.BugReport,
-                                title = stringResource(R.string.settings_logs_title),
-                                badgeText = formattedLogSize
+                                title = stringResource(R.string.settings_logs_title)
                             ) {
                                 Spacer(modifier = Modifier.height(6.dp))
 
@@ -1701,12 +1759,192 @@ fun SettingsScreen(
                             }
                         }
                     }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clipToBounds()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .parallaxUnderlay {
+                    maxOf(
+                        if (!useTwoPane) subPageSlideState.underlayProgress else 0f,
+                        if (useTwoPane) usbStatsSlideState.underlayProgress else 0f,
+                        aboutSlideState.underlayProgress
+                    )
+                }
+                .background(MaterialTheme.colorScheme.surface)
+        ) {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(R.string.settings_title),
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBackClick) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back)
+                        )
+                    }
+                },
+                windowInsets = safeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
+            )
+
+            if (useTwoPane) {
+                val startInsetDp = horizontalSafePad.calculateStartPadding(layoutDir)
+                val endInsetDp = horizontalSafePad.calculateEndPadding(layoutDir)
+                val masterWidthDp = (layout.screenWidthDp * TWO_PANE_MASTER_WIDTH_FRACTION)
+                    .roundToInt()
+                    .coerceIn(TWO_PANE_MASTER_MIN_WIDTH_DP, TWO_PANE_MASTER_MAX_WIDTH_DP)
+                val rightAvailableWidthDp = (layout.screenWidthDp - masterWidthDp).coerceAtLeast(320)
+                val rightPaneSideMargin = ((rightAvailableWidthDp - TWO_PANE_DETAIL_MAX_WIDTH_DP) / 2)
+                    .coerceAtLeast(24).dp
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.22f))
+
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .width(masterWidthDp.dp + startInsetDp)
+                            .fillMaxHeight()
+                            .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Bottom)),
+                        contentPadding = PaddingValues(
+                            start = startInsetDp + 20.dp,
+                            end = 16.dp,
+                            top = 14.dp,
+                            bottom = 24.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        renderCategoryItems(true)
+                    }
+
+                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
+
+                    AnimatedContent(
+                        targetState = selectedTwoPanePage,
+                        transitionSpec = {
+                            ContentTransform(
+                                targetContentEnter = M3Motion.simpleFadeIn(110),
+                                initialContentExit = M3Motion.simpleFadeOut(80),
+                                sizeTransform = null
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        label = "SettingsTwoPaneDetail"
+                    ) { page ->
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Bottom)),
+                            contentPadding = PaddingValues(
+                                start = rightPaneSideMargin,
+                                end = endInsetDp + rightPaneSideMargin,
+                                top = 14.dp,
+                                bottom = 28.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            item(key = "two_pane_header_${page.name}", contentType = "two_pane_header") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                        modifier = Modifier.size(40.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = page.icon(),
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = stringResource(page.titleResId()),
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            renderSubPageItems(page)
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Bottom)),
+                    contentPadding = PaddingValues(
+                        start = safeStart,
+                        end = safeEnd,
+                        top = 6.dp,
+                        bottom = 20.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    renderCategoryItems(false)
                 }
             }
         }
 
-        AnimatedDetailSlot(
+        ParallaxSlideOverSlot(
+            target = if (!useTwoPane) activeSubPage else null,
+            state = subPageSlideState,
+            onBack = { activeSubPage = null },
+            backEnabled = !useTwoPane && isActive && !showUsbDacStatsScreen && !showAboutScreen
+        ) { subPage ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .parallaxUnderlay { usbStatsSlideState.underlayProgress }
+            ) {
+                SettingsSubPageScaffold(
+                    title = stringResource(subPage.titleResId()),
+                    safeInsets = safeInsets,
+                    safeStart = safeStart,
+                    safeEnd = safeEnd,
+                    onBackClick = { activeSubPage = null }
+                ) {
+                    renderSubPageItems(subPage)
+                }
+            }
+        }
+
+        ParallaxSlideOverSlot(
             target = if (showUsbDacStatsScreen) Unit else null,
+            state = usbStatsSlideState,
             onBack = { showUsbDacStatsScreen = false },
             backEnabled = isActive
         ) {
@@ -1720,8 +1958,9 @@ fun SettingsScreen(
             )
         }
 
-        AnimatedDetailSlot(
+        ParallaxSlideOverSlot(
             target = if (showAboutScreen) Unit else null,
+            state = aboutSlideState,
             onBack = { showAboutScreen = false },
             backEnabled = isActive
         ) {
@@ -1733,11 +1972,7 @@ fun SettingsScreen(
 
     if (showCustomScanFoldersDialog) {
         val sortedCustom = remember(customScanFolders, safScanUris) {
-            if (customScanFolders.isNotEmpty()) {
-                customScanFolders.sorted()
-            } else {
-                safScanUris.sorted()
-            }
+            (customScanFolders + safScanUris).distinct().sorted()
         }
         AlertDialog(
             onDismissRequest = { showCustomScanFoldersDialog = false },
@@ -2165,12 +2400,25 @@ private fun SettingsCategoryButton(
     icon: ImageVector,
     title: String,
     badgeText: String? = null,
+    selected: Boolean = false,
+    showChevron: Boolean = true,
     onClick: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)),
+        color = if (selected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        border = BorderStroke(
+            1.dp,
+            if (selected) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+            }
+        ),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
@@ -2185,7 +2433,11 @@ private fun SettingsCategoryButton(
         ) {
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                color = if (selected) {
+                    MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                },
                 modifier = Modifier.size(44.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -2207,7 +2459,11 @@ private fun SettingsCategoryButton(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
@@ -2228,12 +2484,14 @@ private fun SettingsCategoryButton(
                 }
             }
 
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp)
-            )
+            if (showChevron) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
     }
 }

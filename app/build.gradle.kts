@@ -1,4 +1,5 @@
 import java.util.Properties
+import org.jetbrains.kotlin.compose.compiler.gradle.ComposeFeatureFlag
 
 plugins {
     id("com.android.application")
@@ -19,17 +20,19 @@ val hasReleaseSigning = !releaseStoreFilePath.isNullOrBlank() &&
 
 android {
     namespace = "com.quandot.musicplayer"
-    compileSdk = 35
+    compileSdk = 36
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
         applicationId = "com.quandot.playdepth.music"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 115
-        versionName = "1.1.0-beta5"
+        targetSdk = 36
+        versionCode = 116
+        versionName = "1.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        resourceConfigurations += listOf("en", "vi")
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -69,10 +72,8 @@ android {
             vcsInfo {
                 include = false
             }
-            signingConfig = if (hasReleaseSigning) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -92,6 +93,9 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+        freeCompilerArgs += listOf(
+            "-Xjvm-default=all"
+        )
     }
     buildFeatures {
         compose = true
@@ -100,6 +104,17 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+    }
+}
+
+composeCompiler {
+    includeTraceMarkers.set(false)
+    stabilityConfigurationFile.set(project.layout.projectDirectory.file("compose_compiler_config.conf"))
+    featureFlags.set(setOf(ComposeFeatureFlag.OptimizeNonSkippingGroups))
+    if (project.findProperty("composeCompilerReports") == "true") {
+        val reportDir = layout.buildDirectory.dir("compose_compiler")
+        reportsDestination.set(reportDir)
+        metricsDestination.set(reportDir)
     }
 }
 
@@ -128,7 +143,6 @@ dependencies {
     // Media3 (ExoPlayer + MediaSession + FFmpeg SW Decoder)
     implementation("androidx.media3:media3-exoplayer:1.5.0")
     implementation("androidx.media3:media3-session:1.5.0")
-    implementation("androidx.media3:media3-ui:1.5.0")
     implementation("androidx.media3:media3-common:1.5.0")
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
 

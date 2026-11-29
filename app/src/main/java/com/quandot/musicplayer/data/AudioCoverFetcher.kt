@@ -24,6 +24,7 @@ import coil.fetch.FetchResult
 import coil.fetch.Fetcher
 import coil.request.Options
 import coil.size.pxOrElse
+import com.quandot.musicplayer.data.scanner.isSupportedAudioName
 
 // ═══ Constants ═══
 private const val DEFAULT_REQUEST_SIZE_PX = 224
@@ -68,10 +69,21 @@ class AudioCoverFetcher(
 
         override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
             val scheme = data.scheme
-            if (scheme == ContentResolver.SCHEME_CONTENT || scheme == ContentResolver.SCHEME_FILE) {
-                return AudioCoverFetcher(context, data, options, artManager)
+            val raw = data.toString()
+            val isAudioCoverTarget = when (scheme) {
+                ContentResolver.SCHEME_CONTENT -> {
+                    raw.contains("albumart", ignoreCase = true) ||
+                        raw.contains("/audio/", ignoreCase = true) ||
+                        isSupportedAudioName(data.lastPathSegment)
+                }
+                ContentResolver.SCHEME_FILE -> isSupportedAudioName(data.path)
+                else -> false
             }
-            return null
+            return if (isAudioCoverTarget) {
+                AudioCoverFetcher(context, data, options, artManager)
+            } else {
+                null
+            }
         }
     }
 }

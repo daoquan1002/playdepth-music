@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.dp
 
 // ═══ Constants ═══
 private const val MIN_LOGICAL_DP = 320
+private const val MIN_RAIL_WIDTH_DP = 520
+private const val MIN_DETAIL_SPLIT_WIDTH_DP = 560
 private const val TABLET_SMALLEST_WIDTH_DP = 600
 private const val EXPANDED_WIDTH_DP = 840
 private const val NAVIGATION_RAIL_WIDTH_DP = 80
@@ -54,11 +56,13 @@ private const val MAX_LIST_CONTENT_WIDTH_DP = 900
 data class AdaptiveLayoutInfo(
     val screenWidthDp: Int,
     val screenHeightDp: Int,
+    val contentWidthDp: Int,
     val isLandscape: Boolean,
     val isShortLandscape: Boolean,
     val isCompactHeight: Boolean,
     val isTabletOrExpanded: Boolean,
     val useNavigationRail: Boolean,
+    val useDetailSplitPane: Boolean,
     val coverGridColumns: Int,
     val compactCardColumns: Int,
     val horizontalPadding: Dp,
@@ -101,8 +105,9 @@ fun rememberAdaptiveLayoutInfo(): AdaptiveLayoutInfo {
         val isLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE || w > h
         val smallestWidth = minOf(w, h)
         val isTabletOrExpanded = smallestWidth >= TABLET_SMALLEST_WIDTH_DP || (w >= EXPANDED_WIDTH_DP && h >= 480)
-        val useNavigationRail = isLandscape || w >= TABLET_SMALLEST_WIDTH_DP
+        val useNavigationRail = (isLandscape && w >= MIN_RAIL_WIDTH_DP) || w >= TABLET_SMALLEST_WIDTH_DP
         val contentWidth = if (useNavigationRail) (w - NAVIGATION_RAIL_WIDTH_DP).coerceAtLeast(MIN_LOGICAL_DP) else w
+        val useDetailSplitPane = isLandscape && contentWidth >= MIN_DETAIL_SPLIT_WIDTH_DP
 
         val coverCols = when {
             contentWidth >= 960 -> 5
@@ -119,11 +124,13 @@ fun rememberAdaptiveLayoutInfo(): AdaptiveLayoutInfo {
         AdaptiveLayoutInfo(
             screenWidthDp = w,
             screenHeightDp = h,
+            contentWidthDp = contentWidth,
             isLandscape = isLandscape,
             isShortLandscape = isLandscape && h < SHORT_LANDSCAPE_HEIGHT_DP,
             isCompactHeight = h < COMPACT_HEIGHT_DP,
             isTabletOrExpanded = isTabletOrExpanded,
             useNavigationRail = useNavigationRail,
+            useDetailSplitPane = useDetailSplitPane,
             coverGridColumns = coverCols,
             compactCardColumns = compactCols,
             horizontalPadding = if (isTabletOrExpanded) TABLET_HORIZONTAL_PADDING_DP.dp else PHONE_HORIZONTAL_PADDING_DP.dp,

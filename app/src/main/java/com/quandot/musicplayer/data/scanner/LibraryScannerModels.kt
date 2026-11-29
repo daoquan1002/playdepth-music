@@ -32,7 +32,9 @@ val SUPPORTED_AUDIO_EXTENSIONS: Set<String> = setOf(
 
 const val DEFAULT_MIN_DURATION_MS: Long = 10_000L
 const val SYNTHETIC_SONG_ID_FLAG: Long = 0x40000000L
+const val SYNTHETIC_SONG_ID_BIT: Long = SYNTHETIC_SONG_ID_FLAG shl 30
 const val SYNTHETIC_ALBUM_ID_FLAG: Long = 0x40000000_00000000L
+const val SYNTHETIC_ANY_ID_MASK: Long = SYNTHETIC_SONG_ID_BIT or SYNTHETIC_ALBUM_ID_FLAG
 
 // ═══ Scanner Contracts ═══
 
@@ -181,16 +183,19 @@ fun extractExtensionLower(nameOrPath: String?): String {
     return nameOrPath.substring(dot + 1).lowercase(Locale.ROOT)
 }
 
-fun isPathExcluded(filePath: String, normalizedExcludedFolders: List<String>): Boolean {
-    if (filePath.isBlank() || normalizedExcludedFolders.isEmpty()) return false
+fun isPathWithinFolders(filePath: String, normalizedFolders: List<String>): Boolean {
+    if (filePath.isBlank() || normalizedFolders.isEmpty()) return false
     val normPath = normalizePathKey(filePath)
-    return normalizedExcludedFolders.any { ex ->
-        normPath.equals(ex, ignoreCase = true) ||
-            (normPath.length > ex.length &&
-                normPath.startsWith(ex, ignoreCase = true) &&
-                normPath[ex.length] == '/')
+    return normalizedFolders.any { folder ->
+        normPath.equals(folder, ignoreCase = true) ||
+            (normPath.length > folder.length &&
+                normPath.startsWith(folder, ignoreCase = true) &&
+                normPath[folder.length] == '/')
     }
 }
+
+fun isPathExcluded(filePath: String, normalizedExcludedFolders: List<String>): Boolean =
+    isPathWithinFolders(filePath, normalizedExcludedFolders)
 
 private const val NOMEDIA_FILE_NAME = ".nomedia"
 

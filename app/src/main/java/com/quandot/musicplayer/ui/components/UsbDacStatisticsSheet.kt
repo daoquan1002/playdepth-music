@@ -24,7 +24,7 @@ import androidx.compose.material.icons.outlined.AvTimer
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,12 +56,8 @@ fun UsbDacStatisticsBottomSheet(
     onRefresh: () -> Unit,
     onDismissRequest: () -> Unit
 ) {
-    val didInitialRefreshRef = remember { booleanArrayOf(false) }
-    SideEffect {
-        if (!didInitialRefreshRef[0]) {
-            didInitialRefreshRef[0] = true
-            onRefresh()
-        }
+    LaunchedEffect(Unit) {
+        onRefresh()
     }
 
     val layout = rememberAdaptiveLayoutInfo()
@@ -78,7 +74,7 @@ fun UsbDacStatisticsBottomSheet(
     ) {
         SyncDialogSystemBars()
 
-        val maxListHeight = (layout.screenHeightDp * 0.74f).coerceAtLeast(280f).dp
+        val maxListHeight = (layout.screenHeightDp * 0.68f).coerceIn(160f, 640f).dp
 
         Column(
             modifier = Modifier
@@ -355,7 +351,9 @@ fun LazyListScope.usbDacStatisticsItems(
                 }
             )
             UsbStatDivider()
-            val volLevelText = if (audioOutputState.isMuted) {
+            val volLevelText = if (!isConnected) {
+                noneText
+            } else if (audioOutputState.isMuted) {
                 "${audioOutputState.volumeStep} / ${audioOutputState.maxVolumeSteps} (${stringResource(R.string.usb_stats_muted_suffix)})"
             } else {
                 "${audioOutputState.volumeStep} / ${audioOutputState.maxVolumeSteps}"

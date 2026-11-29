@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -159,8 +160,10 @@ fun Material3SystemScrollbar(
     ) {
         if (scrollbarAlphaState.value <= 0.001f) return@Canvas
         val maxHeightPx = size.height
+        if (maxHeightPx <= 1f || size.width <= 0.5f) return@Canvas
         val proportion = (visibleItems.toFloat() / totalItems.toFloat()).coerceIn(SCROLLBAR_MIN_PROPORTION, 1f)
-        val thumbHeightPx = (maxHeightPx * proportion).coerceIn(minThumbPx, maxHeightPx)
+        val effectiveMinThumbPx = minOf(minThumbPx, maxHeightPx)
+        val thumbHeightPx = (maxHeightPx * proportion).coerceIn(effectiveMinThumbPx, maxHeightPx)
         val scrollableRangePx = (maxHeightPx - thumbHeightPx).coerceAtLeast(1f)
         val maxStartIndex = (totalItems - visibleItems).coerceAtLeast(1)
         val ratio = (firstVisibleIndexState.value.toFloat() / maxStartIndex.toFloat()).coerceIn(0f, 1f)
@@ -281,7 +284,7 @@ fun LibraryFastScroller(
     val scrollChannel = remember(listState, gridState) {
         Channel<Float>(capacity = Channel.CONFLATED)
     }
-    LaunchedEffect(listState, gridState, scrollChannel) {
+    LaunchedEffect(listState, gridState, scrollChannel, observedHeaderSizes, cachedRegularItemSpan) {
         for (targetFraction in scrollChannel) {
             scrollToFraction(
                 fraction = targetFraction,
@@ -349,6 +352,8 @@ fun LibraryFastScroller(
             )
         }
 
+        val thumbGrabSlopPx = remember(density) { with(density) { 16.dp.toPx() } }
+
         // Trailing-edge touch hitbox + vertical pill thumb
         Box(
             modifier = Modifier
@@ -358,8 +363,8 @@ fun LibraryFastScroller(
                 .pointerInput(listState, gridState, scrollChannel) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        isDragging = true
-                        isThumbVisible = true
+                        // Never hijack trailing-edge taps (such as song MoreVert buttons) when the scrollbar thumb is hidden
+                        if (!isThumbVisible) return@awaitEachGesture
 
                         fun dispatchTouchY(y: Float) {
                             val usableTrackPx = (trackHeightPx - thumbHeightPx).coerceAtLeast(1f)
@@ -368,9 +373,20 @@ fun LibraryFastScroller(
                             scrollChannel.trySend(fraction)
                         }
 
+                        val usableTrackPx = (trackHeightPx - thumbHeightPx).coerceAtLeast(0f)
+                        val thumbTop = passiveFractionState.value.coerceIn(0f, 1f) * usableTrackPx
+                        val thumbBottom = thumbTop + thumbHeightPx
+                        val hitThumbDirectly = down.position.y in (thumbTop - thumbGrabSlopPx)..(thumbBottom + thumbGrabSlopPx)
+
+                        var engaged = false
                         try {
-                            dispatchTouchY(down.position.y)
-                            down.consume()
+                            if (hitThumbDirectly) {
+                                engaged = true
+                                isDragging = true
+                                isThumbVisible = true
+                                dispatchTouchY(down.position.y)
+                                down.consume()
+                            }
 
                             while (true) {
                                 val event = awaitPointerEvent()
@@ -378,11 +394,22 @@ fun LibraryFastScroller(
                                     ?: event.changes.firstOrNull()
                                     ?: break
                                 if (!change.pressed) break
+                                if (!engaged) {
+                                    if (abs(change.position.y - down.position.y) > viewConfiguration.touchSlop) {
+                                        engaged = true
+                                        isDragging = true
+                                        isThumbVisible = true
+                                    } else {
+                                        continue
+                                    }
+                                }
                                 dispatchTouchY(change.position.y)
                                 change.consume()
                             }
                         } finally {
-                            isDragging = false
+                            if (engaged) {
+                                isDragging = false
+                            }
                         }
                     }
                 }
@@ -400,7 +427,8 @@ fun LibraryFastScroller(
                         translationY = (fraction.coerceIn(0f, 1f) * usableTrackPx)
                     }
                     .drawBehind {
-                        val wPx = thumbWidthState.value.toPx().coerceIn(1f, size.width)
+                        if (size.width <= 0.5f || size.height <= 0.5f) return@drawBehind
+                        val wPx = thumbWidthState.value.toPx().coerceIn(minOf(1f, size.width), size.width)
                         val radius = wPx / 2f
                         drawRoundRect(
                             color = thumbColorState.value,

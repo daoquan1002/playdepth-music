@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 // Internal modules
 import com.quandot.musicplayer.R
@@ -87,9 +88,9 @@ fun AlbumDetailScreen(
     onArtistClick: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val allSongs by viewModel.allSongs.collectAsState()
-    val currentSong by viewModel.currentSong.collectAsState()
-    val isPlaying by viewModel.isPlaying.collectAsState()
+    val allSongs by viewModel.allSongs.collectAsStateWithLifecycle()
+    val currentSong by viewModel.currentSong.collectAsStateWithLifecycle()
+    val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
 
     var showSortMenu by remember { mutableStateOf(false) }
     var selectedSongForAction by remember { mutableStateOf<Song?>(null) }
@@ -567,7 +568,7 @@ fun AlbumDetailScreen(
                 )
             }
         }
-    } else if (layout.isLandscape) {
+    } else if (layout.useDetailSplitPane) {
         val layoutDir = LocalLayoutDirection.current
         val rightSafeEnd = paneHorizontalInsets().asPaddingValues().calculateEndPadding(layoutDir)
         Surface(

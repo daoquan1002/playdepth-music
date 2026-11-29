@@ -47,7 +47,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 // Internal modules
 import com.quandot.musicplayer.R
@@ -100,8 +103,8 @@ fun ArtistDetailScreen(
     onNavigateToAlbum: (Album) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val allSongs by viewModel.allSongs.collectAsState()
-    val allAlbums by viewModel.albums.collectAsState()
+    val allSongs by viewModel.allSongs.collectAsStateWithLifecycle()
+    val allAlbums by viewModel.albums.collectAsStateWithLifecycle()
 
     val artistSongs = remember(allSongs, artist) {
         val targetArtist = artist.name.trim()
@@ -228,7 +231,7 @@ fun FolderDetailScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val allSongs by viewModel.allSongs.collectAsState()
+    val allSongs by viewModel.allSongs.collectAsStateWithLifecycle()
     val folderSongs = remember(allSongs, folder) {
         allSongs.filter {
             val slashIdx = it.path.lastIndexOf('/')
@@ -301,7 +304,7 @@ fun GenreDetailScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val allSongs by viewModel.allSongs.collectAsState()
+    val allSongs by viewModel.allSongs.collectAsStateWithLifecycle()
     val genreSongs = remember(allSongs, genre) {
         allSongs.filter {
             if (isUnknownGenreName(genre.name)) {
@@ -370,7 +373,7 @@ fun YearDetailScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val allSongs by viewModel.allSongs.collectAsState()
+    val allSongs by viewModel.allSongs.collectAsStateWithLifecycle()
     val yearSongs = remember(allSongs, yearGroup) {
         allSongs.filter { it.year == yearGroup.year }
     }
@@ -441,8 +444,8 @@ fun PlaylistDetailScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val allSongs by viewModel.allSongs.collectAsState()
-    val favoriteSongIds by viewModel.favoriteSongIds.collectAsState()
+    val allSongs by viewModel.allSongs.collectAsStateWithLifecycle()
+    val favoriteSongIds by viewModel.favoriteSongIds.collectAsStateWithLifecycle()
 
     var playlistSongIds by remember { mutableStateOf<List<Long>>(emptyList()) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
@@ -594,23 +597,22 @@ private fun SubDetailScaffold(
     onRemoveSong: ((Song) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val currentSong by viewModel.currentSong.collectAsState()
-    val isPlaying by viewModel.isPlaying.collectAsState()
+    val currentSong by viewModel.currentSong.collectAsStateWithLifecycle()
+    val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
 
     var sortOption by remember { mutableStateOf(SongSortOption.TITLE_AZ) }
     var showSortMenu by remember { mutableStateOf(false) }
     var selectedSongForAction by remember { mutableStateOf<Song?>(null) }
 
-    val sortedSongs = remember(songs, sortOption) {
-        when (sortOption) {
-            SongSortOption.TITLE_AZ -> songs.sortedWith(compareBy(NATURAL_TEXT_COMPARATOR) { it.title })
-            SongSortOption.DATE_ADDED -> songs.sortedByDescending { it.dateAdded }
-            SongSortOption.DURATION -> songs.sortedByDescending { it.duration }
-            SongSortOption.ARTIST -> songs.sortedWith(compareBy(NATURAL_TEXT_COMPARATOR) { it.artist })
-            SongSortOption.TRACK_NUMBER -> songs.sortedWith(
-                compareBy<Song> { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }
-                    .thenBy(NATURAL_TEXT_COMPARATOR) { it.title }
-            )
+    val sortedSongs by produceState(
+        initialValue = if (songs.size < 200) sortSubDetailSongs(songs, sortOption) else songs,
+        songs,
+        sortOption
+    ) {
+        value = if (songs.size < 200) {
+            sortSubDetailSongs(songs, sortOption)
+        } else {
+            withContext(Dispatchers.Default) { sortSubDetailSongs(songs, sortOption) }
         }
     }
 
@@ -867,7 +869,7 @@ private fun SubDetailScaffold(
                 )
             }
         }
-    } else if (layout.isLandscape) {
+    } else if (layout.useDetailSplitPane) {
         val layoutDir = LocalLayoutDirection.current
         val rightSafeEnd = paneHorizontalInsets().asPaddingValues().calculateEndPadding(layoutDir)
         Surface(
@@ -1016,14 +1018,27 @@ private fun SubDetailScaffold(
     }
     }
 
-    if (selectedSongForAction != null) {
+    selectedSongForAction?.let { actionSong ->
         SongActionBottomSheet(
-            song = selectedSongForAction!!,
+            song = actionSong,
             viewModel = viewModel,
             onDismissRequest = { selectedSongForAction = null },
             onRemoveFromPlaylist = if (onRemoveSong != null) {
-                { onRemoveSong(selectedSongForAction!!) }
+                { onRemoveSong(actionSong) }
             } else null
+        )
+    }
+}
+
+private fun sortSubDetailSongs(songs: List<Song>, sortOption: SongSortOption): List<Song> {
+    return when (sortOption) {
+        SongSortOption.TITLE_AZ -> songs.sortedWith(compareBy(NATURAL_TEXT_COMPARATOR) { it.title })
+        SongSortOption.DATE_ADDED -> songs.sortedByDescending { it.dateAdded }
+        SongSortOption.DURATION -> songs.sortedByDescending { it.duration }
+        SongSortOption.ARTIST -> songs.sortedWith(compareBy(NATURAL_TEXT_COMPARATOR) { it.artist })
+        SongSortOption.TRACK_NUMBER -> songs.sortedWith(
+            compareBy<Song> { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }
+                .thenBy(NATURAL_TEXT_COMPARATOR) { it.title }
         )
     }
 }

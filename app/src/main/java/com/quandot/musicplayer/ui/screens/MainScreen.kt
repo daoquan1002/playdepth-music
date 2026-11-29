@@ -36,20 +36,27 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.invisibleToUser
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 
 // Internal modules
 import com.quandot.musicplayer.R
@@ -61,15 +68,17 @@ import com.quandot.musicplayer.ui.components.NowPlayingSheet
 
 // Domain models & theme tokens (last)
 import com.quandot.musicplayer.model.*
-import com.quandot.musicplayer.ui.theme.AnimatedDetailSlot
 import com.quandot.musicplayer.ui.theme.LocalBottomContentPadding
 import com.quandot.musicplayer.ui.theme.LocalHasLeftRail
 import com.quandot.musicplayer.ui.theme.LocalScreenVisible
 import com.quandot.musicplayer.ui.theme.M3Motion
+import com.quandot.musicplayer.ui.theme.ParallaxSlideOverSlot
+import com.quandot.musicplayer.ui.theme.ParallaxSlideOverState
 import com.quandot.musicplayer.ui.theme.PredictiveBackEffect
-import com.quandot.musicplayer.ui.theme.predictiveBackScreen
+import com.quandot.musicplayer.ui.theme.parallaxUnderlay
 import com.quandot.musicplayer.ui.theme.predictiveBackSheet
 import com.quandot.musicplayer.ui.theme.rememberAdaptiveLayoutInfo
+import com.quandot.musicplayer.ui.theme.rememberParallaxSlideOverState
 import com.quandot.musicplayer.ui.theme.rememberPredictiveBackState
 import com.quandot.musicplayer.ui.theme.systemSafeInsets
 
@@ -89,8 +98,6 @@ private const val VOLUME_HUD_TIMEOUT_MS = 1600L
 
 private const val NOW_PLAYING_ENTER_MS = M3Motion.FLYOUT_ENTER_MS
 private const val NOW_PLAYING_EXIT_MS = M3Motion.FLYOUT_EXIT_MS
-private const val SETTINGS_ENTER_MS = M3Motion.SIMPLE_ENTER_MS
-private const val OVERLAY_EXIT_MS = M3Motion.OVERLAY_EXIT_MS
 private const val VOLUME_HUD_STEP_ANIM_MS = 70
 private const val NOW_PLAYING_SCRIM_MAX_ALPHA = 0.38f
 
@@ -98,15 +105,26 @@ private const val ACTIVE_ANIM_THRESHOLD = 0.005f
 private const val OFFSCREEN_TRANSLATION_PX = 100_000f
 
 // ═══ Root Navigation Shell ═══
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 fun MainScreen(
-    viewModel: MusicViewModel,
-    onRequestPermission: () -> Unit
+    viewModel: MusicViewModel
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
-    val themeMode by viewModel.themeMode.collectAsState()
+    LaunchedEffect(viewModel) {
+        viewModel.playbackErrorEvent.collect { event ->
+            if (event != null) {
+                val msg = context.getString(
+                    if (event.skippedToNext) R.string.toast_playback_error_skip else R.string.toast_playback_error_stopped,
+                    event.songTitle
+                )
+                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                viewModel.consumePlaybackErrorEvent()
+            }
+        }
+    }
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val isSystemDark = isSystemInDarkTheme()
     val darkTheme = when (themeMode) {
         THEME_LIGHT -> false
@@ -122,39 +140,59 @@ fun MainScreen(
     var showSettingsScreen by rememberSaveable { mutableStateOf(false) }
 
     // Separate per-tab detail stacks so switching between Home and Library preserves Library's
-    // open detail screens, scroll positions, sub-tabs, folder browser, and search state intact.
-    var homeSelectedAlbumId by rememberSaveable { mutableStateOf<Long?>(null) }
-    var homeSelectedArtistName by rememberSaveable { mutableStateOf<String?>(null) }
-
-    var libSelectedAlbumId by rememberSaveable {
-        val savedId = prefs.getLong(PREF_SAVED_ALBUM_ID, -1L)
-        mutableStateOf<Long?>(if (savedId != -1L) savedId else null)
+    // open detail screens, scroll positions, sub-tabs, folder browser, and search state intact,
+    // and nested navigation (e.g. Album -> Artist -> Album) retains every preceding detail screen.
+    var homeDetailStack by rememberSaveable(stateSaver = DetailStackSaver) {
+        mutableStateOf(emptyList())
     }
-    var libSelectedArtistName by rememberSaveable { mutableStateOf<String?>(null) }
-    var libSelectedFolderPath by rememberSaveable { mutableStateOf<String?>(null) }
-    var libSelectedGenreName by rememberSaveable { mutableStateOf<String?>(null) }
-    var libSelectedYear by rememberSaveable { mutableStateOf<Int?>(null) }
-    var libSelectedPlaylistId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var libDetailStack by rememberSaveable(stateSaver = DetailStackSaver) {
+        val savedId = prefs.getLong(PREF_SAVED_ALBUM_ID, -1L)
+        mutableStateOf(
+            if (savedId != -1L) listOf(DetailStackEntry(uid = 1, route = DetailRoute.Album(savedId)))
+            else emptyList()
+        )
+    }
+    var nextDetailUid by rememberSaveable {
+        mutableIntStateOf(
+            maxOf(
+                1,
+                (homeDetailStack.maxOfOrNull { it.uid } ?: 0) + 1,
+                (libDetailStack.maxOfOrNull { it.uid } ?: 0) + 1
+            )
+        )
+    }
+
+    fun pushHomeDetail(route: DetailRoute) {
+        if (homeDetailStack.lastOrNull()?.route == route) return
+        val uid = nextDetailUid++
+        homeDetailStack = homeDetailStack + DetailStackEntry(uid = uid, route = route)
+    }
+
+    fun pushLibDetail(route: DetailRoute) {
+        if (libDetailStack.lastOrNull()?.route == route) return
+        val uid = nextDetailUid++
+        libDetailStack = libDetailStack + DetailStackEntry(uid = uid, route = route)
+    }
 
     val lastSavedNavTabRef = remember { intArrayOf(selectedNavTab) }
-    val lastSavedAlbumIdRef = remember { longArrayOf(libSelectedAlbumId ?: -1L) }
+    val currentSavedAlbumId = (libDetailStack.lastOrNull()?.route as? DetailRoute.Album)?.albumId ?: -1L
+    val lastSavedAlbumIdRef = remember { longArrayOf(currentSavedAlbumId) }
     SideEffect {
         if (lastSavedNavTabRef[0] != selectedNavTab) {
             lastSavedNavTabRef[0] = selectedNavTab
             prefs.edit().putInt(PREF_SAVED_NAV_TAB, selectedNavTab).apply()
         }
-        val currentSavedAlbumId = libSelectedAlbumId ?: -1L
         if (lastSavedAlbumIdRef[0] != currentSavedAlbumId) {
             lastSavedAlbumIdRef[0] = currentSavedAlbumId
             prefs.edit().putLong(PREF_SAVED_ALBUM_ID, currentSavedAlbumId).apply()
         }
     }
 
-    val currentSong by viewModel.currentSong.collectAsState()
-    val trackDirection by viewModel.trackDirection.collectAsState()
-    val isPlaying by viewModel.isPlaying.collectAsState()
-    val keepScreenOnInPlayer by viewModel.keepScreenOnInPlayer.collectAsState()
-    val openNowPlayingRequest by viewModel.openNowPlayingRequest.collectAsState()
+    val currentSong by viewModel.currentSong.collectAsStateWithLifecycle()
+    val trackDirection by viewModel.trackDirection.collectAsStateWithLifecycle()
+    val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
+    val keepScreenOnInPlayer by viewModel.keepScreenOnInPlayer.collectAsStateWithLifecycle()
+    val openNowPlayingRequest by viewModel.openNowPlayingRequest.collectAsStateWithLifecycle()
     val view = LocalView.current
 
     var settledSheetOpen by remember { mutableStateOf(showNowPlayingSheet) }
@@ -194,27 +232,10 @@ fun MainScreen(
         }
     }
 
-    var isSettingsFullyCovering by remember { mutableStateOf(showSettingsScreen) }
-    val settingsAnim = remember { Animatable(if (showSettingsScreen) 1f else 0f) }
-    val settingsBackState = rememberPredictiveBackState()
-    LaunchedEffect(showSettingsScreen) {
-        if (showSettingsScreen) {
-            isSettingsFullyCovering = false
-            settingsBackState.reset()
-            settingsAnim.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = SETTINGS_ENTER_MS, easing = M3Motion.EmphasizedDecelerate)
-            )
-            isSettingsFullyCovering = true
-        } else {
-            isSettingsFullyCovering = false
-            settingsAnim.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(durationMillis = OVERLAY_EXIT_MS, easing = M3Motion.EmphasizedAccelerate)
-            )
-            settingsBackState.reset()
-        }
-    }
+    val settingsSlideState = rememberParallaxSlideOverState(initialOpen = showSettingsScreen)
+    val homeDetailParallax = remember { DetailStackParallaxTracker() }
+    val libDetailParallax = remember { DetailStackParallaxTracker() }
+
     // Use derivedStateOf so per-frame drag/animation ticks never trigger MainScreen recomposition;
     // reveal the base layer immediately when a predictive back gesture starts peeling back an overlay.
     val isBaseLayerHidden by remember {
@@ -222,7 +243,7 @@ fun MainScreen(
             (isSheetFullyCovering &&
                 nowPlayingDragFractionState.floatValue <= ACTIVE_ANIM_THRESHOLD &&
                 nowPlayingBackState.progress <= ACTIVE_ANIM_THRESHOLD) ||
-                (isSettingsFullyCovering && settingsBackState.progress <= ACTIVE_ANIM_THRESHOLD)
+                (showSettingsScreen && settingsSlideState.isFullyCovering)
         }
     }
 
@@ -230,12 +251,9 @@ fun MainScreen(
         if (openNowPlayingRequest) {
             if (showSettingsScreen) {
                 showSettingsScreen = false
-                isSettingsFullyCovering = false
-                settingsAnim.snapTo(0f)
-                settingsBackState.reset()
+                settingsSlideState.snapClosed()
                 selectedNavTab = NAV_TAB_HOME
-                homeSelectedAlbumId = null
-                homeSelectedArtistName = null
+                homeDetailStack = emptyList()
             }
             showNowPlayingSheet = true
             viewModel.consumeOpenNowPlayingRequest()
@@ -249,10 +267,8 @@ fun MainScreen(
         }
     }
 
-    val isAnyHomeDetailOpen = homeSelectedAlbumId != null || homeSelectedArtistName != null
-    val isAnyLibDetailOpen = libSelectedAlbumId != null || libSelectedArtistName != null ||
-        libSelectedFolderPath != null || libSelectedGenreName != null ||
-        libSelectedYear != null || libSelectedPlaylistId != null
+    val isAnyHomeDetailOpen = homeDetailStack.isNotEmpty()
+    val isAnyLibDetailOpen = libDetailStack.isNotEmpty()
 
     val layout = rememberAdaptiveLayoutInfo()
     val safeInsets = systemSafeInsets()
@@ -265,8 +281,7 @@ fun MainScreen(
 
     val onSelectHomeTab: () -> Unit = {
         if (selectedNavTab == NAV_TAB_HOME && isAnyHomeDetailOpen) {
-            homeSelectedAlbumId = null
-            homeSelectedArtistName = null
+            homeDetailStack = emptyList()
         }
         selectedNavTab = NAV_TAB_HOME
     }
@@ -302,9 +317,21 @@ fun MainScreen(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
+                    .focusProperties { canFocus = !isBaseLayerHidden }
+                    .semantics { if (isBaseLayerHidden) invisibleToUser() }
                     .graphicsLayer {
-                        alpha = if (isBaseLayerHidden) 0f else 1f
-                        translationX = if (isBaseLayerHidden) OFFSCREEN_TRANSLATION_PX else 0f
+                        if (isBaseLayerHidden) {
+                            alpha = 0f
+                            translationX = OFFSCREEN_TRANSLATION_PX
+                        } else {
+                            alpha = 1f
+                            val p = settingsSlideState.underlayProgress
+                            translationX = if (p > ACTIVE_ANIM_THRESHOLD) {
+                                -size.width * 0.28f * p
+                            } else {
+                                0f
+                            }
+                        }
                     }
             ) {
                 if (layout.useNavigationRail) {
@@ -354,6 +381,7 @@ fun MainScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .clipToBounds()
                 ) {
                     // Keep Home and Library (along with each tab's detail stack) composed simultaneously
                     // so switching tabs preserves scroll offsets, sub-tabs, and open detail screens.
@@ -361,55 +389,48 @@ fun MainScreen(
                         val isHomeTabVisible = !isBaseLayerHidden && selectedNavTab == NAV_TAB_HOME
                         val isLibraryTabVisible = !isBaseLayerHidden && selectedNavTab == NAV_TAB_LIBRARY
 
+                        val isHomeSelected = selectedNavTab == NAV_TAB_HOME
+                        val isLibrarySelected = selectedNavTab == NAV_TAB_LIBRARY
+
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
+                                .focusProperties { canFocus = isHomeSelected && !isBaseLayerHidden }
+                                .semantics { if (!isHomeSelected) invisibleToUser() }
                                 .graphicsLayer {
-                                    val vis = selectedNavTab == NAV_TAB_HOME
-                                    alpha = if (vis) 1f else 0f
-                                    translationX = if (vis) 0f else OFFSCREEN_TRANSLATION_PX
+                                    alpha = if (isHomeSelected) 1f else 0f
+                                    translationX = if (isHomeSelected) 0f else OFFSCREEN_TRANSLATION_PX
                                 }
                         ) {
                             CompositionLocalProvider(LocalScreenVisible provides (isHomeTabVisible && !isAnyHomeDetailOpen)) {
-                                HomeScreen(
-                                    viewModel = viewModel,
-                                    onSongSelected = { song -> viewModel.playSong(song) },
-                                    onNavigateToLibraryAlbums = {
-                                        libSelectedAlbumId = null
-                                        libSelectedArtistName = null
-                                        libSelectedFolderPath = null
-                                        libSelectedGenreName = null
-                                        libSelectedYear = null
-                                        libSelectedPlaylistId = null
-                                        requestedLibraryTab = LIBRARY_TAB_ALBUMS
-                                        selectedNavTab = NAV_TAB_LIBRARY
-                                    },
-                                    onAlbumClick = { album -> homeSelectedAlbumId = album.id },
-                                    onArtistClick = { artist -> homeSelectedArtistName = artist.name },
-                                    onNavigateToSettings = { showSettingsScreen = true },
-                                    onRequestPermission = onRequestPermission
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .parallaxUnderlay { homeDetailParallax.baseUnderlayProgress }
+                                ) {
+                                    HomeScreen(
+                                        viewModel = viewModel,
+                                        onSongSelected = { song -> viewModel.playSong(song) },
+                                        onNavigateToLibraryAlbums = {
+                                            libDetailStack = emptyList()
+                                            requestedLibraryTab = LIBRARY_TAB_ALBUMS
+                                            selectedNavTab = NAV_TAB_LIBRARY
+                                        },
+                                        onAlbumClick = { album -> pushHomeDetail(DetailRoute.Album(album.id)) },
+                                        onArtistClick = { artist -> pushHomeDetail(DetailRoute.Artist(artist.name)) },
+                                        onNavigateToSettings = { showSettingsScreen = true }
+                                    )
+                                }
                             }
                             CompositionLocalProvider(LocalScreenVisible provides isHomeTabVisible) {
-                                DetailScreensOverlay(
+                                DetailStackOverlay(
                                     viewModel = viewModel,
                                     isTabActive = selectedNavTab == NAV_TAB_HOME && !showNowPlayingSheet && !showSettingsScreen,
-                                    selectedAlbumId = homeSelectedAlbumId,
-                                    selectedArtistName = homeSelectedArtistName,
-                                    selectedFolderPath = null,
-                                    selectedGenreName = null,
-                                    selectedYear = null,
-                                    selectedPlaylistId = null,
-                                    onClearAlbum = { homeSelectedAlbumId = null },
-                                    onClearArtist = { homeSelectedArtistName = null },
-                                    onClearFolder = {},
-                                    onClearGenre = {},
-                                    onClearYear = {},
-                                    onClearPlaylist = {},
-                                    onOpenAlbum = { albumId -> homeSelectedAlbumId = albumId },
-                                    onOpenArtist = { artistName ->
-                                        homeSelectedAlbumId = null
-                                        homeSelectedArtistName = artistName
+                                    stack = homeDetailStack,
+                                    parallaxTracker = homeDetailParallax,
+                                    onPushRoute = { route -> pushHomeDetail(route) },
+                                    onPopEntry = { uid ->
+                                        homeDetailStack = homeDetailStack.filterNot { it.uid == uid }
                                     }
                                 )
                             }
@@ -417,48 +438,44 @@ fun MainScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
+                                .focusProperties { canFocus = isLibrarySelected && !isBaseLayerHidden }
+                                .semantics { if (!isLibrarySelected) invisibleToUser() }
                                 .graphicsLayer {
-                                    val vis = selectedNavTab == NAV_TAB_LIBRARY
-                                    alpha = if (vis) 1f else 0f
-                                    translationX = if (vis) 0f else OFFSCREEN_TRANSLATION_PX
+                                    alpha = if (isLibrarySelected) 1f else 0f
+                                    translationX = if (isLibrarySelected) 0f else OFFSCREEN_TRANSLATION_PX
                                 }
                         ) {
                             CompositionLocalProvider(LocalScreenVisible provides (isLibraryTabVisible && !isAnyLibDetailOpen)) {
-                                MusicLibraryScreen(
-                                    viewModel = viewModel,
-                                    requestedTab = requestedLibraryTab,
-                                    onRequestedTabHandled = { requestedLibraryTab = null },
-                                    onSongSelected = { song -> viewModel.playSong(song) },
-                                    onAlbumClick = { album -> libSelectedAlbumId = album.id },
-                                    onArtistClick = { artist -> libSelectedArtistName = artist.name },
-                                    onFolderClick = { folder -> libSelectedFolderPath = folder.path },
-                                    onGenreClick = { genre -> libSelectedGenreName = genre.name },
-                                    onYearClick = { yg -> libSelectedYear = yg.year },
-                                    onPlaylistClick = { pl -> libSelectedPlaylistId = pl.id },
-                                    isActiveOnTop = selectedNavTab == NAV_TAB_LIBRARY &&
-                                        !showNowPlayingSheet && !showSettingsScreen && !isAnyLibDetailOpen
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .parallaxUnderlay { libDetailParallax.baseUnderlayProgress }
+                                ) {
+                                    MusicLibraryScreen(
+                                        viewModel = viewModel,
+                                        requestedTab = requestedLibraryTab,
+                                        onRequestedTabHandled = { requestedLibraryTab = null },
+                                        onSongSelected = { song -> viewModel.playSong(song) },
+                                        onAlbumClick = { album -> pushLibDetail(DetailRoute.Album(album.id)) },
+                                        onArtistClick = { artist -> pushLibDetail(DetailRoute.Artist(artist.name)) },
+                                        onFolderClick = { folder -> pushLibDetail(DetailRoute.Folder(folder.path)) },
+                                        onGenreClick = { genre -> pushLibDetail(DetailRoute.Genre(genre.name)) },
+                                        onYearClick = { yg -> pushLibDetail(DetailRoute.Year(yg.year)) },
+                                        onPlaylistClick = { pl -> pushLibDetail(DetailRoute.Playlist(pl.id)) },
+                                        isActiveOnTop = selectedNavTab == NAV_TAB_LIBRARY &&
+                                            !showNowPlayingSheet && !showSettingsScreen && !isAnyLibDetailOpen
+                                    )
+                                }
                             }
                             CompositionLocalProvider(LocalScreenVisible provides isLibraryTabVisible) {
-                                DetailScreensOverlay(
+                                DetailStackOverlay(
                                     viewModel = viewModel,
                                     isTabActive = selectedNavTab == NAV_TAB_LIBRARY && !showNowPlayingSheet && !showSettingsScreen,
-                                    selectedAlbumId = libSelectedAlbumId,
-                                    selectedArtistName = libSelectedArtistName,
-                                    selectedFolderPath = libSelectedFolderPath,
-                                    selectedGenreName = libSelectedGenreName,
-                                    selectedYear = libSelectedYear,
-                                    selectedPlaylistId = libSelectedPlaylistId,
-                                    onClearAlbum = { libSelectedAlbumId = null },
-                                    onClearArtist = { libSelectedArtistName = null },
-                                    onClearFolder = { libSelectedFolderPath = null },
-                                    onClearGenre = { libSelectedGenreName = null },
-                                    onClearYear = { libSelectedYear = null },
-                                    onClearPlaylist = { libSelectedPlaylistId = null },
-                                    onOpenAlbum = { albumId -> libSelectedAlbumId = albumId },
-                                    onOpenArtist = { artistName ->
-                                        libSelectedAlbumId = null
-                                        libSelectedArtistName = artistName
+                                    stack = libDetailStack,
+                                    parallaxTracker = libDetailParallax,
+                                    onPushRoute = { route -> pushLibDetail(route) },
+                                    onPopEntry = { uid ->
+                                        libDetailStack = libDetailStack.filterNot { it.uid == uid }
                                     }
                                 )
                             }
@@ -590,6 +607,7 @@ fun MainScreen(
                         isPlaying = isPlaying,
                         trackDirection = trackDirection,
                         isSheetActive = isSheetActive,
+                        isSheetOpen = showNowPlayingSheet,
                         viewModel = viewModel,
                         onDragDismissFractionChanged = { fraction ->
                             nowPlayingDragFractionState.floatValue = fraction
@@ -602,23 +620,17 @@ fun MainScreen(
                         onNavigateToAlbum = { albumId ->
                             showNowPlayingSheet = false
                             if (selectedNavTab == NAV_TAB_HOME) {
-                                homeSelectedAlbumId = albumId
+                                pushHomeDetail(DetailRoute.Album(albumId))
                             } else {
-                                libSelectedAlbumId = albumId
+                                pushLibDetail(DetailRoute.Album(albumId))
                             }
                         },
                         onNavigateToArtist = { artistName ->
                             showNowPlayingSheet = false
                             if (selectedNavTab == NAV_TAB_HOME) {
-                                homeSelectedAlbumId = null
-                                homeSelectedArtistName = artistName
+                                pushHomeDetail(DetailRoute.Artist(artistName))
                             } else {
-                                libSelectedAlbumId = null
-                                libSelectedFolderPath = null
-                                libSelectedGenreName = null
-                                libSelectedYear = null
-                                libSelectedPlaylistId = null
-                                libSelectedArtistName = artistName
+                                pushLibDetail(DetailRoute.Artist(artistName))
                             }
                         }
                     )
@@ -626,45 +638,21 @@ fun MainScreen(
             }
         }
 
-        // Mount Settings overlay on demand and release its subtree & observers once closed
+        // Mount Settings overlay with Parallax Slide Over and release its subtree once closed
         val isSettingsActive by remember {
-            derivedStateOf { showSettingsScreen || settingsAnim.value > ACTIVE_ANIM_THRESHOLD }
+            derivedStateOf { showSettingsScreen || settingsSlideState.progress > ACTIVE_ANIM_THRESHOLD }
         }
-        if (isSettingsActive) {
-            PredictiveBackEffect(
-                enabled = showSettingsScreen,
-                state = settingsBackState,
-                onBack = { showSettingsScreen = false }
+        ParallaxSlideOverSlot(
+            target = if (showSettingsScreen) Unit else null,
+            state = settingsSlideState,
+            onBack = { showSettingsScreen = false },
+            backEnabled = showSettingsScreen
+        ) {
+            SettingsScreen(
+                viewModel = viewModel,
+                onBackClick = { showSettingsScreen = false },
+                isActive = isSettingsActive
             )
-            Box(modifier = Modifier.fillMaxSize()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val p = settingsBackState.progress
-                            alpha = if (p > ACTIVE_ANIM_THRESHOLD) {
-                                0.24f * (1f - p) * settingsAnim.value
-                            } else {
-                                0f
-                            }
-                        }
-                        .background(Color.Black)
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            alpha = settingsAnim.value
-                        }
-                        .predictiveBackScreen(settingsBackState)
-                ) {
-                    SettingsScreen(
-                        viewModel = viewModel,
-                        onBackClick = { showSettingsScreen = false },
-                        isActive = isSettingsActive
-                    )
-                }
-            }
         }
 
         // Floating hardware-step HUD shown when physical volume keys control the USB DAC
@@ -778,137 +766,332 @@ private fun BitPerfectVolumeHud(
     }
 }
 
+private sealed interface DetailRoute {
+    data class Album(val albumId: Long) : DetailRoute
+    data class Artist(val artistName: String) : DetailRoute
+    data class Folder(val folderPath: String) : DetailRoute
+    data class Genre(val genreName: String) : DetailRoute
+    data class Year(val year: Int) : DetailRoute
+    data class Playlist(val playlistId: Long) : DetailRoute
+}
+
+@Immutable
+private data class DetailStackEntry(
+    val uid: Int,
+    val route: DetailRoute
+)
+
+private val DetailStackSaver = listSaver<List<DetailStackEntry>, String>(
+    save = { stack ->
+        stack.map { entry ->
+            val encodedRoute = when (val r = entry.route) {
+                is DetailRoute.Album -> "album:${r.albumId}"
+                is DetailRoute.Artist -> "artist:${r.artistName}"
+                is DetailRoute.Folder -> "folder:${r.folderPath}"
+                is DetailRoute.Genre -> "genre:${r.genreName}"
+                is DetailRoute.Year -> "year:${r.year}"
+                is DetailRoute.Playlist -> "playlist:${r.playlistId}"
+            }
+            "${entry.uid}|$encodedRoute"
+        }
+    },
+    restore = { saved ->
+        saved.mapNotNull { item ->
+            val sep = item.indexOf('|')
+            if (sep <= 0) return@mapNotNull null
+            val uid = item.substring(0, sep).toIntOrNull() ?: return@mapNotNull null
+            val rest = item.substring(sep + 1)
+            val colon = rest.indexOf(':')
+            if (colon <= 0) return@mapNotNull null
+            val type = rest.substring(0, colon)
+            val value = rest.substring(colon + 1)
+            val route = when (type) {
+                "album" -> value.toLongOrNull()?.let { DetailRoute.Album(it) }
+                "artist" -> DetailRoute.Artist(value)
+                "folder" -> DetailRoute.Folder(value)
+                "genre" -> DetailRoute.Genre(value)
+                "year" -> value.toIntOrNull()?.let { DetailRoute.Year(it) }
+                "playlist" -> value.toLongOrNull()?.let { DetailRoute.Playlist(it) }
+                else -> null
+            } ?: return@mapNotNull null
+            DetailStackEntry(uid = uid, route = route)
+        }
+    }
+)
+
+@Stable
+private class DetailStackParallaxTracker {
+    private val states = mutableStateMapOf<Int, ParallaxSlideOverState>()
+
+    fun register(uid: Int, state: ParallaxSlideOverState) {
+        if (states[uid] !== state) {
+            states[uid] = state
+        }
+    }
+
+    fun unregister(uid: Int) {
+        states.remove(uid)
+    }
+
+    fun underlayProgressAbove(mountedEntries: List<DetailStackEntry>, index: Int): Float {
+        var maxP = 0f
+        for (j in (index + 1) until mountedEntries.size) {
+            val p = states[mountedEntries[j].uid]?.underlayProgress ?: 0f
+            if (p > maxP) maxP = p
+        }
+        return maxP
+    }
+
+    val baseUnderlayProgress: Float
+        get() {
+            var maxP = 0f
+            for (state in states.values) {
+                val p = state.underlayProgress
+                if (p > maxP) maxP = p
+            }
+            return maxP
+        }
+}
+
 @Composable
-private fun DetailScreensOverlay(
+private fun DetailStackOverlay(
     viewModel: MusicViewModel,
     isTabActive: Boolean,
-    selectedAlbumId: Long?,
-    selectedArtistName: String?,
-    selectedFolderPath: String?,
-    selectedGenreName: String?,
-    selectedYear: Int?,
-    selectedPlaylistId: Long?,
-    onClearAlbum: () -> Unit,
-    onClearArtist: () -> Unit,
-    onClearFolder: () -> Unit,
-    onClearGenre: () -> Unit,
-    onClearYear: () -> Unit,
-    onClearPlaylist: () -> Unit,
-    onOpenAlbum: (Long) -> Unit,
-    onOpenArtist: (String) -> Unit
+    stack: List<DetailStackEntry>,
+    parallaxTracker: DetailStackParallaxTracker,
+    onPushRoute: (DetailRoute) -> Unit,
+    onPopEntry: (Int) -> Unit
 ) {
-    // Collect each library StateFlow strictly on-demand when its corresponding detail screen is open;
-    // AnimatedDetailSlot caches the last non-null target during exit fade so closing incurs zero reads.
-    val selectedArtist = if (selectedArtistName != null) {
-        val artists by viewModel.artists.collectAsState()
-        remember(artists, selectedArtistName) {
-            artists.find { it.name.equals(selectedArtistName, ignoreCase = true) }
+    val mountedEntries = remember { mutableStateListOf<DetailStackEntry>().apply { addAll(stack) } }
+    val initialUids = remember { stack.map { it.uid }.toSet() }
+    LaunchedEffect(stack) {
+        for (entry in stack) {
+            if (mountedEntries.none { it.uid == entry.uid }) {
+                mountedEntries.add(entry)
+            }
         }
-    } else null
-
-    val selectedFolder = if (selectedFolderPath != null) {
-        val folders by viewModel.folders.collectAsState()
-        remember(folders, selectedFolderPath) { folders.find { it.path == selectedFolderPath } }
-    } else null
-
-    val selectedGenre = if (selectedGenreName != null) {
-        val genres by viewModel.genres.collectAsState()
-        remember(genres, selectedGenreName) {
-            genres.find { it.name.equals(selectedGenreName, ignoreCase = true) }
-        }
-    } else null
-
-    val selectedYearGroup = if (selectedYear != null) {
-        val yearGroups by viewModel.yearGroups.collectAsState()
-        remember(yearGroups, selectedYear) { yearGroups.find { it.year == selectedYear } }
-    } else null
-
-    val selectedPlaylist = if (selectedPlaylistId != null) {
-        val playlists by viewModel.playlists.collectAsState()
-        remember(playlists, selectedPlaylistId) { playlists.find { it.id == selectedPlaylistId } }
-    } else null
-
-    val selectedAlbum = if (selectedAlbumId != null) {
-        val albums by viewModel.albums.collectAsState()
-        remember(albums, selectedAlbumId) { albums.find { it.id == selectedAlbumId } }
-    } else null
-
-    AnimatedDetailSlot(
-        target = selectedArtist,
-        onBack = onClearArtist,
-        backEnabled = isTabActive
-    ) { artist ->
-        ArtistDetailScreen(
-            artist = artist,
-            viewModel = viewModel,
-            onBackClick = onClearArtist,
-            onNavigateToAlbum = { album -> onOpenAlbum(album.id) }
-        )
     }
 
-    AnimatedDetailSlot(
-        target = selectedFolder,
-        onBack = onClearFolder,
-        backEnabled = isTabActive
-    ) { folder ->
-        FolderDetailScreen(
-            folder = folder,
-            viewModel = viewModel,
-            onBackClick = onClearFolder
-        )
-    }
+    val activeUids = remember(stack) { stack.mapTo(HashSet()) { it.uid } }
+    val topUid = stack.lastOrNull()?.uid
 
-    AnimatedDetailSlot(
-        target = selectedGenre,
-        onBack = onClearGenre,
-        backEnabled = isTabActive
-    ) { genre ->
-        GenreDetailScreen(
-            genre = genre,
-            viewModel = viewModel,
-            onBackClick = onClearGenre
-        )
-    }
+    mountedEntries.forEachIndexed { index, entry ->
+        key(entry.uid) {
+            val isInStack = entry.uid in activeUids
+            val slotState = rememberParallaxSlideOverState(initialOpen = entry.uid in initialUids)
 
-    AnimatedDetailSlot(
-        target = selectedYearGroup,
-        onBack = onClearYear,
-        backEnabled = isTabActive
-    ) { yearGroup ->
-        YearDetailScreen(
-            yearGroup = yearGroup,
-            viewModel = viewModel,
-            onBackClick = onClearYear
-        )
-    }
-
-    AnimatedDetailSlot(
-        target = selectedPlaylist,
-        onBack = onClearPlaylist,
-        backEnabled = isTabActive
-    ) { playlist ->
-        PlaylistDetailScreen(
-            playlist = playlist,
-            viewModel = viewModel,
-            onBackClick = onClearPlaylist
-        )
-    }
-
-    AnimatedDetailSlot(
-        target = selectedAlbum,
-        onBack = onClearAlbum,
-        backEnabled = isTabActive
-    ) { album ->
-        AlbumDetailScreen(
-            album = album,
-            viewModel = viewModel,
-            onBackClick = onClearAlbum,
-            onArtistClick = { artistName ->
-                if (viewModel.artists.value.any { it.name.equals(artistName, ignoreCase = true) }) {
-                    onOpenArtist(artistName)
+            SideEffect {
+                parallaxTracker.register(entry.uid, slotState)
+            }
+            DisposableEffect(entry.uid) {
+                onDispose { parallaxTracker.unregister(entry.uid) }
+            }
+            LaunchedEffect(entry.uid, isInStack) {
+                if (!isInStack) {
+                    snapshotFlow { slotState.progress }.first { it <= 0.001f }
+                    mountedEntries.removeAll { it.uid == entry.uid }
                 }
             }
-        )
+
+            val underlayModifier = Modifier
+                .fillMaxSize()
+                .parallaxUnderlay { parallaxTracker.underlayProgressAbove(mountedEntries, index) }
+
+            DetailStackSlot(
+                entry = entry,
+                isInStack = isInStack,
+                isTop = isTabActive && topUid == entry.uid,
+                slotState = slotState,
+                viewModel = viewModel,
+                underlayModifier = underlayModifier,
+                onPushRoute = onPushRoute,
+                onPop = { onPopEntry(entry.uid) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun AutoPopMissingDetailTarget(
+    isInStack: Boolean,
+    target: Any?,
+    viewModel: MusicViewModel,
+    onPop: () -> Unit
+) {
+    val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
+    val allSongs by viewModel.allSongs.collectAsStateWithLifecycle()
+    var hasSeenTarget by remember { mutableStateOf(target != null) }
+    if (target != null && !hasSeenTarget) {
+        hasSeenTarget = true
+    }
+    LaunchedEffect(isInStack, target == null, isScanning, allSongs.isNotEmpty(), hasSeenTarget) {
+        if (!isInStack || target != null) return@LaunchedEffect
+        if (hasSeenTarget) {
+            onPop()
+        } else if (!isScanning) {
+            // Allow initial cold-start DB hydration a brief window before popping a deleted restored route
+            if (allSongs.isEmpty()) {
+                delay(800L)
+            }
+            onPop()
+        }
+    }
+}
+
+@Composable
+private fun DetailStackSlot(
+    entry: DetailStackEntry,
+    isInStack: Boolean,
+    isTop: Boolean,
+    slotState: ParallaxSlideOverState,
+    viewModel: MusicViewModel,
+    underlayModifier: Modifier,
+    onPushRoute: (DetailRoute) -> Unit,
+    onPop: () -> Unit
+) {
+    when (val route = entry.route) {
+        is DetailRoute.Album -> {
+            val selectedAlbum = if (isInStack) {
+                val albums by viewModel.albums.collectAsStateWithLifecycle()
+                remember(albums, route.albumId) { albums.find { it.id == route.albumId } }
+            } else null
+            AutoPopMissingDetailTarget(isInStack, selectedAlbum, viewModel, onPop)
+
+            ParallaxSlideOverSlot(
+                target = selectedAlbum,
+                state = slotState,
+                onBack = onPop,
+                backEnabled = isTop
+            ) { album ->
+                Box(modifier = underlayModifier) {
+                    AlbumDetailScreen(
+                        album = album,
+                        viewModel = viewModel,
+                        onBackClick = onPop,
+                        onArtistClick = { artistName ->
+                            if (viewModel.artists.value.any { it.name.equals(artistName, ignoreCase = true) }) {
+                                onPushRoute(DetailRoute.Artist(artistName))
+                            }
+                        }
+                    )
+                }
+            }
+        }
+        is DetailRoute.Artist -> {
+            val selectedArtist = if (isInStack) {
+                val artists by viewModel.artists.collectAsStateWithLifecycle()
+                remember(artists, route.artistName) {
+                    artists.find { it.name.equals(route.artistName, ignoreCase = true) }
+                }
+            } else null
+            AutoPopMissingDetailTarget(isInStack, selectedArtist, viewModel, onPop)
+
+            ParallaxSlideOverSlot(
+                target = selectedArtist,
+                state = slotState,
+                onBack = onPop,
+                backEnabled = isTop
+            ) { artist ->
+                Box(modifier = underlayModifier) {
+                    ArtistDetailScreen(
+                        artist = artist,
+                        viewModel = viewModel,
+                        onBackClick = onPop,
+                        onNavigateToAlbum = { album -> onPushRoute(DetailRoute.Album(album.id)) }
+                    )
+                }
+            }
+        }
+        is DetailRoute.Folder -> {
+            val selectedFolder = if (isInStack) {
+                val folders by viewModel.folders.collectAsStateWithLifecycle()
+                remember(folders, route.folderPath) { folders.find { it.path == route.folderPath } }
+            } else null
+            AutoPopMissingDetailTarget(isInStack, selectedFolder, viewModel, onPop)
+
+            ParallaxSlideOverSlot(
+                target = selectedFolder,
+                state = slotState,
+                onBack = onPop,
+                backEnabled = isTop
+            ) { folder ->
+                Box(modifier = underlayModifier) {
+                    FolderDetailScreen(
+                        folder = folder,
+                        viewModel = viewModel,
+                        onBackClick = onPop
+                    )
+                }
+            }
+        }
+        is DetailRoute.Genre -> {
+            val selectedGenre = if (isInStack) {
+                val genres by viewModel.genres.collectAsStateWithLifecycle()
+                remember(genres, route.genreName) {
+                    genres.find { it.name.equals(route.genreName, ignoreCase = true) }
+                }
+            } else null
+            AutoPopMissingDetailTarget(isInStack, selectedGenre, viewModel, onPop)
+
+            ParallaxSlideOverSlot(
+                target = selectedGenre,
+                state = slotState,
+                onBack = onPop,
+                backEnabled = isTop
+            ) { genre ->
+                Box(modifier = underlayModifier) {
+                    GenreDetailScreen(
+                        genre = genre,
+                        viewModel = viewModel,
+                        onBackClick = onPop
+                    )
+                }
+            }
+        }
+        is DetailRoute.Year -> {
+            val selectedYearGroup = if (isInStack) {
+                val yearGroups by viewModel.yearGroups.collectAsStateWithLifecycle()
+                remember(yearGroups, route.year) { yearGroups.find { it.year == route.year } }
+            } else null
+            AutoPopMissingDetailTarget(isInStack, selectedYearGroup, viewModel, onPop)
+
+            ParallaxSlideOverSlot(
+                target = selectedYearGroup,
+                state = slotState,
+                onBack = onPop,
+                backEnabled = isTop
+            ) { yearGroup ->
+                Box(modifier = underlayModifier) {
+                    YearDetailScreen(
+                        yearGroup = yearGroup,
+                        viewModel = viewModel,
+                        onBackClick = onPop
+                    )
+                }
+            }
+        }
+        is DetailRoute.Playlist -> {
+            val selectedPlaylist = if (isInStack) {
+                val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+                remember(playlists, route.playlistId) { playlists.find { it.id == route.playlistId } }
+            } else null
+            AutoPopMissingDetailTarget(isInStack, selectedPlaylist, viewModel, onPop)
+
+            ParallaxSlideOverSlot(
+                target = selectedPlaylist,
+                state = slotState,
+                onBack = onPop,
+                backEnabled = isTop
+            ) { playlist ->
+                Box(modifier = underlayModifier) {
+                    PlaylistDetailScreen(
+                        playlist = playlist,
+                        viewModel = viewModel,
+                        onBackClick = onPop
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -918,6 +1101,7 @@ private fun NowPlayingOverlaySlot(
     isPlaying: Boolean,
     trackDirection: Int,
     isSheetActive: Boolean,
+    isSheetOpen: Boolean,
     viewModel: MusicViewModel,
     onDragDismissFractionChanged: (Float) -> Unit,
     onSystemBarsDarkOverrideChanged: (Boolean?, Boolean?) -> Unit,
@@ -928,19 +1112,19 @@ private fun NowPlayingOverlaySlot(
     // Freeze offscreen collection when NowPlayingSheet is hidden to avoid background recomposition
     val isLiked by remember(isSheetActive) {
         if (isSheetActive) viewModel.isLiked else MutableStateFlow(viewModel.isLiked.value)
-    }.collectAsState()
+    }.collectAsStateWithLifecycle()
     val isShuffle by remember(isSheetActive) {
         if (isSheetActive) viewModel.isShuffle else MutableStateFlow(viewModel.isShuffle.value)
-    }.collectAsState()
+    }.collectAsStateWithLifecycle()
     val repeatMode by remember(isSheetActive) {
         if (isSheetActive) viewModel.repeatMode else MutableStateFlow(viewModel.repeatMode.value)
-    }.collectAsState()
+    }.collectAsStateWithLifecycle()
     val currentQueue by remember(isSheetActive) {
         if (isSheetActive) viewModel.currentQueue else MutableStateFlow(viewModel.currentQueue.value)
-    }.collectAsState()
+    }.collectAsStateWithLifecycle()
     val queueSource by remember(isSheetActive) {
         if (isSheetActive) viewModel.queueSource else MutableStateFlow(viewModel.queueSource.value)
-    }.collectAsState()
+    }.collectAsStateWithLifecycle()
 
     val onProgressChange = remember(viewModel) { { progress: Float -> viewModel.seekToProgress(progress) } }
     val onTogglePlay = remember(viewModel) { { viewModel.togglePlayPause() } }
@@ -983,6 +1167,7 @@ private fun NowPlayingOverlaySlot(
         onNavigateToAlbum = onNavigateToAlbum,
         onNavigateToArtist = onNavigateToArtist,
         trackDirection = trackDirection,
-        isSheetActive = isSheetActive
+        isSheetActive = isSheetActive,
+        isSheetOpen = isSheetOpen
     )
 }

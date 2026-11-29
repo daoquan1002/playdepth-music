@@ -1199,13 +1199,13 @@ object AudioSpecsHelper {
     }
 
     private fun readMp4BoxHeader(channel: FileChannel, offset: Long, limit: Long): Mp4BoxHeader? {
-        if (offset + MP4_BOX_HEADER_SIZE > limit) return null
+        if (offset < 0L || limit - offset < MP4_BOX_HEADER_SIZE) return null
         val buf = readChannelBytes(channel, offset, MP4_BOX_HEADER_SIZE) ?: return null
         val size32 = readBeU32(buf, 0)
         val type = String(buf, 4, 4, Charsets.ISO_8859_1)
         val (size, headerLen) = when (size32) {
             1L -> {
-                if (offset + MP4_EXTENDED_HEADER_SIZE > limit) return null
+                if (limit - offset < MP4_EXTENDED_HEADER_SIZE) return null
                 val extBuf = readChannelBytes(channel, offset + MP4_BOX_HEADER_SIZE, 8) ?: return null
                 val extSize = (readBeU32(extBuf, 0) shl 32) or readBeU32(extBuf, 4)
                 extSize to MP4_EXTENDED_HEADER_SIZE
@@ -1213,11 +1213,12 @@ object AudioSpecsHelper {
             0L -> (limit - offset) to MP4_BOX_HEADER_SIZE
             else -> size32 to MP4_BOX_HEADER_SIZE
         }
-        if (size < headerLen || offset + size > limit) return null
+        if (size < headerLen || size > limit - offset) return null
         return Mp4BoxHeader(size = size, headerLen = headerLen, type = type)
     }
 
     private fun readChannelBytes(channel: FileChannel, offset: Long, length: Int): ByteArray? {
+        if (offset < 0L || length <= 0) return null
         val out = ByteArray(length)
         val bb = ByteBuffer.wrap(out)
         var pos = offset
@@ -1316,7 +1317,7 @@ object AudioSpecsHelper {
             if (!readFully(stream, chunkHeader, DFF_CHUNK_HEADER_BYTES)) return 0
             val chunkId = String(chunkHeader, 0, 4, Charsets.US_ASCII)
             val chunkSize = readBeU64(chunkHeader, 4)
-            if (chunkSize < 0L) return 0
+            if (chunkSize < 0L || chunkSize > Long.MAX_VALUE - 1L) return 0
             val padded = chunkSize + (chunkSize and 1L)
 
             if (chunkId == "PROP" && chunkSize >= 4L) {
@@ -1329,7 +1330,7 @@ object AudioSpecsHelper {
                         remaining -= DFF_CHUNK_HEADER_BYTES
                         val subId = String(chunkHeader, 0, 4, Charsets.US_ASCII)
                         val subSize = readBeU64(chunkHeader, 4)
-                        if (subSize < 0L || subSize > remaining) return 0
+                        if (subSize < 0L || subSize > remaining || subSize > Long.MAX_VALUE - 1L) return 0
                         val subPadded = subSize + (subSize and 1L)
                         if (subId == "FS  " && subSize >= 4L) {
                             val fsBuf = ByteArray(4)
@@ -1337,15 +1338,16 @@ object AudioSpecsHelper {
                             return readBeU32(fsBuf, 0).toInt()
                         }
                         if (subPadded > 0L) {
-                            if (!skipFully(stream, minOf(subPadded, remaining))) return 0
-                            remaining -= minOf(subPadded, remaining)
+                            val toSkip = minOf(subPadded, remaining)
+                            if (!skipFully(stream, toSkip)) return 0
+                            remaining -= toSkip
                         }
                     }
                     return 0
                 }
                 val skipLeft = remaining + (chunkSize and 1L)
                 if (skipLeft > 0L) {
-                    if (bytesSkipped + skipLeft > MAX_DFF_BYTES_SKIPPED) return 0
+                    if (skipLeft > MAX_DFF_BYTES_SKIPPED - bytesSkipped) return 0
                     if (!skipFully(stream, skipLeft)) return 0
                     bytesSkipped += skipLeft
                 }

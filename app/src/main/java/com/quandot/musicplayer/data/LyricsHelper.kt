@@ -397,32 +397,44 @@ object LyricsHelper {
         val opusMagic = "OpusTags".toByteArray(Charsets.US_ASCII)
         val vorbisMagic = byteArrayOf(0x03, 'v'.code.toByte(), 'o'.code.toByte(), 'r'.code.toByte(), 'b'.code.toByte(), 'i'.code.toByte(), 's'.code.toByte())
 
-        while (offset + 27L <= fileSize && offset < MAX_OGG_SCAN_BYTES && steps < MAX_CONTAINER_WALK_STEPS) {
+        while (offset <= fileSize - 27L && offset < MAX_OGG_SCAN_BYTES && steps < MAX_CONTAINER_WALK_STEPS) {
             steps++
             val pageHeader = readChannelBytes(channel, offset, 27) ?: break
             if (!isAscii(pageHeader, 0, "OggS")) break
             val segCount = pageHeader[26].toInt() and 0xFF
-            if (offset + 27L + segCount > fileSize) break
-            val segTable = readChannelBytes(channel, offset + 27L, segCount) ?: break
+            if (segCount.toLong() > fileSize - (offset + 27L)) break
+            val segTable = if (segCount > 0) {
+                readChannelBytes(channel, offset + 27L, segCount) ?: break
+            } else {
+                ByteArray(0)
+            }
 
-            var dataPos = offset + 27L + segCount
+            val dataPos = offset + 27L + segCount
             var pageDataSize = 0
             for (s in segTable) pageDataSize += (s.toInt() and 0xFF)
-            if (dataPos + pageDataSize > fileSize) break
+            if (pageDataSize.toLong() > fileSize - dataPos) break
+            if (pageDataSize == 0) {
+                offset = dataPos
+                continue
+            }
 
+            val pagePayload = readChannelBytes(channel, dataPos, pageDataSize) ?: return null
+            var segOffset = 0
             for (i in 0 until segCount) {
                 val segLen = segTable[i].toInt() and 0xFF
                 if (segLen > 0) {
-                    val segBytes = readChannelBytes(channel, dataPos, segLen) ?: return null
                     if (!foundTags) {
-                        if (startsWithBytes(segBytes, opusMagic) || startsWithBytes(segBytes, vorbisMagic)) {
+                        if (startsWithBytesAt(pagePayload, segOffset, segLen, opusMagic) ||
+                            startsWithBytesAt(pagePayload, segOffset, segLen, vorbisMagic)
+                        ) {
                             foundTags = true
-                            packet.write(segBytes)
+                            packet.write(pagePayload, segOffset, segLen)
                         }
                     } else if (packet.size() < MAX_VORBIS_COMMENT_BYTES) {
-                        packet.write(segBytes)
+                        val toWrite = minOf(segLen, MAX_VORBIS_COMMENT_BYTES - packet.size())
+                        if (toWrite > 0) packet.write(pagePayload, segOffset, toWrite)
                     }
-                    dataPos += segLen
+                    segOffset += segLen
                 }
                 if (foundTags && segLen < 255) {
                     val bytes = packet.toByteArray()
@@ -430,7 +442,7 @@ object LyricsHelper {
                     return parseVorbisCommentLyrics(bytes, bodyStart, songId)
                 }
             }
-            offset = dataPos
+            offset = dataPos + pageDataSize
         }
         return null
     }
@@ -542,18 +554,34 @@ object LyricsHelper {
         var bestPlain: SongLyrics? = null
         var steps = 0
 
-        while (pos + 10L <= tagEnd && steps < MAX_CONTAINER_WALK_STEPS) {
+        while (pos <= tagEnd - 10L && steps < MAX_CONTAINER_WALK_STEPS) {
             steps++
             val fh = readChannelBytes(channel, pos, 10) ?: break
             if (fh[0].toInt() == 0 && fh[1].toInt() == 0 && fh[2].toInt() == 0 && fh[3].toInt() == 0) break
             val frameId = String(fh, 0, 4, Charsets.US_ASCII)
-            val frameSize = if (versionMajor == 4) readSynchsafeInt(fh, 4) else readInt32BE(fh, 4)
-            if (frameSize <= 0 || pos + 10L + frameSize > tagEnd) break
+            val bodyOffset = pos + 10L
+            val frameSize = if (versionMajor == 4) {
+                val hasHighBit = ((fh[4].toInt() or fh[5].toInt() or fh[6].toInt() or fh[7].toInt()) and 0x80) != 0
+                val synchSize = readSynchsafeInt(fh, 4)
+                val beSize = readInt32BE(fh, 4)
+                when {
+                    hasHighBit -> beSize
+                    synchSize == beSize -> synchSize
+                    else -> {
+                        val synchScore = scoreId3v24NextBoundary(channel, bodyOffset + synchSize.toLong(), tagEnd)
+                        val beScore = if (beSize > 0 && beSize.toLong() <= tagEnd - bodyOffset) {
+                            scoreId3v24NextBoundary(channel, bodyOffset + beSize.toLong(), tagEnd)
+                        } else 0
+                        if (beScore > synchScore) beSize else synchSize
+                    }
+                }
+            } else {
+                readInt32BE(fh, 4)
+            }
+            if (frameSize <= 0 || frameSize.toLong() > tagEnd - bodyOffset) break
             val frameFlagsLo = fh[9].toInt() and 0xFF
             val frameUnsync = tagUnsync || (versionMajor == 4 && (frameFlagsLo and 0x02) != 0)
             val hasDataLengthIndicator = versionMajor == 4 && (frameFlagsLo and 0x01) != 0
-
-            val bodyOffset = pos + 10L
             if (frameSize <= MAX_ID3_FRAME_BYTES && (frameId == "SYLT" || frameId == "USLT" || frameId == "TXXX")) {
                 var raw = readChannelBytes(channel, bodyOffset, frameSize) ?: break
                 if (frameUnsync) raw = removeId3Unsync(raw)
@@ -686,7 +714,7 @@ object LyricsHelper {
             } else if (atomSize == 0L) {
                 atomSize = end - offset
             }
-            if (atomSize < headerLen || offset + atomSize > end) break
+            if (atomSize < headerLen || atomSize > end - offset) break
             val atomEnd = offset + atomSize
             val contentStart = offset + headerLen
 
@@ -948,6 +976,27 @@ object LyricsHelper {
             if (bytes[i] != prefix[i]) return false
         }
         return true
+    }
+
+    private fun startsWithBytesAt(bytes: ByteArray, offset: Int, length: Int, prefix: ByteArray): Boolean {
+        if (length < prefix.size || offset < 0 || offset > bytes.size - prefix.size) return false
+        for (i in prefix.indices) {
+            if (bytes[offset + i] != prefix[i]) return false
+        }
+        return true
+    }
+
+    private fun scoreId3v24NextBoundary(channel: FileChannel, nextOffset: Long, tagEnd: Long): Int {
+        if (nextOffset == tagEnd) return 2
+        if (nextOffset > tagEnd || nextOffset > tagEnd - 4L) return 0
+        val peek = readChannelBytes(channel, nextOffset, 4) ?: return 0
+        val isPadding = peek[0].toInt() == 0 && peek[1].toInt() == 0 && peek[2].toInt() == 0 && peek[3].toInt() == 0
+        if (isPadding) return 1
+        val looksLikeFrameId = peek.all { b ->
+            val c = b.toInt() and 0xFF
+            c in 'A'.code..'Z'.code || c in '0'.code..'9'.code
+        }
+        return if (looksLikeFrameId) 3 else 0
     }
 
     private fun readSynchsafeInt(b: ByteArray, offset: Int): Int {

@@ -202,6 +202,9 @@ class HybridLibraryScanner(
             val normalizedExcluded = config.excludedFolders
                 .map(::normalizePathKey)
                 .filter { it.isNotBlank() }
+            val normalizedCustomScan = config.customScanFolders
+                .map(::normalizePathKey)
+                .filter { it.isNotBlank() }
 
             // 1. Load lightweight fingerprint map from SQLite into RAM
             val existingFingerprints = db.getSongFingerprints()
@@ -212,7 +215,8 @@ class HybridLibraryScanner(
                 val t1 = async {
                     mediaStoreSource.queryAllVolumes(
                         minDurationMs = config.minDurationMs,
-                        normalizedExcludedFolders = normalizedExcluded
+                        normalizedExcludedFolders = normalizedExcluded,
+                        normalizedCustomScanFolders = normalizedCustomScan
                     )
                 }
                 val t2 = async {
@@ -395,10 +399,19 @@ class HybridLibraryScanner(
                 }
             }
 
-            // 5. Batch-delete removed tracks only when Tier 1 MediaStore discovery succeeded
+            // 5. Batch-delete removed tracks only when Tier 1 MediaStore discovery succeeded,
+            //    preserving tracks on any volume whose MediaStore query failed.
             val deleteIds = ArrayList<Long>(delta.deleted.size + extraIdsToDelete.size)
-            if (tier1Result.querySucceeded) {
+            val failedVolumeRootsList = tier1Result.failedVolumeRoots.toList()
+            val canPruneMissing = tier1Result.querySucceeded &&
+                (tier1Result.allVolumesSucceeded || failedVolumeRootsList.isNotEmpty())
+            if (canPruneMissing) {
                 for (fp in delta.deleted) {
+                    if (!tier1Result.allVolumesSucceeded &&
+                        (fp.path.isBlank() || isPathWithinFolders(fp.path, failedVolumeRootsList))
+                    ) {
+                        continue
+                    }
                     deleteIds.add(fp.id)
                     affectedAlbumKeys.add(
                         computeSongArtworkKey(
@@ -411,6 +424,12 @@ class HybridLibraryScanner(
                         )
                     )
                 }
+            } else if (delta.deleted.isNotEmpty()) {
+                PDLog.w(
+                    PDLog.SCANNER,
+                    "SCAN_SKIP_PRUNE",
+                    "t1Ok=${tier1Result.querySucceeded} allVolOk=${tier1Result.allVolumesSucceeded} skipped=${delta.deleted.size}"
+                )
             }
             deleteIds.addAll(extraIdsToDelete)
             if (deleteIds.isNotEmpty()) {
@@ -422,7 +441,7 @@ class HybridLibraryScanner(
             // 6. Hydrate synchronized snapshot & reconcile albums table (pruning empty albums)
             val finalSongs = db.getAllSongs()
             val finalAlbums = extractAlbums(finalSongs)
-            if (addedCount > 0 || updatedCount > 0 || deleteIds.isNotEmpty() || db.getAllAlbums().isEmpty()) {
+            if (addedCount > 0 || updatedCount > 0 || deleteIds.isNotEmpty() || !db.hasCachedAlbums()) {
                 db.syncAlbumsFromSongs(finalAlbums)
             }
 

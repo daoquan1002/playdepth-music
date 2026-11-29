@@ -33,7 +33,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +51,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.abs
 import kotlinx.coroutines.flow.first
 
@@ -257,7 +257,7 @@ fun AlbumArtImage(
         val cacheVersion = if (providedCacheVersion != null) {
             providedCacheVersion.value
         } else {
-            artManager.cacheVersion.collectAsState().value
+            artManager.cacheVersion.collectAsStateWithLifecycle().value
         }
         val fastScrollingState = LocalFastScrollingState.current
 

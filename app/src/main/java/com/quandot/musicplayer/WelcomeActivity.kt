@@ -110,6 +110,12 @@ class WelcomeActivity : ComponentActivity() {
         // Work around Android launcher re-launch bug: resume existing task instead of duplicating root
         if (!isTaskRoot && intent.hasCategory(Intent.CATEGORY_LAUNCHER) && intent.action == Intent.ACTION_MAIN) {
             finish()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+            } else {
+                @Suppress("DEPRECATION")
+                overridePendingTransition(0, 0)
+            }
             return
         }
 
@@ -165,7 +171,6 @@ class WelcomeActivity : ComponentActivity() {
                 mutableStateOf(PermissionHelper.evaluateWelcomePermissions(this@WelcomeActivity))
             }
             var pendingSettingsReason by remember { mutableStateOf<SettingsRedirectReason?>(null) }
-            var continueStorageSequence by remember { mutableStateOf(false) }
 
             fun refreshPermissions(): com.quandot.musicplayer.util.WelcomePermissionState {
                 val latest = PermissionHelper.evaluateWelcomePermissions(this@WelcomeActivity)
@@ -188,119 +193,44 @@ class WelcomeActivity : ComponentActivity() {
             val settingsLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.StartActivityForResult()
             ) {
-                continueStorageSequence = false
                 refreshPermissions()
             }
 
             fun openAllFilesAccessSettings() {
-                continueStorageSequence = false
-                try {
+                runCatching {
                     settingsLauncher.launch(PermissionHelper.buildAllFilesAccessIntent(this@WelcomeActivity))
-                } catch (_: Exception) {
-                    try {
-                        settingsLauncher.launch(PermissionHelper.buildFallbackAllFilesAccessIntent())
-                    } catch (_: Exception) {
-                        settingsLauncher.launch(PermissionHelper.buildAppDetailsSettingsIntent(this@WelcomeActivity))
-                    }
+                }.recoverCatching {
+                    settingsLauncher.launch(PermissionHelper.buildFallbackAllFilesAccessIntent())
+                }.recoverCatching {
+                    settingsLauncher.launch(PermissionHelper.buildAppDetailsSettingsIntent(this@WelcomeActivity))
                 }
             }
 
-            // Android 13+ Step 2: Music & Audio -> chains directly into Step 3 (All Files Access)
+            // Android 13+: Mandatory Music & Audio permission
             val musicAudioLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission()
             ) {
                 val latest = refreshPermissions()
-                if (latest.storage.musicAndAudioGranted) {
-                    if (continueStorageSequence && latest.storage.nextRequiredStep == StoragePermissionStep.ALL_FILES_ACCESS) {
-                        openAllFilesAccessSettings()
-                    } else {
-                        continueStorageSequence = false
-                    }
-                } else {
-                    continueStorageSequence = false
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        !ActivityCompat.shouldShowRequestPermissionRationale(
-                            this@WelcomeActivity,
-                            Manifest.permission.READ_MEDIA_AUDIO
-                        )
-                    ) {
-                        pendingSettingsReason = SettingsRedirectReason.STORAGE
-                    }
+                if (!latest.storage.musicAndAudioGranted &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    !ActivityCompat.shouldShowRequestPermissionRationale(
+                        this@WelcomeActivity,
+                        Manifest.permission.READ_MEDIA_AUDIO
+                    )
+                ) {
+                    pendingSettingsReason = SettingsRedirectReason.STORAGE
                 }
             }
 
-            // Android 13+ Step 1: Photos & Videos -> chains directly into Step 2 (Music & Audio)
-            val photosVideosLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.RequestMultiplePermissions()
-            ) {
-                val latest = refreshPermissions()
-                if (latest.storage.photosAndVideosGranted) {
-                    if (continueStorageSequence && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        when (latest.storage.nextRequiredStep) {
-                            StoragePermissionStep.MUSIC_AND_AUDIO -> {
-                                musicAudioLauncher.launch(Manifest.permission.READ_MEDIA_AUDIO)
-                            }
-                            StoragePermissionStep.ALL_FILES_ACCESS -> {
-                                openAllFilesAccessSettings()
-                            }
-                            else -> continueStorageSequence = false
-                        }
-                    } else {
-                        continueStorageSequence = false
-                    }
-                } else {
-                    continueStorageSequence = false
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        val canAskAgain = ActivityCompat.shouldShowRequestPermissionRationale(
-                            this@WelcomeActivity,
-                            Manifest.permission.READ_MEDIA_IMAGES
-                        ) || ActivityCompat.shouldShowRequestPermissionRationale(
-                            this@WelcomeActivity,
-                            Manifest.permission.READ_MEDIA_VIDEO
-                        )
-                        if (!canAskAgain) {
-                            pendingSettingsReason = SettingsRedirectReason.STORAGE
-                        }
-                    }
-                }
-            }
-
-            // Android 11–12 Step 1: Legacy media storage -> chains directly into All Files Access
-            val mediaStorageLegacyLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.RequestPermission()
-            ) {
-                val latest = refreshPermissions()
-                if (latest.storage.photosAndVideosGranted) {
-                    if (continueStorageSequence && latest.storage.nextRequiredStep == StoragePermissionStep.ALL_FILES_ACCESS) {
-                        openAllFilesAccessSettings()
-                    } else {
-                        continueStorageSequence = false
-                    }
-                } else {
-                    continueStorageSequence = false
-                    if (!ActivityCompat.shouldShowRequestPermissionRationale(
-                            this@WelcomeActivity,
-                            Manifest.permission.READ_EXTERNAL_STORAGE
-                        )
-                    ) {
-                        pendingSettingsReason = SettingsRedirectReason.STORAGE
-                    }
-                }
-            }
-
-            // Android 10 and below: Single legacy storage prompt
+            // Android 12 and below: Mandatory external storage read permission
             val legacyStorageLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestMultiplePermissions()
             ) {
-                continueStorageSequence = false
                 val latest = refreshPermissions()
-                if (!latest.storage.isFullyGranted) {
+                if (!latest.storage.isRequiredGranted) {
                     val canAskAgain = ActivityCompat.shouldShowRequestPermissionRationale(
                         this@WelcomeActivity,
                         Manifest.permission.READ_EXTERNAL_STORAGE
-                    ) || ActivityCompat.shouldShowRequestPermissionRationale(
-                        this@WelcomeActivity,
-                        Manifest.permission.WRITE_EXTERNAL_STORAGE
                     )
                     if (!canAskAgain) {
                         pendingSettingsReason = SettingsRedirectReason.STORAGE
@@ -308,7 +238,7 @@ class WelcomeActivity : ComponentActivity() {
                 }
             }
 
-            // Notification permission launcher (Android 13+)
+            // Notification permission launcher (Android 13+, optional)
             val notificationPermissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission()
             ) {
@@ -329,25 +259,12 @@ class WelcomeActivity : ComponentActivity() {
                 when (latest.storage.nextRequiredStep) {
                     null -> Unit
                     StoragePermissionStep.LEGACY_STORAGE -> {
-                        continueStorageSequence = false
                         legacyStorageLauncher.launch(PermissionHelper.legacyStoragePermissions())
-                    }
-                    StoragePermissionStep.MEDIA_STORAGE_LEGACY -> {
-                        continueStorageSequence = true
-                        mediaStorageLegacyLauncher.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
-                    }
-                    StoragePermissionStep.PHOTOS_AND_VIDEOS -> {
-                        continueStorageSequence = true
-                        photosVideosLauncher.launch(PermissionHelper.photosAndVideosPermissions())
                     }
                     StoragePermissionStep.MUSIC_AND_AUDIO -> {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            continueStorageSequence = true
                             musicAudioLauncher.launch(Manifest.permission.READ_MEDIA_AUDIO)
                         }
-                    }
-                    StoragePermissionStep.ALL_FILES_ACCESS -> {
-                        openAllFilesAccessSettings()
                     }
                 }
             }
@@ -361,11 +278,11 @@ class WelcomeActivity : ComponentActivity() {
                 ) {
                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 } else {
-                    try {
+                    runCatching {
                         settingsLauncher.launch(
                             PermissionHelper.buildNotificationSettingsIntent(this@WelcomeActivity)
                         )
-                    } catch (_: Exception) {
+                    }.recoverCatching {
                         settingsLauncher.launch(
                             PermissionHelper.buildAppDetailsSettingsIntent(this@WelcomeActivity)
                         )
@@ -395,6 +312,7 @@ class WelcomeActivity : ComponentActivity() {
                             permissionState = permissionState,
                             pendingSettingsReason = pendingSettingsReason,
                             onRequestStoragePermission = ::handleRequestStoragePermission,
+                            onRequestEnhancedAccess = ::openAllFilesAccessSettings,
                             onRequestNotificationPermission = ::handleRequestNotificationPermission,
                             onStartApp = {
                                 val verified = refreshPermissions()
@@ -411,9 +329,9 @@ class WelcomeActivity : ComponentActivity() {
                                 } else {
                                     PermissionHelper.buildAppDetailsSettingsIntent(this@WelcomeActivity)
                                 }
-                                try {
+                                runCatching {
                                     settingsLauncher.launch(intent)
-                                } catch (_: Exception) {
+                                }.recoverCatching {
                                     settingsLauncher.launch(
                                         PermissionHelper.buildAppDetailsSettingsIntent(this@WelcomeActivity)
                                     )

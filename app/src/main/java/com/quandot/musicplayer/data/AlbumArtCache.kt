@@ -20,6 +20,8 @@ import android.content.res.AssetFileDescriptor
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.Base64
+import coil.Coil
+import coil.annotation.ExperimentalCoilApi
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -186,14 +188,13 @@ class AlbumArtCache(private val context: Context) {
         return String.format(Locale.US, "%.1f %s", value, units[digitGroups])
     }
 
+    @OptIn(ExperimentalCoilApi::class)
     fun clearCache() {
         try {
             AlbumArtManager.getInstance(context).clearAll()
-            val coilCache = File(context.cacheDir, IMAGE_CACHE_DIR_NAME)
-            if (coilCache.exists()) {
-                coilCache.deleteRecursively()
-                coilCache.mkdirs()
-            }
+            val imageLoader = Coil.imageLoader(context)
+            imageLoader.memoryCache?.clear()
+            imageLoader.diskCache?.clear()
         } catch (e: Exception) {
             PDLog.e(PDLog.ART_CACHE, "ART_CACHE_CLEAR_ERR", "err=${e.message}", e)
         }
@@ -331,10 +332,13 @@ class AlbumArtCache(private val context: Context) {
             }
 
             // Streamed ContentProviders (e.g. DocumentProvider pipes) may not expose a seekable FileChannel size;
-            // spool bounded audio container to a temporary cache file to parse MP4/AIFF/WAV cover atoms cleanly.
-            val tempFile = File(context.cacheDir, "ext_cover_probe.tmp")
+            // spool bounded audio container to a unique per-call temporary cache file to parse MP4/AIFF/WAV cover atoms safely.
+            val tempFile = runCatching {
+                File.createTempFile("ext_cover_probe_", ".tmp", context.cacheDir)
+            }.getOrNull() ?: return null
             return try {
                 val copied = context.contentResolver.openInputStream(contentUri)?.use { input ->
+                    var exceededCap = false
                     tempFile.outputStream().use { out ->
                         val buf = ByteArray(16 * 1024)
                         var total = 0L
@@ -342,11 +346,14 @@ class AlbumArtCache(private val context: Context) {
                             val n = input.read(buf)
                             if (n <= 0) break
                             total += n
-                            if (total > MAX_TEMP_SPOOL_BYTES) return@use false
+                            if (total > MAX_TEMP_SPOOL_BYTES) {
+                                exceededCap = true
+                                break
+                            }
                             out.write(buf, 0, n)
                         }
                     }
-                    true
+                    !exceededCap
                 } ?: false
                 if (copied && tempFile.exists() && tempFile.length() > 0L) {
                     FileInputStream(tempFile).use { fis ->
@@ -583,20 +590,20 @@ class AlbumArtCache(private val context: Context) {
                 val blockData = ByteArray(length)
                 if (readFully(input, blockData) != length) return null
 
-                var offset = 0
-                offset += 4 // picture type
+                var offset = 4 // skip picture type
+                if (offset > length - 4) return null
                 val mimeLen = readBigEndianInt(blockData, offset)
                 offset += 4
+                if (mimeLen < 0 || mimeLen > length - offset - 4) return null
                 offset += mimeLen
-                if (offset + 4 > length) return null
                 val descLen = readBigEndianInt(blockData, offset)
                 offset += 4
+                if (descLen < 0 || descLen > length - offset - 20) return null
                 offset += descLen
                 offset += 16 // width(4), height(4), depth(4), colors(4)
-                if (offset + 4 > length) return null
                 val dataLen = readBigEndianInt(blockData, offset)
                 offset += 4
-                if (dataLen > 0 && offset + dataLen <= length) {
+                if (dataLen > 0 && dataLen <= length - offset) {
                     return blockData.copyOfRange(offset, offset + dataLen)
                 }
                 return null

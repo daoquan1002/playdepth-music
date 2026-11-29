@@ -15,6 +15,7 @@
 package com.quandot.musicplayer.debug
 
 // External SDK / Jetpack / third-party libraries
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -43,11 +44,13 @@ import java.util.ArrayDeque
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import java.util.concurrent.Executors
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 // Internal modules
+import com.quandot.musicplayer.BuildConfig
 import com.quandot.musicplayer.audio.UsbDacManager
 import com.quandot.musicplayer.audio.UsbDacNative
 import com.quandot.musicplayer.audio.UsbDacState
@@ -56,7 +59,7 @@ import com.quandot.musicplayer.util.LocaleUtils
 
 // ═══ Models ═══
 data class DebugLogStats(
-    val enabled: Boolean = true,
+    val enabled: Boolean = BuildConfig.DEBUG,
     val fileSizeBytes: Long = 0L,
     val lineCount: Int = 0,
     val lastEventTimeMs: Long = 0L
@@ -150,9 +153,18 @@ object AppLogManager {
         " DecorView["
     )
 
-    private val writerExecutor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "PlayDepthLogger").apply { isDaemon = true }
-    }
+    private const val LOGGER_THREAD_NAME = "PlayDepthLogger"
+    private const val WRITER_QUEUE_CAPACITY = 512
+
+    private val writerExecutor = ThreadPoolExecutor(
+        1,
+        1,
+        0L,
+        TimeUnit.MILLISECONDS,
+        ArrayBlockingQueue(WRITER_QUEUE_CAPACITY),
+        { r -> Thread(r, LOGGER_THREAD_NAME).apply { isDaemon = true } },
+        ThreadPoolExecutor.DiscardOldestPolicy()
+    )
     private val fileLock = Any()
     private val memoryLock = Any()
     private val recentLines = ArrayDeque<String>(MAX_MEMORY_LINES)
@@ -177,7 +189,7 @@ object AppLogManager {
     private var isInitialized = false
 
     @Volatile
-    private var loggingEnabled = true
+    private var loggingEnabled = BuildConfig.DEBUG
 
     @Volatile
     private var crashHandlerInstalled = false
@@ -215,8 +227,8 @@ object AppLogManager {
             val ctx = context.applicationContext
             appContext = ctx
             val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            loggingEnabled = prefs.getBoolean(KEY_DEBUG_LOGGING_ENABLED, true)
-            ensureLogDir(ctx)
+            loggingEnabled = prefs.getBoolean(KEY_DEBUG_LOGGING_ENABLED, BuildConfig.DEBUG)
+            _stats.value = _stats.value.copy(enabled = loggingEnabled)
             installCrashHandler()
             isInitialized = true
             refreshStatsAsync()
@@ -306,6 +318,7 @@ object AppLogManager {
     fun flushSync(timeoutMs: Long = 600L) {
         flushPendingDuplicateSummary()
         drainNativeLogs()
+        if (Thread.currentThread().name == LOGGER_THREAD_NAME) return
         runCatching {
             writerExecutor.submit { /* barrier */ }.get(timeoutMs, TimeUnit.MILLISECONDS)
         }
@@ -382,13 +395,15 @@ object AppLogManager {
 
     fun writeReportToExportFile(context: Context): File {
         val report = buildFullDiagnosticReport(context)
-        val exportDir = File(ensureLogDir(context), EXPORT_DIR_NAME).apply { mkdirs() }
-        exportDir.listFiles()?.forEach { old ->
-            runCatching { old.delete() }
+        return synchronized(fileLock) {
+            val exportDir = File(ensureLogDir(context), EXPORT_DIR_NAME).apply { mkdirs() }
+            exportDir.listFiles()?.forEach { old ->
+                runCatching { old.delete() }
+            }
+            val outFile = File(exportDir, defaultExportFileName())
+            outFile.writeText(report, Charsets.UTF_8)
+            outFile
         }
-        val outFile = File(exportDir, defaultExportFileName())
-        outFile.writeText(report, Charsets.UTF_8)
-        return outFile
     }
 
     fun createShareLogIntent(context: Context): Intent {
@@ -407,6 +422,7 @@ object AppLogManager {
                 Intent.EXTRA_TEXT,
                 "PlayDepth diagnostic & audio output log (${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE})."
             )
+            clipData = ClipData.newRawUri(null, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
     }
@@ -491,15 +507,25 @@ object AppLogManager {
             try {
                 val dir = ensureLogDir(ctx)
                 val currentFile = File(dir, CURRENT_LOG_FILE)
-                val bytes = text.toByteArray(Charsets.UTF_8)
+                val rawBytes = text.toByteArray(Charsets.UTF_8)
+                val bytes = if (rawBytes.size > MAX_LOG_FILE_BYTES) {
+                    rawBytes.copyOfRange(rawBytes.size - MAX_LOG_FILE_BYTES.toInt(), rawBytes.size)
+                } else {
+                    rawBytes
+                }
                 var rotated = false
+                var appendMode = true
                 if (currentFile.exists() && currentFile.length() + bytes.size > MAX_LOG_FILE_BYTES) {
                     val prevFile = File(dir, PREV_LOG_FILE)
                     if (prevFile.exists()) prevFile.delete()
-                    currentFile.renameTo(prevFile)
+                    if (!currentFile.renameTo(prevFile)) {
+                        if (!currentFile.delete()) {
+                            appendMode = false
+                        }
+                    }
                     rotated = true
                 }
-                FileOutputStream(currentFile, true).use { fos ->
+                FileOutputStream(currentFile, appendMode).use { fos ->
                     fos.write(bytes)
                 }
                 val addedLines = text.count { it == '\n' }.coerceAtLeast(1)
@@ -533,12 +559,29 @@ object AppLogManager {
                 val totalBytes = (if (current.exists()) current.length() else 0L) +
                     (if (prev.exists()) prev.length() else 0L)
                 cachedLineCount = computeCombinedLineCountLocked(dir)
-                if (recentLines.isEmpty() && current.exists()) {
+                val shouldHydrateHistory = synchronized(memoryLock) { recentLines.size < MAX_MEMORY_LINES }
+                if (shouldHydrateHistory && current.exists()) {
                     runCatching {
-                        val tail = current.readLines(Charsets.UTF_8).takeLast(MAX_MEMORY_LINES)
-                        synchronized(memoryLock) {
-                            recentLines.clear()
-                            recentLines.addAll(tail)
+                        val tail = ArrayDeque<String>(MAX_MEMORY_LINES)
+                        current.bufferedReader(Charsets.UTF_8).use { reader ->
+                            while (true) {
+                                val line = reader.readLine() ?: break
+                                if (tail.size >= MAX_MEMORY_LINES) tail.removeFirst()
+                                tail.addLast(line)
+                            }
+                        }
+                        if (tail.isNotEmpty()) {
+                            synchronized(memoryLock) {
+                                val liveLines = recentLines.toList()
+                                recentLines.clear()
+                                val combined = ArrayList<String>(tail.size + liveLines.size)
+                                combined.addAll(tail)
+                                combined.addAll(liveLines)
+                                val startIdx = (combined.size - MAX_MEMORY_LINES).coerceAtLeast(0)
+                                for (i in startIdx until combined.size) {
+                                    recentLines.addLast(combined[i])
+                                }
+                            }
                         }
                     }
                 }
@@ -579,13 +622,26 @@ object AppLogManager {
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             try {
-                appendForcedLine(
-                    "F",
-                    PDLog.UI,
-                    "FATAL_CRASH | thread=${thread.name} tid=${thread.id}\n" +
-                        Log.getStackTraceString(throwable).trimEnd()
-                )
-                flushSync(CRASH_FLUSH_TIMEOUT_MS)
+                // Write the fatal crash record synchronously (bypassing writerExecutor) so crashes
+                // on PlayDepthLogger or under a full writer queue never deadlock or drop logs.
+                val nowMs = System.currentTimeMillis()
+                val ts = lineTimeFormat.get()?.format(Date(nowMs)) ?: nowMs.toString()
+                val tid = Process.myTid()
+                val rawBody = "FATAL_CRASH | thread=${thread.name} tid=${thread.id}\n" +
+                    Log.getStackTraceString(throwable).trimEnd()
+                val formatted = buildString {
+                    rawBody.lines().forEachIndexed { idx, part ->
+                        if (idx > 0) append('\n')
+                        append(ts).append(" [T").append(tid).append("] F/").append(PDLog.UI).append(": ").append(part)
+                    }
+                }
+                if (UsbDacNative.isLibraryLoaded) {
+                    val nativeLines = runCatching { UsbDacNative.nativeDrainLogs() }.getOrNull()
+                    if (!nativeLines.isNullOrEmpty()) {
+                        appendRawToDisk(nativeLines.joinToString(separator = "\n", postfix = "\n"), nowMs)
+                    }
+                }
+                appendRawToDisk("$formatted\n", nowMs)
             } catch (_: Throwable) {
             } finally {
                 previousHandler?.uncaughtException(thread, throwable)
@@ -890,14 +946,18 @@ object AppLogManager {
             )
                 .redirectErrorStream(true)
                 .start()
-            val lines = proc.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
-                reader.lineSequence()
-                    .filter { line -> IGNORED_LOGCAT_TAGS.none { line.contains(it) } }
-                    .toList()
+            try {
+                runCatching { proc.outputStream.close() }
+                val lines = proc.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                    reader.lineSequence()
+                        .filter { line -> IGNORED_LOGCAT_TAGS.none { line.contains(it) } }
+                        .toList()
+                }
+                proc.waitFor(LOGCAT_WAIT_SECONDS, TimeUnit.SECONDS)
+                lines.takeLast(LOGCAT_TAIL_LINES).joinToString("\n").trim()
+            } finally {
+                runCatching { proc.destroyForcibly() }
             }
-            proc.waitFor(LOGCAT_WAIT_SECONDS, TimeUnit.SECONDS)
-            runCatching { proc.destroy() }
-            lines.takeLast(LOGCAT_TAIL_LINES).joinToString("\n").trim()
         }
         val content = result.getOrElse { "Failed reading logcat: ${it.message}" }
         sb.appendLine(if (content.isNotBlank()) content else "(Empty logcat buffer)")

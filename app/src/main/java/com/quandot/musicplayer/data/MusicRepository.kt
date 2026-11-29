@@ -22,6 +22,7 @@ import android.content.Context
 import android.content.IntentSender
 import android.net.Uri
 import android.os.Build
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -106,10 +107,10 @@ class MusicRepository(private val context: Context) {
     fun extractArtists(songs: List<Song>): List<Artist> {
         return songs.groupBy {
             if (isUnknownArtistName(it.artist)) "Nghệ sĩ không xác định" else it.artist.trim()
-        }.toList().mapIndexed { index, (artistName, songList) ->
+        }.map { (artistName, songList) ->
             val albumCount = songList.map { it.album }.distinct().size
             Artist(
-                id = (artistName.hashCode().toLong() and 0x7FFFFFFF) + index,
+                id = computeStableArtistId(artistName),
                 name = artistName,
                 songCount = songList.size,
                 albumCount = albumCount
@@ -118,6 +119,16 @@ class MusicRepository(private val context: Context) {
             compareBy<Artist> { if (isUnknownArtistName(it.name)) 0 else 1 }
                 .thenBy(NATURAL_TEXT_COMPARATOR) { it.name }
         )
+    }
+
+    private fun computeStableArtistId(artistName: String): Long {
+        var hash = -3750763034362895579L // FNV-1a 64-bit offset basis
+        val normalized = artistName.lowercase(java.util.Locale.ROOT)
+        for (ch in normalized) {
+            hash = hash xor ch.code.toLong()
+            hash *= 1099511628211L
+        }
+        return (hash and 0x7FFF_FFFF_FFFF_FFFFL).coerceAtLeast(1L)
     }
 
     fun extractFolders(songs: List<Song>): List<Folder> {
@@ -233,62 +244,97 @@ class MusicRepository(private val context: Context) {
      */
     suspend fun deleteSongFromDevice(song: Song): IntentSender? = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
+        val uri = song.contentUri
         val file = if (song.path.isNotBlank()) File(song.path) else null
+        val isSafUri = uri != Uri.EMPTY && DocumentsContract.isDocumentUri(context, uri)
+        val isMediaStoreUri = uri != Uri.EMPTY &&
+            uri.scheme.equals("content", ignoreCase = true) &&
+            uri.authority == MediaStore.AUTHORITY
+        val isFileOnly = uri == Uri.EMPTY || uri.scheme.equals("file", ignoreCase = true)
 
-        if (file != null && !file.exists()) {
-            if (song.contentUri != Uri.EMPTY) {
-                runCatching { resolver.delete(song.contentUri, null, null) }
+        // 1. Direct file:// or path-only tracks (never route to MediaStore/ContentResolver)
+        if (isFileOnly) {
+            if (file != null && (!file.exists() || file.delete())) {
+                db.deleteSongById(song.id)
+                return@withContext null
             }
-            db.deleteSongById(song.id)
-            return@withContext null
+            throw IllegalStateException("Cannot delete file from device storage")
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            try {
-                if (file != null && file.exists() && file.delete()) {
-                    if (song.contentUri != Uri.EMPTY) {
-                        runCatching { resolver.delete(song.contentUri, null, null) }
+        // 2. Storage Access Framework (SAF) document URIs
+        if (isSafUri) {
+            val deleted = runCatching { DocumentsContract.deleteDocument(resolver, uri) }.getOrDefault(false) ||
+                (file != null && file.exists() && runCatching { file.delete() }.getOrDefault(false))
+            if (deleted) {
+                db.deleteSongById(song.id)
+                return@withContext null
+            }
+            throw IllegalStateException("Cannot delete SAF document from storage")
+        }
+
+        // 3. MediaStore content:// URIs
+        if (isMediaStoreUri) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                try {
+                    if (file != null && file.exists() && file.delete()) {
+                        runCatching { resolver.delete(uri, null, null) }
+                        db.deleteSongById(song.id)
+                        return@withContext null
                     }
-                    db.deleteSongById(song.id)
-                    return@withContext null
-                }
-                if (song.contentUri != Uri.EMPTY) {
-                    val deletedRows = resolver.delete(song.contentUri, null, null)
+                    val deletedRows = resolver.delete(uri, null, null)
                     if (deletedRows > 0) {
                         if (file != null && file.exists()) runCatching { file.delete() }
                         db.deleteSongById(song.id)
                         return@withContext null
                     }
+                    // Verify whether the MediaStore row is genuinely gone before pruning local DB
+                    val stillExists = runCatching {
+                        resolver.openFileDescriptor(uri, "r")?.use { true } ?: false
+                    }.getOrDefault(false)
+                    if (!stillExists) {
+                        db.deleteSongById(song.id)
+                        return@withContext null
+                    }
+                } catch (_: SecurityException) {
+                    // Scoped Storage requires explicit user confirmation via createDeleteRequest
                 }
-            } catch (_: SecurityException) {
-                // Scoped Storage requires explicit user confirmation via createDeleteRequest
-            }
-
-            if (song.contentUri != Uri.EMPTY) {
-                val pendingIntent = MediaStore.createDeleteRequest(resolver, listOf(song.contentUri))
+                val pendingIntent = MediaStore.createDeleteRequest(resolver, listOf(uri))
                 return@withContext pendingIntent.intentSender
-            }
-            throw IllegalStateException("Không thể xóa bài hát khỏi thiết bị")
-        } else {
-            try {
-                var deleted = false
-                if (song.contentUri != Uri.EMPTY) {
-                    deleted = resolver.delete(song.contentUri, null, null) > 0
+            } else {
+                try {
+                    var deleted = resolver.delete(uri, null, null) > 0
+                    if (file != null && file.exists() && file.delete()) {
+                        deleted = true
+                    }
+                    if (!deleted) {
+                        val stillExists = runCatching {
+                            resolver.openFileDescriptor(uri, "r")?.use { true } ?: false
+                        }.getOrDefault(false)
+                        if (!stillExists && (file == null || !file.exists())) {
+                            deleted = true
+                        }
+                    }
+                    if (deleted) {
+                        db.deleteSongById(song.id)
+                        return@withContext null
+                    }
+                    throw IllegalStateException("Cannot delete track from device")
+                } catch (sec: SecurityException) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && sec is RecoverableSecurityException) {
+                        return@withContext sec.userAction.actionIntent.intentSender
+                    }
+                    throw sec
                 }
-                if (file != null && (!file.exists() || file.delete())) {
-                    deleted = true
-                }
-                if (deleted) {
-                    db.deleteSongById(song.id)
-                    return@withContext null
-                }
-                throw IllegalStateException("Không thể xóa bài hát khỏi thiết bị")
-            } catch (sec: SecurityException) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && sec is RecoverableSecurityException) {
-                    return@withContext sec.userAction.actionIntent.intentSender
-                }
-                throw sec
             }
         }
+
+        // 4. Other content:// providers (best-effort delete without calling MediaStore.createDeleteRequest)
+        val deleted = runCatching { resolver.delete(uri, null, null) > 0 }.getOrDefault(false) ||
+            (file != null && file.exists() && runCatching { file.delete() }.getOrDefault(false))
+        if (deleted) {
+            db.deleteSongById(song.id)
+            return@withContext null
+        }
+        throw IllegalStateException("Cannot delete track from content provider")
     }
 }

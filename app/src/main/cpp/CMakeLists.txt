@@ -20,38 +20,61 @@ target_include_directories(playdepth_usbdac PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
+# Common flags across all translation units:
+# Zero exceptions/RTTI in this driver -> eliminates .eh_frame/.gcc_except_table bloat and improves L1 I-cache.
 target_compile_options(playdepth_usbdac PRIVATE
-    -O3
-    -fno-math-errno
-    -fno-trapping-math
-    -funroll-loops
-    -ftree-vectorize
     -Wall
     -Wextra
     -Wno-unused-parameter
+    -fno-exceptions
+    -fno-rtti
     -fvisibility=hidden
     -fvisibility-inlines-hidden
     -ffunction-sections
     -fdata-sections
-    -fstack-protector-strong
-    -D_FORTIFY_SOURCE=2
     $<$<NOT:$<CONFIG:Debug>>:-DNDEBUG>
     $<$<NOT:$<CONFIG:Debug>>:-g0>
     $<$<NOT:$<CONFIG:Debug>>:-fomit-frame-pointer>
-    $<$<NOT:$<CONFIG:Debug>>:-flto=thin>
+    $<$<NOT:$<CONFIG:Debug>>:-fno-unwind-tables>
+    $<$<NOT:$<CONFIG:Debug>>:-fno-asynchronous-unwind-tables>
+    $<$<NOT:$<CONFIG:Debug>>:-flto=full>
+)
+
+# Hot real-time ISO, clock sync, DSP, and JNI audio-buffer translation units:
+# -O3 + vectorization + FMA contraction (IEEE-754 safe; integer Bit-Perfect/DoP/DSD paths are untouched).
+set_source_files_properties(
+    audio_dsp_pipeline.cpp
+    clock_sync.cpp
+    usb_transport.cpp
+    usb_audio_driver.cpp
+    usb_audio_jni.cpp
+    PROPERTIES
+    COMPILE_OPTIONS "-O3;-fno-math-errno;-fno-trapping-math;-ffp-contract=fast;-ftree-vectorize"
+)
+
+# Cold descriptor parsing unit: optimize for compact I-cache footprint on low-end CPUs.
+set_source_files_properties(
+    uac_descriptor.cpp
+    PROPERTIES
+    COMPILE_OPTIONS "-O2"
 )
 
 if(ANDROID_ABI STREQUAL "arm64-v8a")
     target_compile_options(playdepth_usbdac PRIVATE -march=armv8-a+simd)
 elseif(ANDROID_ABI STREQUAL "armeabi-v7a")
     target_compile_options(playdepth_usbdac PRIVATE -mfpu=neon)
+    # Full 32-bit ARM ISA improves register allocation & NEON/VFP throughput in tight DSP FIR/resampler loops
+    set_property(SOURCE audio_dsp_pipeline.cpp APPEND PROPERTY COMPILE_OPTIONS "-marm")
 endif()
 
 target_link_options(playdepth_usbdac PRIVATE
     -Wl,--gc-sections
     -Wl,--exclude-libs,ALL
+    -Wl,--hash-style=gnu
+    $<$<NOT:$<CONFIG:Debug>>:-flto=full>
+    $<$<NOT:$<CONFIG:Debug>>:-Wl,--icf=safe>
+    $<$<NOT:$<CONFIG:Debug>>:-Wl,-O2>
     $<$<NOT:$<CONFIG:Debug>>:-Wl,-s>
-    $<$<NOT:$<CONFIG:Debug>>:-flto=thin>
 )
 
 find_library(log-lib log)

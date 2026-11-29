@@ -37,7 +37,7 @@
 | **UI**            | Jetpack Compose (`compose-bom:2024.10.01`), Material 3, Coil `2.7.0`                                                   |
 | **Audio & Media** | AndroidX Media3 `1.5.0`, Jellyfin `media3-ffmpeg-decoder:1.5.0+1`, custom JNI + `usbdevfs` driver (`playdepth_usbdac`) |
 | **Storage**       | SQLite (`SQLiteOpenHelper`), Jetpack DataStore Preferences                                                             |
-| **Platform**      | Android 8.0+ (`minSdk 26`, `targetSdk 35`) · ABIs: `arm64-v8a`, `armeabi-v7a`                                          |
+| **Platform**      | Android 8.0+ (`minSdk 26`, `targetSdk 36`) · ABIs: `arm64-v8a`, `armeabi-v7a`                                          |
 
 ---
 

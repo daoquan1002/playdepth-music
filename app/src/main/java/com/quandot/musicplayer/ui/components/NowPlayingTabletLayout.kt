@@ -22,6 +22,7 @@ package com.quandot.musicplayer.ui.components
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -32,17 +33,18 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -86,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import sh.calvin.reorderable.ReorderableItem
@@ -362,8 +365,11 @@ internal fun TabletLandscapeNowPlaying(
                 AnimatedContent(
                     targetState = lastRightMode,
                     transitionSpec = {
-                        fadeIn(tween(220, easing = M3Motion.EmphasizedDecelerate)) togetherWith
-                            fadeOut(tween(160, easing = M3Motion.EmphasizedAccelerate))
+                        ContentTransform(
+                            targetContentEnter = fadeIn(tween(220, easing = M3Motion.EmphasizedDecelerate)),
+                            initialContentExit = fadeOut(tween(160, easing = M3Motion.EmphasizedAccelerate)),
+                            sizeTransform = null
+                        )
                     },
                     modifier = Modifier.fillMaxSize(),
                     label = "TabletLandscapeRightPaneFade"
@@ -391,7 +397,6 @@ internal fun TabletLandscapeNowPlaying(
                                 chipContentColor = palette.chipContentColor,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(horizontal = 4.dp)
                                     .predictiveBackInline(lyricsBackState)
                             )
                         }
@@ -564,18 +569,16 @@ internal fun TabletLandscapeNowPlaying(
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
+                        MarqueeFadingText(
                             text = localizedAlbumName(song.album),
                             style = if (isPhoneShort) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = hudPalette.primaryContentColor,
-                            maxLines = 1,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.basicMarquee(
-                                iterations = marqueeIterations,
-                                repeatDelayMillis = TABLET_MARQUEE_REPEAT_DELAY_MS,
-                                initialDelayMillis = TABLET_MARQUEE_INITIAL_DELAY_MS
-                            )
+                            marqueeIterations = marqueeIterations,
+                            repeatDelayMillis = TABLET_MARQUEE_REPEAT_DELAY_MS,
+                            initialDelayMillis = TABLET_MARQUEE_INITIAL_DELAY_MS,
+                            centered = true,
+                            edgeFadeWidth = 12.dp
                         )
                     }
                 }
@@ -625,7 +628,7 @@ internal fun TabletLandscapeNowPlaying(
                 )
         ) {
             if (isPhoneLandscape) {
-                val phoneCardWidth = minOf(usableW - 36.dp, 420.dp)
+                val phoneCardWidth = minOf((usableW - 36.dp).coerceAtLeast(0.dp), 420.dp)
 
                 Surface(
                     shape = RoundedCornerShape(24.dp),
@@ -734,7 +737,7 @@ internal fun TabletLandscapeNowPlaying(
                     }
                 }
             } else {
-                val cardWidth = minOf(usableW - 40.dp, 740.dp)
+                val cardWidth = minOf((usableW - 40.dp).coerceAtLeast(0.dp), 740.dp)
                 val showPillTextLabels = cardWidth >= 520.dp
 
                 Surface(
@@ -917,8 +920,244 @@ internal fun TabletPortraitNowPlaying(
         val usableH = maxHeight
         val isCompactPortrait = usableH < 760.dp
         val horizontalPad = (usableW * 0.055f).coerceIn(22.dp, 48.dp)
-        val maxContentWidth = minOf(usableW - horizontalPad * 2, 580.dp)
+        val maxContentWidth = minOf((usableW - horizontalPad * 2).coerceAtLeast(0.dp), 580.dp)
 
+        if (isModernStyle) {
+            val density = LocalDensity.current
+            val nominalMetaReservePx = with(density) {
+                (if (isCompactPortrait) 58.sp else 68.sp).roundToPx() +
+                    (if (isCompactPortrait) 18.dp else 24.dp).roundToPx()
+            }
+            val portraitQueuePalette = palette.copy(
+                primaryContentColor = lyricsPrimaryColor,
+                secondaryContentColor = lyricsSecondaryColor
+            )
+            ModernPortraitFixedCoverLayout(
+                nominalMetaReservePx = nominalMetaReservePx,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = horizontalPad)
+                    .padding(top = 4.dp, bottom = if (isCompactPortrait) 10.dp else 18.dp),
+                topBar = {
+                    NowPlayingTopBar(
+                        albumTitle = localizedAlbumName(song.album),
+                        marqueeIterations = marqueeIterations,
+                        palette = topBarPalette,
+                        onDismissRequest = onDismissRequest,
+                        onMoreClick = onMoreClick,
+                        compact = isCompactPortrait
+                    )
+                },
+                coverSlot = {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(vertical = if (isCompactPortrait) 8.dp else 16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .widthIn(max = maxContentWidth)
+                                .fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AnimatedVisibility(
+                                visible = activeSlot == TabletStageMode.FOCUS,
+                                enter = fadeIn(
+                                    animationSpec = tween(
+                                        durationMillis = 310,
+                                        delayMillis = 45,
+                                        easing = M3Motion.EmphasizedDecelerate
+                                    )
+                                ) + scaleIn(
+                                    animationSpec = tween(
+                                        durationMillis = 340,
+                                        easing = M3Motion.EmphasizedDecelerate
+                                    ),
+                                    initialScale = 0.92f
+                                ),
+                                exit = fadeOut(
+                                    animationSpec = tween(
+                                        durationMillis = 180,
+                                        easing = M3Motion.EmphasizedAccelerate
+                                    )
+                                ) + scaleOut(
+                                    animationSpec = tween(
+                                        durationMillis = 250,
+                                        easing = M3Motion.EmphasizedAccelerate
+                                    ),
+                                    targetScale = 0.91f
+                                ),
+                                label = "TabletPortraitModernFixedCover"
+                            ) {
+                                TabletFramedCoverCard(
+                                    song = song,
+                                    isPlaying = isPlaying,
+                                    size = null,
+                                    cornerRadius = 20.dp,
+                                    isModernStyle = true,
+                                    palette = palette
+                                )
+                            }
+                        }
+                    }
+                },
+                overlaySlot = {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(vertical = if (isCompactPortrait) 8.dp else 16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AnimatedContent(
+                            targetState = activeSlot,
+                            transitionSpec = {
+                                M3Motion.lyricsPanelTransform(openingLyrics = targetState != TabletStageMode.FOCUS)
+                            },
+                            modifier = Modifier
+                                .widthIn(max = maxContentWidth)
+                                .fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                            label = "TabletPortraitModernOverlaySwap"
+                        ) { slot ->
+                            when (slot) {
+                                TabletStageMode.FOCUS -> {
+                                    Spacer(modifier = Modifier.fillMaxSize())
+                                }
+                                TabletStageMode.LYRICS -> {
+                                    NowPlayingLyricsPanel(
+                                        song = song,
+                                        currentPositionMsFlow = currentPositionMsFlow,
+                                        isActive = isSheetActive,
+                                        isCompact = isCompactPortrait,
+                                        isTabletExpanded = !isCompactPortrait,
+                                        onSeekToMs = onSeekToMs,
+                                        fontSizeMode = lyricsFontSize,
+                                        alignmentMode = lyricsAlignment,
+                                        autoScrollEnabled = lyricsAutoScroll,
+                                        syncDelayMs = activeLyricsDelayMs,
+                                        primaryContentColor = lyricsPrimaryColor,
+                                        secondaryContentColor = lyricsSecondaryColor,
+                                        accentColor = palette.accentColor,
+                                        chipContainerColor = palette.chipContainerColor,
+                                        chipContentColor = palette.chipContentColor,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 4.dp)
+                                            .predictiveBackInline(lyricsBackState)
+                                    )
+                                }
+                                TabletStageMode.QUEUE -> {
+                                    TabletInlineQueuePanel(
+                                        song = song,
+                                        isPlaying = isPlaying,
+                                        queue = queue,
+                                        queueSource = queueSource,
+                                        isActive = isSheetActive && showQueue,
+                                        isShuffle = isShuffle,
+                                        isModernStyle = true,
+                                        isLightAmbientBg = isLightAmbientBg,
+                                        palette = portraitQueuePalette,
+                                        viewModel = viewModel,
+                                        bottomExtraPadding = 12.dp,
+                                        onSelectSongFromQueue = onSelectSongFromQueue,
+                                        onReorderQueue = onReorderQueue,
+                                        onRemoveFromQueue = onRemoveFromQueue,
+                                        borderless = true,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .predictiveBackInline(queueBackState)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                metaBlock = {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .widthIn(max = maxContentWidth)
+                                .fillMaxWidth()
+                        ) {
+                            TabletCenteredHeroInfo(
+                                song = song,
+                                displaySpecs = displaySpecs,
+                                audioOutputState = audioOutputState,
+                                palette = palette,
+                                marqueeIterations = marqueeIterations,
+                                titleFontSp = if (isCompactPortrait) 22f else 26f,
+                                artistFontSp = if (isCompactPortrait) 14.5f else 16.5f,
+                                isCompactHeight = isCompactPortrait,
+                                onPathBadgeClick = onPathBadgeClick,
+                                onMetaClick = onOpenSongAlbum
+                            )
+                        }
+                    }
+                },
+                lowerControls = {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .widthIn(max = maxContentWidth)
+                                .fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            NowPlayingSeekbar(
+                                songId = song.id,
+                                instanceId = song.instanceId,
+                                progressFlow = progressFlow,
+                                currentPositionMsFlow = currentPositionMsFlow,
+                                durationMs = song.duration,
+                                isActive = isSheetActive,
+                                isPlaying = isPlaying,
+                                seekbarStyle = nowPlayingSeekbarStyle,
+                                formattedDuration = song.formattedDuration,
+                                palette = palette,
+                                onProgressChange = onProgressChange,
+                                isCompact = isCompactPortrait
+                            )
+
+                            NowPlayingTransportControls(
+                                isPlaying = isPlaying,
+                                isShuffle = isShuffle,
+                                repeatMode = repeatMode,
+                                palette = palette,
+                                onToggleShuffle = onToggleShuffle,
+                                onPrevious = onPrevious,
+                                onTogglePlay = onTogglePlay,
+                                onStopAndReset = onStopAndReset,
+                                onNext = onNext,
+                                onToggleRepeat = onToggleRepeat,
+                                isCompact = isCompactPortrait
+                            )
+
+                            NowPlayingUtilityButtons(
+                                isLiked = isLiked,
+                                showLyrics = showLyrics,
+                                showQueueSheet = showQueue,
+                                sleepTimerMinutes = sleepTimerMinutes,
+                                sleepTimerRemainingSecFlow = sleepTimerRemainingSecFlow,
+                                isSheetActive = isSheetActive,
+                                palette = palette,
+                                onToggleLyrics = onToggleLyrics,
+                                onToggleLike = onToggleLike,
+                                onShowSleepTimer = onShowSleepTimer,
+                                onShowQueue = onToggleQueue,
+                                isCompact = isCompactPortrait,
+                                showModeLabels = true
+                            )
+                        }
+                    }
+                }
+            )
+        } else {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -965,13 +1204,18 @@ internal fun TabletPortraitNowPlaying(
                                     isPlaying = isPlaying,
                                     size = null,
                                     cornerRadius = 20.dp,
-                                    isModernStyle = isModernStyle,
+                                    isModernStyle = false,
                                     palette = palette
                                 )
                             }
                         }
                         TabletStageMode.LYRICS -> {
-                            val lyricsContent: @Composable () -> Unit = {
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxSize()
+                            ) {
                                 NowPlayingLyricsPanel(
                                     song = song,
                                     currentPositionMsFlow = currentPositionMsFlow,
@@ -990,32 +1234,12 @@ internal fun TabletPortraitNowPlaying(
                                     chipContentColor = palette.chipContentColor,
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .padding(horizontal = if (isModernStyle) 4.dp else 14.dp)
+                                        .padding(horizontal = 14.dp)
                                         .predictiveBackInline(lyricsBackState)
                                 )
                             }
-                            if (isModernStyle) {
-                                lyricsContent()
-                            } else {
-                                Surface(
-                                    shape = RoundedCornerShape(24.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier.fillMaxSize()
-                                ) {
-                                    lyricsContent()
-                                }
-                            }
                         }
                         TabletStageMode.QUEUE -> {
-                            val portraitQueuePalette = if (isModernStyle) {
-                                palette.copy(
-                                    primaryContentColor = lyricsPrimaryColor,
-                                    secondaryContentColor = lyricsSecondaryColor
-                                )
-                            } else {
-                                palette
-                            }
                             TabletInlineQueuePanel(
                                 song = song,
                                 isPlaying = isPlaying,
@@ -1023,9 +1247,9 @@ internal fun TabletPortraitNowPlaying(
                                 queueSource = queueSource,
                                 isActive = isSheetActive && showQueue,
                                 isShuffle = isShuffle,
-                                isModernStyle = isModernStyle,
+                                isModernStyle = false,
                                 isLightAmbientBg = isLightAmbientBg,
-                                palette = portraitQueuePalette,
+                                palette = palette,
                                 viewModel = viewModel,
                                 bottomExtraPadding = 12.dp,
                                 onSelectSongFromQueue = onSelectSongFromQueue,
@@ -1106,6 +1330,7 @@ internal fun TabletPortraitNowPlaying(
                     showModeLabels = true
                 )
             }
+        }
         }
     }
 }
@@ -1209,52 +1434,37 @@ private fun TabletCenteredHeroInfo(
                 .padding(horizontal = 4.dp, vertical = 2.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Keep Text unconstrained by fillMaxWidth() before basicMarquee(): basicMarquee measures
-            // children with Infinity maxWidth and places short text at x=0 of its own container,
-            // so wrapping in a centered Box ensures short titles/artists stay dead-center across rotations.
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = song.title,
-                    style = MaterialTheme.typography.headlineSmall.copy(
-                        fontSize = titleFontSp.sp,
-                        lineHeight = (titleFontSp * 1.24f).sp,
-                        fontWeight = FontWeight.ExtraBold
-                    ),
-                    color = palette.primaryContentColor,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    modifier = Modifier.basicMarquee(
-                        iterations = marqueeIterations,
-                        repeatDelayMillis = TABLET_MARQUEE_REPEAT_DELAY_MS,
-                        initialDelayMillis = TABLET_MARQUEE_INITIAL_DELAY_MS
-                    )
-                )
-            }
+            MarqueeFadingText(
+                text = song.title,
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontSize = titleFontSp.sp,
+                    lineHeight = (titleFontSp * 1.24f).sp,
+                    fontWeight = FontWeight.ExtraBold
+                ),
+                color = palette.primaryContentColor,
+                marqueeIterations = marqueeIterations,
+                repeatDelayMillis = TABLET_MARQUEE_REPEAT_DELAY_MS,
+                initialDelayMillis = TABLET_MARQUEE_INITIAL_DELAY_MS,
+                centered = true,
+                edgeFadeWidth = 16.dp,
+                modifier = Modifier.fillMaxWidth()
+            )
             Spacer(modifier = Modifier.height(2.dp))
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = localizedArtistName(song.artist),
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = artistFontSp.sp,
-                        lineHeight = (artistFontSp * 1.32f).sp,
-                        fontWeight = FontWeight.Medium
-                    ),
-                    color = palette.secondaryContentColor,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    modifier = Modifier.basicMarquee(
-                        iterations = marqueeIterations,
-                        repeatDelayMillis = TABLET_MARQUEE_REPEAT_DELAY_MS,
-                        initialDelayMillis = TABLET_MARQUEE_INITIAL_DELAY_MS
-                    )
-                )
-            }
+            MarqueeFadingText(
+                text = localizedArtistName(song.artist),
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontSize = artistFontSp.sp,
+                    lineHeight = (artistFontSp * 1.32f).sp,
+                    fontWeight = FontWeight.Medium
+                ),
+                color = palette.secondaryContentColor,
+                marqueeIterations = marqueeIterations,
+                repeatDelayMillis = TABLET_MARQUEE_REPEAT_DELAY_MS,
+                initialDelayMillis = TABLET_MARQUEE_INITIAL_DELAY_MS,
+                centered = true,
+                edgeFadeWidth = 16.dp,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
@@ -1618,9 +1828,74 @@ internal fun TabletInlineQueuePanel(
 
     LaunchedEffect(isActive) {
         if (isActive && currentSongIndex in queue.indices) {
-            val visibleIndices = queueListState.layoutInfo.visibleItemsInfo.map { it.index }
-            if (currentSongIndex !in visibleIndices) {
-                queueListState.scrollToItem(currentSongIndex)
+            val layoutInfo = queueListState.layoutInfo
+            val viewportTop = layoutInfo.viewportStartOffset
+            val viewportBottom = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+            val activeItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == currentSongIndex }
+            val isFullyVisible = activeItem != null &&
+                activeItem.offset >= viewportTop &&
+                (activeItem.offset + activeItem.size) <= viewportBottom
+            if (!isFullyVisible) {
+                queueListState.scrollToItem(currentSongIndex, 0)
+            }
+        }
+    }
+
+    var prevTrackKey by remember { mutableStateOf(song.id to song.instanceId) }
+    var prevSongIndex by remember { mutableIntStateOf(currentSongIndex) }
+    LaunchedEffect(song.id, song.instanceId, currentSongIndex, isActive) {
+        val currentTrackKey = song.id to song.instanceId
+        val trackChanged = currentTrackKey != prevTrackKey
+        val oldIndex = prevSongIndex
+        prevTrackKey = currentTrackKey
+        prevSongIndex = currentSongIndex
+
+        if (!trackChanged || !isActive || currentSongIndex !in queue.indices) return@LaunchedEffect
+
+        val layoutInfo = queueListState.layoutInfo
+        val visibleItems = layoutInfo.visibleItemsInfo
+        if (visibleItems.isEmpty()) {
+            queueListState.scrollToItem(currentSongIndex, 0)
+            return@LaunchedEffect
+        }
+
+        val viewportTop = layoutInfo.viewportStartOffset
+        val viewportBottom = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+        val targetItem = visibleItems.firstOrNull { it.index == currentSongIndex }
+        val isTargetFullyVisible = targetItem != null &&
+            targetItem.offset >= viewportTop &&
+            (targetItem.offset + targetItem.size) <= viewportBottom
+        if (isTargetFullyVisible) return@LaunchedEffect
+
+        val wasOldIndexVisible = oldIndex in queue.indices && visibleItems.any { it.index == oldIndex }
+        val isAdjacentStep = oldIndex >= 0 && abs(currentSongIndex - oldIndex) == 1
+
+        if (wasOldIndexVisible && isAdjacentStep) {
+            if (currentSongIndex > oldIndex) {
+                // Stepped forward past the bottom edge: scroll smoothly just enough to reveal the row
+                val scrollDelta = if (targetItem != null) {
+                    (targetItem.offset + targetItem.size - viewportBottom).coerceAtLeast(0)
+                } else {
+                    val lastItem = visibleItems.last()
+                    val overflowPastBottom = (lastItem.offset + lastItem.size - viewportBottom).coerceAtLeast(0)
+                    overflowPastBottom + lastItem.size + layoutInfo.mainAxisItemSpacing
+                }
+                if (scrollDelta > 0) {
+                    queueListState.animateScrollBy(
+                        value = scrollDelta.toFloat(),
+                        animationSpec = tween(durationMillis = 260, easing = M3Motion.EmphasizedDecelerate)
+                    )
+                }
+            } else {
+                // Stepped backward past the top edge: reveal smoothly at top
+                queueListState.animateScrollToItem(currentSongIndex, 0)
+            }
+        } else {
+            // User scrolled elsewhere or jumped tracks: bring the newly playing track to the top
+            if (abs(currentSongIndex - queueListState.firstVisibleItemIndex) <= 12) {
+                queueListState.animateScrollToItem(currentSongIndex, 0)
+            } else {
+                queueListState.scrollToItem(currentSongIndex, 0)
             }
         }
     }
@@ -1630,7 +1905,7 @@ internal fun TabletInlineQueuePanel(
         if (prevShuffleState != isShuffle) {
             prevShuffleState = isShuffle
             if (isActive && currentSongIndex in queue.indices) {
-                queueListState.scrollToItem(currentSongIndex)
+                queueListState.scrollToItem(currentSongIndex, 0)
             }
         }
     }
@@ -1694,7 +1969,7 @@ internal fun TabletInlineQueuePanel(
                         color = rowSecondaryInk
                     )
                     Spacer(modifier = Modifier.height(if (isCompactRows) 0.dp else 2.dp))
-                    Text(
+                    MarqueeFadingText(
                         text = pluralStringResource(
                             R.plurals.queue_header,
                             queue.size,
@@ -1704,21 +1979,12 @@ internal fun TabletInlineQueuePanel(
                         style = if (isCompactRows) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = rowPrimaryInk,
-                        maxLines = 1,
-                        overflow = TextOverflow.Clip,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(
-                                if (isActive && isUiForeground && isPlaying) {
-                                    Modifier.basicMarquee(
-                                        iterations = Int.MAX_VALUE,
-                                        repeatDelayMillis = TABLET_MARQUEE_REPEAT_DELAY_MS,
-                                        initialDelayMillis = TABLET_MARQUEE_INITIAL_DELAY_MS
-                                    )
-                                } else {
-                                    Modifier
-                                }
-                            )
+                        marqueeIterations = if (isActive && isUiForeground && isPlaying) Int.MAX_VALUE else 0,
+                        repeatDelayMillis = TABLET_MARQUEE_REPEAT_DELAY_MS,
+                        initialDelayMillis = TABLET_MARQUEE_INITIAL_DELAY_MS,
+                        edgeFadeWidth = 12.dp,
+                        bleedStartEdge = true,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
 
@@ -1745,6 +2011,13 @@ internal fun TabletInlineQueuePanel(
             val isQueueFastScrolling = rememberIsFastScrolling(queueListState)
             val thumbSize = if (isCompactRows) 38.dp else 44.dp
             CompositionLocalProvider(LocalFastScrollingState provides isQueueFastScrolling) {
+                val queueItemKeys = remember(queue) {
+                    val seen = HashSet<Any>(queue.size)
+                    queue.mapIndexed { idx, s ->
+                        val base: Any = if (s.instanceId > 0L) s.instanceId else "${s.id}_$idx"
+                        if (seen.add(base)) base else "${base}_dup_$idx"
+                    }
+                }
                 LazyColumn(
                     state = queueListState,
                     modifier = Modifier
@@ -1760,10 +2033,10 @@ internal fun TabletInlineQueuePanel(
                 ) {
                     itemsIndexed(
                         items = queue,
-                        key = { index, it -> if (it.instanceId > 0L) it.instanceId else "${it.id}_$index" },
+                        key = { index, _ -> queueItemKeys[index] },
                         contentType = { _, _ -> "tablet_queue_song" }
                     ) { index, queueSong ->
-                        val songKey = if (queueSong.instanceId > 0L) queueSong.instanceId else "${queueSong.id}_$index"
+                        val songKey = queueItemKeys[index]
                         val isCurrent = index == currentSongIndex
 
                         ReorderableItem(
@@ -1788,11 +2061,6 @@ internal fun TabletInlineQueuePanel(
                             )
                             Row(
                                 modifier = Modifier
-                                    .animateItem(
-                                        fadeInSpec = tween(durationMillis = 220, easing = M3Motion.StandardDecelerate),
-                                        fadeOutSpec = tween(durationMillis = 160, easing = M3Motion.StandardAccelerate),
-                                        placementSpec = tween(durationMillis = 260, easing = M3Motion.EmphasizedDecelerate)
-                                    )
                                     .fillMaxWidth()
                                     .graphicsLayer {
                                         val s = dragScaleState.value
@@ -1818,11 +2086,8 @@ internal fun TabletInlineQueuePanel(
                                         }
                                     }
                                     .clickable {
-                                        if (viewModel != null) {
-                                            viewModel.playSongFromQueue(index, queueSong)
-                                        } else {
-                                            onSelectSongFromQueue(queueSong)
-                                        }
+                                        // Resolve by instanceId via callback rather than stale composed index
+                                        onSelectSongFromQueue(queueSong)
                                     }
                                     .padding(
                                         horizontal = if (isCompactRows) 8.dp else 10.dp,
@@ -1884,18 +2149,15 @@ internal fun TabletInlineQueuePanel(
 
                                 IconButton(
                                     onClick = {
-                                        if (viewModel != null) {
-                                            viewModel.removeFromQueue(index)
-                                        } else {
-                                            onRemoveFromQueue(queueSong)
-                                        }
+                                        // Resolve by instanceId via callback rather than stale composed index
+                                        onRemoveFromQueue(queueSong)
                                     },
                                     modifier = Modifier.size(34.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
                                         contentDescription = stringResource(R.string.cd_remove_from_queue),
-                                        tint = rowSecondaryInk.copy(alpha = 0.65f),
+                                        tint = rowSecondaryInk.copy(alpha = 0.85f),
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -1916,7 +2178,7 @@ internal fun TabletInlineQueuePanel(
                                     Icon(
                                         imageVector = Icons.Default.DragHandle,
                                         contentDescription = stringResource(R.string.cd_drag_reorder),
-                                        tint = if (isDragging || isCurrent) rowAccentInk else rowSecondaryInk.copy(alpha = 0.65f),
+                                        tint = if (isDragging || isCurrent) rowAccentInk else rowSecondaryInk.copy(alpha = 0.85f),
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -1945,12 +2207,13 @@ internal fun TabletInlineQueuePanel(
 
     if (showCreatePlaylistFromQueueDialog && viewModel != null) {
         var playlistName by remember { mutableStateOf("") }
-        SyncDialogSystemBars()
+        var isCreatingPlaylist by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showCreatePlaylistFromQueueDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             shape = RoundedCornerShape(28.dp),
             title = {
+                SyncDialogSystemBars()
                 Text(
                     text = stringResource(R.string.dialog_create_playlist_title),
                     fontWeight = FontWeight.Bold
@@ -1968,9 +2231,11 @@ internal fun TabletInlineQueuePanel(
             },
             confirmButton = {
                 Button(
+                    enabled = playlistName.isNotBlank() && !isCreatingPlaylist,
                     onClick = {
                         val trimmed = playlistName.trim()
-                        if (trimmed.isNotEmpty()) {
+                        if (trimmed.isNotEmpty() && !isCreatingPlaylist) {
+                            isCreatingPlaylist = true
                             viewModel.createPlaylistWithSongs(trimmed, queue) {
                                 Toast.makeText(
                                     context,
@@ -1980,8 +2245,7 @@ internal fun TabletInlineQueuePanel(
                             }
                             showCreatePlaylistFromQueueDialog = false
                         }
-                    },
-                    enabled = playlistName.isNotBlank()
+                    }
                 ) {
                     Text(stringResource(R.string.action_create))
                 }

@@ -15,14 +15,17 @@
 package com.quandot.musicplayer.data.scanner
 
 // External SDK / Jetpack / third-party libraries
+import android.Manifest
 import android.content.ContentUris
 import android.content.Context
+import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
 import android.provider.MediaStore
+import androidx.core.content.ContextCompat
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -43,11 +46,22 @@ private const val TRACK_DISC_MODULO = 1000
  */
 data class MediaStoreQueryResult(
     val candidates: List<ScannedFileCandidate>,
-    val querySucceeded: Boolean
+    val querySucceeded: Boolean,
+    val allVolumesSucceeded: Boolean = querySucceeded,
+    val failedVolumeRoots: Set<String> = emptySet()
 )
 
 // ═══ Tier 1 Data Source ═══
 class MediaStoreAudioDataSource(private val context: Context) {
+
+    private fun hasAudioReadPermission(): Boolean {
+        val perm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        return ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+    }
 
     /**
      * Queries all mounted MediaStore audio volumes and emits normalized [ScannedFileCandidate]
@@ -55,8 +69,18 @@ class MediaStoreAudioDataSource(private val context: Context) {
      */
     suspend fun queryAllVolumes(
         minDurationMs: Long,
-        normalizedExcludedFolders: List<String>
+        normalizedExcludedFolders: List<String>,
+        normalizedCustomScanFolders: List<String> = emptyList()
     ): MediaStoreQueryResult {
+        if (!hasAudioReadPermission()) {
+            PDLog.w(PDLog.SCANNER, "MEDIASTORE_NO_AUDIO_PERM", "action=skip_query_preserve_db")
+            return MediaStoreQueryResult(
+                candidates = emptyList(),
+                querySucceeded = false,
+                allVolumesSucceeded = false
+            )
+        }
+
         val candidates = ArrayList<ScannedFileCandidate>(512)
         val seenIds = HashSet<Long>()
         val nomediaCache = HashMap<String, Boolean>(256)
@@ -92,6 +116,8 @@ class MediaStoreAudioDataSource(private val context: Context) {
         val extendedProjection = extendedProjectionList.toTypedArray()
 
         var anyQuerySucceeded = false
+        var allVolumesSucceeded = true
+        val failedVolumeRoots = HashSet<String>()
         var rawRowCount = 0
 
         val volumeUris = resolveAudioVolumeUris()
@@ -110,12 +136,25 @@ class MediaStoreAudioDataSource(private val context: Context) {
                         volumeUri = volumeUri,
                         minDurationMs = minDurationMs,
                         normalizedExcludedFolders = normalizedExcludedFolders,
+                        normalizedCustomScanFolders = normalizedCustomScanFolders,
                         nomediaCache = nomediaCache,
                         volumePathMap = volumePathMap,
                         seenIds = seenIds,
                         out = candidates
                     )
                 }
+            } else {
+                allVolumesSucceeded = false
+                val volKey = volumeUri.pathSegments.firstOrNull()?.lowercase(Locale.ROOT)
+                val failedRoot = volKey?.let { volumePathMap[it] }
+                if (!failedRoot.isNullOrBlank()) {
+                    failedVolumeRoots.add(failedRoot)
+                }
+                PDLog.w(
+                    PDLog.SCANNER,
+                    "MEDIASTORE_VOL_FAIL",
+                    "uri=$volumeUri root=${failedRoot ?: "unknown"}"
+                )
             }
         }
 
@@ -136,6 +175,7 @@ class MediaStoreAudioDataSource(private val context: Context) {
                         volumeUri = externalUri,
                         minDurationMs = minDurationMs,
                         normalizedExcludedFolders = normalizedExcludedFolders,
+                        normalizedCustomScanFolders = normalizedCustomScanFolders,
                         nomediaCache = nomediaCache,
                         volumePathMap = volumePathMap,
                         seenIds = seenIds,
@@ -148,12 +188,15 @@ class MediaStoreAudioDataSource(private val context: Context) {
         PDLog.i(
             PDLog.SCANNER,
             "MEDIASTORE_QUERY_DONE",
-            "volumes=${volumeUris.size} ok=$anyQuerySucceeded rawRows=$rawRowCount candidates=${candidates.size}"
+            "volumes=${volumeUris.size} ok=$anyQuerySucceeded allOk=$allVolumesSucceeded " +
+                "failedRoots=${failedVolumeRoots.size} rawRows=$rawRowCount candidates=${candidates.size}"
         )
 
         return MediaStoreQueryResult(
             candidates = candidates,
-            querySucceeded = anyQuerySucceeded
+            querySucceeded = anyQuerySucceeded,
+            allVolumesSucceeded = anyQuerySucceeded && allVolumesSucceeded,
+            failedVolumeRoots = failedVolumeRoots
         )
     }
 
@@ -239,6 +282,7 @@ class MediaStoreAudioDataSource(private val context: Context) {
         volumeUri: Uri,
         minDurationMs: Long,
         normalizedExcludedFolders: List<String>,
+        normalizedCustomScanFolders: List<String>,
         nomediaCache: MutableMap<String, Boolean>,
         volumePathMap: Map<String, String>,
         seenIds: HashSet<Long>,
@@ -315,7 +359,8 @@ class MediaStoreAudioDataSource(private val context: Context) {
 
             if (resolvedPath.isNotBlank() &&
                 (isPathExcluded(resolvedPath, normalizedExcludedFolders) ||
-                    isPathInNomediaDirectory(resolvedPath, nomediaCache))
+                    (!isPathWithinFolders(resolvedPath, normalizedCustomScanFolders) &&
+                        isPathInNomediaDirectory(resolvedPath, nomediaCache)))
             ) {
                 continue
             }

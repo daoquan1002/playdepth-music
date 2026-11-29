@@ -19,7 +19,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
@@ -34,9 +33,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
@@ -66,6 +65,11 @@ private const val PREDICTIVE_BACK_EPSILON = 0.001f
 private const val PREDICTIVE_BACK_CANCEL_MS = 180
 private const val PREDICTIVE_BACK_SCRIM_MAX_ALPHA = 0.24f
 private val PREDICTIVE_BACK_CORNER_SHAPE = RoundedCornerShape(28.dp)
+private const val PARALLAX_SLIDE_ENTER_MS = 320
+private const val PARALLAX_SLIDE_EXIT_MS = PARALLAX_SLIDE_ENTER_MS
+private const val PARALLAX_UNDERLAY_SHIFT_FRACTION = 0.28f
+private const val PARALLAX_SCRIM_MAX_ALPHA = 0.22f
+private const val PARALLAX_VISIBILITY_EPSILON = 0.001f
 
 // ═══ Motion Tokens ═══
 /**
@@ -111,17 +115,29 @@ object M3Motion {
 
     fun hudExit(): ExitTransition = simpleFadeOut(85)
 
-    fun searchHeaderTransform(): ContentTransform =
-        simpleFadeIn(100) togetherWith simpleFadeOut(80)
+    fun searchHeaderTransform(): ContentTransform = ContentTransform(
+        targetContentEnter = simpleFadeIn(100),
+        initialContentExit = simpleFadeOut(80),
+        sizeTransform = null
+    )
 
-    fun trackArtTransform(@Suppress("UNUSED_PARAMETER") direction: Int = 1): ContentTransform =
-        simpleFadeIn(110) togetherWith simpleFadeOut(85)
+    fun trackArtTransform(@Suppress("UNUSED_PARAMETER") direction: Int = 1): ContentTransform = ContentTransform(
+        targetContentEnter = simpleFadeIn(110),
+        initialContentExit = simpleFadeOut(85),
+        sizeTransform = null
+    )
 
-    fun trackTextTransform(@Suppress("UNUSED_PARAMETER") direction: Int = 1): ContentTransform =
-        simpleFadeIn(100) togetherWith simpleFadeOut(80)
+    fun trackTextTransform(@Suppress("UNUSED_PARAMETER") direction: Int = 1): ContentTransform = ContentTransform(
+        targetContentEnter = simpleFadeIn(100),
+        initialContentExit = simpleFadeOut(80),
+        sizeTransform = null
+    )
 
-    fun iconMorphTransform(): ContentTransform =
-        simpleFadeIn(80) togetherWith simpleFadeOut(60)
+    fun iconMorphTransform(): ContentTransform = ContentTransform(
+        targetContentEnter = simpleFadeIn(80),
+        initialContentExit = simpleFadeOut(60),
+        sizeTransform = null
+    )
 
     /**
      * Smooth Material 3 shared-axis Z + gentle vertical lift transition for opening/closing
@@ -160,7 +176,7 @@ object M3Motion {
                 ),
                 targetScale = 0.91f
             ),
-            sizeTransform = NoClipSizeTransform
+            sizeTransform = null
         )
     } else {
         ContentTransform(
@@ -195,26 +211,10 @@ object M3Motion {
                 ),
                 targetScale = 0.95f
             ),
-            sizeTransform = NoClipSizeTransform
+            sizeTransform = null
         )
     }
-
-    val ExpressiveSpringFloat = tween<Float>(durationMillis = 120, easing = Standard)
-
-    val SnappySpringFloat = tween<Float>(durationMillis = 100, easing = Standard)
-
-    val NoClipSizeTransform = SizeTransform(clip = false)
 }
-
-// ═══ Modifier Extensions & Transition Slots ═══
-/**
- * Zero-overhead pass-through kept for API compatibility; Material ripple handles touch feedback
- * directly without allocating per-button spring animators or RenderNode scale layers.
- */
-fun Modifier.m3PressScale(
-    @Suppress("UNUSED_PARAMETER") interactionSource: InteractionSource,
-    @Suppress("UNUSED_PARAMETER") pressedScale: Float = 0.88f
-): Modifier = this
 
 // ═══ Predictive Back Support ═══
 /**
@@ -432,4 +432,145 @@ fun M3KeepAliveSlot(
             },
         content = content
     )
+}
+
+/**
+ * Shared animation state for [ParallaxSlideOverSlot] so underlying screens can track slide
+ * progress and Predictive Back progress in the draw phase for frame-locked parallax depth.
+ */
+@Stable
+class ParallaxSlideOverState internal constructor(initialOpen: Boolean) {
+    internal val progressAnim = Animatable(if (initialOpen) 1f else 0f)
+    internal val backState = PredictiveBackState()
+
+    val progress: Float
+        get() = progressAnim.value
+
+    val isFullyCovering: Boolean
+        get() = progressAnim.value >= 0.999f && backState.progress <= PREDICTIVE_BACK_EPSILON
+
+    val underlayProgress: Float
+        get() = (progressAnim.value * (1f - backState.progress * 0.65f)).coerceIn(0f, 1f)
+
+    suspend fun snapClosed() {
+        progressAnim.snapTo(0f)
+        backState.reset()
+    }
+}
+
+@Composable
+fun rememberParallaxSlideOverState(initialOpen: Boolean = false): ParallaxSlideOverState =
+    remember { ParallaxSlideOverState(initialOpen) }
+
+/**
+ * Translates an underlying page smoothly opposite the incoming slide-over direction (28% parallax)
+ * purely in GPU draw phase with zero per-frame recompositions, and hides it once fully occluded
+ * by the settled foreground page to eliminate background overdraw.
+ */
+fun Modifier.parallaxUnderlay(
+    progressProvider: () -> Float
+): Modifier = graphicsLayer {
+    val p = progressProvider().coerceIn(0f, 1f)
+    if (p >= 1f - PARALLAX_VISIBILITY_EPSILON) {
+        alpha = 0f
+        translationX = -size.width * PARALLAX_UNDERLAY_SHIFT_FRACTION
+    } else {
+        alpha = 1f
+        translationX = if (p > PARALLAX_VISIBILITY_EPSILON) {
+            -size.width * PARALLAX_UNDERLAY_SHIFT_FRACTION * p
+        } else {
+            0f
+        }
+    }
+}
+
+/**
+ * Full-screen Parallax Slide Over transition slot: incoming pages glide smoothly over the
+ * underlying layer from the trailing edge while [state] drives synchronized underlay parallax
+ * and scrim dimming. Automatically supports Material 3 Predictive Back gesture preview.
+ */
+@Composable
+fun <T : Any> ParallaxSlideOverSlot(
+    target: T?,
+    state: ParallaxSlideOverState = rememberParallaxSlideOverState(initialOpen = target != null),
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    backEnabled: Boolean = true,
+    content: @Composable (T) -> Unit
+) {
+    var cachedTarget by remember { mutableStateOf(target) }
+    if (target != null) {
+        cachedTarget = target
+    }
+
+    LaunchedEffect(target != null) {
+        if (target != null) {
+            state.backState.reset()
+            state.progressAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = PARALLAX_SLIDE_ENTER_MS,
+                    easing = M3Motion.EmphasizedDecelerate
+                )
+            )
+        } else {
+            state.progressAnim.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(
+                    durationMillis = PARALLAX_SLIDE_EXIT_MS,
+                    easing = M3Motion.EmphasizedDecelerate
+                )
+            )
+            state.backState.reset()
+            cachedTarget = null
+        }
+    }
+
+    val isMounted by remember(state) {
+        derivedStateOf { target != null || state.progressAnim.value > PARALLAX_VISIBILITY_EPSILON }
+    }
+    if (isMounted) {
+        val active = target ?: cachedTarget
+        if (active != null) {
+            Box(
+                modifier = modifier
+                    .fillMaxSize()
+                    .clipToBounds()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val p = state.progressAnim.value
+                            val backRelief = if (onBack != null) 1f - state.backState.progress else 1f
+                            alpha = (p * backRelief * PARALLAX_SCRIM_MAX_ALPHA).coerceIn(0f, 1f)
+                        }
+                        .background(Color.Black)
+                )
+
+                if (onBack != null) {
+                    PredictiveBackEffect(
+                        enabled = target != null && backEnabled,
+                        state = state.backState,
+                        onBack = onBack
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val p = state.progressAnim.value
+                            translationX = size.width * (1f - p)
+                        }
+                        .then(
+                            if (onBack != null) Modifier.predictiveBackScreen(state.backState)
+                            else Modifier
+                        )
+                ) {
+                    content(active)
+                }
+            }
+        }
+    }
 }

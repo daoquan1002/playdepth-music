@@ -1,10 +1,10 @@
 /**
- * PermissionHelperTest — Unit tests for API-level storage permission sequencing logic.
+ * PermissionHelperTest — Unit tests for API-level storage and optional enhanced-access permission rules.
  *
  * @remarks
- * Verifies Android 10 and below (single legacy storage prompt), Android 11–12 (legacy media
- * storage -> all files access), Android 13 (photos & videos -> music & audio -> all files access),
- * and Android 14+ partial visual media selection (`READ_MEDIA_VISUAL_USER_SELECTED`).
+ * Verifies that `READ_EXTERNAL_STORAGE` (API <= 32) and `READ_MEDIA_AUDIO` (API 33+) act as the
+ * sole mandatory gate to enter `MainActivity`, while `MANAGE_EXTERNAL_STORAGE` (API 30+) and
+ * notifications remain strictly optional.
  *
  * @see PermissionHelper
  */
@@ -21,195 +21,126 @@ import org.junit.Test
 class PermissionHelperTest {
 
     @Test
-    fun android10AndBelow_requiresOnlyLegacyStorage() {
+    fun android10AndBelow_requiresOnlyLegacyReadStorage() {
         val denied = PermissionHelper.evaluateStorageStatus(
             sdkInt = Build.VERSION_CODES.Q,
             legacyReadGranted = false,
-            legacyWriteGranted = false,
-            readMediaImagesGranted = false,
-            readMediaVideoGranted = false,
-            readMediaVisualUserSelectedGranted = false,
             readMediaAudioGranted = false,
             isExternalStorageManager = false
         )
-        assertFalse(denied.isFullyGranted)
+        assertFalse(denied.isRequiredGranted)
+        assertFalse(denied.supportsAllFilesAccess)
         assertEquals(StoragePermissionStep.LEGACY_STORAGE, denied.nextRequiredStep)
-        assertEquals(0, denied.completedStepCount)
-        assertEquals(1, denied.totalStepCount)
 
         val granted = PermissionHelper.evaluateStorageStatus(
             sdkInt = Build.VERSION_CODES.Q,
             legacyReadGranted = true,
-            legacyWriteGranted = true,
-            readMediaImagesGranted = false,
-            readMediaVideoGranted = false,
-            readMediaVisualUserSelectedGranted = false,
             readMediaAudioGranted = false,
             isExternalStorageManager = false
         )
-        assertTrue(granted.isFullyGranted)
+        assertTrue(granted.isRequiredGranted)
+        assertTrue(granted.musicAndAudioGranted)
+        assertTrue(granted.allFilesAccessGranted)
+        assertFalse(granted.supportsAllFilesAccess)
         assertNull(granted.nextRequiredStep)
-        assertEquals(1, granted.completedStepCount)
-        assertEquals(1, granted.totalStepCount)
     }
 
     @Test
-    fun android11And12_chainsLegacyMediaThenAllFilesAccess() {
-        val step1 = PermissionHelper.evaluateStorageStatus(
+    fun android11And12_requiresLegacyReadStorage_allFilesAccessIsOptional() {
+        val denied = PermissionHelper.evaluateStorageStatus(
             sdkInt = Build.VERSION_CODES.R,
             legacyReadGranted = false,
-            legacyWriteGranted = false,
-            readMediaImagesGranted = false,
-            readMediaVideoGranted = false,
-            readMediaVisualUserSelectedGranted = false,
             readMediaAudioGranted = false,
             isExternalStorageManager = false
         )
-        assertFalse(step1.isFullyGranted)
-        assertEquals(StoragePermissionStep.MEDIA_STORAGE_LEGACY, step1.nextRequiredStep)
-        assertEquals(0, step1.completedStepCount)
-        assertEquals(2, step1.totalStepCount)
+        assertFalse(denied.isRequiredGranted)
+        assertTrue(denied.supportsAllFilesAccess)
+        assertEquals(StoragePermissionStep.LEGACY_STORAGE, denied.nextRequiredStep)
 
-        val step2 = PermissionHelper.evaluateStorageStatus(
+        val audioOnly = PermissionHelper.evaluateStorageStatus(
             sdkInt = Build.VERSION_CODES.S_V2,
             legacyReadGranted = true,
-            legacyWriteGranted = false,
-            readMediaImagesGranted = false,
-            readMediaVideoGranted = false,
-            readMediaVisualUserSelectedGranted = false,
             readMediaAudioGranted = false,
             isExternalStorageManager = false
         )
-        assertFalse(step2.isFullyGranted)
-        assertEquals(StoragePermissionStep.ALL_FILES_ACCESS, step2.nextRequiredStep)
-        assertEquals(1, step2.completedStepCount)
-        assertEquals(2, step2.totalStepCount)
+        assertTrue(audioOnly.isRequiredGranted)
+        assertTrue(audioOnly.musicAndAudioGranted)
+        assertFalse(audioOnly.allFilesAccessGranted)
+        assertTrue(audioOnly.supportsAllFilesAccess)
+        assertNull(audioOnly.nextRequiredStep)
 
-        val complete = PermissionHelper.evaluateStorageStatus(
+        val withEnhanced = PermissionHelper.evaluateStorageStatus(
             sdkInt = Build.VERSION_CODES.S_V2,
             legacyReadGranted = true,
-            legacyWriteGranted = false,
-            readMediaImagesGranted = false,
-            readMediaVideoGranted = false,
-            readMediaVisualUserSelectedGranted = false,
             readMediaAudioGranted = false,
             isExternalStorageManager = true
         )
-        assertTrue(complete.isFullyGranted)
-        assertNull(complete.nextRequiredStep)
-        assertEquals(2, complete.completedStepCount)
+        assertTrue(withEnhanced.isRequiredGranted)
+        assertTrue(withEnhanced.allFilesAccessGranted)
+        assertNull(withEnhanced.nextRequiredStep)
     }
 
     @Test
-    fun android13Plus_chainsPhotosVideosThenMusicAudioThenAllFiles() {
-        val step1 = PermissionHelper.evaluateStorageStatus(
+    fun android13Plus_requiresOnlyReadMediaAudio_allFilesAccessIsOptional() {
+        val denied = PermissionHelper.evaluateStorageStatus(
             sdkInt = Build.VERSION_CODES.TIRAMISU,
             legacyReadGranted = false,
-            legacyWriteGranted = false,
-            readMediaImagesGranted = false,
-            readMediaVideoGranted = false,
-            readMediaVisualUserSelectedGranted = false,
             readMediaAudioGranted = false,
             isExternalStorageManager = false
         )
-        assertFalse(step1.isFullyGranted)
-        assertEquals(StoragePermissionStep.PHOTOS_AND_VIDEOS, step1.nextRequiredStep)
-        assertEquals(0, step1.completedStepCount)
-        assertEquals(3, step1.totalStepCount)
+        assertFalse(denied.isRequiredGranted)
+        assertTrue(denied.supportsAllFilesAccess)
+        assertEquals(StoragePermissionStep.MUSIC_AND_AUDIO, denied.nextRequiredStep)
 
-        val step2 = PermissionHelper.evaluateStorageStatus(
-            sdkInt = Build.VERSION_CODES.TIRAMISU,
-            legacyReadGranted = false,
-            legacyWriteGranted = false,
-            readMediaImagesGranted = true,
-            readMediaVideoGranted = true,
-            readMediaVisualUserSelectedGranted = false,
-            readMediaAudioGranted = false,
-            isExternalStorageManager = false
-        )
-        assertFalse(step2.isFullyGranted)
-        assertEquals(StoragePermissionStep.MUSIC_AND_AUDIO, step2.nextRequiredStep)
-        assertEquals(1, step2.completedStepCount)
-
-        val step3 = PermissionHelper.evaluateStorageStatus(
-            sdkInt = Build.VERSION_CODES.TIRAMISU,
-            legacyReadGranted = false,
-            legacyWriteGranted = false,
-            readMediaImagesGranted = true,
-            readMediaVideoGranted = true,
-            readMediaVisualUserSelectedGranted = false,
-            readMediaAudioGranted = true,
-            isExternalStorageManager = false
-        )
-        assertFalse(step3.isFullyGranted)
-        assertEquals(StoragePermissionStep.ALL_FILES_ACCESS, step3.nextRequiredStep)
-        assertEquals(2, step3.completedStepCount)
-
-        val complete = PermissionHelper.evaluateStorageStatus(
-            sdkInt = Build.VERSION_CODES.TIRAMISU,
-            legacyReadGranted = false,
-            legacyWriteGranted = false,
-            readMediaImagesGranted = true,
-            readMediaVideoGranted = true,
-            readMediaVisualUserSelectedGranted = false,
-            readMediaAudioGranted = true,
-            isExternalStorageManager = true
-        )
-        assertTrue(complete.isFullyGranted)
-        assertNull(complete.nextRequiredStep)
-        assertEquals(3, complete.completedStepCount)
-    }
-
-    @Test
-    fun android14Plus_acceptsUserSelectedVisualMediaForStep1() {
-        val status = PermissionHelper.evaluateStorageStatus(
+        // Granting only READ_MEDIA_AUDIO (without All Files Access) unlocks MainActivity
+        val audioOnly = PermissionHelper.evaluateStorageStatus(
             sdkInt = Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
             legacyReadGranted = false,
-            legacyWriteGranted = false,
-            readMediaImagesGranted = false,
-            readMediaVideoGranted = false,
-            readMediaVisualUserSelectedGranted = true,
-            readMediaAudioGranted = true,
-            isExternalStorageManager = true
-        )
-        assertTrue(status.photosAndVideosGranted)
-        assertTrue(status.isFullyGranted)
-        assertNull(status.nextRequiredStep)
-        assertEquals(3, status.completedStepCount)
-    }
-
-    @Test
-    fun notificationPermissionIsOptionalForAllRequiredGranted() {
-        val grantedStorage = PermissionHelper.evaluateStorageStatus(
-            sdkInt = Build.VERSION_CODES.TIRAMISU,
-            legacyReadGranted = false,
-            legacyWriteGranted = false,
-            readMediaImagesGranted = true,
-            readMediaVideoGranted = true,
-            readMediaVisualUserSelectedGranted = false,
-            readMediaAudioGranted = true,
-            isExternalStorageManager = true
-        )
-        val withoutNotification = WelcomePermissionState(
-            storage = grantedStorage,
-            notificationGranted = false
-        )
-        assertTrue(withoutNotification.allRequiredGranted)
-
-        val missingStorage = PermissionHelper.evaluateStorageStatus(
-            sdkInt = Build.VERSION_CODES.TIRAMISU,
-            legacyReadGranted = false,
-            legacyWriteGranted = false,
-            readMediaImagesGranted = true,
-            readMediaVideoGranted = true,
-            readMediaVisualUserSelectedGranted = false,
             readMediaAudioGranted = true,
             isExternalStorageManager = false
         )
-        val withNotificationOnly = WelcomePermissionState(
-            storage = missingStorage,
+        assertTrue(audioOnly.isRequiredGranted)
+        assertTrue(audioOnly.musicAndAudioGranted)
+        assertFalse(audioOnly.allFilesAccessGranted)
+        assertTrue(audioOnly.supportsAllFilesAccess)
+        assertNull(audioOnly.nextRequiredStep)
+
+        // Optional Enhanced Access enabled alongside READ_MEDIA_AUDIO
+        val audioAndEnhanced = PermissionHelper.evaluateStorageStatus(
+            sdkInt = Build.VERSION_CODES.VANILLA_ICE_CREAM,
+            legacyReadGranted = false,
+            readMediaAudioGranted = true,
+            isExternalStorageManager = true
+        )
+        assertTrue(audioAndEnhanced.isRequiredGranted)
+        assertTrue(audioAndEnhanced.allFilesAccessGranted)
+        assertNull(audioAndEnhanced.nextRequiredStep)
+    }
+
+    @Test
+    fun notificationsAndEnhancedAccessAreBothOptionalForAllRequiredGranted() {
+        val audioOnlyStorage = PermissionHelper.evaluateStorageStatus(
+            sdkInt = Build.VERSION_CODES.TIRAMISU,
+            legacyReadGranted = false,
+            readMediaAudioGranted = true,
+            isExternalStorageManager = false
+        )
+        val minimalState = WelcomePermissionState(
+            storage = audioOnlyStorage,
+            notificationGranted = false
+        )
+        assertTrue(minimalState.allRequiredGranted)
+
+        val missingAudioStorage = PermissionHelper.evaluateStorageStatus(
+            sdkInt = Build.VERSION_CODES.TIRAMISU,
+            legacyReadGranted = false,
+            readMediaAudioGranted = false,
+            isExternalStorageManager = true
+        )
+        val missingAudioState = WelcomePermissionState(
+            storage = missingAudioStorage,
             notificationGranted = true
         )
-        assertFalse(withNotificationOnly.allRequiredGranted)
+        assertFalse(missingAudioState.allRequiredGranted)
     }
 }

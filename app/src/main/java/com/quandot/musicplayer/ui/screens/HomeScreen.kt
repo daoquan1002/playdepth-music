@@ -46,6 +46,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -100,15 +101,13 @@ fun HomeScreen(
     onAlbumClick: (Album) -> Unit = {},
     onArtistClick: (Artist) -> Unit = {},
     onNavigateToSettings: () -> Unit,
-    onRequestPermission: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val recentSongs by viewModel.mostPlayedSongs.collectAsState()
-    val recentAlbums by viewModel.mostPlayedAlbums.collectAsState()
-    val recentArtists by viewModel.mostPlayedArtists.collectAsState()
-    val isScanning by viewModel.isScanning.collectAsState()
-    val scanState by viewModel.scanState.collectAsState()
-    val hasPermission by viewModel.hasStoragePermission.collectAsState()
+    val recentSongs by viewModel.mostPlayedSongs.collectAsStateWithLifecycle()
+    val recentAlbums by viewModel.mostPlayedAlbums.collectAsStateWithLifecycle()
+    val recentArtists by viewModel.mostPlayedArtists.collectAsStateWithLifecycle()
+    val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
+    val scanState by viewModel.scanState.collectAsStateWithLifecycle()
 
     val layout = rememberAdaptiveLayoutInfo()
     val bottomPadding = LocalBottomContentPadding.current
@@ -237,74 +236,6 @@ fun HomeScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(if (layout.isShortLandscape) 16.dp else 24.dp)
             ) {
-                if (!hasPermission) {
-                    item(key = "home_permission", contentType = "home_banner") {
-                        Surface(
-                            shape = RoundedCornerShape(if (layout.isTabletOrExpanded) 18.dp else 16.dp),
-                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(horizontalInsetsMod)
-                        ) {
-                            if (layout.isTabletOrExpanded) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 20.dp, vertical = 16.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(20.dp)
-                                ) {
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Text(
-                                            stringResource(R.string.home_permission_title),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onErrorContainer
-                                        )
-                                        Text(
-                                            stringResource(R.string.home_permission_desc),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f)
-                                        )
-                                    }
-                                    Button(
-                                        onClick = onRequestPermission,
-                                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                                    ) {
-                                        Text(stringResource(R.string.home_permission_grant))
-                                    }
-                                }
-                            } else {
-                                Column(
-                                    modifier = Modifier.padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        stringResource(R.string.home_permission_title),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onErrorContainer
-                                    )
-                                    Text(
-                                        stringResource(R.string.home_permission_desc),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f)
-                                    )
-                                    Button(
-                                        onClick = onRequestPermission,
-                                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                                    ) {
-                                        Text(stringResource(R.string.home_permission_grant))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
                 if (isScanning) {
                     item(key = "home_scanning", contentType = "home_scanning") {
                         val scanningLabel = when (val state = scanState) {

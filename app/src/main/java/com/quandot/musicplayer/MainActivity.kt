@@ -30,6 +30,7 @@ import android.os.LocaleList
 import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -43,7 +44,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -59,6 +59,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 // Internal modules
@@ -156,14 +157,22 @@ class MainActivity : ComponentActivity() {
 
         UsbDacManager.init(this)
 
+        // Registered before setContent so every Compose PredictiveBackHandler sits above it;
+        // at root level, Back moves the task to background like Home instead of destroying MainActivity.
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                moveTaskToBack(true)
+            }
+        })
+
         setContent {
             val musicViewModel: MusicViewModel = viewModel()
             SideEffect { musicViewModelRef = musicViewModel }
-            val themeMode by musicViewModel.themeMode.collectAsState()
-            val dynamicColor by musicViewModel.dynamicColor.collectAsState()
-            val songDynamicColor by musicViewModel.songDynamicColor.collectAsState()
-            val songSeedColorArgb by musicViewModel.songSeedColorArgb.collectAsState()
-            val amoledMode by musicViewModel.amoledMode.collectAsState()
+            val themeMode by musicViewModel.themeMode.collectAsStateWithLifecycle()
+            val dynamicColor by musicViewModel.dynamicColor.collectAsStateWithLifecycle()
+            val songDynamicColor by musicViewModel.songDynamicColor.collectAsStateWithLifecycle()
+            val songSeedColorArgb by musicViewModel.songSeedColorArgb.collectAsStateWithLifecycle()
+            val amoledMode by musicViewModel.amoledMode.collectAsStateWithLifecycle()
             val isSystemDark = isSystemInDarkTheme()
             val darkTheme = when (themeMode) {
                 "light" -> false
@@ -214,6 +223,7 @@ class MainActivity : ComponentActivity() {
             }
 
             var hasPromptedStartupPermissions by rememberSaveable { mutableStateOf(false) }
+            var hasHandledInitialIntent by rememberSaveable { mutableStateOf(false) }
 
             val permissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -237,13 +247,16 @@ class MainActivity : ComponentActivity() {
                     hasPromptedStartupPermissions = true
                     permissionLauncher.launch(permissions)
                 }
-                musicViewModel.handleExternalAudioIntent(intent)
+                if (!hasHandledInitialIntent) {
+                    hasHandledInitialIntent = true
+                    musicViewModel.handleExternalAudioIntent(intent)
+                }
             }
 
             val artManager = remember(applicationContext) {
                 AlbumArtManager.getInstance(applicationContext)
             }
-            val artCacheVersionState = artManager.cacheVersion.collectAsState()
+            val artCacheVersionState = artManager.cacheVersion.collectAsStateWithLifecycle()
 
             CompositionLocalProvider(
                 LocalContext provides localizedContext,
@@ -263,8 +276,7 @@ class MainActivity : ComponentActivity() {
                         color = MaterialTheme.colorScheme.surface
                     ) {
                         MainScreen(
-                            viewModel = musicViewModel,
-                            onRequestPermission = { permissionLauncher.launch(permissions) }
+                            viewModel = musicViewModel
                         )
                     }
                 }

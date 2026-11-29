@@ -16,6 +16,7 @@ package com.quandot.musicplayer.service
 // External SDK / Jetpack / third-party libraries
 import android.app.ActivityManager
 import android.app.PendingIntent
+import android.content.ComponentCallbacks2
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
@@ -90,6 +91,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import java.io.File
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -97,15 +99,18 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 // Internal modules
@@ -126,6 +131,7 @@ import com.quandot.musicplayer.data.ExoAudioFormatSnapshot
 import com.quandot.musicplayer.data.computeAlbumArtKey
 import com.quandot.musicplayer.data.computeTrackArtKey
 import com.quandot.musicplayer.data.isStandaloneTrackAlbum
+import com.quandot.musicplayer.data.scanner.SYNTHETIC_ANY_ID_MASK
 import com.quandot.musicplayer.debug.AppLogManager
 import com.quandot.musicplayer.debug.PDLog
 import com.quandot.musicplayer.debug.PlaybackDiagnosticsSnapshot
@@ -160,7 +166,6 @@ private const val NOTIFICATION_ICON_RATIO = 0.44f
 private const val NOTIFICATION_ICON_ALPHA = 217
 private const val NOTIFICATION_BITMAP_CACHE_MAX_ENTRIES = 16
 private const val GRADIENT_BITMAP_CACHE_MAX_ENTRIES = 8
-private const val SYNTHETIC_ID_FLAG = 0x40000000_00000000L
 private const val ALBUM_ART_BASE_URI = "content://media/external/audio/albumart"
 private const val DEFAULT_PRE_MUTE_VOLUME_STEP = 50
 
@@ -197,7 +202,13 @@ class PlaybackService : MediaSessionService() {
     private var currentSourceResolveJob: Job? = null
     private var nextSourcePrefetchJob: Job? = null
     private var notificationArtPrefetchJob: Job? = null
-    private val directFileUriMap = ConcurrentHashMap<Uri, String>()
+    private var sleepTimerJob: Job? = null
+    private val directFileUriMap: MutableMap<Uri, String> = Collections.synchronizedMap(
+        object : LinkedHashMap<Uri, String>(128, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Uri, String>?): Boolean =
+                size > MAX_DIRECT_FILE_URI_MAP_ENTRIES
+        }
+    )
     private val notificationBitmapCache = LruCache<String, Bitmap>(NOTIFICATION_BITMAP_CACHE_MAX_ENTRIES)
     private val gradientBitmapCache = LruCache<String, Bitmap>(GRADIENT_BITMAP_CACHE_MAX_ENTRIES)
     private val inFlightNotificationArt = ConcurrentHashMap<String, ListenableFuture<Bitmap>>()
@@ -206,11 +217,18 @@ class PlaybackService : MediaSessionService() {
     private var observedArtCacheVersion: Long = -1L
     private var serviceOriginalMediaItems: List<MediaItem> = emptyList()
     private val serviceJob = SupervisorJob()
-    private val serviceScope = CoroutineScope(serviceJob + Dispatchers.IO)
+    private val serviceExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        PDLog.e(PDLog.PLAYBACK, "SVC_COROUTINE_ERR", "err=${throwable.message}", throwable)
+    }
+    private val serviceScope = CoroutineScope(serviceJob + Dispatchers.IO + serviceExceptionHandler)
 
     companion object {
         const val ACTION_SHUFFLE = "com.quandot.playdepth.music.ACTION_SHUFFLE"
         const val ACTION_REPEAT = "com.quandot.playdepth.music.ACTION_REPEAT"
+        const val ACTION_SET_SLEEP_TIMER = "com.quandot.playdepth.music.ACTION_SET_SLEEP_TIMER"
+        const val EXTRA_SLEEP_TIMER_MODE = "sleep_timer_mode" // 0 = off, -1 = end of track, >0 = total seconds
+        const val EXTRA_SLEEP_TIMER_TARGET_EPOCH_MS = "sleep_timer_target_epoch_ms"
+        const val SLEEP_TIMER_END_OF_TRACK = -1
         const val ACTION_OPEN_NOW_PLAYING = "com.quandot.playdepth.music.ACTION_OPEN_NOW_PLAYING"
         const val EXTRA_OPEN_NOW_PLAYING = "com.quandot.playdepth.music.EXTRA_OPEN_NOW_PLAYING"
         private const val REQUEST_CODE_OPEN_NOW_PLAYING = 1001
@@ -224,11 +242,51 @@ class PlaybackService : MediaSessionService() {
         private val _isBluetoothOutputActive = MutableStateFlow(false)
         val isBluetoothOutputActive: StateFlow<Boolean> = _isBluetoothOutputActive.asStateFlow()
 
+        private val _sleepTimerMinutes = MutableStateFlow(0)
+        val sleepTimerMinutes: StateFlow<Int> = _sleepTimerMinutes.asStateFlow()
+
+        private val _sleepTimerRemainingSec = MutableStateFlow(0L)
+        val sleepTimerRemainingSec: StateFlow<Long> = _sleepTimerRemainingSec.asStateFlow()
+
+        private val _sleepTimerTargetEpochMs = MutableStateFlow(0L)
+        val sleepTimerTargetEpochMs: StateFlow<Long> = _sleepTimerTargetEpochMs.asStateFlow()
+
         @Volatile
         var onNotificationShuffleToggle: (() -> Unit)? = null
 
         @Volatile
         private var activeInstance: PlaybackService? = null
+
+        /**
+         * Configures or cancels the service-hosted sleep timer directly when a `MediaController`
+         * custom command is not yet connected.
+         */
+        fun setSleepTimerDirect(modeOrSeconds: Long, targetEpochMs: Long) {
+            val svc = activeInstance
+            if (svc != null) {
+                Handler(Looper.getMainLooper()).post {
+                    svc.applySleepTimer(modeOrSeconds, targetEpochMs)
+                }
+            } else {
+                when {
+                    modeOrSeconds == 0L -> {
+                        _sleepTimerMinutes.value = 0
+                        _sleepTimerRemainingSec.value = 0L
+                        _sleepTimerTargetEpochMs.value = 0L
+                    }
+                    modeOrSeconds == SLEEP_TIMER_END_OF_TRACK.toLong() -> {
+                        _sleepTimerMinutes.value = SLEEP_TIMER_END_OF_TRACK
+                        _sleepTimerRemainingSec.value = 0L
+                        _sleepTimerTargetEpochMs.value = 0L
+                    }
+                    modeOrSeconds > 0L -> {
+                        _sleepTimerMinutes.value = ((modeOrSeconds + 59L) / 60L).toInt().coerceAtLeast(1)
+                        _sleepTimerRemainingSec.value = modeOrSeconds
+                        _sleepTimerTargetEpochMs.value = targetEpochMs
+                    }
+                }
+            }
+        }
 
         /**
          * Returns the live hardware-synchronized playback position on the Main Thread directly from
@@ -341,6 +399,14 @@ class PlaybackService : MediaSessionService() {
             }
         }
         registerDiagnosticsSnapshotProvider()
+
+        // Resume any pending sleep timer configured before PlaybackService finished binding
+        val pendingMinutes = _sleepTimerMinutes.value
+        val pendingTargetMs = _sleepTimerTargetEpochMs.value
+        if (pendingMinutes > 0 && pendingTargetMs > 0L) {
+            val remainingSec = ((pendingTargetMs - System.currentTimeMillis() + 999L) / 1000L).coerceAtLeast(1L)
+            applySleepTimer(remainingSec, pendingTargetMs)
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
@@ -361,6 +427,24 @@ class PlaybackService : MediaSessionService() {
         Handler(Looper.getMainLooper()).post { updateCustomLayout() }
     }
 
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        when {
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+                level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE -> {
+                notificationBitmapCache.evictAll()
+                gradientBitmapCache.evictAll()
+            }
+            level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+                level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+                level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
+                notificationBitmapCache.trimToSize(NOTIFICATION_BITMAP_CACHE_MAX_ENTRIES / 2)
+                gradientBitmapCache.trimToSize(GRADIENT_BITMAP_CACHE_MAX_ENTRIES / 2)
+            }
+        }
+    }
+
     @androidx.annotation.OptIn(UnstableApi::class)
     override fun onDestroy() {
         PDLog.i(PDLog.PLAYBACK, "SVC_DESTROY")
@@ -374,6 +458,7 @@ class PlaybackService : MediaSessionService() {
         releaseCpuWakeLock()
         notificationArtPrefetchJob?.cancel()
         notificationArtPrefetchJob = null
+        clearSleepTimerState()
         inFlightNotificationArt.clear()
         notificationBitmapCache.evictAll()
         gradientBitmapCache.evictAll()
@@ -382,6 +467,7 @@ class PlaybackService : MediaSessionService() {
             audioDeviceCallback?.let { audioManager?.unregisterAudioDeviceCallback(it) }
             audioDeviceCallback = null
         }
+        sessionPlayer?.markReleased()
         mediaSession?.run {
             player.release()
             release()
@@ -565,9 +651,28 @@ class PlaybackService : MediaSessionService() {
                 }
                 if (playbackState == Player.STATE_IDLE) {
                     UsbDacManager.expireHotStandbyNow("player_idle")
+                } else if (playbackState == Player.STATE_ENDED &&
+                    _sleepTimerMinutes.value == SLEEP_TIMER_END_OF_TRACK
+                ) {
+                    PDLog.i(PDLog.PLAYBACK, "SLEEP_TIMER_FIRED", "mode=end_of_track trigger=ended")
+                    clearSleepTimerState()
                 }
                 updateSilentKeepAlive()
                 updateCpuWakeLock()
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                if (_sleepTimerMinutes.value == SLEEP_TIMER_END_OF_TRACK &&
+                    reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION
+                ) {
+                    PDLog.i(PDLog.PLAYBACK, "SLEEP_TIMER_FIRED", "mode=end_of_track trigger=auto_discontinuity")
+                    player?.pause()
+                    clearSleepTimerState()
+                }
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -607,6 +712,14 @@ class PlaybackService : MediaSessionService() {
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 PDLog.d(PDLog.PLAYBACK, "TRACK_TRANSITION") { "mediaId=${mediaItem?.mediaId ?: "none"} reason=$reason" }
+                if (_sleepTimerMinutes.value == SLEEP_TIMER_END_OF_TRACK &&
+                    (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                        reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
+                ) {
+                    PDLog.i(PDLog.PLAYBACK, "SLEEP_TIMER_FIRED", "mode=end_of_track trigger=transition($reason)")
+                    player?.pause()
+                    clearSleepTimerState()
+                }
                 _currentAudioFormat.value = null
                 updateUsbSinkSourceFormat(mediaItem)
                 preloadNotificationArtworkNeighbors()
@@ -772,7 +885,13 @@ class PlaybackService : MediaSessionService() {
             ): MediaSession.ConnectionResult {
                 val isOwnApp = controller.packageName == packageName
                 val isNotificationController = session.isMediaNotificationController(controller)
-                val sessionCommands = if (isOwnApp || isNotificationController) {
+                val sessionCommands = if (isOwnApp) {
+                    MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                        .add(SessionCommand(ACTION_SHUFFLE, Bundle.EMPTY))
+                        .add(SessionCommand(ACTION_REPEAT, Bundle.EMPTY))
+                        .add(SessionCommand(ACTION_SET_SLEEP_TIMER, Bundle.EMPTY))
+                        .build()
+                } else if (isNotificationController) {
                     MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                         .add(SessionCommand(ACTION_SHUFFLE, Bundle.EMPTY))
                         .add(SessionCommand(ACTION_REPEAT, Bundle.EMPTY))
@@ -823,6 +942,12 @@ class PlaybackService : MediaSessionService() {
                         p.repeatMode = nextRepeat
                         prefs.edit().putInt(PREF_REPEAT_MODE, nextRepeat).apply()
                         updateCustomLayout()
+                    }
+                    ACTION_SET_SLEEP_TIMER -> {
+                        val payload = if (!args.isEmpty) args else customCommand.customExtras
+                        val modeOrSec = payload.getLong(EXTRA_SLEEP_TIMER_MODE, 0L)
+                        val targetEpoch = payload.getLong(EXTRA_SLEEP_TIMER_TARGET_EPOCH_MS, 0L)
+                        applySleepTimer(modeOrSec, targetEpoch)
                     }
                     else -> return Futures.immediateFuture(
                         SessionResult(SessionError.ERROR_UNKNOWN)
@@ -1057,7 +1182,7 @@ class PlaybackService : MediaSessionService() {
         val isSongMediaUri = cleanUri != null &&
             (uriStr.contains("/audio/media/") || cleanUri.scheme == ContentResolver.SCHEME_FILE)
         val resolvedPath = songPath ?: if (cleanUri?.scheme == ContentResolver.SCHEME_FILE) cleanUri.path else null
-        val isValidMediaStoreSongId = songId > 0L && (songId and SYNTHETIC_ID_FLAG) == 0L
+        val isValidMediaStoreSongId = songId > 0L && (songId and SYNTHETIC_ANY_ID_MASK) == 0L
         val resolvedSongUri = when {
             isSongMediaUri -> cleanUri
             isValidMediaStoreSongId -> ContentUris.withAppendedId(
@@ -1103,7 +1228,7 @@ class PlaybackService : MediaSessionService() {
             } else {
                 0L
             }
-            val validMediaStoreAlbumId = effectiveAlbumId > 0L && (effectiveAlbumId and SYNTHETIC_ID_FLAG) == 0L
+            val validMediaStoreAlbumId = effectiveAlbumId > 0L && (effectiveAlbumId and SYNTHETIC_ANY_ID_MASK) == 0L
             val resolvedAlbumArtUri = when {
                 isAlbumArtUri -> cleanUri
                 validMediaStoreAlbumId -> ContentUris.withAppendedId(Uri.parse(ALBUM_ART_BASE_URI), effectiveAlbumId)
@@ -1672,9 +1797,6 @@ class PlaybackService : MediaSessionService() {
         if (uri == Uri.EMPTY || uri.scheme.equals("file", ignoreCase = true)) return
         val path = mediaItem.mediaMetadata.extras?.getString(EXTRA_SONG_PATH)?.trim().orEmpty()
         if (path.isEmpty()) return
-        if (directFileUriMap.size >= MAX_DIRECT_FILE_URI_MAP_ENTRIES && !directFileUriMap.containsKey(uri)) {
-            directFileUriMap.clear()
-        }
         directFileUriMap[uri] = path
     }
 
@@ -1732,12 +1854,19 @@ class PlaybackService : MediaSessionService() {
 
         if (!isExact) {
             currentSourceResolveJob = serviceScope.launch {
-                val resolved = AudioSpecsHelper.resolveSourceAudioFormat(
-                    context = applicationContext,
-                    uri = uri,
-                    path = path,
-                    mimeHint = mimeHint
-                )
+                val resolved = try {
+                    AudioSpecsHelper.resolveSourceAudioFormat(
+                        context = applicationContext,
+                        uri = uri,
+                        path = path,
+                        mimeHint = mimeHint
+                    )
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    PDLog.w(PDLog.PLAYBACK, "SOURCE_FMT_RESOLVE_ERR", "mediaId=$mediaId err=${t.message}")
+                    return@launch
+                }
                 if (lastResolvedSourceMediaId == mediaId && resolved != fastFormat) {
                     sink.setSourceAudioFormat(
                         sourceBitsPerSample = resolved.sourceBitsPerSample,
@@ -1785,11 +1914,18 @@ class PlaybackService : MediaSessionService() {
         val nextPath = nextItem.mediaMetadata.extras?.getString(EXTRA_SONG_PATH)
         nextSourcePrefetchJob?.cancel()
         nextSourcePrefetchJob = serviceScope.launch {
-            val nextFormat = AudioSpecsHelper.resolveSourceAudioFormat(
-                context = applicationContext,
-                uri = nextUri,
-                path = nextPath
-            )
+            val nextFormat = try {
+                AudioSpecsHelper.resolveSourceAudioFormat(
+                    context = applicationContext,
+                    uri = nextUri,
+                    path = nextPath
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                PDLog.w(PDLog.PLAYBACK, "NEXT_FMT_PREFETCH_ERR", "mediaId=$nextMediaId err=${t.message}")
+                return@launch
+            }
             sink.setNextSourceAudioFormat(
                 mediaId = nextMediaId,
                 sourceBitsPerSample = nextFormat.sourceBitsPerSample,
@@ -1809,6 +1945,61 @@ class PlaybackService : MediaSessionService() {
             pcmEncoding = format.pcmEncoding,
             bitrate = format.bitrate
         )
+    }
+
+    // ═══ Service-Hosted Sleep Timer ═══
+    private fun applySleepTimer(modeOrSeconds: Long, targetEpochMs: Long) {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        when {
+            modeOrSeconds == 0L -> {
+                _sleepTimerMinutes.value = 0
+                _sleepTimerRemainingSec.value = 0L
+                _sleepTimerTargetEpochMs.value = 0L
+                PDLog.i(PDLog.PLAYBACK, "SLEEP_TIMER_SET", "mode=off")
+            }
+            modeOrSeconds == SLEEP_TIMER_END_OF_TRACK.toLong() -> {
+                _sleepTimerMinutes.value = SLEEP_TIMER_END_OF_TRACK
+                _sleepTimerRemainingSec.value = 0L
+                _sleepTimerTargetEpochMs.value = 0L
+                PDLog.i(PDLog.PLAYBACK, "SLEEP_TIMER_SET", "mode=end_of_track")
+            }
+            modeOrSeconds > 0L -> {
+                val safeSec = modeOrSeconds.coerceAtLeast(1L)
+                val resolvedTarget = if (targetEpochMs > 0L) {
+                    targetEpochMs
+                } else {
+                    System.currentTimeMillis() + safeSec * 1000L
+                }
+                _sleepTimerMinutes.value = ((safeSec + 59L) / 60L).toInt().coerceAtLeast(1)
+                _sleepTimerRemainingSec.value = safeSec
+                _sleepTimerTargetEpochMs.value = resolvedTarget
+                val deadlineElapsedMs = SystemClock.elapsedRealtime() + safeSec * 1000L
+                PDLog.i(PDLog.PLAYBACK, "SLEEP_TIMER_SET", "mode=countdown sec=$safeSec")
+                sleepTimerJob = serviceScope.launch(Dispatchers.Main) {
+                    while (isActive) {
+                        val remainingMs = deadlineElapsedMs - SystemClock.elapsedRealtime()
+                        if (remainingMs <= 0L) break
+                        val remainingSec = ((remainingMs + 999L) / 1000L).coerceAtLeast(1L)
+                        _sleepTimerRemainingSec.value = remainingSec
+                        delay(minOf(1000L, remainingMs))
+                    }
+                    if (isActive) {
+                        PDLog.i(PDLog.PLAYBACK, "SLEEP_TIMER_FIRED", "mode=countdown")
+                        player?.pause()
+                        clearSleepTimerState()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun clearSleepTimerState() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        _sleepTimerMinutes.value = 0
+        _sleepTimerRemainingSec.value = 0L
+        _sleepTimerTargetEpochMs.value = 0L
     }
 
     // ═══ Diagnostics & WakeLock ═══
@@ -1954,6 +2145,8 @@ class PlaybackService : MediaSessionService() {
 
         private val listeners = CopyOnWriteArrayList<Player.Listener>()
         private val mainHandler = Handler(Looper.getMainLooper())
+        @Volatile
+        private var released = false
         private var preMuteStep = DEFAULT_PRE_MUTE_VOLUME_STEP
         private val deviceVolumeCommands = intArrayOf(
             Player.COMMAND_GET_DEVICE_VOLUME,
@@ -2079,16 +2272,26 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
+        fun markReleased() {
+            released = true
+            listeners.clear()
+            mainHandler.removeCallbacksAndMessages(null)
+        }
+
         private fun runOnMain(block: () -> Unit) {
+            if (released) return
             if (Looper.myLooper() == Looper.getMainLooper()) {
-                block()
+                if (!released) block()
             } else {
-                mainHandler.post(block)
+                mainHandler.post {
+                    if (!released) block()
+                }
             }
         }
 
         fun notifyDeviceVolumeConfigChanged() {
             runOnMain {
+                if (released) return@runOnMain
                 val cmds = availableCommands
                 val info = deviceInfo
                 val vol = deviceVolume
@@ -2103,6 +2306,7 @@ class PlaybackService : MediaSessionService() {
 
         fun notifyDeviceVolumeChanged() {
             runOnMain {
+                if (released) return@runOnMain
                 val vol = deviceVolume
                 val muted = isDeviceMuted
                 listeners.forEach { l ->
@@ -2118,6 +2322,7 @@ class PlaybackService : MediaSessionService() {
          */
         fun notifyPositionClockSynced() {
             runOnMain {
+                if (released) return@runOnMain
                 if (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED) return@runOnMain
                 val posMs = currentPosition.coerceAtLeast(0L)
                 val info = Player.PositionInfo(
@@ -2148,7 +2353,7 @@ class PlaybackService : MediaSessionService() {
     @androidx.annotation.OptIn(UnstableApi::class)
     private class DirectFileFirstDataSourceFactory(
         context: Context,
-        private val uriPathMap: ConcurrentHashMap<Uri, String>
+        private val uriPathMap: Map<Uri, String>
     ) : DataSource.Factory {
         private val defaultFactory = DefaultDataSource.Factory(context.applicationContext)
         private val fileFactory = FileDataSource.Factory()
@@ -2164,7 +2369,7 @@ class PlaybackService : MediaSessionService() {
     private class DirectFileFirstDataSource(
         private val defaultDataSource: DataSource,
         private val fileDataSource: DataSource,
-        private val uriPathMap: ConcurrentHashMap<Uri, String>
+        private val uriPathMap: Map<Uri, String>
     ) : DataSource {
         private var activeSource: DataSource? = null
 

@@ -26,22 +26,25 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import androidx.compose.runtime.Immutable
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import coil.Coil
 import coil.annotation.ExperimentalCoilApi
 import com.google.common.util.concurrent.ListenableFuture
-import com.google.common.util.concurrent.MoreExecutors
 import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -76,6 +79,7 @@ import com.quandot.musicplayer.data.MusicDbHelper
 import com.quandot.musicplayer.data.MusicRepository
 import com.quandot.musicplayer.data.SettingsPreferencesRepository
 import com.quandot.musicplayer.data.scanner.LibraryScanConfig
+import com.quandot.musicplayer.data.scanner.computeStableSyntheticSongId
 import com.quandot.musicplayer.data.toAlbumArtRequest
 import com.quandot.musicplayer.debug.PDLog
 import com.quandot.musicplayer.service.PlaybackService
@@ -176,8 +180,7 @@ private const val PRELOAD_ART_CONCURRENCY = 2
 private const val PRELOAD_MEMORY_HEADROOM_RATIO = 0.50f
 private const val PRELOAD_MAX_ALBUM_THUMBS = 24
 private const val PRELOAD_MAX_SONG_THUMBS = 24
-private const val SYNTHETIC_ID_FLAG = 0x40000000L
-private const val SYNTHETIC_ID_MASK = 0x7FFFFFFFL
+private const val MAX_CONSECUTIVE_AUTO_SKIPS = 3
 private const val STATE_FLOW_STOP_TIMEOUT_MS = 5_000L
 private const val LARGE_QUEUE_ASYNC_THRESHOLD = 200
 private const val DSD64_THRESHOLD_HZ = 2_800_000
@@ -195,6 +198,13 @@ private const val BADGE_DITHERED = "Dithered"
 private const val BADGE_DIRECT_PCM = "Direct PCM"
 
 // ═══ State & Contracts ═══
+@Immutable
+data class PlaybackErrorEvent(
+    val id: Long,
+    val songTitle: String,
+    val skippedToNext: Boolean
+)
+
 enum class AudioOutputRouteMode {
     ANDROID_DEFAULT,
     PCM_BIT_PERFECT,
@@ -471,16 +481,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var preloadArtJob: Job? = null
     private var libraryScanJob: Job? = null
     private var libraryObserverJob: Job? = null
-    private var sleepTimerJob: Job? = null
     private var statsUpdateJob: Job? = null
     private var saveQueueJob: Job? = null
+    private var restoreQueueJob: Job? = null
     private var seekJob: Job? = null
     private var queuePrepareJob: Job? = null
     private var lastSelfDeleteElapsedMs: Long = 0L
     private var lastScanCompletedElapsedMs: Long = 0L
     private val scanGeneration = AtomicLong(0L)
     private var hasCompletedInitialSync: Boolean = false
-    private var nextInstanceId = 1L
+    private val nextInstanceId = AtomicLong(1L)
+    private val errorEventIdCounter = AtomicLong(1L)
+    @Volatile
+    private var hasPendingQueueSave: Boolean = false
+    private var controllerQueueDesynced: Boolean = false
+    private var consecutivePlaybackErrors: Int = 0
     private var pendingTrackMediaId: String? = null
     private var pendingResetDeadlineMs: Long = 0L
     private var seekHoldUntilElapsedMs: Long = 0L
@@ -489,6 +504,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private var pendingExternalSong: Song? = null
     private var isUiVisible: Boolean = true
     private var lastHandledIntentUriStr: String? = null
+    private val coroutineExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        PDLog.e(PDLog.UI, "VM_COROUTINE_ERR", "err=${throwable.message}", throwable)
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val preloadArtDispatcher = Dispatchers.IO.limitedParallelism(PRELOAD_ART_CONCURRENCY)
@@ -596,9 +614,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val excludedFolders = MutableStateFlow<Set<String>>(emptySet())
     val customScanFolders = MutableStateFlow<Set<String>>(emptySet())
     val safScanUris = MutableStateFlow<Set<String>>(emptySet())
-    val sleepTimerMinutes = MutableStateFlow(0) // 0 = Off, >0 = countdown minutes, -1 = Stop after current track
-    val sleepTimerRemainingSec = MutableStateFlow(0L)
-    val sleepTimerTargetEpochMs = MutableStateFlow(0L)
+    val sleepTimerMinutes: StateFlow<Int> = PlaybackService.sleepTimerMinutes
+    val sleepTimerRemainingSec: StateFlow<Long> = PlaybackService.sleepTimerRemainingSec
+    val sleepTimerTargetEpochMs: StateFlow<Long> = PlaybackService.sleepTimerTargetEpochMs
+    private val _playbackErrorEvent = MutableStateFlow<PlaybackErrorEvent?>(null)
+    val playbackErrorEvent: StateFlow<PlaybackErrorEvent?> = _playbackErrorEvent.asStateFlow()
     val autoPlayOnHeadset = MutableStateFlow(false)
     val keepScreenOnInPlayer = MutableStateFlow(false)
     val lyricsFontSize = MutableStateFlow(DEFAULT_LYRICS_FONT_SIZE) // "small", "medium", "large"
@@ -798,59 +818,69 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     addListener(object : Player.Listener {
                         override fun onIsPlayingChanged(playing: Boolean) {
                             this@MusicViewModel.isPlaying.value = playing
-                            if (playing) startProgressTracker() else stopProgressTracker()
+                            if (playing) {
+                                consecutivePlaybackErrors = 0
+                                startProgressTracker()
+                            } else {
+                                stopProgressTracker()
+                            }
                         }
 
                         override fun onPlaybackStateChanged(playbackState: Int) {
-                            if (playbackState == Player.STATE_READY) {
-                                currentDuration.value = duration.coerceAtLeast(0L)
-                            } else if (playbackState == Player.STATE_ENDED) {
-                                this@MusicViewModel.isPlaying.value = false
-                                val finalDur = duration.takeIf { it > 0L && it != C.TIME_UNSET }
-                                    ?: this@MusicViewModel.currentDuration.value
-                                if (finalDur > 0L) {
-                                    this@MusicViewModel.currentDuration.value = finalDur
-                                    this@MusicViewModel.currentPosition.value = finalDur
+                            when (playbackState) {
+                                Player.STATE_READY -> {
+                                    consecutivePlaybackErrors = 0
+                                    currentDuration.value = duration.coerceAtLeast(0L)
                                 }
-                                this@MusicViewModel.playbackProgress.value = 1f
-                                if (this@MusicViewModel.sleepTimerMinutes.value == SLEEP_TIMER_END_OF_TRACK) {
-                                    this@MusicViewModel.sleepTimerMinutes.value = 0
-                                    this@MusicViewModel.sleepTimerRemainingSec.value = 0L
-                                    this@MusicViewModel.sleepTimerTargetEpochMs.value = 0L
+                                Player.STATE_IDLE -> {
+                                    this@MusicViewModel.isPlaying.value = false
+                                    stopProgressTracker()
+                                }
+                                Player.STATE_ENDED -> {
+                                    this@MusicViewModel.isPlaying.value = false
+                                    val finalDur = duration.takeIf { it > 0L && it != C.TIME_UNSET }
+                                        ?: this@MusicViewModel.currentDuration.value
+                                    if (finalDur > 0L) {
+                                        this@MusicViewModel.currentDuration.value = finalDur
+                                        this@MusicViewModel.currentPosition.value = finalDur
+                                    }
+                                    this@MusicViewModel.playbackProgress.value = 1f
                                 }
                             }
                         }
 
-                        override fun onPositionDiscontinuity(
-                            oldPosition: Player.PositionInfo,
-                            newPosition: Player.PositionInfo,
-                            reason: Int
-                        ) {
-                            if (this@MusicViewModel.sleepTimerMinutes.value == SLEEP_TIMER_END_OF_TRACK &&
-                                reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION
-                            ) {
-                                pause()
-                                this@MusicViewModel.isPlaying.value = false
-                                stopProgressTracker()
-                                this@MusicViewModel.sleepTimerMinutes.value = 0
-                                this@MusicViewModel.sleepTimerRemainingSec.value = 0L
-                                this@MusicViewModel.sleepTimerTargetEpochMs.value = 0L
+                        override fun onPlayerError(error: PlaybackException) {
+                            pendingTrackMediaId = null
+                            pendingResetDeadlineMs = 0L
+                            this@MusicViewModel.isPlaying.value = false
+                            stopProgressTracker()
+
+                            val failedTitle = this@MusicViewModel.currentSong.value?.title
+                                ?: currentMediaItem?.mediaMetadata?.title?.toString()
+                                ?: EXTERNAL_TRACK_FALLBACK_TITLE
+                            val maxSkips = minOf(MAX_CONSECUTIVE_AUTO_SKIPS, (mediaItemCount - 1).coerceAtLeast(0))
+                            val shouldAutoSkip = consecutivePlaybackErrors < maxSkips && hasNextMediaItem()
+                            PDLog.w(
+                                PDLog.UI,
+                                "VM_PLAYER_ERR",
+                                "code=${error.errorCodeName} title='$failedTitle' skips=$consecutivePlaybackErrors/$maxSkips autoSkip=$shouldAutoSkip"
+                            )
+                            _playbackErrorEvent.value = PlaybackErrorEvent(
+                                id = errorEventIdCounter.getAndIncrement(),
+                                songTitle = failedTitle,
+                                skippedToNext = shouldAutoSkip
+                            )
+                            if (shouldAutoSkip) {
+                                consecutivePlaybackErrors++
+                                runCatching {
+                                    seekToNextMediaItem()
+                                    prepare()
+                                    play()
+                                }
                             }
                         }
 
                         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
-                            if (this@MusicViewModel.sleepTimerMinutes.value == SLEEP_TIMER_END_OF_TRACK &&
-                                (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
-                                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
-                            ) {
-                                pause()
-                                this@MusicViewModel.isPlaying.value = false
-                                stopProgressTracker()
-                                this@MusicViewModel.sleepTimerMinutes.value = 0
-                                this@MusicViewModel.sleepTimerRemainingSec.value = 0L
-                                this@MusicViewModel.sleepTimerTargetEpochMs.value = 0L
-                            }
-
                             val mediaIdStr = item?.mediaId ?: return
                             val songId = mediaIdStr.substringBefore('#').toLongOrNull() ?: return
 
@@ -937,10 +967,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) {
                 PDLog.e(PDLog.UI, "MEDIA_CTRL_INIT_ERR", "err=${e.message}", e)
             }
-        }, MoreExecutors.directExecutor())
+        }, ContextCompat.getMainExecutor(getApplication()))
     }
 
-    // ═══ External Intent Resolution ═══
+    // ═══ External Intent & Playback Error Events ═══
+    fun consumePlaybackErrorEvent() {
+        _playbackErrorEvent.value = null
+    }
+
     fun consumeOpenNowPlayingRequest() {
         openNowPlayingRequest.value = false
     }
@@ -1052,8 +1086,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // High bit prevents synthetic external track IDs from colliding with MediaStore row IDs
-        val syntheticId = ((uri.toString().hashCode().toLong() and SYNTHETIC_ID_MASK).coerceAtLeast(1L)) or SYNTHETIC_ID_FLAG
+        // Unified 61-bit high-bit synthetic ID namespace (matches LibraryScannerModels & PlaybackService)
+        val syntheticId = computeStableSyntheticSongId("external://$uri")
         return Song(
             id = syntheticId,
             title = title.takeIf { !it.isNullOrBlank() } ?: fallbackName,
@@ -1135,27 +1169,33 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             var wasCancelled = false
             // Fast path: hydrate UI immediately from the local SQLite cache on cold start
             if (_allSongs.value.isEmpty() && !clearArtCache) {
-                val cachedSongs = repository.getCachedSongs()
-                if (cachedSongs.isNotEmpty()) {
-                    val cachedAlbums = repository.getCachedAlbums()
-                    val resolvedAlbums = if (cachedAlbums.isNotEmpty()) {
-                        cachedAlbums
-                    } else {
-                        withContext(Dispatchers.Default) { repository.extractAlbums(cachedSongs) }
+                try {
+                    val cachedSongs = repository.getCachedSongs()
+                    if (cachedSongs.isNotEmpty()) {
+                        val cachedAlbums = repository.getCachedAlbums()
+                        val resolvedAlbums = if (cachedAlbums.isNotEmpty()) {
+                            cachedAlbums
+                        } else {
+                            withContext(Dispatchers.Default) { repository.extractAlbums(cachedSongs) }
+                        }
+                        val artists = withContext(Dispatchers.Default) { repository.extractArtists(cachedSongs) }
+                        val folders = withContext(Dispatchers.Default) { repository.extractFolders(cachedSongs) }
+                        val genres = withContext(Dispatchers.Default) { repository.extractGenres(cachedSongs) }
+                        val yearGroups = withContext(Dispatchers.Default) { repository.extractYears(cachedSongs) }
+                        publishLibrarySnapshot(
+                            songs = cachedSongs,
+                            albums = resolvedAlbums,
+                            artists = artists,
+                            folders = folders,
+                            genres = genres,
+                            yearGroups = yearGroups,
+                            targetPreloadAlbumKeys = null
+                        )
                     }
-                    val artists = withContext(Dispatchers.Default) { repository.extractArtists(cachedSongs) }
-                    val folders = withContext(Dispatchers.Default) { repository.extractFolders(cachedSongs) }
-                    val genres = withContext(Dispatchers.Default) { repository.extractGenres(cachedSongs) }
-                    val yearGroups = withContext(Dispatchers.Default) { repository.extractYears(cachedSongs) }
-                    publishLibrarySnapshot(
-                        songs = cachedSongs,
-                        albums = resolvedAlbums,
-                        artists = artists,
-                        folders = folders,
-                        genres = genres,
-                        yearGroups = yearGroups,
-                        targetPreloadAlbumKeys = null
-                    )
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    PDLog.e(PDLog.SCANNER, "CACHE_HYDRATE_ERR", "err=${t.message}", t)
                 }
             }
 
@@ -1287,9 +1327,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         refreshPlaylists()
         preloadAlbumArtIntoRam(songs, albums, targetPreloadAlbumKeys)
 
-        if (currentQueue.value.isEmpty()) {
-            currentQueue.value = restoreSavedQueue(songs)
-        }
         restorePlaybackStateIfPossible()
         updatePlaybackStats()
     }
@@ -1403,11 +1440,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     // ═══ Playback History & Statistics ═══
     fun recordSongPlayed(songId: Long) {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(Dispatchers.IO + coroutineExceptionHandler) {
             repository.recordPlay(songId)
         }
         statsUpdateJob?.cancel()
-        statsUpdateJob = viewModelScope.launch {
+        statsUpdateJob = viewModelScope.launch(coroutineExceptionHandler) {
             // Defer HomeScreen carousel recalculation until after track-change animations settle
             delay(STATS_UPDATE_DEFER_MS)
             updatePlaybackStats()
@@ -1415,7 +1452,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updatePlaybackStats() {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(Dispatchers.IO + coroutineExceptionHandler) {
             val all = _allSongs.value
             val albumsList = _albums.value
             val artistsList = _artists.value
@@ -1463,7 +1500,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearPlaybackHistory() {
-        viewModelScope.launch {
+        viewModelScope.launch(coroutineExceptionHandler) {
             repository.clearHistory()
             mostPlayedSongs.value = emptyList()
             mostPlayedAlbums.value = emptyList()
@@ -1472,9 +1509,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ═══ Queue Persistence & State Restoration ═══
-    private fun assignInstanceId(song: Song): Song = song.copy(instanceId = nextInstanceId++)
+    private fun assignInstanceId(song: Song): Song = song.copy(instanceId = nextInstanceId.getAndIncrement())
 
-    private fun assignInstanceIds(songs: List<Song>): List<Song> = songs.map { it.copy(instanceId = nextInstanceId++) }
+    private fun assignInstanceIds(songs: List<Song>): List<Song> =
+        songs.map { it.copy(instanceId = nextInstanceId.getAndIncrement()) }
 
     private fun alignInstanceIdsWithQueue(targetSongs: List<Song>, referenceQueue: List<Song>): List<Song> {
         val buckets = HashMap<Long, ArrayDeque<Long>>(referenceQueue.size)
@@ -1496,28 +1534,36 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     private fun saveQueueToPrefs() {
         val queueSnapshot = currentQueue.value
         val origSnapshot = originalQueue.value
+        hasPendingQueueSave = true
         saveQueueJob?.cancel()
-        saveQueueJob = viewModelScope.launch(Dispatchers.Default) {
+        saveQueueJob = viewModelScope.launch(Dispatchers.Default + coroutineExceptionHandler) {
             delay(QUEUE_SAVE_DEBOUNCE_MS)
-            val editor = prefs.edit()
-            if (queueSnapshot.isNotEmpty()) {
-                editor.putString(PREF_SAVED_QUEUE_IDS, queueSnapshot.joinToString(",") { it.id.toString() })
-            }
-            if (origSnapshot.isNotEmpty()) {
-                editor.putString(PREF_SAVED_ORIGINAL_QUEUE_IDS, origSnapshot.joinToString(",") { it.id.toString() })
-            }
-            editor.apply()
+            persistQueueSnapshots(queueSnapshot, origSnapshot)
+            hasPendingQueueSave = false
         }
     }
 
-    private fun restoreSavedQueue(availableSongs: List<Song>): List<Song> {
-        val savedIdsString = prefs.getString(PREF_SAVED_QUEUE_IDS, null) ?: return assignInstanceIds(availableSongs)
-        val ids = savedIdsString.split(",").mapNotNull { it.trim().toLongOrNull() }
-        if (ids.isEmpty()) return assignInstanceIds(availableSongs)
+    private fun persistQueueSnapshots(queueSnapshot: List<Song>, origSnapshot: List<Song>) {
+        val editor = prefs.edit()
+        if (queueSnapshot.isNotEmpty()) {
+            editor.putString(PREF_SAVED_QUEUE_IDS, queueSnapshot.joinToString(",") { it.id.toString() })
+        } else {
+            editor.remove(PREF_SAVED_QUEUE_IDS)
+        }
+        if (origSnapshot.isNotEmpty()) {
+            editor.putString(PREF_SAVED_ORIGINAL_QUEUE_IDS, origSnapshot.joinToString(",") { it.id.toString() })
+        } else {
+            editor.remove(PREF_SAVED_ORIGINAL_QUEUE_IDS)
+        }
+        editor.apply()
+    }
 
-        val songMap = availableSongs.associateBy { it.id }
-        val restored = ids.mapNotNull { songMap[it] }
-        return assignInstanceIds(if (restored.isNotEmpty()) restored else availableSongs)
+    private fun flushPendingQueueSaveSync() {
+        if (!hasPendingQueueSave) return
+        saveQueueJob?.cancel()
+        saveQueueJob = null
+        hasPendingQueueSave = false
+        persistQueueSnapshots(currentQueue.value, originalQueue.value)
     }
 
     private fun restorePlaybackStateIfPossible() {
@@ -1525,130 +1571,274 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val songs = _allSongs.value
         if (songs.isEmpty()) return
 
-        if (currentQueue.value.isEmpty()) {
-            currentQueue.value = restoreSavedQueue(songs)
-        }
-
-        if (originalQueue.value.isEmpty()) {
-            val savedOrigString = prefs.getString(PREF_SAVED_ORIGINAL_QUEUE_IDS, null)
-            if (savedOrigString != null) {
-                val origIds = savedOrigString.split(",").mapNotNull { it.trim().toLongOrNull() }
-                val songMap = songs.associateBy { it.id }
-                val restoredOrig = origIds.mapNotNull { songMap[it] }
-                if (restoredOrig.isNotEmpty()) {
-                    originalQueue.value = alignInstanceIdsWithQueue(restoredOrig, currentQueue.value)
-                }
-            }
-            if (originalQueue.value.isEmpty()) {
-                originalQueue.value = currentQueue.value
-            }
-        }
-
         val controller = mediaController
-        if (controller != null && controller.currentMediaItem != null) {
-            // Re-sync live queue order from MediaController in case notification shuffle ran while UI was closed
-            if (controller.mediaItemCount > 0) {
-                val songMap = songs.associateBy { it.id }
-                val liveQueue = (0 until controller.mediaItemCount).mapNotNull { idx ->
-                    val mediaId = controller.getMediaItemAt(idx).mediaId
-                    val parts = mediaId.split('#')
-                    val id = parts.getOrNull(0)?.toLongOrNull() ?: return@mapNotNull null
-                    val instId = parts.getOrNull(1)?.toLongOrNull()?.also { existing ->
-                        if (existing >= nextInstanceId) nextInstanceId = existing + 1L
-                    } ?: nextInstanceId++
-                    songMap[id]?.copy(instanceId = instId)
-                }
-                if (liveQueue.isNotEmpty()) {
-                    currentQueue.value = liveQueue
-                    if (!PlaybackService.isPhysicalShuffleEnabled.value && originalQueue.value.isEmpty()) {
-                        originalQueue.value = liveQueue
-                    } else if (originalQueue.value.isNotEmpty()) {
-                        originalQueue.value = alignInstanceIdsWithQueue(originalQueue.value, liveQueue)
-                    }
-                }
-            }
-            if (PlaybackService.isPhysicalShuffleEnabled.value && originalQueue.value.isNotEmpty()) {
-                PlaybackService.setPhysicalShuffleState(true, originalQueue.value.map { it.toMediaItem() })
-            }
-            val queue = currentQueue.value
-            val mediaIdStr = controller.currentMediaItem?.mediaId
-            val songId = mediaIdStr?.substringBefore('#')?.toLongOrNull()
-            val currentIdx = controller.currentMediaItemIndex
-            val activeSong = resolveSongFromMediaId(
-                mediaId = mediaIdStr,
-                index = currentIdx,
-                queue = queue,
-                fallbackSongs = songs,
-                requireIndexSongIdMatch = true
-            )
-            if (activeSong != null) {
-                currentSong.value = activeSong
-                val resolvedIdx = if (currentIdx in queue.indices && queue[currentIdx].id == songId) {
-                    currentIdx
-                } else {
-                    queue.indexOfFirst {
-                        if (activeSong.instanceId > 0L && it.instanceId > 0L) {
-                            it.instanceId == activeSong.instanceId
-                        } else {
-                            it.id == activeSong.id
-                        }
-                    }.coerceAtLeast(0)
-                }
-                currentQueueIndex.value = resolvedIdx
-            }
-            isPlaying.value = controller.isPlaying
-            val pos = controller.currentPosition.coerceAtLeast(0L)
-            val dur = controller.duration.coerceAtLeast(1L)
-            currentPosition.value = pos
-            currentDuration.value = dur
-            playbackProgress.value = (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
-            repeatMode.value = controller.repeatMode
-            isShuffle.value = PlaybackService.isPhysicalShuffleEnabled.value
+        val existingQueueSnapshot = currentQueue.value
+        val existingOrigSnapshot = originalQueue.value
+        val hasActiveMediaItem = controller != null && controller.currentMediaItem != null
 
-            if (controller.isPlaying) {
-                startProgressTracker()
-            }
-            return
+        // Snapshot MediaController metadata on Main before offloading heavy list/MediaItem building
+        val liveMediaIds: List<String> = if (hasActiveMediaItem && controller.mediaItemCount > 0) {
+            List(controller.mediaItemCount) { idx -> controller.getMediaItemAt(idx).mediaId }
+        } else {
+            emptyList()
         }
-
-        val queue = currentQueue.value
-
+        val activeMediaIdStr = controller?.currentMediaItem?.mediaId
+        val activeMediaIdx = if (hasActiveMediaItem) controller.currentMediaItemIndex else 0
+        val savedQueueIdsStr = prefs.getString(PREF_SAVED_QUEUE_IDS, null)
+        val savedOrigIdsStr = prefs.getString(PREF_SAVED_ORIGINAL_QUEUE_IDS, null)
         val savedSongId = prefs.getLong(PREF_LAST_SONG_ID, -1L)
-        // On a fresh install with no playback history, keep currentSong null so MiniPlayer remains idle
-        if (savedSongId == -1L) {
-            return
-        }
-
         val savedPos = prefs.getLong(PREF_LAST_POSITION_MS, 0L)
-        val initialSong = queue.find { it.id == savedSongId } ?: songs.find { it.id == savedSongId } ?: return
+        val shuffleEnabledSnapshot = isShuffle.value
+        val serviceShuffleSnapshot = PlaybackService.isPhysicalShuffleEnabled.value
 
-        if (currentSong.value == null) {
-            val startIndex = queue.indexOfFirst { it.id == initialSong.id }.coerceAtLeast(0)
-            currentQueueIndex.value = startIndex
-            currentSong.value = initialSong
-            val safePos = if (savedPos in 0..initialSong.duration) savedPos else 0L
-            currentPosition.value = safePos
-            currentDuration.value = initialSong.duration
-            playbackProgress.value = if (initialSong.duration > 0) {
-                (safePos.toFloat() / initialSong.duration).coerceIn(0f, 1f)
-            } else {
-                0f
+        restoreQueueJob?.cancel()
+        restoreQueueJob = viewModelScope.launch(coroutineExceptionHandler) {
+            val computed = withContext(Dispatchers.Default) {
+                val songMap = songs.associateBy { it.id }
+
+                var resolvedQueue = existingQueueSnapshot
+                if (resolvedQueue.isEmpty()) {
+                    resolvedQueue = if (savedQueueIdsStr != null) {
+                        val ids = savedQueueIdsStr.split(",").mapNotNull { it.trim().toLongOrNull() }
+                        val restored = ids.mapNotNull { songMap[it] }
+                        assignInstanceIds(if (restored.isNotEmpty()) restored else songs)
+                    } else {
+                        assignInstanceIds(songs)
+                    }
+                }
+
+                var resolvedOrig = existingOrigSnapshot
+                if (resolvedOrig.isEmpty()) {
+                    if (savedOrigIdsStr != null) {
+                        val origIds = savedOrigIdsStr.split(",").mapNotNull { it.trim().toLongOrNull() }
+                        val restoredOrig = origIds.mapNotNull { songMap[it] }
+                        if (restoredOrig.isNotEmpty()) {
+                            resolvedOrig = alignInstanceIdsWithQueue(restoredOrig, resolvedQueue)
+                        }
+                    }
+                    if (resolvedOrig.isEmpty()) {
+                        resolvedOrig = resolvedQueue
+                    }
+                }
+
+                if (hasActiveMediaItem) {
+                    if (liveMediaIds.isNotEmpty()) {
+                        val liveQueue = liveMediaIds.mapNotNull { mediaId ->
+                            val parts = mediaId.split('#')
+                            val id = parts.getOrNull(0)?.toLongOrNull() ?: return@mapNotNull null
+                            val instId = parts.getOrNull(1)?.toLongOrNull()?.also { existing ->
+                                nextInstanceId.updateAndGet { cur -> maxOf(cur, existing + 1L) }
+                            } ?: nextInstanceId.getAndIncrement()
+                            songMap[id]?.copy(instanceId = instId)
+                        }
+                        if (liveQueue.isNotEmpty()) {
+                            resolvedQueue = liveQueue
+                            resolvedOrig = if (!serviceShuffleSnapshot && resolvedOrig.isEmpty()) {
+                                liveQueue
+                            } else if (resolvedOrig.isNotEmpty()) {
+                                alignInstanceIdsWithQueue(resolvedOrig, liveQueue)
+                            } else {
+                                resolvedOrig
+                            }
+                        }
+                    }
+                    val origMediaItems = if (serviceShuffleSnapshot && resolvedOrig.isNotEmpty()) {
+                        resolvedOrig.map { it.toMediaItem() }
+                    } else {
+                        emptyList()
+                    }
+                    val activeSong = resolveSongFromMediaId(
+                        mediaId = activeMediaIdStr,
+                        index = activeMediaIdx,
+                        queue = resolvedQueue,
+                        fallbackSongs = songs,
+                        requireIndexSongIdMatch = true
+                    )
+                    RestoredPlaybackSnapshot(
+                        modeLiveSession = true,
+                        queue = resolvedQueue,
+                        originalQueue = resolvedOrig,
+                        activeSong = activeSong,
+                        startIndex = activeMediaIdx,
+                        safePos = 0L,
+                        queueMediaItems = emptyList(),
+                        origMediaItems = origMediaItems
+                    )
+                } else {
+                    if (savedSongId == -1L) {
+                        RestoredPlaybackSnapshot(
+                            modeLiveSession = false,
+                            queue = resolvedQueue,
+                            originalQueue = resolvedOrig,
+                            activeSong = null,
+                            startIndex = 0,
+                            safePos = 0L,
+                            queueMediaItems = emptyList(),
+                            origMediaItems = emptyList()
+                        )
+                    } else {
+                        val initialSong = resolvedQueue.find { it.id == savedSongId }
+                            ?: songMap[savedSongId]
+                        if (initialSong == null) {
+                            RestoredPlaybackSnapshot(
+                                modeLiveSession = false,
+                                queue = resolvedQueue,
+                                originalQueue = resolvedOrig,
+                                activeSong = null,
+                                startIndex = 0,
+                                safePos = 0L,
+                                queueMediaItems = emptyList(),
+                                origMediaItems = emptyList()
+                            )
+                        } else {
+                            val startIndex = resolvedQueue.indexOfFirst { it.id == initialSong.id }.coerceAtLeast(0)
+                            val safePos = if (savedPos in 0..initialSong.duration) savedPos else 0L
+                            val queueMediaItems = if (controller != null) {
+                                resolvedQueue.map { it.toMediaItem() }
+                            } else {
+                                emptyList()
+                            }
+                            val origMediaItems = if (controller != null && shuffleEnabledSnapshot && resolvedOrig.isNotEmpty()) {
+                                resolvedOrig.map { it.toMediaItem() }
+                            } else {
+                                emptyList()
+                            }
+                            RestoredPlaybackSnapshot(
+                                modeLiveSession = false,
+                                queue = resolvedQueue,
+                                originalQueue = resolvedOrig,
+                                activeSong = initialSong,
+                                startIndex = startIndex,
+                                safePos = safePos,
+                                queueMediaItems = queueMediaItems,
+                                origMediaItems = origMediaItems
+                            )
+                        }
+                    }
+                }
             }
 
-            controller?.let { c ->
-                if (c.currentMediaItem == null) {
-                    val mediaItems = queue.map { it.toMediaItem() }
-                    c.playWhenReady = false
-                    c.setMediaItems(mediaItems, startIndex, safePos)
-                    c.repeatMode = repeatMode.value
-                    c.shuffleModeEnabled = false
-                    if (isShuffle.value && originalQueue.value.isNotEmpty()) {
-                        PlaybackService.setPhysicalShuffleState(true, originalQueue.value.map { it.toMediaItem() })
+            ensureActive()
+            if (pendingExternalSong != null) return@launch
+
+            if (computed.modeLiveSession) {
+                val c = mediaController ?: return@launch
+                if (c.currentMediaItem == null) return@launch
+                currentQueue.value = computed.queue
+                originalQueue.value = computed.originalQueue
+                if (PlaybackService.isPhysicalShuffleEnabled.value && computed.origMediaItems.isNotEmpty()) {
+                    PlaybackService.setPhysicalShuffleState(true, computed.origMediaItems)
+                }
+                val activeSong = computed.activeSong
+                if (activeSong != null) {
+                    currentSong.value = activeSong
+                    val liveSongId = activeMediaIdStr?.substringBefore('#')?.toLongOrNull()
+                    val resolvedIdx = if (activeMediaIdx in computed.queue.indices &&
+                        computed.queue[activeMediaIdx].id == liveSongId
+                    ) {
+                        activeMediaIdx
+                    } else {
+                        computed.queue.indexOfFirst {
+                            if (activeSong.instanceId > 0L && it.instanceId > 0L) {
+                                it.instanceId == activeSong.instanceId
+                            } else {
+                                it.id == activeSong.id
+                            }
+                        }.coerceAtLeast(0)
                     }
-                    c.prepare()
+                    currentQueueIndex.value = resolvedIdx
                 }
                 isPlaying.value = c.isPlaying
+                val pos = c.currentPosition.coerceAtLeast(0L)
+                val dur = c.duration.coerceAtLeast(1L)
+                currentPosition.value = pos
+                currentDuration.value = dur
+                playbackProgress.value = (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+                repeatMode.value = c.repeatMode
+                isShuffle.value = PlaybackService.isPhysicalShuffleEnabled.value
+                if (c.isPlaying) {
+                    startProgressTracker()
+                }
+            } else {
+                if (currentQueue.value.isEmpty()) {
+                    currentQueue.value = computed.queue
+                }
+                if (originalQueue.value.isEmpty()) {
+                    originalQueue.value = computed.originalQueue
+                }
+                val initialSong = computed.activeSong ?: return@launch
+                if (currentSong.value == null) {
+                    currentQueueIndex.value = computed.startIndex
+                    currentSong.value = initialSong
+                    currentPosition.value = computed.safePos
+                    currentDuration.value = initialSong.duration
+                    playbackProgress.value = if (initialSong.duration > 0) {
+                        (computed.safePos.toFloat() / initialSong.duration).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    val c = mediaController
+                    if (c != null && c.currentMediaItem == null && computed.queueMediaItems.isNotEmpty()) {
+                        c.playWhenReady = false
+                        c.setMediaItems(computed.queueMediaItems, computed.startIndex, computed.safePos)
+                        c.repeatMode = repeatMode.value
+                        c.shuffleModeEnabled = false
+                        if (isShuffle.value && computed.origMediaItems.isNotEmpty()) {
+                            PlaybackService.setPhysicalShuffleState(true, computed.origMediaItems)
+                        }
+                        c.prepare()
+                        isPlaying.value = c.isPlaying
+                    }
+                }
             }
+        }
+    }
+
+    private data class RestoredPlaybackSnapshot(
+        val modeLiveSession: Boolean,
+        val queue: List<Song>,
+        val originalQueue: List<Song>,
+        val activeSong: Song?,
+        val startIndex: Int,
+        val safePos: Long,
+        val queueMediaItems: List<MediaItem>,
+        val origMediaItems: List<MediaItem>
+    )
+
+    private fun resyncControllerQueue() {
+        val queueSnapshot = currentQueue.value
+        val origSnapshot = originalQueue.value
+        val targetIndex = currentQueueIndex.value.coerceIn(0, (queueSnapshot.size - 1).coerceAtLeast(0))
+        val targetRepeatMode = repeatMode.value
+        val shuffleEnabled = isShuffle.value
+        queuePrepareJob?.cancel()
+        queuePrepareJob = viewModelScope.launch(coroutineExceptionHandler) {
+            val (mediaItems, origMediaItems) = withContext(Dispatchers.Default) {
+                val active = queueSnapshot.map { it.toMediaItem() }
+                val orig = if (shuffleEnabled) origSnapshot.map { it.toMediaItem() } else emptyList()
+                active to orig
+            }
+            ensureActive()
+            val c = mediaController ?: return@launch
+            val wasPlaying = c.isPlaying || isPlaying.value
+            val preservePos = if (c.currentMediaItem != null) resolveAccuratePositionMs(c) else currentPosition.value.coerceAtLeast(0L)
+            if (mediaItems.isEmpty()) {
+                c.stop()
+                c.clearMediaItems()
+            } else {
+                if (shuffleEnabled) {
+                    PlaybackService.setPhysicalShuffleState(true, origMediaItems)
+                }
+                c.setMediaItems(mediaItems, targetIndex.coerceIn(0, mediaItems.lastIndex), preservePos)
+                c.repeatMode = targetRepeatMode
+                c.shuffleModeEnabled = false
+                c.prepare()
+                if (wasPlaying) {
+                    c.play()
+                    startProgressTracker()
+                }
+            }
+            controllerQueueDesynced = false
         }
     }
 
@@ -1678,9 +1868,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     // ═══ Playback & Queue Controls ═══
     fun playSong(song: Song, queue: List<Song> = _allSongs.value, sourceName: String = DEFAULT_QUEUE_SOURCE) {
         val controller = mediaController ?: return
-        val hadPendingQueuePrep = queuePrepareJob?.isActive == true
+        restoreQueueJob?.cancel()
+        restoreQueueJob = null
+        consecutivePlaybackErrors = 0
+        val hadPendingQueuePrep = queuePrepareJob?.isActive == true || controllerQueueDesynced
         queuePrepareJob?.cancel()
         queuePrepareJob = null
+        controllerQueueDesynced = false
         recordSongPlayed(song.id)
         isLiked.value = favoriteSongIds.value.contains(song.id)
         prefs.edit().putLong(PREF_LAST_SONG_ID, song.id).apply()
@@ -1792,6 +1986,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun playSongFromQueue(index: Int, song: Song) {
         val controller = mediaController ?: return
+        restoreQueueJob?.cancel()
+        restoreQueueJob = null
+        consecutivePlaybackErrors = 0
+        val needsResync = queuePrepareJob?.isActive == true || controllerQueueDesynced
         queuePrepareJob?.cancel()
         queuePrepareJob = null
         val queue = currentQueue.value
@@ -1811,6 +2009,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             prefs.edit().putLong(PREF_LAST_SONG_ID, selectedSong.id).apply()
             recordSongPlayed(selectedSong.id)
 
+            if (needsResync) {
+                isPlaying.value = true
+                controllerQueueDesynced = true
+                resyncControllerQueue()
+                return
+            }
+
             if (targetIndex in 0 until controller.mediaItemCount) {
                 if (controller.playbackState == Player.STATE_IDLE) {
                     controller.prepare()
@@ -1828,8 +2033,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun playAll(songs: List<Song>, startIndex: Int = 0, sourceName: String = DEFAULT_QUEUE_SOURCE) {
         if (songs.isEmpty()) return
         val controller = mediaController ?: return
+        restoreQueueJob?.cancel()
+        restoreQueueJob = null
+        consecutivePlaybackErrors = 0
         queuePrepareJob?.cancel()
         queuePrepareJob = null
+        controllerQueueDesynced = false
         val songsToPlay = assignInstanceIds(songs)
         originalQueue.value = songsToPlay
         val safeStartIndex = startIndex.coerceIn(0, songsToPlay.size - 1)
@@ -1892,8 +2101,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun shuffleAll(songs: List<Song>, sourceName: String = DEFAULT_QUEUE_SOURCE) {
         if (songs.isEmpty()) return
         val controller = mediaController ?: return
+        restoreQueueJob?.cancel()
+        restoreQueueJob = null
+        consecutivePlaybackErrors = 0
         queuePrepareJob?.cancel()
         queuePrepareJob = null
+        controllerQueueDesynced = false
         // Preserve original queue order while building a physically shuffled active queue starting at index 0
         val origSongs = assignInstanceIds(songs)
         val shuffledSongs = origSongs.shuffled()
@@ -1944,10 +2157,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun reorderQueue(fromIndex: Int, toIndex: Int) {
+        val cancelledPendingPrep = queuePrepareJob?.isActive == true
         queuePrepareJob?.cancel()
         queuePrepareJob = null
         val list = currentQueue.value.toMutableList()
-        if (fromIndex !in list.indices || toIndex !in list.indices || fromIndex == toIndex) return
+        if (fromIndex !in list.indices || toIndex !in list.indices || fromIndex == toIndex) {
+            if (cancelledPendingPrep) {
+                controllerQueueDesynced = true
+                resyncControllerQueue()
+            }
+            return
+        }
         val item = list.removeAt(fromIndex)
         list.add(toIndex, item)
         currentQueue.value = list
@@ -1965,6 +2185,11 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         saveQueueToPrefs()
+        if (cancelledPendingPrep || controllerQueueDesynced) {
+            controllerQueueDesynced = true
+            resyncControllerQueue()
+            return
+        }
         mediaController?.let { c ->
             try {
                 if (fromIndex in 0 until c.mediaItemCount && toIndex in 0 until c.mediaItemCount) {
@@ -1977,10 +2202,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun removeFromQueue(index: Int) {
+        val cancelledPendingPrep = queuePrepareJob?.isActive == true
         queuePrepareJob?.cancel()
         queuePrepareJob = null
         val list = currentQueue.value.toMutableList()
-        if (index !in list.indices) return
+        if (index !in list.indices) {
+            if (cancelledPendingPrep) {
+                controllerQueueDesynced = true
+                resyncControllerQueue()
+            }
+            return
+        }
         val cur = currentQueueIndex.value
         val wasRemovingCurrent = (index == cur)
         val removedSong = list.removeAt(index)
@@ -1989,7 +2221,53 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (removedSong.instanceId > 0L && it.instanceId > 0L) it.instanceId == removedSong.instanceId
             else it.id == removedSong.id
         }
+
+        if (list.isEmpty()) {
+            saveQueueJob?.cancel()
+            saveQueueJob = null
+            hasPendingQueueSave = false
+            controllerQueueDesynced = false
+            prefs.edit()
+                .remove(PREF_SAVED_QUEUE_IDS)
+                .remove(PREF_SAVED_ORIGINAL_QUEUE_IDS)
+                .putLong(PREF_LAST_SONG_ID, -1L)
+                .putLong(PREF_LAST_POSITION_MS, 0L)
+                .apply()
+            try {
+                mediaController?.stop()
+                mediaController?.clearMediaItems()
+            } catch (e: Exception) {
+                PDLog.w(PDLog.UI, "QUEUE_CLEAR_ERR", "err=${e.message}", e)
+            }
+            currentQueueIndex.value = 0
+            currentSong.value = null
+            currentPosition.value = 0L
+            currentDuration.value = 0L
+            playbackProgress.value = 0f
+            isPlaying.value = false
+            stopProgressTracker()
+            return
+        }
+
         saveQueueToPrefs()
+
+        if (cancelledPendingPrep || controllerQueueDesynced) {
+            if (wasRemovingCurrent) {
+                val nextIndex = index.coerceAtMost(list.size - 1)
+                currentQueueIndex.value = nextIndex
+                val nextSong = list[nextIndex]
+                currentSong.value = nextSong
+                currentPosition.value = 0L
+                playbackProgress.value = 0f
+                currentDuration.value = nextSong.duration
+                prefs.edit().putLong(PREF_LAST_SONG_ID, nextSong.id).apply()
+            } else if (index < cur) {
+                currentQueueIndex.value = (cur - 1).coerceAtLeast(0)
+            }
+            controllerQueueDesynced = true
+            resyncControllerQueue()
+            return
+        }
 
         mediaController?.let { c ->
             try {
@@ -2002,33 +2280,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         if (wasRemovingCurrent) {
-            if (list.isNotEmpty()) {
-                val nextIndex = index.coerceAtMost(list.size - 1)
-                currentQueueIndex.value = nextIndex
-                val nextSong = list[nextIndex]
-                currentSong.value = nextSong
-                currentPosition.value = 0L
-                playbackProgress.value = 0f
-                currentDuration.value = nextSong.duration
-                prefs.edit().putLong(PREF_LAST_SONG_ID, nextSong.id).apply()
-                mediaController?.let { c ->
-                    if (nextIndex in 0 until c.mediaItemCount) {
-                        c.seekToDefaultPosition(nextIndex)
-                        if (isPlaying.value && !c.isPlaying) {
-                            c.play()
-                        }
+            val nextIndex = index.coerceAtMost(list.size - 1)
+            currentQueueIndex.value = nextIndex
+            val nextSong = list[nextIndex]
+            currentSong.value = nextSong
+            currentPosition.value = 0L
+            playbackProgress.value = 0f
+            currentDuration.value = nextSong.duration
+            prefs.edit().putLong(PREF_LAST_SONG_ID, nextSong.id).apply()
+            mediaController?.let { c ->
+                if (nextIndex in 0 until c.mediaItemCount) {
+                    c.seekToDefaultPosition(nextIndex)
+                    if (isPlaying.value && !c.isPlaying) {
+                        c.play()
                     }
                 }
-            } else {
-                try {
-                    mediaController?.stop()
-                    mediaController?.clearMediaItems()
-                } catch (e: Exception) {
-                    PDLog.w(PDLog.UI, "QUEUE_CLEAR_ERR", "err=${e.message}", e)
-                }
-                currentQueueIndex.value = 0
-                currentSong.value = null
-                isPlaying.value = false
             }
         } else if (index < cur) {
             currentQueueIndex.value = (cur - 1).coerceAtLeast(0)
@@ -2512,6 +2778,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playNext(song: Song) {
+        val cancelledPendingPrep = queuePrepareJob?.isActive == true
         queuePrepareJob?.cancel()
         queuePrepareJob = null
         val list = currentQueue.value.toMutableList()
@@ -2546,6 +2813,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
         saveQueueToPrefs()
 
+        if (cancelledPendingPrep || controllerQueueDesynced) {
+            controllerQueueDesynced = true
+            resyncControllerQueue()
+            return
+        }
+
         try {
             if (controller != null) {
                 if (controller.mediaItemCount == 0) {
@@ -2566,6 +2839,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addToQueue(song: Song) {
+        val cancelledPendingPrep = queuePrepareJob?.isActive == true
         queuePrepareJob?.cancel()
         queuePrepareJob = null
         val list = currentQueue.value.toMutableList()
@@ -2574,6 +2848,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         currentQueue.value = list
         originalQueue.value = originalQueue.value + songToAdd
         saveQueueToPrefs()
+
+        if (cancelledPendingPrep || controllerQueueDesynced) {
+            controllerQueueDesynced = true
+            resyncControllerQueue()
+            return
+        }
 
         try {
             val controller = mediaController
@@ -2742,10 +3022,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSleepTimer(minutes: Int) {
         if (minutes <= 0) {
-            sleepTimerJob?.cancel()
-            sleepTimerMinutes.value = minutes
-            sleepTimerRemainingSec.value = 0L
-            sleepTimerTargetEpochMs.value = 0L
+            val mode = if (minutes == SLEEP_TIMER_END_OF_TRACK) SLEEP_TIMER_END_OF_TRACK.toLong() else 0L
+            dispatchSleepTimerToService(modeOrSeconds = mode, targetEpochMs = 0L)
             return
         }
         val totalSeconds = minutes * 60L
@@ -2778,28 +3056,23 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun setSleepTimerSeconds(totalSeconds: Long, targetEpochMs: Long) {
-        sleepTimerJob?.cancel()
         val safeSec = totalSeconds.coerceAtLeast(1L)
-        sleepTimerMinutes.value = ((safeSec + 59L) / 60L).toInt().coerceAtLeast(1)
-        sleepTimerRemainingSec.value = safeSec
-        sleepTimerTargetEpochMs.value = targetEpochMs
-        val deadlineElapsedMs = SystemClock.elapsedRealtime() + safeSec * 1000L
-        sleepTimerJob = viewModelScope.launch {
-            while (isActive) {
-                val remainingMs = deadlineElapsedMs - SystemClock.elapsedRealtime()
-                if (remainingMs <= 0L) break
-                val remainingSec = ((remainingMs + 999L) / 1000L).coerceAtLeast(1L)
-                sleepTimerRemainingSec.value = remainingSec
-                delay(minOf(1000L, remainingMs))
+        dispatchSleepTimerToService(modeOrSeconds = safeSec, targetEpochMs = targetEpochMs)
+    }
+
+    private fun dispatchSleepTimerToService(modeOrSeconds: Long, targetEpochMs: Long) {
+        val controller = mediaController
+        if (controller != null && controller.isConnected) {
+            val args = Bundle().apply {
+                putLong(PlaybackService.EXTRA_SLEEP_TIMER_MODE, modeOrSeconds)
+                putLong(PlaybackService.EXTRA_SLEEP_TIMER_TARGET_EPOCH_MS, targetEpochMs)
             }
-            if (isActive) {
-                mediaController?.pause()
-                isPlaying.value = false
-                stopProgressTracker()
-                sleepTimerMinutes.value = 0
-                sleepTimerRemainingSec.value = 0L
-                sleepTimerTargetEpochMs.value = 0L
+            val cmd = SessionCommand(PlaybackService.ACTION_SET_SLEEP_TIMER, Bundle.EMPTY)
+            runCatching { controller.sendCustomCommand(cmd, args) }.onFailure {
+                PlaybackService.setSleepTimerDirect(modeOrSeconds, targetEpochMs)
             }
+        } else {
+            PlaybackService.setSleepTimerDirect(modeOrSeconds, targetEpochMs)
         }
     }
 
@@ -2925,7 +3198,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshPlaylists() {
-        viewModelScope.launch {
+        viewModelScope.launch(coroutineExceptionHandler) {
             _playlists.value = repository.getAllPlaylists()
             favoriteSongIds.value = repository.getAllFavoriteSongIds()
             currentSong.value?.let { song ->
@@ -2936,7 +3209,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleLike() {
         val song = currentSong.value ?: return
-        viewModelScope.launch {
+        viewModelScope.launch(coroutineExceptionHandler) {
             val isNowFavorite = repository.toggleFavorite(song.id)
             isLiked.value = isNowFavorite
             favoriteSongIds.value = repository.getAllFavoriteSongIds()
@@ -2945,7 +3218,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleLikeSong(song: Song) {
-        viewModelScope.launch {
+        viewModelScope.launch(coroutineExceptionHandler) {
             val isNowFavorite = repository.toggleFavorite(song.id)
             if (currentSong.value?.id == song.id) {
                 isLiked.value = isNowFavorite
@@ -2956,7 +3229,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun createPlaylist(name: String, onCreated: ((Long) -> Unit)? = null) {
-        viewModelScope.launch {
+        viewModelScope.launch(coroutineExceptionHandler) {
             val newId = repository.createPlaylist(name)
             if (newId > 0) {
                 _playlists.value = repository.getAllPlaylists()
@@ -2966,7 +3239,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun createPlaylistWithSongs(name: String, songs: List<Song>, onCreated: ((Long) -> Unit)? = null) {
-        viewModelScope.launch {
+        viewModelScope.launch(coroutineExceptionHandler) {
             val newId = repository.createPlaylist(name)
             if (newId > 0) {
                 val distinctIds = songs.map { it.id }.distinct()
@@ -2980,7 +3253,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deletePlaylist(playlistId: Long) {
-        viewModelScope.launch {
+        viewModelScope.launch(coroutineExceptionHandler) {
             if (repository.deletePlaylist(playlistId)) {
                 _playlists.value = repository.getAllPlaylists()
             }
@@ -2988,7 +3261,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun renamePlaylist(playlistId: Long, newName: String) {
-        viewModelScope.launch {
+        viewModelScope.launch(coroutineExceptionHandler) {
             if (repository.renamePlaylist(playlistId, newName)) {
                 _playlists.value = repository.getAllPlaylists()
             }
@@ -2996,7 +3269,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addSongToPlaylist(playlistId: Long, songId: Long) {
-        viewModelScope.launch {
+        viewModelScope.launch(coroutineExceptionHandler) {
             if (repository.addSongToPlaylist(playlistId, songId)) {
                 _playlists.value = repository.getAllPlaylists()
                 if (playlistId == MusicDbHelper.FAVORITES_PLAYLIST_ID) {
@@ -3010,7 +3283,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun removeSongFromPlaylist(playlistId: Long, songId: Long) {
-        viewModelScope.launch {
+        viewModelScope.launch(coroutineExceptionHandler) {
             if (repository.removeSongFromPlaylist(playlistId, songId)) {
                 _playlists.value = repository.getAllPlaylists()
                 if (playlistId == MusicDbHelper.FAVORITES_PLAYLIST_ID) {
@@ -3172,10 +3445,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             if (settingsObj.has(PREF_SAVED_GRID_VIEW)) {
                 setLibraryGridView(settingsObj.optBoolean(PREF_SAVED_GRID_VIEW, false))
             }
+            var needsLibraryRescan = false
             if (settingsObj.has(PREF_MIN_AUDIO_DURATION_SEC)) {
-                val restoredSec = settingsObj.optInt(PREF_MIN_AUDIO_DURATION_SEC, DEFAULT_MIN_DURATION_SEC)
+                val restoredSec = settingsObj.optInt(PREF_MIN_AUDIO_DURATION_SEC, DEFAULT_MIN_DURATION_SEC).coerceAtLeast(0)
                 if (restoredSec != minAudioDurationSec.value) {
-                    setMinAudioDurationSec(restoredSec)
+                    minAudioDurationSec.value = restoredSec
+                    prefs.edit().putInt(PREF_MIN_AUDIO_DURATION_SEC, restoredSec).apply()
+                    needsLibraryRescan = true
                 }
             }
             if (settingsObj.has(PREF_EXCLUDED_FOLDERS)) {
@@ -3189,7 +3465,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     if (set != excludedFolders.value) {
                         excludedFolders.value = set
                         prefs.edit().putStringSet(PREF_EXCLUDED_FOLDERS, HashSet(set)).apply()
-                        loadMusic(forceRescan = true)
+                        needsLibraryRescan = true
                     }
                 }
             }
@@ -3204,9 +3480,12 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     if (set != customScanFolders.value) {
                         customScanFolders.value = set
                         prefs.edit().putStringSet(PREF_CUSTOM_SCAN_FOLDERS, HashSet(set)).apply()
-                        loadMusic(forceRescan = true)
+                        needsLibraryRescan = true
                     }
                 }
+            }
+            if (needsLibraryRescan) {
+                loadMusic(forceRescan = true)
             }
             if (settingsObj.has(PREF_AUTO_PLAY_HEADSET)) {
                 setAutoPlayOnHeadset(settingsObj.optBoolean(PREF_AUTO_PLAY_HEADSET, false))
@@ -3405,8 +3684,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     // ═══ Lifecycle Cleanup ═══
     override fun onCleared() {
         PlaybackService.onNotificationShuffleToggle = null
+        flushPendingQueueSaveSync()
         libraryObserverJob?.cancel()
         libraryScanJob?.cancel()
+        restoreQueueJob?.cancel()
         queuePrepareJob?.cancel()
         stopProgressTracker()
         mediaController?.let { controller ->

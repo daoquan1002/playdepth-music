@@ -28,19 +28,24 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -63,12 +68,17 @@ import com.quandot.musicplayer.data.OpenSourceCredit
 import com.quandot.musicplayer.data.OpenSourceLicenses
 
 // Domain models & theme tokens (last)
-import com.quandot.musicplayer.ui.theme.AnimatedDetailSlot
+import com.quandot.musicplayer.ui.theme.ParallaxSlideOverSlot
+import com.quandot.musicplayer.ui.theme.parallaxUnderlay
 import com.quandot.musicplayer.ui.theme.rememberAdaptiveLayoutInfo
+import com.quandot.musicplayer.ui.theme.rememberParallaxSlideOverState
 import com.quandot.musicplayer.ui.theme.systemSafeInsets
 
 // ═══ Constants ═══
 private const val ABOUT_CONTENT_MAX_WIDTH_DP = 680
+private const val MAINTAINER_GITHUB_URL = "https://github.com/daoquan1002"
+private const val PROJECT_GITHUB_URL = "https://github.com/daoquan1002/playdepth-music"
+private const val PROJECT_TELEGRAM_URL = "https://t.me/playdepth"
 
 // ═══ About Screen ═══
 @OptIn(ExperimentalMaterial3Api::class)
@@ -77,20 +87,39 @@ fun AboutScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var showOpenSourceList by remember { mutableStateOf(false) }
-    var selectedLicense by remember { mutableStateOf<OpenSourceCredit?>(null) }
+    var showOpenSourceList by rememberSaveable { mutableStateOf(false) }
+    var selectedLicenseId by rememberSaveable { mutableStateOf<String?>(null) }
 
     val layout = rememberAdaptiveLayoutInfo()
     val safeInsets = systemSafeInsets()
     val currentYear = remember { Calendar.getInstance().get(Calendar.YEAR) }
     val credits = OpenSourceLicenses.credits
+    val selectedLicense = remember(selectedLicenseId) {
+        when (selectedLicenseId) {
+            null -> null
+            OpenSourceLicenses.playDepthAppLicense.id -> OpenSourceLicenses.playDepthAppLicense
+            else -> credits.find { it.id == selectedLicenseId }
+        }
+    }
+    val openSourceSlideState = rememberParallaxSlideOverState(initialOpen = showOpenSourceList)
+    val licenseSlideState = rememberParallaxSlideOverState(initialOpen = selectedLicense != null)
 
     Box(
         modifier = modifier
             .fillMaxSize()
+            .clipToBounds()
             .background(MaterialTheme.colorScheme.surface)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .parallaxUnderlay {
+                    maxOf(
+                        openSourceSlideState.underlayProgress,
+                        if (!showOpenSourceList) licenseSlideState.underlayProgress else 0f
+                    )
+                }
+        ) {
             TopAppBar(
                 title = {
                     Text(
@@ -185,11 +214,41 @@ fun AboutScreen(
 
                     Spacer(modifier = Modifier.height(28.dp))
 
+                    val uriHandler = LocalUriHandler.current
+                    val openExternalUrl: (String) -> Unit = { url ->
+                        runCatching { uriHandler.openUri(url) }
+                    }
+
                     // Maintainer card
                     AboutSectionCard(title = stringResource(R.string.about_maintainer_title)) {
                         AboutMaintainerRow(
                             name = stringResource(R.string.about_maintainer_name),
-                            handle = stringResource(R.string.about_maintainer_handle)
+                            handle = stringResource(R.string.about_maintainer_handle),
+                            onClick = { openExternalUrl(MAINTAINER_GITHUB_URL) }
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Project links card
+                    AboutSectionCard(title = stringResource(R.string.about_links_section_title)) {
+                        AboutLinkRow(
+                            painter = painterResource(R.drawable.ic_github),
+                            title = stringResource(R.string.about_link_github_title),
+                            subtitle = stringResource(R.string.about_link_github_subtitle),
+                            onClick = { openExternalUrl(PROJECT_GITHUB_URL) }
+                        )
+
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                            modifier = Modifier.padding(horizontal = 18.dp)
+                        )
+
+                        AboutLinkRow(
+                            painter = painterResource(R.drawable.ic_telegram),
+                            title = stringResource(R.string.about_link_telegram_title),
+                            subtitle = stringResource(R.string.about_link_telegram_subtitle),
+                            onClick = { openExternalUrl(PROJECT_TELEGRAM_URL) }
                         )
                     }
 
@@ -229,7 +288,7 @@ fun AboutScreen(
                             title = stringResource(R.string.about_app_license_title),
                             subtitle = stringResource(R.string.about_app_license_value),
                             trailingBadge = stringResource(R.string.about_app_license_value),
-                            onClick = { selectedLicense = OpenSourceLicenses.playDepthAppLicense }
+                            onClick = { selectedLicenseId = OpenSourceLicenses.playDepthAppLicense.id }
                         )
                     }
 
@@ -255,24 +314,33 @@ fun AboutScreen(
             }
         }
 
-        AnimatedDetailSlot(
+        ParallaxSlideOverSlot(
             target = if (showOpenSourceList) Unit else null,
-            onBack = { showOpenSourceList = false }
+            state = openSourceSlideState,
+            onBack = { showOpenSourceList = false },
+            backEnabled = selectedLicense == null
         ) {
-            OpenSourceLicensesScreen(
-                credits = credits,
-                onBackClick = { showOpenSourceList = false },
-                onSelectCredit = { credit -> selectedLicense = credit }
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .parallaxUnderlay { licenseSlideState.underlayProgress }
+            ) {
+                OpenSourceLicensesScreen(
+                    credits = credits,
+                    onBackClick = { showOpenSourceList = false },
+                    onSelectCredit = { credit -> selectedLicenseId = credit.id }
+                )
+            }
         }
 
-        AnimatedDetailSlot(
+        ParallaxSlideOverSlot(
             target = selectedLicense,
-            onBack = { selectedLicense = null }
+            state = licenseSlideState,
+            onBack = { selectedLicenseId = null }
         ) { credit ->
             LicenseDetailScreen(
                 credit = credit,
-                onBackClick = { selectedLicense = null }
+                onBackClick = { selectedLicenseId = null }
             )
         }
     }
@@ -574,11 +642,13 @@ private fun AboutSectionCard(
 @Composable
 private fun AboutMaintainerRow(
     name: String,
-    handle: String
+    handle: String,
+    onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -613,6 +683,71 @@ private fun AboutMaintainerRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+
+        Icon(
+            painter = painterResource(R.drawable.ic_github),
+            contentDescription = stringResource(R.string.about_link_github_title),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(22.dp)
+        )
+    }
+}
+
+@Composable
+private fun AboutLinkRow(
+    painter: Painter,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            modifier = Modifier.size(40.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    painter = painter,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 

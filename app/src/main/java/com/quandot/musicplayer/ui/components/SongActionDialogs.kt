@@ -13,6 +13,7 @@
 package com.quandot.musicplayer.ui.components
 
 import android.app.Activity
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -51,7 +52,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +64,7 @@ import com.quandot.musicplayer.R
 import com.quandot.musicplayer.data.ArtResolutionBucket
 import com.quandot.musicplayer.data.AudioSpecsHelper
 import com.quandot.musicplayer.ui.MusicViewModel
+import com.quandot.musicplayer.util.isUnknownArtistName
 import com.quandot.musicplayer.util.localizedAlbumName
 import com.quandot.musicplayer.util.localizedArtistName
 import com.quandot.musicplayer.util.localizedGenreName
@@ -93,18 +97,23 @@ fun SongActionBottomSheet(
     showAddToQueue: Boolean = true
 ) {
     val context = LocalContext.current
-    val favoriteSongIds by viewModel.favoriteSongIds.collectAsState()
+    val favoriteSongIds by viewModel.favoriteSongIds.collectAsStateWithLifecycle()
     val isFavorite = favoriteSongIds.contains(song.id)
 
     var showAddToPlaylistDialog by remember { mutableStateOf(false) }
     var showSongInfoDialog by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+    var isDeleting by remember { mutableStateOf(false) }
+    var pendingDeleteSong by remember { mutableStateOf<Song?>(null) }
 
     val deletePermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
+        val targetSong = pendingDeleteSong ?: song
+        pendingDeleteSong = null
+        isDeleting = false
         if (result.resultCode == Activity.RESULT_OK) {
-            viewModel.finalizeSongDeletion(song)
+            viewModel.finalizeSongDeletion(targetSong)
             Toast.makeText(context, context.getString(R.string.toast_deleted_song), Toast.LENGTH_SHORT).show()
         } else {
             Toast.makeText(context, context.getString(R.string.toast_delete_cancelled), Toast.LENGTH_SHORT).show()
@@ -191,11 +200,29 @@ fun SongActionBottomSheet(
                     icon = Icons.Default.Share,
                     title = stringResource(R.string.song_action_share),
                     onClick = {
-                        if (song.contentUri != Uri.EMPTY) {
+                        val shareUri: Uri? = when {
+                            song.contentUri != Uri.EMPTY && song.contentUri.scheme == "content" -> song.contentUri
+                            song.contentUri.scheme == "file" || song.path.isNotBlank() -> {
+                                val filePath = song.contentUri.path?.takeIf { song.contentUri.scheme == "file" } ?: song.path
+                                val audioFile = File(filePath)
+                                if (audioFile.exists()) {
+                                    runCatching {
+                                        FileProvider.getUriForFile(
+                                            context,
+                                            "${context.packageName}.fileprovider",
+                                            audioFile
+                                        )
+                                    }.getOrNull()
+                                } else null
+                            }
+                            else -> null
+                        }
+                        if (shareUri != null) {
                             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                 type = "audio/*"
-                                putExtra(Intent.EXTRA_STREAM, song.contentUri)
+                                putExtra(Intent.EXTRA_STREAM, shareUri)
                                 putExtra(Intent.EXTRA_SUBJECT, song.title)
+                                clipData = ClipData.newRawUri(song.title, shareUri)
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
                             runCatching {
@@ -204,7 +231,14 @@ fun SongActionBottomSheet(
                                 Toast.makeText(context, context.getString(R.string.toast_share_error), Toast.LENGTH_SHORT).show()
                             }
                         } else {
-                            Toast.makeText(context, context.getString(R.string.toast_share_missing), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                context.getString(
+                                    if (song.contentUri == Uri.EMPTY && song.path.isBlank()) R.string.toast_share_missing
+                                    else R.string.toast_share_error
+                                ),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                         onDismissRequest()
                     }
@@ -236,10 +270,7 @@ fun SongActionBottomSheet(
                     )
                 )
             }
-            if (onNavigateToArtist != null && song.artist.isNotBlank() &&
-                !song.artist.equals("Nghệ sĩ không xác định", ignoreCase = true) &&
-                !song.artist.equals("Unknown artist", ignoreCase = true)
-            ) {
+            if (onNavigateToArtist != null && song.artist.isNotBlank() && !isUnknownArtistName(song.artist)) {
                 add(
                     SheetActionEntry(
                         icon = Icons.Default.Person,
@@ -374,15 +405,34 @@ fun SongActionBottomSheet(
             },
             confirmButton = {
                 TextButton(
+                    enabled = !isDeleting,
                     onClick = {
+                        if (isDeleting) return@TextButton
+                        val targetSong = song
+                        isDeleting = true
+                        pendingDeleteSong = targetSong
                         viewModel.deleteSongFromDevice(
-                            song = song,
+                            song = targetSong,
                             onNeedPermission = { intentSender ->
-                                deletePermissionLauncher.launch(
-                                    IntentSenderRequest.Builder(intentSender).build()
-                                )
+                                val launched = runCatching {
+                                    deletePermissionLauncher.launch(
+                                        IntentSenderRequest.Builder(intentSender).build()
+                                    )
+                                }.isSuccess
+                                if (!launched) {
+                                    isDeleting = false
+                                    pendingDeleteSong = null
+                                    showDeleteConfirmDialog = false
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(R.string.toast_delete_failed),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
                             },
                             onCompleted = { success ->
+                                isDeleting = false
+                                pendingDeleteSong = null
                                 showDeleteConfirmDialog = false
                                 val msg = context.getString(if (success) R.string.toast_deleted_song else R.string.toast_delete_failed)
                                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
@@ -395,7 +445,10 @@ fun SongActionBottomSheet(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteConfirmDialog = false }) {
+                TextButton(
+                    enabled = !isDeleting,
+                    onClick = { showDeleteConfirmDialog = false }
+                ) {
                     Text(stringResource(R.string.action_cancel))
                 }
             }
@@ -435,7 +488,7 @@ fun AddToPlaylistDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val playlists by viewModel.playlists.collectAsState()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     var showCreateDialog by remember { mutableStateOf(false) }
 
     AlertDialog(
@@ -549,6 +602,7 @@ fun CreatePlaylistDialog(
     onCreated: ((Long) -> Unit)? = null
 ) {
     var name by remember { mutableStateOf("") }
+    var isCreating by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     AlertDialog(
@@ -578,15 +632,17 @@ fun CreatePlaylistDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (name.isNotBlank()) {
-                        viewModel.createPlaylist(name) { id ->
-                            Toast.makeText(context, context.getString(R.string.toast_created_playlist, name), Toast.LENGTH_SHORT).show()
+                    val trimmed = name.trim()
+                    if (trimmed.isNotEmpty() && !isCreating) {
+                        isCreating = true
+                        viewModel.createPlaylist(trimmed) { id ->
+                            Toast.makeText(context, context.getString(R.string.toast_created_playlist, trimmed), Toast.LENGTH_SHORT).show()
                             onCreated?.invoke(id)
                         }
                         if (onCreated == null) onDismiss()
                     }
                 },
-                enabled = name.isNotBlank()
+                enabled = name.isNotBlank() && !isCreating
             ) {
                 Text(stringResource(R.string.action_create))
             }
@@ -608,20 +664,31 @@ fun SongInfoDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    var fullSpecs by remember { mutableStateOf("") }
-    var fileSizeFormatted by remember { mutableStateOf("") }
+    var fullSpecs by remember(song.id) { mutableStateOf("") }
+    var fileSizeFormatted by remember(song.id) { mutableStateOf("") }
 
-    LaunchedEffect(song) {
-        withContext(Dispatchers.IO) {
-            val specs = AudioSpecsHelper.getAudioSpecs(context, song)
-            fullSpecs = specs
+    LaunchedEffect(song.id, song.contentUri, song.path) {
+        val (specs, formattedSize) = withContext(Dispatchers.IO) {
+            val resolvedSpecs = AudioSpecsHelper.getAudioSpecs(context, song)
             val file = File(song.path)
-            if (file.exists()) {
-                val size = file.length()
-                val mb = size.toDouble() / BYTES_PER_MIB
-                fileSizeFormatted = String.format(Locale.US, "%.2f MB", mb)
+            val sizeBytes = when {
+                file.exists() -> file.length()
+                song.contentUri != Uri.EMPTY && song.contentUri.scheme == "content" -> {
+                    runCatching {
+                        context.contentResolver.openAssetFileDescriptor(song.contentUri, "r")?.use { it.length }
+                    }.getOrNull() ?: -1L
+                }
+                else -> -1L
             }
+            val sizeText = if (sizeBytes > 0L) {
+                String.format(Locale.US, "%.2f MB", sizeBytes.toDouble() / BYTES_PER_MIB)
+            } else {
+                ""
+            }
+            resolvedSpecs to sizeText
         }
+        fullSpecs = specs
+        fileSizeFormatted = formattedSize
     }
 
     AlertDialog(
@@ -690,8 +757,8 @@ internal fun SyncDialogSystemBars() {
     val navSurfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh
     val isDarkTheme = (surfaceColor.red * 0.2126f + surfaceColor.green * 0.7152f + surfaceColor.blue * 0.0722f) < LUMINANCE_THRESHOLD
 
-    SideEffect {
-        val dialogWindow = findDialogWindow(view.parent) ?: return@SideEffect
+    LaunchedEffect(view, isDarkTheme, navSurfaceColor) {
+        val dialogWindow = findDialogWindow(view.parent) ?: return@LaunchedEffect
         fun applyAppearance(targetWindow: Window, targetView: View) {
             val controller = WindowCompat.getInsetsController(targetWindow, targetView)
             controller.isAppearanceLightStatusBars = !isDarkTheme

@@ -701,12 +701,14 @@ class DsdExtractor : Extractor {
             return Extractor.RESULT_END_OF_INPUT
         }
 
+        var hitEof = false
         if (remainingInChunk > 0L) {
             val maxCapacity = TARGET_READ_BYTES - pendingDffBytes
             val toRead = minOf(maxCapacity.toLong(), remainingInChunk).toInt()
             if (toRead > 0) {
                 val read = input.read(dffReadBuf, pendingDffBytes, toRead)
                 if (read == C.RESULT_END_OF_INPUT) {
+                    hitEof = true
                     if (pendingDffBytes < channels) return Extractor.RESULT_END_OF_INPUT
                 } else {
                     pendingDffBytes += read
@@ -716,7 +718,7 @@ class DsdExtractor : Extractor {
 
         // Keep emissions aligned to 4-byte-frame (32-bit DSD word) boundaries so DoP (2 bytes/ch)
         // and Native DSD U32 (4 bytes/ch) never stall on unaligned trailing EOF bytes.
-        val isAtChunkEnd = (dataEndPosition - input.position) <= 0L
+        val isAtChunkEnd = hitEof || (dataEndPosition - input.position) <= 0L
         val wordAlignBytes = channels * DFF_SEEK_WORD_FRAMES.toInt()
         val alignedBytes = (pendingDffBytes / wordAlignBytes) * wordAlignBytes
         val bytesConsumed = if (alignedBytes > 0) {

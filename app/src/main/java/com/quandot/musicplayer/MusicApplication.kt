@@ -38,6 +38,9 @@ private const val IMAGE_CACHE_DIR_NAME = "image_cache"
 // ═══ Application ═══
 class MusicApplication : Application(), ImageLoaderFactory {
 
+    @Volatile
+    private var coilInitialized = false
+
     override fun onCreate() {
         super.onCreate()
         AppLogManager.init(this)
@@ -45,6 +48,7 @@ class MusicApplication : Application(), ImageLoaderFactory {
     }
 
     override fun newImageLoader(): ImageLoader {
+        coilInitialized = true
         return ImageLoader.Builder(this)
             .components {
                 add(AudioCoverFetcher.Factory(this@MusicApplication))
@@ -77,14 +81,18 @@ class MusicApplication : Application(), ImageLoaderFactory {
             when {
                 level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
                     level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE -> {
-                    Coil.imageLoader(this).memoryCache?.clear()
+                    if (coilInitialized) {
+                        Coil.imageLoader(this).memoryCache?.clear()
+                    }
                     AudioSpecsHelper.clearCache()
                     LyricsHelper.clearCache()
                 }
                 level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
                     level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
                     level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
-                    Coil.imageLoader(this).memoryCache?.trimMemory(level)
+                    if (coilInitialized) {
+                        Coil.imageLoader(this).memoryCache?.trimMemory(level)
+                    }
                 }
             }
         } catch (_: Exception) {

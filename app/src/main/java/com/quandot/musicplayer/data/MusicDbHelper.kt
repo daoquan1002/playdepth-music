@@ -295,120 +295,170 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
         runCatching {
             db.execSQL("CREATE INDEX IF NOT EXISTS idx_songs_path ON $TABLE_SONGS ($COL_PATH)")
         }
+
+        // Ensure albums.year exists for databases upgraded from pre-v6 schemas
+        val albumCols = HashSet<String>()
+        runCatching {
+            db.rawQuery("PRAGMA table_info($TABLE_ALBUMS)", null).use { c ->
+                val nameCol = c.getColumnIndex("name")
+                while (c.moveToNext()) {
+                    if (nameCol >= 0) albumCols.add(c.getString(nameCol))
+                }
+            }
+        }
+        if (albumCols.isNotEmpty() && COL_ALBUM_YEAR !in albumCols) {
+            runCatching {
+                db.execSQL("ALTER TABLE $TABLE_ALBUMS ADD COLUMN $COL_ALBUM_YEAR INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        // Ensure playback_history table and indexes exist for databases upgraded from pre-v6 schemas
+        runCatching {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS $TABLE_PLAYBACK_HISTORY (
+                    $COL_HISTORY_ID INTEGER PRIMARY KEY AUTOINCREMENT,
+                    $COL_HISTORY_SONG_ID INTEGER NOT NULL,
+                    $COL_HISTORY_PLAYED_AT INTEGER NOT NULL
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_history_song_id ON $TABLE_PLAYBACK_HISTORY ($COL_HISTORY_SONG_ID)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_history_played_at ON $TABLE_PLAYBACK_HISTORY ($COL_HISTORY_PLAYED_AT DESC)")
+        }
     }
 
     // ═══ Songs & Albums Cache ═══
     fun getAllSongs(): List<Song> {
         val list = mutableListOf<Song>()
-        val db = readableDatabase
-        val cursor = db.rawQuery("SELECT * FROM $TABLE_SONGS ORDER BY $COL_TITLE COLLATE NOCASE ASC", null)
-        cursor.use { c ->
-            val idCol = c.getColumnIndexOrThrow(COL_ID)
-            val titleCol = c.getColumnIndexOrThrow(COL_TITLE)
-            val artistCol = c.getColumnIndexOrThrow(COL_ARTIST)
-            val albumCol = c.getColumnIndexOrThrow(COL_ALBUM)
-            val durationCol = c.getColumnIndexOrThrow(COL_DURATION)
-            val contentUriCol = c.getColumnIndexOrThrow(COL_CONTENT_URI)
-            val albumArtUriCol = c.getColumnIndexOrThrow(COL_ALBUM_ART_URI)
-            val gradStartCol = c.getColumnIndexOrThrow(COL_GRAD_START)
-            val gradEndCol = c.getColumnIndexOrThrow(COL_GRAD_END)
-            val pathCol = c.getColumnIndexOrThrow(COL_PATH)
-            val dateAddedCol = c.getColumnIndexOrThrow(COL_DATE_ADDED)
-            val albumIdCol = c.getColumnIndexOrThrow(COL_ALBUM_ID)
-            val trackNumberCol = c.getColumnIndex(COL_TRACK_NUMBER)
-            val yearCol = c.getColumnIndex(COL_SONG_YEAR)
-            val genreCol = c.getColumnIndex(COL_GENRE)
-            val albumArtistCol = c.getColumnIndex(COL_SONG_ALBUM_ARTIST)
-            val fileSizeCol = c.getColumnIndex(COL_FILE_SIZE)
-            val dateModifiedCol = c.getColumnIndex(COL_DATE_MODIFIED)
-            val genModifiedCol = c.getColumnIndex(COL_GENERATION_MODIFIED)
-            val discNumberCol = c.getColumnIndex(COL_DISC_NUMBER)
-            val sampleRateCol = c.getColumnIndex(COL_SAMPLE_RATE)
-            val bitDepthCol = c.getColumnIndex(COL_BIT_DEPTH)
-            val bitrateCol = c.getColumnIndex(COL_BITRATE)
-            val codecCol = c.getColumnIndex(COL_CODEC)
+        try {
+            val db = readableDatabase
+            val cursor = db.rawQuery("SELECT * FROM $TABLE_SONGS ORDER BY $COL_TITLE COLLATE NOCASE ASC", null)
+            cursor.use { c ->
+                val idCol = c.getColumnIndexOrThrow(COL_ID)
+                val titleCol = c.getColumnIndexOrThrow(COL_TITLE)
+                val artistCol = c.getColumnIndexOrThrow(COL_ARTIST)
+                val albumCol = c.getColumnIndexOrThrow(COL_ALBUM)
+                val durationCol = c.getColumnIndexOrThrow(COL_DURATION)
+                val contentUriCol = c.getColumnIndexOrThrow(COL_CONTENT_URI)
+                val albumArtUriCol = c.getColumnIndexOrThrow(COL_ALBUM_ART_URI)
+                val gradStartCol = c.getColumnIndexOrThrow(COL_GRAD_START)
+                val gradEndCol = c.getColumnIndexOrThrow(COL_GRAD_END)
+                val pathCol = c.getColumnIndexOrThrow(COL_PATH)
+                val dateAddedCol = c.getColumnIndexOrThrow(COL_DATE_ADDED)
+                val albumIdCol = c.getColumnIndexOrThrow(COL_ALBUM_ID)
+                val trackNumberCol = c.getColumnIndex(COL_TRACK_NUMBER)
+                val yearCol = c.getColumnIndex(COL_SONG_YEAR)
+                val genreCol = c.getColumnIndex(COL_GENRE)
+                val albumArtistCol = c.getColumnIndex(COL_SONG_ALBUM_ARTIST)
+                val fileSizeCol = c.getColumnIndex(COL_FILE_SIZE)
+                val dateModifiedCol = c.getColumnIndex(COL_DATE_MODIFIED)
+                val genModifiedCol = c.getColumnIndex(COL_GENERATION_MODIFIED)
+                val discNumberCol = c.getColumnIndex(COL_DISC_NUMBER)
+                val sampleRateCol = c.getColumnIndex(COL_SAMPLE_RATE)
+                val bitDepthCol = c.getColumnIndex(COL_BIT_DEPTH)
+                val bitrateCol = c.getColumnIndex(COL_BITRATE)
+                val codecCol = c.getColumnIndex(COL_CODEC)
 
-            while (c.moveToNext()) {
-                val contentUri = Uri.parse(c.getString(contentUriCol))
-                val storedArtUri = c.getString(albumArtUriCol)?.let { Uri.parse(it) }
-                // Normalize legacy shared albumart URIs on read so tracks immediately resolve isolated artwork
-                val resolvedArtUri = if (
-                    contentUri != Uri.EMPTY &&
-                    (storedArtUri == null || storedArtUri.toString().contains("/audio/albumart"))
-                ) {
-                    contentUri
-                } else {
-                    storedArtUri
-                }
-                list.add(
-                    Song(
-                        id = c.getLong(idCol),
-                        title = c.getString(titleCol),
-                        artist = c.getString(artistCol),
-                        album = c.getString(albumCol),
-                        duration = c.getLong(durationCol),
-                        contentUri = contentUri,
-                        albumArtUri = resolvedArtUri,
-                        albumGradientColorStart = c.getLong(gradStartCol),
-                        albumGradientColorEnd = c.getLong(gradEndCol),
-                        path = c.getString(pathCol),
-                        dateAdded = c.getLong(dateAddedCol),
-                        albumId = c.getLong(albumIdCol),
-                        trackNumber = if (trackNumberCol >= 0) c.getInt(trackNumberCol) else 0,
-                        year = if (yearCol >= 0) c.getInt(yearCol) else 0,
-                        genre = if (genreCol >= 0) c.getString(genreCol) ?: "" else "",
-                        albumArtist = if (albumArtistCol >= 0) c.getString(albumArtistCol) ?: "" else "",
-                        discNumber = if (discNumberCol >= 0) c.getInt(discNumberCol) else 0,
-                        fileSize = if (fileSizeCol >= 0) c.getLong(fileSizeCol) else 0L,
-                        dateModified = if (dateModifiedCol >= 0) c.getLong(dateModifiedCol) else 0L,
-                        generationModified = if (genModifiedCol >= 0) c.getLong(genModifiedCol) else 0L,
-                        sampleRate = if (sampleRateCol >= 0) c.getInt(sampleRateCol) else 0,
-                        bitDepth = if (bitDepthCol >= 0) c.getInt(bitDepthCol) else 0,
-                        bitrate = if (bitrateCol >= 0) c.getInt(bitrateCol) else 0,
-                        codec = if (codecCol >= 0) c.getString(codecCol) ?: "" else ""
+                while (c.moveToNext()) {
+                    val contentUri = Uri.parse(c.getString(contentUriCol))
+                    val storedArtUri = c.getString(albumArtUriCol)?.let { Uri.parse(it) }
+                    // Normalize legacy shared albumart URIs on read so tracks immediately resolve isolated artwork
+                    val resolvedArtUri = if (
+                        contentUri != Uri.EMPTY &&
+                        (storedArtUri == null || storedArtUri.toString().contains("/audio/albumart"))
+                    ) {
+                        contentUri
+                    } else {
+                        storedArtUri
+                    }
+                    list.add(
+                        Song(
+                            id = c.getLong(idCol),
+                            title = c.getString(titleCol),
+                            artist = c.getString(artistCol),
+                            album = c.getString(albumCol),
+                            duration = c.getLong(durationCol),
+                            contentUri = contentUri,
+                            albumArtUri = resolvedArtUri,
+                            albumGradientColorStart = c.getLong(gradStartCol),
+                            albumGradientColorEnd = c.getLong(gradEndCol),
+                            path = c.getString(pathCol),
+                            dateAdded = c.getLong(dateAddedCol),
+                            albumId = c.getLong(albumIdCol),
+                            trackNumber = if (trackNumberCol >= 0) c.getInt(trackNumberCol) else 0,
+                            year = if (yearCol >= 0) c.getInt(yearCol) else 0,
+                            genre = if (genreCol >= 0) c.getString(genreCol) ?: "" else "",
+                            albumArtist = if (albumArtistCol >= 0) c.getString(albumArtistCol) ?: "" else "",
+                            discNumber = if (discNumberCol >= 0) c.getInt(discNumberCol) else 0,
+                            fileSize = if (fileSizeCol >= 0) c.getLong(fileSizeCol) else 0L,
+                            dateModified = if (dateModifiedCol >= 0) c.getLong(dateModifiedCol) else 0L,
+                            generationModified = if (genModifiedCol >= 0) c.getLong(genModifiedCol) else 0L,
+                            sampleRate = if (sampleRateCol >= 0) c.getInt(sampleRateCol) else 0,
+                            bitDepth = if (bitDepthCol >= 0) c.getInt(bitDepthCol) else 0,
+                            bitrate = if (bitrateCol >= 0) c.getInt(bitrateCol) else 0,
+                            codec = if (codecCol >= 0) c.getString(codecCol) ?: "" else ""
+                        )
                     )
-                )
+                }
             }
+            list.sortWith(compareBy(NATURAL_TEXT_COMPARATOR) { it.title })
+        } catch (e: Exception) {
+            PDLog.e(PDLog.SCANNER, "DB_ERR", "op=getAllSongs err=${e.message}", e)
         }
-        list.sortWith(compareBy(NATURAL_TEXT_COMPARATOR) { it.title })
         return list
     }
 
     fun getAllAlbums(): List<Album> {
         val list = mutableListOf<Album>()
-        val db = readableDatabase
-        val cursor = db.rawQuery("SELECT * FROM $TABLE_ALBUMS ORDER BY $COL_ALBUM_TITLE COLLATE NOCASE ASC", null)
-        cursor.use { c ->
-            val idCol = c.getColumnIndexOrThrow(COL_ID)
-            val titleCol = c.getColumnIndexOrThrow(COL_ALBUM_TITLE)
-            val artistCol = c.getColumnIndexOrThrow(COL_ALBUM_ARTIST)
-            val songCountCol = c.getColumnIndexOrThrow(COL_SONG_COUNT)
-            val albumArtUriCol = c.getColumnIndexOrThrow(COL_ALBUM_ART_URI)
-            val colorStartCol = c.getColumnIndexOrThrow(COL_COLOR_START)
-            val colorEndCol = c.getColumnIndexOrThrow(COL_COLOR_END)
-            val yearCol = c.getColumnIndex(COL_ALBUM_YEAR)
+        try {
+            val db = readableDatabase
+            val cursor = db.rawQuery("SELECT * FROM $TABLE_ALBUMS ORDER BY $COL_ALBUM_TITLE COLLATE NOCASE ASC", null)
+            cursor.use { c ->
+                val idCol = c.getColumnIndexOrThrow(COL_ID)
+                val titleCol = c.getColumnIndexOrThrow(COL_ALBUM_TITLE)
+                val artistCol = c.getColumnIndexOrThrow(COL_ALBUM_ARTIST)
+                val songCountCol = c.getColumnIndexOrThrow(COL_SONG_COUNT)
+                val albumArtUriCol = c.getColumnIndexOrThrow(COL_ALBUM_ART_URI)
+                val colorStartCol = c.getColumnIndexOrThrow(COL_COLOR_START)
+                val colorEndCol = c.getColumnIndexOrThrow(COL_COLOR_END)
+                val yearCol = c.getColumnIndex(COL_ALBUM_YEAR)
 
-            while (c.moveToNext()) {
-                list.add(
-                    Album(
-                        id = c.getLong(idCol),
-                        title = c.getString(titleCol),
-                        artist = c.getString(artistCol),
-                        songCount = c.getInt(songCountCol),
-                        albumArtUri = c.getString(albumArtUriCol)?.let { Uri.parse(it) },
-                        colorStart = c.getLong(colorStartCol),
-                        colorEnd = c.getLong(colorEndCol),
-                        year = if (yearCol >= 0) c.getInt(yearCol) else 0
+                while (c.moveToNext()) {
+                    list.add(
+                        Album(
+                            id = c.getLong(idCol),
+                            title = c.getString(titleCol),
+                            artist = c.getString(artistCol),
+                            songCount = c.getInt(songCountCol),
+                            albumArtUri = c.getString(albumArtUriCol)?.let { Uri.parse(it) },
+                            colorStart = c.getLong(colorStartCol),
+                            colorEnd = c.getLong(colorEndCol),
+                            year = if (yearCol >= 0) c.getInt(yearCol) else 0
+                        )
                     )
-                )
+                }
             }
+            list.sortWith(compareBy(NATURAL_TEXT_COMPARATOR) { it.title })
+        } catch (e: Exception) {
+            PDLog.e(PDLog.SCANNER, "DB_ERR", "op=getAllAlbums err=${e.message}", e)
         }
-        list.sortWith(compareBy(NATURAL_TEXT_COMPARATOR) { it.title })
         return list
     }
 
     fun hasCachedSongs(): Boolean {
         return getSongCount() > 0
+    }
+
+    fun hasCachedAlbums(): Boolean {
+        return try {
+            readableDatabase.rawQuery("SELECT 1 FROM $TABLE_ALBUMS LIMIT 1", null).use { c ->
+                c.moveToFirst()
+            }
+        } catch (e: Exception) {
+            PDLog.w(PDLog.SCANNER, "DB_ERR", "op=hasCachedAlbums err=${e.message}")
+            false
+        }
     }
 
     fun getSongCount(): Int {
@@ -490,7 +540,7 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
     fun upsertSongsBatch(entries: List<SongUpsertEntry>) {
         if (entries.isEmpty()) return
         val db = writableDatabase
-        db.beginTransaction()
+        db.beginTransactionNonExclusive()
         try {
             val insertSql = """
                 INSERT OR IGNORE INTO $TABLE_SONGS (
@@ -556,7 +606,7 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
         if (songIds.isEmpty()) return
         val db = writableDatabase
         for (chunk in songIds.chunked(DB_BATCH_SIZE)) {
-            db.beginTransaction()
+            db.beginTransactionNonExclusive()
             try {
                 val placeholders = chunk.joinToString(",") { "?" }
                 val args = chunk.map { it.toString() }.toTypedArray()
@@ -574,7 +624,7 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
      */
     fun syncAlbumsFromSongs(albums: List<Album>) {
         val db = writableDatabase
-        db.beginTransaction()
+        db.beginTransactionNonExclusive()
         try {
             val activeIds = HashSet<Long>(albums.size.coerceAtLeast(16))
             val updateSql = """
@@ -732,7 +782,7 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
 
     fun replaceAllSongsAndAlbums(songs: List<Song>, albums: List<Album>) {
         val db = writableDatabase
-        db.beginTransaction()
+        db.beginTransactionNonExclusive()
         try {
             db.execSQL("DELETE FROM $TABLE_SONGS")
             db.compileStatement(
@@ -938,7 +988,7 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
         if (playlistId == FAVORITES_PLAYLIST_ID) return false
         val db = writableDatabase
         return try {
-            db.beginTransaction()
+            db.beginTransactionNonExclusive()
             try {
                 db.delete(TABLE_PLAYLIST_SONGS, "$COL_PS_PLAYLIST_ID = ?", arrayOf(playlistId.toString()))
                 db.delete(TABLE_PLAYLISTS, "$COL_PLAYLIST_ID = ?", arrayOf(playlistId.toString()))
@@ -1005,7 +1055,7 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
         if (songIds.isEmpty()) return false
         val db = writableDatabase
         return try {
-            db.beginTransaction()
+            db.beginTransactionNonExclusive()
             try {
                 val baseTime = System.currentTimeMillis()
                 // getPlaylistSongIds orders by added_at DESC, so decrementing timestamps preserves queue top-to-bottom order
@@ -1090,7 +1140,7 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
 
     fun deleteSongById(songId: Long) {
         val db = writableDatabase
-        db.beginTransaction()
+        db.beginTransactionNonExclusive()
         try {
             val idStr = songId.toString()
             var affectedAlbumId: Long? = null
@@ -1207,7 +1257,7 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
         val historyArray = JSONArray()
         runCatching {
             db.rawQuery(
-                "SELECT $COL_HISTORY_SONG_ID, $COL_HISTORY_PLAYED_AT FROM $TABLE_PLAYBACK_HISTORY ORDER BY $COL_HISTORY_PLAYED_AT ASC LIMIT 500",
+                "SELECT $COL_HISTORY_SONG_ID, $COL_HISTORY_PLAYED_AT FROM $TABLE_PLAYBACK_HISTORY ORDER BY $COL_HISTORY_PLAYED_AT DESC LIMIT 500",
                 null
             ).use { c ->
                 while (c.moveToNext()) {
@@ -1276,7 +1326,7 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
         var restoredPlaylistsCount = 0
         var restoredFavoritesCount = 0
 
-        db.beginTransaction()
+        db.beginTransactionNonExclusive()
         try {
             // 1. Restore favorites
             val favArray = data.optJSONArray("favorites")
@@ -1349,13 +1399,25 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
                 }
             }
 
-            // 3. Restore playback history
+            // 3. Restore playback history (deduplicated by song_id + played_at across repeated imports)
             val historyArray = data.optJSONArray("history")
             if (historyArray != null && historyArray.length() > 0) {
+                val existingHistoryKeys = HashSet<Pair<Long, Long>>()
+                runCatching {
+                    db.rawQuery(
+                        "SELECT $COL_HISTORY_SONG_ID, $COL_HISTORY_PLAYED_AT FROM $TABLE_PLAYBACK_HISTORY",
+                        null
+                    ).use { c ->
+                        while (c.moveToNext()) {
+                            existingHistoryKeys.add(c.getLong(0) to c.getLong(1))
+                        }
+                    }
+                }
                 for (i in 0 until historyArray.length()) {
                     val hObj = historyArray.optJSONObject(i) ?: continue
                     val resolvedId = resolveSongId(hObj) ?: continue
                     val playedAt = hObj.optLong("playedAt", System.currentTimeMillis())
+                    if (!existingHistoryKeys.add(resolvedId to playedAt)) continue
                     val hValues = ContentValues().apply {
                         put(COL_HISTORY_SONG_ID, resolvedId)
                         put(COL_HISTORY_PLAYED_AT, playedAt)

@@ -4,8 +4,9 @@
  *
  * @remarks
  * Complements Tier 1 MediaStore discovery by capturing audiophile formats ignored by Android's
- * MediaScanner (`.dsf`, `.dff`, `.ape`, `.wv`), user-added custom directories, and removable SD
- * card / USB OTG volumes while strictly skipping directories marked with `.nomedia`. Uses
+ * MediaScanner (`.dsf`, `.dff`, `.ape`, `.wv`), user-added custom directories (which explicitly
+ * override `.nomedia`), and removable SD card / USB OTG volumes while skipping `.nomedia`
+ * directories during automatic volume scans. Uses
  * `Files.walkFileTree` so `BasicFileAttributes` supplies file size and modification time directly
  * from directory-entry `stat` without extra per-file I/O syscalls, and isolates
  * `IOException`/`SecurityException` per directory so sudden SD/USB removal never aborts the scan.
@@ -63,7 +64,7 @@ class DirectFileAudioDataSource(private val context: Context) {
         val visitedRootPaths = HashSet<String>()
         val nomediaCache = HashMap<String, Boolean>(256)
 
-        // 1. User-explicit custom scan folders (highest priority — still respects .nomedia)
+        // 1. User-explicit custom scan folders (highest priority — intentionally overrides .nomedia)
         for (rawFolder in customScanFolders) {
             currentCoroutineContext().ensureActive()
             val norm = normalizePathKey(rawFolder)
@@ -71,11 +72,11 @@ class DirectFileAudioDataSource(private val context: Context) {
             val dir = File(norm)
             if (dir.exists() && dir.isDirectory && dir.canRead()) {
                 val canonicalRoot = resolveCanonicalPathKey(dir)
-                if (isDirectoryHiddenByNomedia(canonicalRoot, nomediaCache)) continue
                 if (visitedRootPaths.add(canonicalRoot)) {
                     walkDirectRoot(
-                        rootDir = dir,
+                        rootDir = File(canonicalRoot),
                         allowHiddenRoot = true,
+                        ignoreNomedia = true,
                         normalizedExcludedFolders = normalizedExcludedFolders,
                         nomediaCache = nomediaCache,
                         out = results
@@ -93,22 +94,22 @@ class DirectFileAudioDataSource(private val context: Context) {
             if (isDirectoryHiddenByNomedia(canonicalRoot, nomediaCache)) continue
             if (!visitedRootPaths.add(canonicalRoot)) continue
             walkDirectRoot(
-                rootDir = rootDir,
+                rootDir = File(canonicalRoot),
                 allowHiddenRoot = false,
+                ignoreNomedia = false,
                 normalizedExcludedFolders = normalizedExcludedFolders,
                 nomediaCache = nomediaCache,
                 out = results
             )
         }
 
-        // 3. Persisted Storage Access Framework (SAF) document trees (works without MANAGE_EXTERNAL_STORAGE)
+        // 3. Persisted Storage Access Framework (SAF) document trees (user-explicit — overrides .nomedia)
         for (rawTreeUri in safTreeUris) {
             currentCoroutineContext().ensureActive()
             val treeUri = runCatching { Uri.parse(rawTreeUri) }.getOrNull() ?: continue
             traverseSafTree(
                 treeUri = treeUri,
                 normalizedExcludedFolders = normalizedExcludedFolders,
-                nomediaCache = nomediaCache,
                 out = results
             )
         }
@@ -174,6 +175,7 @@ class DirectFileAudioDataSource(private val context: Context) {
     private suspend fun walkDirectRoot(
         rootDir: File,
         allowHiddenRoot: Boolean,
+        ignoreNomedia: Boolean,
         normalizedExcludedFolders: List<String>,
         nomediaCache: MutableMap<String, Boolean>,
         out: MutableList<ScannedFileCandidate>
@@ -205,10 +207,12 @@ class DirectFileAudioDataSource(private val context: Context) {
                     if (isPathExcluded(normDirPath, normalizedExcludedFolders)) {
                         return FileVisitResult.SKIP_SUBTREE
                     }
-                    val hasNomedia = runCatching { Files.exists(dir.resolve(".nomedia")) }.getOrDefault(false)
-                    if (hasNomedia) {
-                        nomediaCache[normDirPath] = true
-                        return FileVisitResult.SKIP_SUBTREE
+                    if (!ignoreNomedia) {
+                        val hasNomedia = runCatching { Files.exists(dir.resolve(".nomedia")) }.getOrDefault(false)
+                        if (hasNomedia) {
+                            nomediaCache[normDirPath] = true
+                            return FileVisitResult.SKIP_SUBTREE
+                        }
                     }
                     visitedDirs++
                     return FileVisitResult.CONTINUE
@@ -270,15 +274,16 @@ class DirectFileAudioDataSource(private val context: Context) {
     private suspend fun traverseSafTree(
         treeUri: Uri,
         normalizedExcludedFolders: List<String>,
-        nomediaCache: MutableMap<String, Boolean>,
         out: MutableList<ScannedFileCandidate>
     ) {
         val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return
         val resolvedRootPath = resolveDocumentIdToFilePath(rootDocId)
-        if (!resolvedRootPath.isNullOrBlank() && isDirectoryHiddenByNomedia(resolvedRootPath, nomediaCache)) {
+        if (!resolvedRootPath.isNullOrBlank() && isPathExcluded(resolvedRootPath, normalizedExcludedFolders)) {
             return
         }
         val stack = ArrayDeque<String>()
+        val visitedDocIds = HashSet<String>()
+        visitedDocIds.add(rootDocId)
         stack.addLast(rootDocId)
 
         val projection = arrayOf(
@@ -307,35 +312,29 @@ class DirectFileAudioDataSource(private val context: Context) {
                     val sizeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
                     val modCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
 
-                    val pendingDirs = ArrayList<String>()
-                    val pendingFiles = ArrayList<ScannedFileCandidate>()
-                    var dirHasNomedia = false
-
                     while (cursor.moveToNext()) {
                         currentCoroutineContext().ensureActive()
                         val docId = cursor.getString(idCol) ?: continue
                         val name = if (nameCol >= 0) cursor.getString(nameCol).orEmpty() else ""
                         val mime = if (mimeCol >= 0) cursor.getString(mimeCol).orEmpty() else ""
 
-                        if (name.equals(".nomedia", ignoreCase = true)) {
-                            dirHasNomedia = true
-                            break
-                        }
-
                         if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                             val lower = name.lowercase(Locale.ROOT)
                             if (lower !in SYSTEM_SKIP_DIR_NAMES) {
                                 val resolvedDirPath = resolveDocumentIdToFilePath(docId)
-                                if (resolvedDirPath == null || !isPathExcluded(resolvedDirPath, normalizedExcludedFolders)) {
-                                    pendingDirs.add(docId)
+                                if ((resolvedDirPath == null || !isPathExcluded(resolvedDirPath, normalizedExcludedFolders)) &&
+                                    visitedDocIds.add(docId)
+                                ) {
+                                    stack.addLast(docId)
                                 }
                             }
                             continue
                         }
 
                         if (!isSupportedAudioName(name)) continue
-                        val size = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L
-                        if (size <= 0L) continue
+                        val hasSize = sizeCol >= 0 && !cursor.isNull(sizeCol)
+                        val size = if (hasSize) cursor.getLong(sizeCol) else 0L
+                        if (hasSize && size <= 0L) continue
 
                         val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
                         val resolvedFilePath = resolveDocumentIdToFilePath(docId).orEmpty()
@@ -345,7 +344,7 @@ class DirectFileAudioDataSource(private val context: Context) {
 
                         val modSec = if (modCol >= 0) cursor.getLong(modCol) / 1_000L else 0L
                         val lookupKey = resolvedFilePath.ifBlank { "saf://$docUri" }
-                        pendingFiles.add(
+                        out.add(
                             ScannedFileCandidate(
                                 lookupKey = lookupKey,
                                 path = resolvedFilePath,
@@ -360,13 +359,6 @@ class DirectFileAudioDataSource(private val context: Context) {
                                 sourceTier = ScanSourceTier.SAF_DOCUMENT
                             )
                         )
-                    }
-
-                    if (!dirHasNomedia) {
-                        for (childDirId in pendingDirs) {
-                            stack.addLast(childDirId)
-                        }
-                        out.addAll(pendingFiles)
                     }
                 }
             } catch (ce: CancellationException) {

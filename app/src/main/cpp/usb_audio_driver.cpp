@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -40,7 +41,6 @@
 #include <poll.h>
 #include <pthread.h>
 #include <sched.h>
-#include <sstream>
 #include <sys/resource.h>
 #include <sys/syscall.h>
 #include <sys/system_properties.h>
@@ -3383,119 +3383,180 @@ std::vector<std::string> UsbAudioDriver::drainNativeLogs() {
     return out;
 }
 
+namespace {
+
+void appendFormatted(std::string& out, const char* fmt, ...) __attribute__((format(printf, 2, 3)));
+
+void appendFormatted(std::string& out, const char* fmt, ...) {
+    char stackBuf[512];
+    va_list args;
+    va_start(args, fmt);
+    const int needed = std::vsnprintf(stackBuf, sizeof(stackBuf), fmt, args);
+    va_end(args);
+    if (needed <= 0) return;
+    if (static_cast<size_t>(needed) < sizeof(stackBuf)) {
+        out.append(stackBuf, static_cast<size_t>(needed));
+        return;
+    }
+    std::string heapBuf(static_cast<size_t>(needed) + 1u, '\0');
+    va_list args2;
+    va_start(args2, fmt);
+    std::vsnprintf(heapBuf.data(), heapBuf.size(), fmt, args2);
+    va_end(args2);
+    out.append(heapBuf.data(), static_cast<size_t>(needed));
+}
+
+} // namespace
+
 std::string UsbAudioDriver::getDiagnosticsSummary() const {
     std::lock_guard<std::mutex> lock(controlMutex_);
     const ClockSyncSnapshot syncSnap = clockSync_.snapshot();
     const UacFeatureUnitInfo* activeFu = findActiveFeatureUnit(descInfo_);
 
-    std::ostringstream oss;
+    std::string out;
+    out.reserve(2048);
     const bool attached = transport_.isAttached();
     const char* speedLabel = !attached
         ? "UNKNOWN"
         : (transport_.isHighSpeed() ? "HS(480M)" : "FS(12M)");
-    oss << "attached=" << (attached ? "true" : "false")
-        << ", path=" << (transport_.devicePath().empty() ? "none" : transport_.devicePath())
-        << ", usbSpeed=" << speedLabel
-        << ", uacVersion=0x" << std::hex << descInfo_.uacVersion << std::dec
-        << (descInfo_.isUac3Badd ? "(BADD)" : "") << "\n";
+    appendFormatted(
+        out,
+        "attached=%s, path=%s, usbSpeed=%s, uacVersion=0x%x%s\n",
+        attached ? "true" : "false",
+        transport_.devicePath().empty() ? "none" : transport_.devicePath().c_str(),
+        speedLabel,
+        static_cast<unsigned int>(descInfo_.uacVersion),
+        descInfo_.isUac3Badd ? "(BADD)" : ""
+    );
 
-    oss << "ctrlIface=" << descInfo_.controlInterface
-        << ", clockId=" << descInfo_.clockSourceId
-        << ", clockSel=" << descInfo_.clockSelectorId
-        << ", featureUnitId=" << descInfo_.featureUnitId
-        << ", maxCh=" << descInfo_.maxSupportedChannels
-        << ", nativeDsd=" << (descInfo_.supportsNativeDsd ? "true" : "false")
-        << ", dop=" << (descInfo_.supportsDop ? "true" : "false")
-        << ", maxDsd=DSD" << descInfo_.maxDsdRate << "\n";
+    appendFormatted(
+        out,
+        "ctrlIface=%d, clockId=%d, clockSel=%d, featureUnitId=%d, maxCh=%d, nativeDsd=%s, dop=%s, maxDsd=DSD%d\n",
+        descInfo_.controlInterface,
+        descInfo_.clockSourceId,
+        descInfo_.clockSelectorId,
+        descInfo_.featureUnitId,
+        descInfo_.maxSupportedChannels,
+        descInfo_.supportsNativeDsd ? "true" : "false",
+        descInfo_.supportsDop ? "true" : "false",
+        descInfo_.maxDsdRate
+    );
 
-    oss << "hwVolume=" << (hasHardwareVolume_.load(std::memory_order_relaxed) ? "true" : "false")
-        << ", masterCh=" << (volumeMasterChannel_ ? "true" : "false")
-        << ", masterVolAdv=" << ((activeFu && activeFu->hasMasterVolume) ? "true" : "false")
-        << ", masterMuteAdv=" << ((activeFu && activeFu->hasMasterMute) ? "true" : "false")
-        << ", rangeDb256=[" << volumeMinDb256_ << ".." << volumeMaxDb256_ << " step=" << volumeResDb256_ << "]"
-        << " (" << (volumeMinDb256_ / 256.0) << ".." << (volumeMaxDb256_ / 256.0) << " dB)"
-        << ", lastMuted=" << lastMutedState_
-        << ", lastVolDb256=" << lastVolumeDb256_
-        << ", swVolBypass=" << (dspPipeline_.isSoftwareVolumeBypassed() ? "true" : "false") << "\n";
+    appendFormatted(
+        out,
+        "hwVolume=%s, masterCh=%s, masterVolAdv=%s, masterMuteAdv=%s, rangeDb256=[%d..%d step=%d] (%g..%g dB), lastMuted=%d, lastVolDb256=%d, swVolBypass=%s\n",
+        hasHardwareVolume_.load(std::memory_order_relaxed) ? "true" : "false",
+        volumeMasterChannel_ ? "true" : "false",
+        (activeFu && activeFu->hasMasterVolume) ? "true" : "false",
+        (activeFu && activeFu->hasMasterMute) ? "true" : "false",
+        volumeMinDb256_,
+        volumeMaxDb256_,
+        volumeResDb256_,
+        volumeMinDb256_ / 256.0,
+        volumeMaxDb256_ / 256.0,
+        lastMutedState_,
+        lastVolumeDb256_,
+        dspPipeline_.isSoftwareVolumeBypassed() ? "true" : "false"
+    );
 
-    oss << "streamOpen=" << (streamOpen_.load(std::memory_order_relaxed) ? "true" : "false")
-        << ", running=" << (running_.load(std::memory_order_relaxed) ? "true" : "false")
-        << ", paused=" << (paused_.load(std::memory_order_relaxed) ? "true" : "false")
-        << ", disconnected=" << (deviceDisconnected_.load(std::memory_order_relaxed) ? "true" : "false")
-        << ", eos=" << (endOfStream_.load(std::memory_order_relaxed) ? "true" : "false")
-        << ", tid=" << streamingTid_.load(std::memory_order_relaxed)
-        << ", schedFifo=" << (schedFifoActive_.load(std::memory_order_relaxed) ? "true" : "false")
-        << ", nice=" << appliedNice_.load(std::memory_order_relaxed)
-        << ", bigCores=0x" << std::hex << isoBigCoreMask_.load(std::memory_order_relaxed) << std::dec
-        << "(" << isoBigCoreCount_.load(std::memory_order_relaxed) << ")"
-        << ", pipeLatUs=" << pipelineLatencyUs_.load(std::memory_order_relaxed) << "\n";
+    appendFormatted(
+        out,
+        "streamOpen=%s, running=%s, paused=%s, disconnected=%s, eos=%s, tid=%d, schedFifo=%s, nice=%d, bigCores=0x%llx(%d), pipeLatUs=%lld\n",
+        streamOpen_.load(std::memory_order_relaxed) ? "true" : "false",
+        running_.load(std::memory_order_relaxed) ? "true" : "false",
+        paused_.load(std::memory_order_relaxed) ? "true" : "false",
+        deviceDisconnected_.load(std::memory_order_relaxed) ? "true" : "false",
+        endOfStream_.load(std::memory_order_relaxed) ? "true" : "false",
+        streamingTid_.load(std::memory_order_relaxed),
+        schedFifoActive_.load(std::memory_order_relaxed) ? "true" : "false",
+        appliedNice_.load(std::memory_order_relaxed),
+        static_cast<unsigned long long>(isoBigCoreMask_.load(std::memory_order_relaxed)),
+        isoBigCoreCount_.load(std::memory_order_relaxed),
+        static_cast<long long>(pipelineLatencyUs_.load(std::memory_order_relaxed))
+    );
 
-    oss << "activeFormat=" << activeSampleRate_.load(std::memory_order_relaxed) << " Hz / "
-        << activeBitDepth_.load(std::memory_order_relaxed) << "-bit (subslot="
-        << activeSubslotSize_.load(std::memory_order_relaxed) << "B) / "
-        << activeChannels_.load(std::memory_order_relaxed) << " ch"
-        << ", mode=" << outputModeName(static_cast<OutputTransportMode>(activeOutputMode_.load(std::memory_order_relaxed)))
-        << ", dspFlags=0x" << std::hex << activeDspFlags_.load(std::memory_order_relaxed) << std::dec
-        << ", activeIface=" << activePlan_.selectedAlt.interfaceNumber
-        << ", activeAlt=" << activePlan_.selectedAlt.alternateSetting
-        << ", activeEp=0x" << std::hex << static_cast<int>(activePlan_.selectedAlt.outEndpoint) << std::dec << "\n";
+    appendFormatted(
+        out,
+        "activeFormat=%d Hz / %d-bit (subslot=%dB) / %d ch, mode=%s, dspFlags=0x%x, activeIface=%d, activeAlt=%d, activeEp=0x%x\n",
+        activeSampleRate_.load(std::memory_order_relaxed),
+        activeBitDepth_.load(std::memory_order_relaxed),
+        activeSubslotSize_.load(std::memory_order_relaxed),
+        activeChannels_.load(std::memory_order_relaxed),
+        outputModeName(static_cast<OutputTransportMode>(activeOutputMode_.load(std::memory_order_relaxed))),
+        static_cast<unsigned int>(activeDspFlags_.load(std::memory_order_relaxed)),
+        activePlan_.selectedAlt.interfaceNumber,
+        activePlan_.selectedAlt.alternateSetting,
+        static_cast<unsigned int>(activePlan_.selectedAlt.outEndpoint)
+    );
 
-    oss << "clockSync=" << clockSyncModeName(syncSnap.activeMode)
-        << ", fbLocked=" << (syncSnap.feedbackLocked ? "true" : "false")
-        << ", fbValid=" << syncSnap.validFeedbackCount
-        << ", fbErr=" << syncSnap.errorFeedbackCount
-        << ", fbOutliers=" << syncSnap.outlierFeedbackCount
-        << ", watchdogTrips=" << syncSnap.watchdogTrips
-        << ", fbDriftPpm=" << (syncSnap.driftPpmX10 / 10.0) << "\n";
+    appendFormatted(
+        out,
+        "clockSync=%s, fbLocked=%s, fbValid=%lld, fbErr=%lld, fbOutliers=%lld, watchdogTrips=%lld, fbDriftPpm=%g\n",
+        clockSyncModeName(syncSnap.activeMode),
+        syncSnap.feedbackLocked ? "true" : "false",
+        static_cast<long long>(syncSnap.validFeedbackCount),
+        static_cast<long long>(syncSnap.errorFeedbackCount),
+        static_cast<long long>(syncSnap.outlierFeedbackCount),
+        static_cast<long long>(syncSnap.watchdogTrips),
+        syncSnap.driftPpmX10 / 10.0
+    );
 
-    oss << "framesWritten=" << framesWritten_.load(std::memory_order_relaxed)
-        << ", ringAvail=" << getRingBufferAvailableBytes() << " B"
-        << ", ringFree=" << getRingBufferFreeBytes() << " B"
-        << ", ringCap=" << ringBuffer_.capacity() << " B"
-        << ", maxBuffered=" << maxBufferedBytes_.load(std::memory_order_relaxed) << " B"
-        << ", underruns=" << underrunCount_.load(std::memory_order_relaxed)
-        << ", stalls=" << stallCount_.load(std::memory_order_relaxed)
-        << " (max=" << maxStallMs_.load(std::memory_order_relaxed) << "ms)"
-        << ", jitter>=" << JITTER_THRESHOLD_MS << "ms=" << jitterCount_.load(std::memory_order_relaxed)
-        << " (maxGap=" << maxUrbGapMs_.load(std::memory_order_relaxed) << "ms)"
-        << ", submitErrors=" << submitErrCount_.load(std::memory_order_relaxed)
-        << " (lastErrno=" << lastSubmitErrno_.load(std::memory_order_relaxed) << ")\n";
+    appendFormatted(
+        out,
+        "framesWritten=%lld, ringAvail=%d B, ringFree=%d B, ringCap=%zu B, maxBuffered=%zu B, underruns=%lld, stalls=%lld (max=%lldms), jitter>=%lldms=%lld (maxGap=%lldms), submitErrors=%lld (lastErrno=%d)\n",
+        static_cast<long long>(framesWritten_.load(std::memory_order_relaxed)),
+        getRingBufferAvailableBytes(),
+        getRingBufferFreeBytes(),
+        ringBuffer_.capacity(),
+        maxBufferedBytes_.load(std::memory_order_relaxed),
+        static_cast<long long>(underrunCount_.load(std::memory_order_relaxed)),
+        static_cast<long long>(stallCount_.load(std::memory_order_relaxed)),
+        static_cast<long long>(maxStallMs_.load(std::memory_order_relaxed)),
+        static_cast<long long>(JITTER_THRESHOLD_MS),
+        static_cast<long long>(jitterCount_.load(std::memory_order_relaxed)),
+        static_cast<long long>(maxUrbGapMs_.load(std::memory_order_relaxed)),
+        static_cast<long long>(submitErrCount_.load(std::memory_order_relaxed)),
+        lastSubmitErrno_.load(std::memory_order_relaxed)
+    );
 
-    oss << "supportedRates=[";
+    out.append("supportedRates=[");
     for (size_t i = 0; i < descInfo_.supportedSampleRates.size(); ++i) {
-        if (i > 0) oss << ", ";
-        oss << descInfo_.supportedSampleRates[i];
+        appendFormatted(out, i > 0 ? ", %d" : "%d", descInfo_.supportedSampleRates[i]);
     }
-    oss << "]\n";
+    out.append("]\n");
 
-    oss << "altSettings(" << descInfo_.streamAltSettings.size() << "):\n";
+    appendFormatted(out, "altSettings(%zu):\n", descInfo_.streamAltSettings.size());
     for (size_t i = 0; i < descInfo_.streamAltSettings.size(); ++i) {
         const auto& a = descInfo_.streamAltSettings[i];
-        oss << "  [" << i << "] iface=" << a.interfaceNumber
-            << " alt=" << a.alternateSetting
-            << " type=" << (a.isDsd ? "DSD" : (a.isPcm ? "PCM" : "OTHER"))
-            << " ch=" << a.channels
-            << " bits=" << a.bitResolution
-            << " subslot=" << a.subslotSize
-            << " ep=0x" << std::hex << static_cast<int>(a.outEndpoint) << std::dec
-            << " maxPkt=" << a.maxPacketSize
-            << " intv=" << static_cast<int>(a.interval)
-            << " sync=" << static_cast<int>(a.syncType)
-            << " fbEp=0x" << std::hex << static_cast<int>(a.feedbackEndpoint) << std::dec
-            << " fbUsage=" << static_cast<int>(a.feedbackUsageType)
-            << " fbIntv=" << static_cast<int>(a.feedbackInterval)
-            << " fbRef=" << static_cast<int>(a.feedbackRefresh)
-            << " fbMaxPkt=" << static_cast<unsigned int>(a.feedbackMaxPacketSize)
-            << " samFreqCtrl=" << (a.hasSamFreqControl ? 1 : 0);
+        appendFormatted(
+            out,
+            "  [%zu] iface=%d alt=%d type=%s ch=%d bits=%d subslot=%d ep=0x%x maxPkt=%u intv=%d sync=%d fbEp=0x%x fbUsage=%d fbIntv=%d fbRef=%d fbMaxPkt=%u samFreqCtrl=%d",
+            i,
+            a.interfaceNumber,
+            a.alternateSetting,
+            a.isDsd ? "DSD" : (a.isPcm ? "PCM" : "OTHER"),
+            a.channels,
+            a.bitResolution,
+            a.subslotSize,
+            static_cast<unsigned int>(a.outEndpoint),
+            static_cast<unsigned int>(a.maxPacketSize),
+            static_cast<int>(a.interval),
+            static_cast<int>(a.syncType),
+            static_cast<unsigned int>(a.feedbackEndpoint),
+            static_cast<int>(a.feedbackUsageType),
+            static_cast<int>(a.feedbackInterval),
+            static_cast<int>(a.feedbackRefresh),
+            static_cast<unsigned int>(a.feedbackMaxPacketSize),
+            a.hasSamFreqControl ? 1 : 0
+        );
         if (!a.fixedSampleRates.empty()) {
-            oss << " fixedRates=[";
+            out.append(" fixedRates=[");
             for (size_t j = 0; j < a.fixedSampleRates.size(); ++j) {
-                if (j > 0) oss << ",";
-                oss << a.fixedSampleRates[j];
+                appendFormatted(out, j > 0 ? ",%d" : "%d", a.fixedSampleRates[j]);
             }
-            oss << "]";
+            out.append("]");
         }
-        oss << "\n";
+        out.push_back('\n');
     }
-    return oss.str();
+    return out;
 }

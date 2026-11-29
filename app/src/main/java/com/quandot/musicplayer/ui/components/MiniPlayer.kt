@@ -25,10 +25,9 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,14 +74,16 @@ fun MiniPlayer(
 ) {
     // Freeze MiniPlayer track updates while fully covered so skipping tracks in NowPlaying
     // never triggers offscreen AnimatedContent or bitmap work here.
-    var displaySong by remember { mutableStateOf(song) }
-    var displayPlaying by remember { mutableStateOf(isPlaying) }
-    if (isActive) {
-        displaySong = song
-        displayPlaying = isPlaying
+    val frozenSongRef = remember { arrayOfNulls<Song>(1) }
+    val frozenPlayingRef = remember { booleanArrayOf(isPlaying) }
+    val activeSongSlot = if (isActive) song else frozenSongRef[0]
+    val activePlayingSlot = if (isActive) isPlaying else frozenPlayingRef[0]
+    SideEffect {
+        if (isActive) {
+            frozenSongRef[0] = song
+            frozenPlayingRef[0] = isPlaying
+        }
     }
-    val activeSongSlot = displaySong
-    val activePlayingSlot = displayPlaying
 
     Surface(
         modifier = modifier
@@ -203,6 +204,7 @@ fun MiniPlayer(
                             .size(44.dp)
                             .clip(CircleShape)
                             .combinedClickable(
+                                enabled = activeSongSlot != null,
                                 interactionSource = toggleInteraction,
                                 indication = ripple(bounded = false, radius = 22.dp),
                                 onClick = onTogglePlay,
@@ -216,7 +218,11 @@ fun MiniPlayer(
                         Icon(
                             imageVector = if (activePlayingSlot) Icons.Default.Pause else Icons.Default.PlayArrow,
                             contentDescription = if (activePlayingSlot) stringResource(R.string.cd_pause) else stringResource(R.string.cd_play),
-                            tint = MaterialTheme.colorScheme.onSurface,
+                            tint = if (activeSongSlot != null) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = DISABLED_ICON_ALPHA)
+                            },
                             modifier = Modifier.size(26.dp)
                         )
                     }
@@ -266,8 +272,9 @@ private fun MiniPlayerProgressIndicator(
         if (isActive) progressFlow else MutableStateFlow(progressFlow.value)
     }
     val progress by activeFlow.collectAsStateWithLifecycle()
+    val safeProgress = if (progress.isFinite()) progress.coerceIn(0f, 1f) else 0f
     LinearProgressIndicator(
-        progress = { if (hasActiveSong) progress.coerceIn(0f, 1f) else 0f },
+        progress = { if (hasActiveSong) safeProgress else 0f },
         modifier = modifier,
         color = MaterialTheme.colorScheme.primary,
         trackColor = MaterialTheme.colorScheme.surfaceVariant,

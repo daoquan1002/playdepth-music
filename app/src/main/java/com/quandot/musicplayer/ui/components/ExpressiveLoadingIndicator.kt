@@ -43,6 +43,8 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import com.quandot.musicplayer.ui.theme.LocalIsUiForeground
+import com.quandot.musicplayer.ui.theme.LocalScreenVisible
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -172,7 +174,12 @@ fun ExpressiveLoadingIndicator(
     val continuousRotation = remember { mutableFloatStateOf(0f) }
     val morphAnim = remember { Animatable(0f) }
 
-    LaunchedEffect(Unit) {
+    val isUiForeground = LocalIsUiForeground.current.value
+    val isScreenVisible = LocalScreenVisible.current
+    val shouldAnimate = isUiForeground && isScreenVisible
+
+    LaunchedEffect(shouldAnimate) {
+        if (!shouldAnimate) return@LaunchedEffect
         launch {
             var lastNanos = withFrameNanos { it }
             while (true) {

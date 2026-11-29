@@ -17,6 +17,7 @@ package com.quandot.musicplayer.ui.components
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -27,7 +28,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -51,12 +51,10 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -99,8 +97,6 @@ private const val ACTIVE_LINE_CENTER_FRACTION = 0.36f
 private const val SMOOTH_SCROLL_DURATION_MS = 300
 private const val EXPRESSIVE_SCROLL_DURATION_MS = 460
 private const val FAR_JUMP_LINE_THRESHOLD = 8
-private const val LYRIC_BLUR_MAX_DP = 2.8f
-private const val LYRIC_BLUR_STEPS = 12
 private val LYRIC_ROW_SHAPE_EXPRESSIVE = RoundedCornerShape(14.dp)
 private val LYRIC_ROW_SHAPE_COMPACT = RoundedCornerShape(12.dp)
 
@@ -175,8 +171,11 @@ fun NowPlayingLyricsPanel(
     AnimatedContent(
         targetState = panelState,
         transitionSpec = {
-            fadeIn(tween(durationMillis = 220, easing = M3Motion.EmphasizedDecelerate)) togetherWith
-                fadeOut(tween(durationMillis = 150, easing = M3Motion.EmphasizedAccelerate))
+            ContentTransform(
+                targetContentEnter = fadeIn(tween(durationMillis = 220, easing = M3Motion.EmphasizedDecelerate)),
+                initialContentExit = fadeOut(tween(durationMillis = 150, easing = M3Motion.EmphasizedAccelerate)),
+                sizeTransform = null
+            )
         },
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
@@ -288,28 +287,8 @@ private fun SyncedLyricsList(
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
 
-    // Hoist density-derived metrics and quantized BlurEffect lookup table so rows allocate zero
-    // BlurEffect objects during active-line transitions.
+    // Hoist density-derived lift metric once per viewport density
     val activeLiftPx = remember(density) { with(density) { (-2).dp.toPx() } }
-    val blurMaxPx = remember(density) { with(density) { LYRIC_BLUR_MAX_DP.dp.toPx() } }
-    val blurDist1Px = remember(density) { with(density) { 1.2.dp.toPx() } }
-    val blurDist2Px = remember(density) { with(density) { 2.1.dp.toPx() } }
-    val blurEffectsTable: List<BlurEffect?> = remember(density) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            List(LYRIC_BLUR_STEPS + 1) { step ->
-                if (step == 0) {
-                    null
-                } else {
-                    val radiusPx = with(density) {
-                        (LYRIC_BLUR_MAX_DP * (step.toFloat() / LYRIC_BLUR_STEPS)).dp.toPx()
-                    }.coerceAtLeast(0.5f)
-                    BlurEffect(radiusPx, radiusPx, TileMode.Decal)
-                }
-            }
-        } else {
-            emptyList()
-        }
-    }
 
     // Detach auto-scroll permanently on real user drag until the user explicitly taps Sync or a line
     LaunchedEffect(isUserDragging) {
@@ -418,12 +397,33 @@ private fun SyncedLyricsList(
             }
         }
 
+        val isCenteredAlign = alignmentMode == "center"
+        val horizStartPad = if (expressiveMotion) {
+            if (isCenteredAlign) 20.dp else 4.dp
+        } else {
+            0.dp
+        }
+        val horizEndPad = if (expressiveMotion) {
+            when {
+                isCenteredAlign -> 20.dp
+                isTabletExpanded -> 36.dp
+                else -> 26.dp
+            }
+        } else {
+            0.dp
+        }
+
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .fadingVerticalEdges(),
-            contentPadding = PaddingValues(top = topPad, bottom = bottomPad),
+            contentPadding = PaddingValues(
+                start = horizStartPad,
+                end = horizEndPad,
+                top = topPad,
+                bottom = bottomPad
+            ),
             verticalArrangement = Arrangement.spacedBy(
                 when {
                     isCompact -> 12.dp
@@ -450,10 +450,6 @@ private fun SyncedLyricsList(
                     isTabletExpanded = isTabletExpanded,
                     expressiveMotion = expressiveMotion,
                     activeLiftPx = activeLiftPx,
-                    blurDist1Px = blurDist1Px,
-                    blurDist2Px = blurDist2Px,
-                    blurMaxPx = blurMaxPx,
-                    blurEffectsTable = blurEffectsTable,
                     fontSizeMode = fontSizeMode,
                     alignmentMode = alignmentMode,
                     primaryContentColor = primaryContentColor,
@@ -533,10 +529,6 @@ private fun SyncedLyricRow(
     isTabletExpanded: Boolean,
     expressiveMotion: Boolean,
     activeLiftPx: Float,
-    blurDist1Px: Float,
-    blurDist2Px: Float,
-    blurMaxPx: Float,
-    blurEffectsTable: List<BlurEffect?>,
     fontSizeMode: String,
     alignmentMode: String,
     primaryContentColor: Color,
@@ -567,7 +559,7 @@ private fun SyncedLyricRow(
     val interaction = remember { MutableInteractionSource() }
 
     if (expressiveMotion) {
-        // Apple Music TV–style GPU-accelerated spring scale, depth opacity, lift, and quantized API 31+ depth blur
+        // Lightweight GPU-accelerated spring scale, progressive depth fade, and vertical lift
         val targetScale = when {
             isCurrent -> 1.032f
             isManualBrowsing -> 0.99f
@@ -577,21 +569,16 @@ private fun SyncedLyricRow(
         val targetAlpha = when {
             isCurrent -> 1f
             isManualBrowsing -> 0.78f
-            isPast -> if (distanceFromActive >= 3) 0.24f else 0.34f
+            isPast -> when {
+                distanceFromActive >= 3 -> 0.18f
+                distanceFromActive == 2 -> 0.24f
+                else -> 0.34f
+            }
             distanceFromActive == 1 -> 0.56f
-            distanceFromActive == 2 -> 0.42f
-            else -> 0.30f
+            distanceFromActive == 2 -> 0.38f
+            else -> 0.24f
         }
         val targetLiftPx = if (isCurrent) activeLiftPx else 0f
-        val targetBlurPx = if (blurEffectsTable.isNotEmpty() && !isCurrent && !isManualBrowsing) {
-            when {
-                distanceFromActive <= 1 -> blurDist1Px
-                distanceFromActive == 2 -> blurDist2Px
-                else -> blurMaxPx
-            }
-        } else {
-            0f
-        }
 
         val animatedScaleState = animateFloatAsState(
             targetValue = targetScale,
@@ -613,11 +600,6 @@ private fun SyncedLyricRow(
                 stiffness = Spring.StiffnessMediumLow
             ),
             label = "LyricRowLift"
-        )
-        val animatedBlurPxState = animateFloatAsState(
-            targetValue = targetBlurPx,
-            animationSpec = tween(durationMillis = 300, easing = M3Motion.Standard),
-            label = "LyricRowBlur"
         )
         val pivotX = if (isCentered) 0.5f else 0f
         val activeGlowShadow = remember(isCurrent, primaryContentColor) {
@@ -642,15 +624,6 @@ private fun SyncedLyricRow(
                     transformOrigin = TransformOrigin(pivotX, 0.5f)
                     alpha = animatedAlphaState.value
                     translationY = animatedLiftPxState.value
-                    val blurPx = animatedBlurPxState.value
-                    renderEffect = if (blurEffectsTable.isNotEmpty() && blurPx > 0.35f && blurMaxPx > 0f) {
-                        val bucket = ((blurPx / blurMaxPx) * LYRIC_BLUR_STEPS)
-                            .toInt()
-                            .coerceIn(1, LYRIC_BLUR_STEPS)
-                        blurEffectsTable[bucket]
-                    } else {
-                        null
-                    }
                 }
                 .clip(LYRIC_ROW_SHAPE_EXPRESSIVE)
                 .clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -760,6 +733,9 @@ private fun StaticLyricsList(
     }
     val lineHeightSp = baseSizeSp * 1.45f
     val listState = rememberLazyListState()
+    LaunchedEffect(lyrics.songId) {
+        listState.scrollToItem(0)
+    }
 
     LazyColumn(
         state = listState,
@@ -767,8 +743,8 @@ private fun StaticLyricsList(
             .fillMaxSize()
             .fadingVerticalEdges(),
         contentPadding = PaddingValues(
-            top = if (isCompact) 14.dp else 24.dp,
-            bottom = if (isCompact) 36.dp else 64.dp
+            top = if (isCompact) 32.dp else 46.dp,
+            bottom = if (isCompact) 44.dp else 64.dp
         ),
         verticalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 11.dp)
     ) {
@@ -826,7 +802,7 @@ private fun EmptyLyricsState(
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.Article,
                     contentDescription = null,
-                    tint = secondaryContentColor,
+                    tint = chipContentColor,
                     modifier = Modifier.size(if (isCompact) 24.dp else 28.dp)
                 )
             }

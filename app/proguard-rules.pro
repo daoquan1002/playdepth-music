@@ -1,39 +1,28 @@
-# PlayDepth Standard Release R8 Rules
+# PlayDepth Optimized Release R8 Rules
+
+# Compact obfuscated package hierarchy into root package to shrink DEX strings & speed class lookup
+-repackageclasses ''
 
 # Preserve source file names and line numbers for readable crash stack traces
--keepattributes SourceFile,LineNumberTable,Exceptions,InnerClasses,Signature,RuntimeVisibleAnnotations
+-keepattributes SourceFile,LineNumberTable,Exceptions
 
-# Keep JNI USB DAC native driver bridge class & all native method signatures intact
--keep class com.quandot.musicplayer.audio.UsbDacNative {
-    *;
-}
--keep class com.quandot.musicplayer.audio.UsbDacNative$* {
-    *;
-}
--keepclasseswithmembernames,includedescriptorclasses class * {
+# Keep JNI USB DAC native driver class name & native method signatures intact
+# while allowing R8 to inline constants and optimize non-native helpers
+-keep,includedescriptorclasses class com.quandot.musicplayer.audio.UsbDacNative {
     native <methods>;
 }
 
-# Keep AndroidManifest component entrypoints intact while allowing R8 to obfuscate internal members
--keep class com.quandot.musicplayer.service.PlaybackService
--keep class com.quandot.musicplayer.MainActivity
--keep class com.quandot.musicplayer.MusicApplication
-
-# Preserve Parcelable creators
--keepclassmembers class * implements android.os.Parcelable {
-    public static final ** CREATOR;
+# Keep Media3 FFmpeg audio renderer constructor loaded reflectively via Class.forName in DefaultRenderersFactory
+# (FfmpegAudioDecoder.growOutputBuffer and native methods are already covered by consumer rules)
+-keep class androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer {
+    public <init>(android.os.Handler, androidx.media3.exoplayer.audio.AudioRendererEventListener, androidx.media3.exoplayer.audio.AudioSink);
 }
 
-# Preserve enum values() / valueOf()
--keepclassmembers enum * {
-    public static **[] values();
-    public static ** valueOf(java.lang.String);
-}
-
-# Keep Media3 FFmpeg audio renderer & JNI symbols loaded reflectively by DefaultRenderersFactory
--keep class androidx.media3.decoder.ffmpeg.** {
-    *;
-}
+# Keep persisted, backup-serialized, and saved-state enum classes & constant names under -repackageclasses ''
+-keep enum com.quandot.musicplayer.model.** { *; }
+-keepclassmembers enum com.quandot.musicplayer.model.** { *; }
+-keep enum com.quandot.musicplayer.ui.screens.CommonSortMode { *; }
+-keep enum com.quandot.musicplayer.ui.screens.SettingsSubPage { *; }
 
 # Suppress harmless warnings for optional platform classes referenced by libraries
 -dontwarn org.checkerframework.**

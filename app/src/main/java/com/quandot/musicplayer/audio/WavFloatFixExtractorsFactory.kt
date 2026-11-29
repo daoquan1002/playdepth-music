@@ -168,9 +168,11 @@ private class WavFloatFixExtractor(
 
                 // RIFF chunks are 2-byte aligned; advance peek position past this chunk
                 val paddedSize = chunkSize + (chunkSize and 1L)
-                if (paddedSize <= 0L || scannedBytes + paddedSize > MAX_HEADER_SCAN_BYTES) return false
-                input.advancePeekPosition(paddedSize.toInt())
-                scannedBytes += paddedSize
+                if (paddedSize < 0L || paddedSize > MAX_HEADER_SCAN_BYTES - scannedBytes) return false
+                if (paddedSize > 0L) {
+                    input.advancePeekPosition(paddedSize.toInt())
+                    scannedBytes += paddedSize
+                }
             }
             return false
         } catch (_: Throwable) {

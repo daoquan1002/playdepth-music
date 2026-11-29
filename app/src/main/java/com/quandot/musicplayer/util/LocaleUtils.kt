@@ -14,9 +14,11 @@
 package com.quandot.musicplayer.util
 
 // External SDK / Jetpack / third-party libraries
+import android.app.LocaleManager
 import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
+import android.os.Build
 import android.os.LocaleList
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
@@ -33,6 +35,14 @@ private const val LANG_EN = "en"
 object LocaleUtils {
 
     fun getResolvedLanguageCode(context: Context? = null): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && context != null) {
+            val appLocales = runCatching {
+                context.getSystemService(LocaleManager::class.java)?.applicationLocales
+            }.getOrNull()
+            if (appLocales != null && !appLocales.isEmpty) {
+                return if (appLocales[0].language.equals(LANG_VI, ignoreCase = true)) LANG_VI else LANG_EN
+            }
+        }
         val sysLocales = Resources.getSystem().configuration.locales
         val primaryLocale = if (!sysLocales.isEmpty) {
             sysLocales[0]

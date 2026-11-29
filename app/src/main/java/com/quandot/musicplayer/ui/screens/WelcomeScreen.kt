@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,7 +47,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -90,17 +91,13 @@ enum class SettingsRedirectReason {
     NOTIFICATION
 }
 
-private data class StorageSubStepItem(
-    val label: String,
-    val granted: Boolean
-)
-
 // ═══ Welcome Screen ═══
 @Composable
 fun WelcomeScreen(
     permissionState: WelcomePermissionState,
     pendingSettingsReason: SettingsRedirectReason?,
     onRequestStoragePermission: () -> Unit,
+    onRequestEnhancedAccess: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onStartApp: () -> Unit,
     onConfirmOpenSettings: () -> Unit,
@@ -115,41 +112,12 @@ fun WelcomeScreen(
     val safeEnd = horizontalSafePad.calculateEndPadding(layoutDir) + layout.horizontalPadding
 
     val storageStatus = permissionState.storage
-    val isAndroid11Plus = storageStatus.sdkInt >= Build.VERSION_CODES.R
     val isAndroid13Plus = storageStatus.sdkInt >= Build.VERSION_CODES.TIRAMISU
 
-    val storageSubSteps = when {
-        isAndroid13Plus -> listOf(
-            StorageSubStepItem(
-                label = stringResource(R.string.welcome_storage_step_photos_videos),
-                granted = storageStatus.photosAndVideosGranted
-            ),
-            StorageSubStepItem(
-                label = stringResource(R.string.welcome_storage_step_music_audio),
-                granted = storageStatus.musicAndAudioGranted
-            ),
-            StorageSubStepItem(
-                label = stringResource(R.string.welcome_storage_step_all_files),
-                granted = storageStatus.allFilesAccessGranted
-            )
-        )
-        isAndroid11Plus -> listOf(
-            StorageSubStepItem(
-                label = stringResource(R.string.welcome_storage_step_media_legacy),
-                granted = storageStatus.photosAndVideosGranted
-            ),
-            StorageSubStepItem(
-                label = stringResource(R.string.welcome_storage_step_all_files),
-                granted = storageStatus.allFilesAccessGranted
-            )
-        )
-        else -> emptyList()
-    }
-
-    val storageActionLabel = when {
-        storageStatus.isFullyGranted -> stringResource(R.string.welcome_perm_granted)
-        storageStatus.completedStepCount > 0 -> stringResource(R.string.welcome_perm_continue)
-        else -> stringResource(R.string.welcome_perm_grant)
+    val storageActionLabel = if (storageStatus.isRequiredGranted) {
+        stringResource(R.string.welcome_perm_granted)
+    } else {
+        stringResource(R.string.welcome_perm_grant)
     }
 
     Column(
@@ -187,19 +155,34 @@ fun WelcomeScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     PermissionActionCard(
-                        icon = Icons.Rounded.FolderOpen,
+                        icon = Icons.Rounded.AudioFile,
                         title = stringResource(R.string.welcome_perm_storage_title),
-                        description = if (isAndroid11Plus) {
-                            stringResource(R.string.welcome_perm_storage_desc_r_plus)
+                        description = if (isAndroid13Plus) {
+                            stringResource(R.string.welcome_perm_storage_desc_audio)
                         } else {
                             stringResource(R.string.welcome_perm_storage_desc_legacy)
                         },
-                        isGranted = storageStatus.isFullyGranted,
+                        isGranted = storageStatus.isRequiredGranted,
                         actionLabel = storageActionLabel,
                         optionalBadge = null,
-                        subSteps = storageSubSteps,
                         onClick = onRequestStoragePermission
                     )
+
+                    if (storageStatus.supportsAllFilesAccess) {
+                        PermissionActionCard(
+                            icon = Icons.Rounded.FolderOpen,
+                            title = stringResource(R.string.welcome_perm_enhanced_title),
+                            description = stringResource(R.string.welcome_perm_enhanced_desc),
+                            isGranted = storageStatus.allFilesAccessGranted,
+                            actionLabel = if (storageStatus.allFilesAccessGranted) {
+                                stringResource(R.string.welcome_perm_granted)
+                            } else {
+                                stringResource(R.string.welcome_perm_grant)
+                            },
+                            optionalBadge = stringResource(R.string.welcome_perm_optional_badge),
+                            onClick = onRequestEnhancedAccess
+                        )
+                    }
 
                     PermissionActionCard(
                         icon = Icons.Rounded.NotificationsActive,
@@ -212,7 +195,6 @@ fun WelcomeScreen(
                             stringResource(R.string.welcome_perm_grant)
                         },
                         optionalBadge = stringResource(R.string.welcome_perm_optional_badge),
-                        subSteps = emptyList(),
                         onClick = onRequestNotificationPermission
                     )
                 }
@@ -299,7 +281,7 @@ fun WelcomeScreen(
                         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(56.dp)
+                            .heightIn(min = 56.dp)
                     ) {
                         Text(
                             text = stringResource(R.string.welcome_action_start),
@@ -395,7 +377,6 @@ private fun PermissionActionCard(
     isGranted: Boolean,
     actionLabel: String,
     optionalBadge: String?,
-    subSteps: List<StorageSubStepItem>,
     onClick: () -> Unit
 ) {
     val containerColor by animateColorAsState(
@@ -512,21 +493,6 @@ private fun PermissionActionCard(
                 }
             }
 
-            if (subSteps.isNotEmpty()) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    subSteps.forEach { step ->
-                        StorageStepPill(
-                            label = step.label,
-                            granted = step.granted
-                        )
-                    }
-                }
-            }
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
@@ -570,51 +536,6 @@ private fun PermissionActionCard(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun StorageStepPill(
-    label: String,
-    granted: Boolean
-) {
-    val bgColor = if (granted) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val contentColor = if (granted) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = bgColor
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Icon(
-                imageVector = if (granted) {
-                    Icons.Rounded.CheckCircle
-                } else {
-                    Icons.Outlined.RadioButtonUnchecked
-                },
-                contentDescription = null,
-                tint = if (granted) MaterialTheme.colorScheme.primary else contentColor,
-                modifier = Modifier.size(14.dp)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = if (granted) FontWeight.SemiBold else FontWeight.Medium,
-                color = contentColor
-            )
         }
     }
 }

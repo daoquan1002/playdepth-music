@@ -28,6 +28,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
 import android.os.Looper
+import android.os.OperationCanceledException
 import android.provider.MediaStore
 import android.util.LruCache
 import android.util.Size
@@ -42,12 +43,14 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.Optional
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -363,23 +366,37 @@ class AlbumArtManager private constructor(private val appContext: Context) {
     private val artExtractor = AlbumArtCache(appContext)
     private val diskCacheDir = File(appContext.cacheDir, DISK_CACHE_DIR_NAME)
 
+    private sealed interface ArtFetchResult {
+        data class Found(val bitmap: Bitmap) : ArtFetchResult
+        data object NotFound : ArtFetchResult
+        data object TransientError : ArtFetchResult
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     private val ioDecodeDispatcher = Dispatchers.IO.limitedParallelism(IO_DECODE_CONCURRENCY)
-    private val managerScope = CoroutineScope(SupervisorJob() + ioDecodeDispatcher)
+    private val managerExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        PDLog.e(PDLog.ART_CACHE, "ART_MGR_COROUTINE_ERR", "err=${throwable.message}", throwable)
+    }
+    private val managerScope = CoroutineScope(SupervisorJob() + ioDecodeDispatcher + managerExceptionHandler)
 
     private val l1MaxSizeKb: Int = computeL1CacheSizeKb()
     private val l1Cache = object : LruCache<String, CachedArtEntry>(l1MaxSizeKb) {
         override fun sizeOf(key: String, value: CachedArtEntry): Int = value.sizeKb
     }
 
-    // Negative cache of albumKeys confirmed to have no artwork across all three priority sources
-    private val negativeCache = ConcurrentHashMap.newKeySet<String>()
+    // Bounded LRU negative cache of albumKeys confirmed to have no artwork across all priority sources
+    private val negativeCacheLock = Any()
+    private val negativeCache = object : LinkedHashMap<String, Boolean>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean =
+            size > 4096
+    }
 
     // Per-directory folder-cover lookup cache to avoid repeated filesystem probes during scrolling
     private val folderCoverCache = ConcurrentHashMap<String, Optional<File>>()
 
     // O(1) in-memory map from albumKey -> representative song URI/path hydrated from library snapshots
-    private val albumSourceIndex = ConcurrentHashMap<String, AlbumSourceHint>()
+    @Volatile
+    private var albumSourceIndex: Map<String, AlbumSourceHint> = emptyMap()
 
     // Single-flight deduplication table keyed by "${albumKey}_${bucket.name}"
     private val inFlightDecodes = ConcurrentHashMap<String, InFlightDecode>()
@@ -392,16 +409,32 @@ class AlbumArtManager private constructor(private val appContext: Context) {
     private var pinnedAlbumKey: String? = null
     private val pinnedEntries = ConcurrentHashMap<ArtResolutionBucket, CachedArtEntry>()
 
-    // Cached ambient colors derived exclusively from L1 THUMBNAIL bitmaps (never extra decodes)
-    private val ambientColorCache = ConcurrentHashMap<String, Color>()
+    // Bounded LRU cache of ambient colors derived exclusively from L1 THUMBNAIL bitmaps
+    private val ambientColorCache = LruCache<String, Color>(256)
 
     private val diskWriteCounter = AtomicInteger(0)
+    private val isPruningL2 = AtomicBoolean(false)
     private val versionCounter = AtomicLong(0L)
     private val _cacheVersion = MutableStateFlow(0L)
     val cacheVersion: StateFlow<Long> = _cacheVersion.asStateFlow()
 
     @Volatile
     private var queuePreloadJob: Job? = null
+
+    private fun isNegativelyCached(albumKey: String): Boolean =
+        synchronized(negativeCacheLock) { negativeCache.containsKey(albumKey) }
+
+    private fun markNegativelyCached(albumKey: String) {
+        synchronized(negativeCacheLock) { negativeCache[albumKey] = true }
+    }
+
+    private fun removeNegativeCache(albumKey: String) {
+        synchronized(negativeCacheLock) { negativeCache.remove(albumKey) }
+    }
+
+    private fun clearNegativeCache() {
+        synchronized(negativeCacheLock) { negativeCache.clear() }
+    }
 
     // ═══ Library Source Indexing ═══
 
@@ -433,8 +466,7 @@ class AlbumArtManager private constructor(private val appContext: Context) {
                 )
             }
         }
-        albumSourceIndex.clear()
-        albumSourceIndex.putAll(nextIndex)
+        albumSourceIndex = nextIndex
     }
 
     // ═══ Synchronous L1 Reads (Safe for Main Thread Frame 0) ═══
@@ -500,7 +532,7 @@ class AlbumArtManager private constructor(private val appContext: Context) {
         return getFromL1(albumKey, ArtResolutionBucket.THUMBNAIL)?.bitmap
     }
 
-    fun isKnownMissing(albumKey: String): Boolean = negativeCache.contains(albumKey)
+    fun isKnownMissing(albumKey: String): Boolean = isNegativelyCached(albumKey)
 
     // ═══ Asynchronous Deduplicated Load Pipeline ═══
 
@@ -521,7 +553,7 @@ class AlbumArtManager private constructor(private val appContext: Context) {
         getFromL1(request.albumKey, bucket)?.let { return it }
 
         // 2. Negative cache fast path
-        if (negativeCache.contains(request.albumKey)) {
+        if (isNegativelyCached(request.albumKey)) {
             return null
         }
 
@@ -574,7 +606,7 @@ class AlbumArtManager private constructor(private val appContext: Context) {
      * Fire-and-forget background preload into L1 + L2 cache on `Dispatchers.IO`.
      */
     fun preload(request: AlbumArtRequest, bucket: ArtResolutionBucket): Job? {
-        if (getFromL1(request.albumKey, bucket) != null || negativeCache.contains(request.albumKey)) {
+        if (getFromL1(request.albumKey, bucket) != null || isNegativelyCached(request.albumKey)) {
             return null
         }
         return managerScope.launch {
@@ -620,7 +652,7 @@ class AlbumArtManager private constructor(private val appContext: Context) {
             for (req in targets.values) {
                 ensureActive()
                 if (getFromL1(req.albumKey, bucket) == null &&
-                    !negativeCache.contains(req.albumKey)
+                    !isNegativelyCached(req.albumKey)
                 ) {
                     try {
                         loadEntry(req, bucket)
@@ -638,7 +670,7 @@ class AlbumArtManager private constructor(private val appContext: Context) {
      * `Dispatchers.Default` (loading `THUMBNAIL` only if absent), avoiding any duplicate decode.
      */
     suspend fun extractDominantColorFromThumbnail(request: AlbumArtRequest): Color? {
-        ambientColorCache[request.albumKey]?.let { return it }
+        ambientColorCache.get(request.albumKey)?.let { return it }
         val thumbBitmap = getCachedThumbnailBitmap(request.albumKey)
             ?: loadBitmap(request, ArtResolutionBucket.THUMBNAIL)
             ?: return null
@@ -647,7 +679,7 @@ class AlbumArtManager private constructor(private val appContext: Context) {
             if (thumbBitmap.isRecycled) return@withContext null
             val color = sampleDominantColor(thumbBitmap)
             if (color != null) {
-                ambientColorCache[request.albumKey] = color
+                ambientColorCache.put(request.albumKey, color)
             }
             color
         }
@@ -660,6 +692,12 @@ class AlbumArtManager private constructor(private val appContext: Context) {
      * marker, and ambient color entry (e.g., after editing tags or deleting/updating a track).
      */
     fun invalidateAlbumArt(albumKey: String) {
+        synchronized(inFlightLock) {
+            for (bucket in ArtResolutionBucket.entries) {
+                val compKey = compositeKey(albumKey, bucket)
+                inFlightDecodes.remove(compKey)?.deferred?.cancel()
+            }
+        }
         for (bucket in ArtResolutionBucket.entries) {
             l1Cache.remove(compositeKey(albumKey, bucket))
         }
@@ -668,7 +706,7 @@ class AlbumArtManager private constructor(private val appContext: Context) {
                 pinnedEntries.clear()
             }
         }
-        negativeCache.remove(albumKey)
+        removeNegativeCache(albumKey)
         ambientColorCache.remove(albumKey)
         folderCoverCache.clear()
 
@@ -701,12 +739,16 @@ class AlbumArtManager private constructor(private val appContext: Context) {
      * or newly added folder covers appear immediately.
      */
     fun invalidateAllForRescan() {
+        synchronized(inFlightLock) {
+            inFlightDecodes.values.forEach { it.deferred.cancel() }
+            inFlightDecodes.clear()
+        }
         synchronized(pinnedLock) {
             pinnedEntries.clear()
         }
-        negativeCache.clear()
+        clearNegativeCache()
         folderCoverCache.clear()
-        ambientColorCache.clear()
+        ambientColorCache.evictAll()
         l1Cache.evictAll()
 
         val purgeDiskAndBump = {
@@ -737,8 +779,9 @@ class AlbumArtManager private constructor(private val appContext: Context) {
             level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
                 level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE -> {
                 l1Cache.evictAll()
-                ambientColorCache.clear()
+                ambientColorCache.evictAll()
                 folderCoverCache.clear()
+                clearNegativeCache()
                 // Under severe memory pressure, release large pinned buckets while keeping the
                 // lightweight THUMBNAIL (or CARD fallback) so reopening Now Playing still has a Frame 0 backdrop.
                 synchronized(pinnedLock) {
@@ -824,7 +867,7 @@ class AlbumArtManager private constructor(private val appContext: Context) {
 
         // Double-check L1 after acquiring slot
         getFromL1(request.albumKey, bucket)?.let { return@withContext it }
-        if (negativeCache.contains(request.albumKey)) return@withContext null
+        if (isNegativelyCached(request.albumKey)) return@withContext null
 
         currentCoroutineContext().ensureActive()
 
@@ -837,12 +880,19 @@ class AlbumArtManager private constructor(private val appContext: Context) {
         currentCoroutineContext().ensureActive()
 
         // 2. Multi-Source Priority Fetcher (Folder Art -> System Thumbnail -> Embedded Metadata)
-        val decodedBitmap = fetchFromMultiSourcePriority(request, bucket)
+        val fetchResult = fetchFromMultiSourcePriority(request, bucket)
         currentCoroutineContext().ensureActive()
 
-        if (decodedBitmap == null) {
-            negativeCache.add(request.albumKey)
-            return@withContext null
+        val decodedBitmap = when (fetchResult) {
+            is ArtFetchResult.Found -> fetchResult.bitmap
+            ArtFetchResult.NotFound -> {
+                markNegativelyCached(request.albumKey)
+                return@withContext null
+            }
+            ArtFetchResult.TransientError -> {
+                // Transient OOM/IO error must never poison the negative cache for this album
+                return@withContext null
+            }
         }
 
         // Populate L1 immediately, then persist compressed WebP into L2 cacheDir/album_art_cache
@@ -876,79 +926,123 @@ class AlbumArtManager private constructor(private val appContext: Context) {
     private suspend fun fetchFromMultiSourcePriority(
         request: AlbumArtRequest,
         bucket: ArtResolutionBucket
-    ): Bitmap? {
+    ): ArtFetchResult {
         val targetPx = bucket.maxSizePx
         val minAcceptableSystemPx = (targetPx * MIN_SYSTEM_THUMB_RATIO).roundToInt()
         val resolvedPath = resolveSongPath(request)
         val resolvedSongUri = resolveSongUri(request)
+        var hadTransientError = false
 
         if (request.isTrackIsolated) {
             // ── Isolated Track Priority 1: Embedded Picture strictly from this file ──
             currentCoroutineContext().ensureActive()
             if (resolvedSongUri != null || !resolvedPath.isNullOrBlank()) {
-                val embeddedBytes = runCatching {
+                val embeddedBytes = try {
                     artExtractor.extractEmbeddedBytes(resolvedSongUri, resolvedPath)
-                }.getOrNull()
+                } catch (_: OutOfMemoryError) {
+                    PDLog.w(PDLog.ART_CACHE, "ART_OOM_TRIM", "src=extract_isolated targetKb=${l1MaxSizeKb / 2}")
+                    l1Cache.trimToSize(l1MaxSizeKb / 2)
+                    hadTransientError = true
+                    null
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    null
+                }
                 if (embeddedBytes != null && embeddedBytes.isNotEmpty()) {
                     currentCoroutineContext().ensureActive()
-                    decodeByteArrayDownsampled(embeddedBytes, targetPx)?.let { return it }
+                    when (val decoded = decodeByteArrayDownsampled(embeddedBytes, targetPx)) {
+                        is ArtFetchResult.Found -> return decoded
+                        ArtFetchResult.TransientError -> hadTransientError = true
+                        ArtFetchResult.NotFound -> Unit
+                    }
                 }
             }
 
             // ── Isolated Track Priority 2: System Thumbnail for this song URI only ──
             currentCoroutineContext().ensureActive()
-            fetchSystemThumbnail(request, resolvedSongUri, targetPx, songUriOnly = true)?.let { bmp ->
-                return scaleDownIfNeeded(bmp, targetPx, recycleSource = true)
+            when (val sysRes = fetchSystemThumbnail(request, resolvedSongUri, targetPx, songUriOnly = true)) {
+                is ArtFetchResult.Found -> return ArtFetchResult.Found(
+                    scaleDownIfNeeded(sysRes.bitmap, targetPx, recycleSource = true)
+                )
+                ArtFetchResult.TransientError -> hadTransientError = true
+                ArtFetchResult.NotFound -> Unit
             }
 
             // ── Isolated Track Priority 3: Standard cover.* in non-generic parent folder ──
             currentCoroutineContext().ensureActive()
             if (!resolvedPath.isNullOrBlank()) {
                 findFolderCoverCached(resolvedPath)?.let { coverFile ->
-                    decodeFileDownsampled(coverFile, targetPx)?.let { return it }
+                    when (val decoded = decodeFileDownsampled(coverFile, targetPx)) {
+                        is ArtFetchResult.Found -> return decoded
+                        ArtFetchResult.TransientError -> hadTransientError = true
+                        ArtFetchResult.NotFound -> Unit
+                    }
                 }
             }
-            return null
+            return if (hadTransientError) ArtFetchResult.TransientError else ArtFetchResult.NotFound
         }
 
         // ── Priority 1: Folder Art ──
         currentCoroutineContext().ensureActive()
         if (!resolvedPath.isNullOrBlank()) {
             findFolderCoverCached(resolvedPath)?.let { coverFile ->
-                decodeFileDownsampled(coverFile, targetPx)?.let { return it }
+                when (val decoded = decodeFileDownsampled(coverFile, targetPx)) {
+                    is ArtFetchResult.Found -> return decoded
+                    ArtFetchResult.TransientError -> hadTransientError = true
+                    ArtFetchResult.NotFound -> Unit
+                }
             }
         }
 
         // ── Priority 2: System Thumbnail (ContentResolver.loadThumbnail on API 29+) ──
         currentCoroutineContext().ensureActive()
         var systemThumbFallback: Bitmap? = null
-        val systemThumb = fetchSystemThumbnail(request, resolvedSongUri, targetPx, songUriOnly = false)
-        if (systemThumb != null) {
-            if (bucket == ArtResolutionBucket.THUMBNAIL ||
-                max(systemThumb.width, systemThumb.height) >= minAcceptableSystemPx
-            ) {
-                return scaleDownIfNeeded(systemThumb, targetPx, recycleSource = true)
+        when (val sysRes = fetchSystemThumbnail(request, resolvedSongUri, targetPx, songUriOnly = false)) {
+            is ArtFetchResult.Found -> {
+                val systemThumb = sysRes.bitmap
+                if (bucket == ArtResolutionBucket.THUMBNAIL ||
+                    max(systemThumb.width, systemThumb.height) >= minAcceptableSystemPx
+                ) {
+                    return ArtFetchResult.Found(scaleDownIfNeeded(systemThumb, targetPx, recycleSource = true))
+                }
+                // Many OEM MediaStore providers cap loadThumbnail at 256-384px; prefer crisp embedded
+                // art for CARD (512px) and HIGH_RES (1024px) before falling back to this thumbnail.
+                systemThumbFallback = systemThumb
             }
-            // Many OEM MediaStore providers cap loadThumbnail at 256-384px; prefer crisp embedded
-            // art for CARD (512px) and HIGH_RES (1024px) before falling back to this thumbnail.
-            systemThumbFallback = systemThumb
+            ArtFetchResult.TransientError -> hadTransientError = true
+            ArtFetchResult.NotFound -> Unit
         }
 
         // ── Priority 3: Embedded Picture (MediaMetadataRetriever + safe container fallback) ──
         currentCoroutineContext().ensureActive()
-        val embeddedBytes = extractEmbeddedBytesSafely(resolvedSongUri, resolvedPath, request.albumId)
+        val embeddedBytes = try {
+            extractEmbeddedBytesSafely(resolvedSongUri, resolvedPath, request.albumId)
+        } catch (_: OutOfMemoryError) {
+            PDLog.w(PDLog.ART_CACHE, "ART_OOM_TRIM", "src=extract_album targetKb=${l1MaxSizeKb / 2}")
+            l1Cache.trimToSize(l1MaxSizeKb / 2)
+            hadTransientError = true
+            null
+        }
         if (embeddedBytes != null && embeddedBytes.isNotEmpty()) {
             currentCoroutineContext().ensureActive()
-            decodeByteArrayDownsampled(embeddedBytes, targetPx)?.let { decoded ->
-                if (systemThumbFallback != null && !systemThumbFallback.isRecycled) {
-                    systemThumbFallback.recycle()
+            when (val decoded = decodeByteArrayDownsampled(embeddedBytes, targetPx)) {
+                is ArtFetchResult.Found -> {
+                    if (systemThumbFallback != null && !systemThumbFallback.isRecycled) {
+                        systemThumbFallback.recycle()
+                    }
+                    return decoded
                 }
-                return decoded
+                ArtFetchResult.TransientError -> hadTransientError = true
+                ArtFetchResult.NotFound -> Unit
             }
         }
 
         // Fall back to the smaller system thumbnail if embedded extraction yielded nothing
-        return systemThumbFallback?.let { scaleDownIfNeeded(it, targetPx, recycleSource = true) }
+        if (systemThumbFallback != null) {
+            return ArtFetchResult.Found(scaleDownIfNeeded(systemThumbFallback, targetPx, recycleSource = true))
+        }
+        return if (hadTransientError) ArtFetchResult.TransientError else ArtFetchResult.NotFound
     }
 
     // ═══ Priority Source Helpers ═══
@@ -975,7 +1069,7 @@ class AlbumArtManager private constructor(private val appContext: Context) {
         resolvedSongUri: Uri?,
         targetPx: Int,
         songUriOnly: Boolean
-    ): Bitmap? {
+    ): ArtFetchResult {
         val resolver = appContext.contentResolver
         val candidateUris = ArrayList<Uri>(3)
         if (!songUriOnly) {
@@ -992,6 +1086,7 @@ class AlbumArtManager private constructor(private val appContext: Context) {
             if (it !in candidateUris) candidateUris.add(it)
         }
 
+        var hadTransientError = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val job = currentCoroutineContext()[Job]
             for (uri in candidateUris) {
@@ -1001,10 +1096,17 @@ class AlbumArtManager private constructor(private val appContext: Context) {
                 try {
                     val bmp = resolver.loadThumbnail(uri, Size(targetPx, targetPx), signal)
                     if (!bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
-                        return ensureSoftwareRgb565IfOpaque(bmp)
+                        return ArtFetchResult.Found(ensureSoftwareRgb565IfOpaque(bmp))
                     }
                 } catch (ce: CancellationException) {
                     throw ce
+                } catch (oce: OperationCanceledException) {
+                    currentCoroutineContext().ensureActive()
+                    throw CancellationException("Thumbnail load cancelled", oce)
+                } catch (_: OutOfMemoryError) {
+                    PDLog.w(PDLog.ART_CACHE, "ART_OOM_TRIM", "src=sys_thumb targetKb=${l1MaxSizeKb / 2}")
+                    l1Cache.trimToSize(l1MaxSizeKb / 2)
+                    hadTransientError = true
                 } catch (_: Throwable) {
                     // Missing thumbnail or unsupported provider; continue fallback chain
                 } finally {
@@ -1012,20 +1114,15 @@ class AlbumArtManager private constructor(private val appContext: Context) {
                 }
             }
         } else if (!songUriOnly) {
-            // API 26-28 fallback: read MediaStore albumart stream and downsample with inJustDecodeBounds
+            // API 26-28 fallback: stream MediaStore albumart with two-pass inJustDecodeBounds (no unbounded readBytes)
             val albumUri = request.albumArtUri?.takeIf {
                 it.scheme == ContentResolver.SCHEME_CONTENT && it.toString().contains("albumart")
             }
             if (albumUri != null) {
-                val bytes = runCatching {
-                    resolver.openInputStream(albumUri)?.use { it.readBytes() }
-                }.getOrNull()
-                if (bytes != null && bytes.isNotEmpty()) {
-                    decodeByteArrayDownsampled(bytes, targetPx)?.let { return it }
-                }
+                return decodeStreamDownsampled(resolver, albumUri, targetPx)
             }
         }
-        return null
+        return if (hadTransientError) ArtFetchResult.TransientError else ArtFetchResult.NotFound
     }
 
     private suspend fun extractEmbeddedBytesSafely(
@@ -1077,58 +1174,84 @@ class AlbumArtManager private constructor(private val appContext: Context) {
 
     // ═══ Smart Downsampling (inJustDecodeBounds + inSampleSize) ═══
 
-    private fun decodeFileDownsampled(file: File, maxSizePx: Int): Bitmap? {
-        if (!file.exists() || !file.canRead() || file.length() <= 0L) return null
+    private fun decodeStreamDownsampled(resolver: ContentResolver, uri: Uri, maxSizePx: Int): ArtFetchResult {
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.absolutePath, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            resolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            } ?: return ArtFetchResult.NotFound
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return ArtFetchResult.NotFound
 
             val decodeOpts = BitmapFactory.Options().apply {
                 inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxSizePx)
                 inPreferredConfig = Bitmap.Config.RGB_565
             }
-            val decoded = BitmapFactory.decodeFile(file.absolutePath, decodeOpts) ?: return null
-            scaleDownIfNeeded(decoded, maxSizePx, recycleSource = true)
+            val decoded = resolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            } ?: return ArtFetchResult.NotFound
+            ArtFetchResult.Found(scaleDownIfNeeded(decoded, maxSizePx, recycleSource = true))
         } catch (_: OutOfMemoryError) {
-            PDLog.w(PDLog.ART_CACHE, "ART_OOM_TRIM", "src=file targetKb=${l1MaxSizeKb / 2}")
+            PDLog.w(PDLog.ART_CACHE, "ART_OOM_TRIM", "src=stream targetKb=${l1MaxSizeKb / 2}")
             l1Cache.trimToSize(l1MaxSizeKb / 2)
-            null
+            ArtFetchResult.TransientError
         } catch (_: Throwable) {
-            null
+            ArtFetchResult.NotFound
         }
     }
 
-    private fun decodeByteArrayDownsampled(bytes: ByteArray, maxSizePx: Int): Bitmap? {
-        if (bytes.isEmpty()) return null
+    private fun decodeFileDownsampled(file: File, maxSizePx: Int): ArtFetchResult {
+        if (!file.exists() || !file.canRead() || file.length() <= 0L) return ArtFetchResult.NotFound
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return ArtFetchResult.NotFound
 
             val decodeOpts = BitmapFactory.Options().apply {
                 inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxSizePx)
                 inPreferredConfig = Bitmap.Config.RGB_565
             }
-            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts) ?: return null
-            scaleDownIfNeeded(decoded, maxSizePx, recycleSource = true)
+            val decoded = BitmapFactory.decodeFile(file.absolutePath, decodeOpts) ?: return ArtFetchResult.NotFound
+            ArtFetchResult.Found(scaleDownIfNeeded(decoded, maxSizePx, recycleSource = true))
+        } catch (_: OutOfMemoryError) {
+            PDLog.w(PDLog.ART_CACHE, "ART_OOM_TRIM", "src=file targetKb=${l1MaxSizeKb / 2}")
+            l1Cache.trimToSize(l1MaxSizeKb / 2)
+            ArtFetchResult.TransientError
+        } catch (_: Throwable) {
+            ArtFetchResult.NotFound
+        }
+    }
+
+    private fun decodeByteArrayDownsampled(bytes: ByteArray, maxSizePx: Int): ArtFetchResult {
+        if (bytes.isEmpty()) return ArtFetchResult.NotFound
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return ArtFetchResult.NotFound
+
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxSizePx)
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts) ?: return ArtFetchResult.NotFound
+            ArtFetchResult.Found(scaleDownIfNeeded(decoded, maxSizePx, recycleSource = true))
         } catch (_: OutOfMemoryError) {
             PDLog.w(PDLog.ART_CACHE, "ART_OOM_TRIM", "src=bytes len=${bytes.size} targetKb=${l1MaxSizeKb / 2}")
             l1Cache.trimToSize(l1MaxSizeKb / 2)
-            null
+            ArtFetchResult.TransientError
         } catch (_: Throwable) {
-            null
+            ArtFetchResult.NotFound
         }
     }
 
     private fun calculateInSampleSize(srcWidth: Int, srcHeight: Int, reqSizePx: Int): Int {
         var inSampleSize = 1
-        if (srcHeight > reqSizePx || srcWidth > reqSizePx) {
-            val halfHeight = srcHeight / 2
-            val halfWidth = srcWidth / 2
-            while ((halfHeight / inSampleSize) >= reqSizePx &&
-                (halfWidth / inSampleSize) >= reqSizePx
-            ) {
+        val maxDim = max(srcWidth, srcHeight)
+        if (maxDim > reqSizePx && reqSizePx > 0) {
+            val halfMaxDim = maxDim / 2
+            while ((halfMaxDim / inSampleSize) >= reqSizePx) {
+                inSampleSize *= 2
+            }
+            while ((maxDim / inSampleSize) > reqSizePx * 2) {
                 inSampleSize *= 2
             }
         }
@@ -1158,11 +1281,13 @@ class AlbumArtManager private constructor(private val appContext: Context) {
 
     private fun ensureSoftwareRgb565IfOpaque(bitmap: Bitmap): Bitmap {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) {
-            return runCatching {
-                val copy = bitmap.copy(Bitmap.Config.RGB_565, false)
+            val targetConfig = if (bitmap.hasAlpha()) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
+            val copy = runCatching { bitmap.copy(targetConfig, false) }.getOrNull()
+            if (copy != null) {
                 bitmap.recycle()
-                copy
-            }.getOrDefault(bitmap)
+                return copy
+            }
+            return bitmap
         }
         return bitmap
     }
@@ -1222,12 +1347,13 @@ class AlbumArtManager private constructor(private val appContext: Context) {
 
     private fun writeToL2DiskCache(albumKey: String, bucket: ArtResolutionBucket, bitmap: Bitmap) {
         if (bitmap.isRecycled) return
+        var tmpFile: File? = null
         try {
             if (!diskCacheDir.exists()) {
                 diskCacheDir.mkdirs()
             }
             val targetFile = diskCacheFile(albumKey, bucket)
-            val tmpFile = File(diskCacheDir, "${targetFile.name}.${Thread.currentThread().id}.tmp")
+            tmpFile = File(diskCacheDir, "${targetFile.name}.${Thread.currentThread().id}.${System.nanoTime()}.tmp")
             val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 Bitmap.CompressFormat.WEBP_LOSSY
             } else {
@@ -1238,12 +1364,12 @@ class AlbumArtManager private constructor(private val appContext: Context) {
                 bitmap.compress(format, L2_WEBP_QUALITY, out)
             }
             if (compressed && tmpFile.length() > 0L) {
-                if (targetFile.exists()) targetFile.delete()
+                // Atomic POSIX rename within the same directory (never delete targetFile beforehand)
                 if (!tmpFile.renameTo(targetFile)) {
-                    tmpFile.delete()
+                    runCatching { tmpFile.delete() }
                 }
             } else {
-                tmpFile.delete()
+                runCatching { tmpFile.delete() }
             }
 
             if (diskWriteCounter.incrementAndGet() % L2_PRUNE_WRITE_INTERVAL == 0) {
@@ -1251,24 +1377,45 @@ class AlbumArtManager private constructor(private val appContext: Context) {
             }
         } catch (_: Throwable) {
             // Disk cache write is best-effort; never fail UI artwork rendering on low storage
+        } finally {
+            if (tmpFile != null && tmpFile.exists()) {
+                runCatching { tmpFile.delete() }
+            }
         }
     }
 
     private fun pruneL2DiskCacheIfNeeded() {
-        runCatching {
-            val files = diskCacheDir.listFiles()?.filter { it.isFile } ?: return
-            var totalBytes = 0L
-            for (f in files) totalBytes += f.length()
-            if (totalBytes <= L2_DISK_CACHE_MAX_BYTES) return
+        if (!isPruningL2.compareAndSet(false, true)) return
+        try {
+            runCatching {
+                val nowMs = System.currentTimeMillis()
+                val staleTmpCutoffMs = nowMs - 60_000L
+                val allFiles = diskCacheDir.listFiles()?.filter { it.isFile } ?: return
+                val cacheFiles = ArrayList<File>(allFiles.size)
+                for (f in allFiles) {
+                    if (f.name.endsWith(".tmp")) {
+                        if (f.lastModified() < staleTmpCutoffMs) {
+                            runCatching { f.delete() }
+                        }
+                        continue
+                    }
+                    cacheFiles.add(f)
+                }
+                var totalBytes = 0L
+                for (f in cacheFiles) totalBytes += f.length()
+                if (totalBytes <= L2_DISK_CACHE_MAX_BYTES) return
 
-            val sortedByOldest = files.sortedBy { it.lastModified() }
-            for (f in sortedByOldest) {
-                if (totalBytes <= L2_DISK_CACHE_PRUNE_TARGET_BYTES) break
-                val len = f.length()
-                if (f.delete()) {
-                    totalBytes -= len
+                val sortedByOldest = cacheFiles.sortedBy { it.lastModified() }
+                for (f in sortedByOldest) {
+                    if (totalBytes <= L2_DISK_CACHE_PRUNE_TARGET_BYTES) break
+                    val len = f.length()
+                    if (f.delete()) {
+                        totalBytes -= len
+                    }
                 }
             }
+        } finally {
+            isPruningL2.set(false)
         }
     }
 

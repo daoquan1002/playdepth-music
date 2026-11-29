@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Calendar
 import java.util.Locale
 
@@ -59,12 +60,10 @@ fun SleepTimerClockDialog(
     val context = LocalContext.current
     val layout = rememberAdaptiveLayoutInfo()
 
-    val sleepTimerMinutes by viewModel.sleepTimerMinutes.collectAsState()
-    val sleepTimerRemainingSec by viewModel.sleepTimerRemainingSec.collectAsState()
-    val sleepTimerTargetEpochMs by viewModel.sleepTimerTargetEpochMs.collectAsState()
+    val sleepTimerMinutes by viewModel.sleepTimerMinutes.collectAsStateWithLifecycle()
+    val sleepTimerTargetEpochMs by viewModel.sleepTimerTargetEpochMs.collectAsStateWithLifecycle()
 
-    val isTimerActive = sleepTimerMinutes == SLEEP_TIMER_END_OF_TRACK ||
-        (sleepTimerMinutes > 0 && sleepTimerRemainingSec > 0L)
+    val isTimerActive = sleepTimerMinutes == SLEEP_TIMER_END_OF_TRACK || sleepTimerMinutes > 0
 
     // Seed initial clock time to active scheduled time, or current time + 30 min
     val initialCal = remember {
@@ -112,256 +111,237 @@ fun SleepTimerClockDialog(
                 .fillMaxWidth(0.92f)
                 .heightIn(max = (layout.screenHeightDp - 40).coerceAtLeast(320).dp)
         ) {
-            key(dialSeedNonce) {
-                val timePickerState = rememberTimePickerState(
+            val timePickerState = key(dialSeedNonce) {
+                rememberTimePickerState(
                     initialHour = seedHour,
                     initialMinute = seedMinute,
                     is24Hour = true
                 )
+            }
 
-                val previewInfo = computeShutoffPreview(
-                    selectedHour = timePickerState.hour,
-                    selectedMinute = timePickerState.minute
+            val previewInfo = computeShutoffPreview(
+                selectedHour = timePickerState.hour,
+                selectedMinute = timePickerState.minute
+            )
+            val formattedTime = String.format(
+                Locale.US,
+                "%02d:%02d",
+                timePickerState.hour,
+                timePickerState.minute
+            )
+            val timeLabel = if (previewInfo.isTomorrow) {
+                stringResource(R.string.sleep_timer_tomorrow_format, formattedTime)
+            } else {
+                formattedTime
+            }
+            val previewText = when {
+                previewInfo.hours > 0 && previewInfo.minutes > 0 -> stringResource(
+                    R.string.sleep_timer_stop_at_hours_minutes,
+                    previewInfo.hours,
+                    previewInfo.minutes,
+                    timeLabel
                 )
-                val formattedTime = String.format(
-                    Locale.US,
-                    "%02d:%02d",
-                    timePickerState.hour,
-                    timePickerState.minute
+                previewInfo.hours > 0 -> stringResource(
+                    R.string.sleep_timer_stop_at_hours,
+                    previewInfo.hours,
+                    timeLabel
                 )
-                val timeLabel = if (previewInfo.isTomorrow) {
-                    stringResource(R.string.sleep_timer_tomorrow_format, formattedTime)
+                else -> stringResource(
+                    R.string.sleep_timer_stop_at_minutes,
+                    previewInfo.minutes.coerceAtLeast(1),
+                    timeLabel
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // Header row with clock / keyboard input switch
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Timer,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Column {
+                            Text(
+                                text = stringResource(R.string.settings_sleep_timer_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = stringResource(R.string.sleep_timer_dialog_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = { useKeyboardInput = !useKeyboardInput },
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (useKeyboardInput) Icons.Outlined.Schedule else Icons.Outlined.Keyboard,
+                            contentDescription = stringResource(
+                                if (useKeyboardInput) R.string.sleep_timer_switch_clock
+                                else R.string.sleep_timer_switch_keyboard
+                            ),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (isTimerActive) {
+                    SleepTimerActiveBanner(
+                        viewModel = viewModel,
+                        sleepTimerMinutes = sleepTimerMinutes
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Material 3 24-hour clock dial or compact keyboard time input
+                val pickerColors = TimePickerDefaults.colors(
+                    clockDialColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    selectorColor = MaterialTheme.colorScheme.primary,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    timeSelectorSelectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    timeSelectorUnselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    timeSelectorSelectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    timeSelectorUnselectedContentColor = MaterialTheme.colorScheme.onSurface
+                )
+                if (useKeyboardInput) {
+                    TimeInput(
+                        state = timePickerState,
+                        colors = pickerColors
+                    )
                 } else {
-                    formattedTime
-                }
-                val previewText = when {
-                    previewInfo.hours > 0 && previewInfo.minutes > 0 -> stringResource(
-                        R.string.sleep_timer_stop_at_hours_minutes,
-                        previewInfo.hours,
-                        previewInfo.minutes,
-                        timeLabel
-                    )
-                    previewInfo.hours > 0 -> stringResource(
-                        R.string.sleep_timer_stop_at_hours,
-                        previewInfo.hours,
-                        timeLabel
-                    )
-                    else -> stringResource(
-                        R.string.sleep_timer_stop_at_minutes,
-                        previewInfo.minutes.coerceAtLeast(1),
-                        timeLabel
+                    TimePicker(
+                        state = timePickerState,
+                        colors = pickerColors,
+                        layoutType = TimePickerLayoutType.Vertical
                     )
                 }
 
-                Column(
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Live shutoff preview
+                Text(
+                    text = previewText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Quick offset & track-end chips
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 20.dp, vertical = 18.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Header row with clock / keyboard input switch
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Timer,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Column {
-                                Text(
-                                    text = stringResource(R.string.settings_sleep_timer_title),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = stringResource(R.string.sleep_timer_dialog_subtitle),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                    QuickTimerChip(
+                        label = stringResource(R.string.sleep_timer_quick_15m),
+                        onClick = { applyQuickOffset(15) }
+                    )
+                    QuickTimerChip(
+                        label = stringResource(R.string.sleep_timer_quick_30m),
+                        onClick = { applyQuickOffset(30) }
+                    )
+                    QuickTimerChip(
+                        label = stringResource(R.string.sleep_timer_quick_60m),
+                        onClick = { applyQuickOffset(60) }
+                    )
+                    QuickTimerChip(
+                        label = stringResource(R.string.settings_timer_track_end),
+                        highlighted = sleepTimerMinutes == SLEEP_TIMER_END_OF_TRACK,
+                        onClick = {
+                            viewModel.setSleepTimer(SLEEP_TIMER_END_OF_TRACK)
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.toast_timer_track_end),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            onDismissRequest()
                         }
+                    )
+                }
 
-                        IconButton(
-                            onClick = { useKeyboardInput = !useKeyboardInput },
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (useKeyboardInput) Icons.Outlined.Schedule else Icons.Outlined.Keyboard,
-                                contentDescription = stringResource(
-                                    if (useKeyboardInput) R.string.sleep_timer_switch_clock
-                                    else R.string.sleep_timer_switch_keyboard
-                                ),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                Spacer(modifier = Modifier.height(16.dp))
 
+                // Action buttons
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     if (isTimerActive) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        val statusText = if (sleepTimerMinutes == SLEEP_TIMER_END_OF_TRACK) {
-                            stringResource(R.string.sleep_timer_active_track_end)
-                        } else {
-                            stringResource(
-                                R.string.sleep_timer_active_remaining,
-                                formatSleepCountdown(sleepTimerRemainingSec)
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = statusText,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Material 3 24-hour clock dial or compact keyboard time input
-                    val pickerColors = TimePickerDefaults.colors(
-                        clockDialColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        selectorColor = MaterialTheme.colorScheme.primary,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        timeSelectorSelectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        timeSelectorUnselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        timeSelectorSelectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        timeSelectorUnselectedContentColor = MaterialTheme.colorScheme.onSurface
-                    )
-                    if (useKeyboardInput) {
-                        TimeInput(
-                            state = timePickerState,
-                            colors = pickerColors
-                        )
-                    } else {
-                        TimePicker(
-                            state = timePickerState,
-                            colors = pickerColors,
-                            layoutType = TimePickerLayoutType.Vertical
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    // Live shutoff preview
-                    Text(
-                        text = previewText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Quick offset & track-end chips
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        QuickTimerChip(
-                            label = stringResource(R.string.sleep_timer_quick_15m),
-                            onClick = { applyQuickOffset(15) }
-                        )
-                        QuickTimerChip(
-                            label = stringResource(R.string.sleep_timer_quick_30m),
-                            onClick = { applyQuickOffset(30) }
-                        )
-                        QuickTimerChip(
-                            label = stringResource(R.string.sleep_timer_quick_60m),
-                            onClick = { applyQuickOffset(60) }
-                        )
-                        QuickTimerChip(
-                            label = stringResource(R.string.settings_timer_track_end),
-                            highlighted = sleepTimerMinutes == SLEEP_TIMER_END_OF_TRACK,
+                        TextButton(
                             onClick = {
-                                viewModel.setSleepTimer(SLEEP_TIMER_END_OF_TRACK)
+                                viewModel.setSleepTimer(0)
                                 Toast.makeText(
                                     context,
-                                    context.getString(R.string.toast_timer_track_end),
+                                    context.getString(R.string.toast_timer_off),
                                     Toast.LENGTH_SHORT
                                 ).show()
                                 onDismissRequest()
-                            }
-                        )
+                            },
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error
+                            )
+                        ) {
+                            Text(
+                                text = stringResource(R.string.sleep_timer_turn_off),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.width(1.dp))
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // Action buttons
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        if (isTimerActive) {
-                            TextButton(
-                                onClick = {
-                                    viewModel.setSleepTimer(0)
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(R.string.toast_timer_off),
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                    onDismissRequest()
-                                },
-                                colors = ButtonDefaults.textButtonColors(
-                                    contentColor = MaterialTheme.colorScheme.error
-                                )
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.sleep_timer_turn_off),
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        } else {
-                            Spacer(modifier = Modifier.width(1.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = onDismissRequest) {
+                            Text(text = stringResource(R.string.action_cancel))
                         }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = onDismissRequest) {
-                                Text(text = stringResource(R.string.action_cancel))
-                            }
-                            Button(
-                                onClick = {
-                                    viewModel.setSleepTimerUntil(
-                                        hour = timePickerState.hour,
-                                        minute = timePickerState.minute
-                                    )
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(R.string.toast_timer_scheduled, formattedTime),
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                    onDismissRequest()
-                                },
-                                shape = RoundedCornerShape(14.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.sleep_timer_set),
-                                    fontWeight = FontWeight.SemiBold
+                        Button(
+                            onClick = {
+                                viewModel.setSleepTimerUntil(
+                                    hour = timePickerState.hour,
+                                    minute = timePickerState.minute
                                 )
-                            }
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.toast_timer_scheduled, formattedTime),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                onDismissRequest()
+                            },
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.sleep_timer_set),
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }
@@ -371,6 +351,39 @@ fun SleepTimerClockDialog(
 }
 
 // ═══ Helpers ═══
+@Composable
+private fun SleepTimerActiveBanner(
+    viewModel: MusicViewModel,
+    sleepTimerMinutes: Int
+) {
+    val sleepTimerRemainingSec by viewModel.sleepTimerRemainingSec.collectAsStateWithLifecycle()
+    if (sleepTimerMinutes != SLEEP_TIMER_END_OF_TRACK && sleepTimerRemainingSec <= 0L) return
+
+    Spacer(modifier = Modifier.height(10.dp))
+    val statusText = if (sleepTimerMinutes == SLEEP_TIMER_END_OF_TRACK) {
+        stringResource(R.string.sleep_timer_active_track_end)
+    } else {
+        stringResource(
+            R.string.sleep_timer_active_remaining,
+            formatSleepCountdown(sleepTimerRemainingSec)
+        )
+    }
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = statusText,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+        )
+    }
+}
+
 @Composable
 private fun QuickTimerChip(
     label: String,

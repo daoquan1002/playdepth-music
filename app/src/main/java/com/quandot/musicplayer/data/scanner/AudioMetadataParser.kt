@@ -186,7 +186,7 @@ object AudioMetadataParser {
                 parseWav(channel, fileSize)
             }
             isAscii(header, 0, "FORM") && (isAscii(header, 8, "AIFF") || isAscii(header, 8, "AIFC")) -> {
-                parseAiff(pathHint, channel)
+                parseAiff(channel, fileSize, isAscii(header, 8, "AIFC"))
             }
             isAscii(header, 0, "DSD ") -> parseDsf(channel, fileSize)
             header.size >= 16 && isAscii(header, 0, "FRM8") && isAscii(header, 12, "DSD ") -> {
@@ -689,12 +689,21 @@ object AudioMetadataParser {
             val pageHdr = readChannelBytes(channel, offset, 27) ?: break
             if (!isAscii(pageHdr, 0, "OggS")) break
             val numSegs = pageHdr[26].toInt() and 0xFF
-            val segTable = readChannelBytes(channel, offset + 27L, numSegs) ?: break
+            if (numSegs.toLong() > fileSize - (offset + 27L)) break
+            val segTable = if (numSegs > 0) {
+                readChannelBytes(channel, offset + 27L, numSegs) ?: break
+            } else {
+                ByteArray(0)
+            }
             var payloadLen = 0
             for (b in segTable) payloadLen += (b.toInt() and 0xFF)
             val payloadOffset = offset + 27L + numSegs
-            if (payloadOffset + payloadLen > fileSize) break
+            if (payloadLen.toLong() > fileSize - payloadOffset) break
 
+            if (payloadLen == 0) {
+                offset = payloadOffset
+                continue
+            }
             val payload = readChannelBytes(channel, payloadOffset, payloadLen) ?: break
 
             if (sampleRate == 0) {
@@ -788,10 +797,10 @@ object AudioMetadataParser {
 
     private fun parseVorbisCommentBlock(block: ByteArray, startOffset: Int): ExtractedAudioMetadata {
         var offset = startOffset
-        if (offset + 4 > block.size) return ExtractedAudioMetadata()
+        if (offset > block.size - 4) return ExtractedAudioMetadata()
         val vendorLen = readLeS32(block, offset)
         offset += 4
-        if (vendorLen < 0 || offset + vendorLen + 4 > block.size) return ExtractedAudioMetadata()
+        if (vendorLen < 0 || vendorLen > block.size - offset - 4) return ExtractedAudioMetadata()
         offset += vendorLen
 
         val count = readLeS32(block, offset)
@@ -809,10 +818,10 @@ object AudioMetadataParser {
         var discNumber = 0
 
         for (i in 0 until minOf(count, 512)) {
-            if (offset + 4 > block.size) break
+            if (offset > block.size - 4) break
             val len = readLeS32(block, offset)
             offset += 4
-            if (len <= 0 || offset + len > block.size) break
+            if (len <= 0 || len > block.size - offset) break
 
             // Skip oversized fields (such as base64 METADATA_BLOCK_PICTURE) without allocating Strings
             if (len <= MAX_TEXT_FRAME_BYTES) {
@@ -1225,11 +1234,12 @@ object AudioMetadataParser {
         var year = 0
         var track = 0
 
-        while (offset + 8 <= data.size) {
+        while (offset <= data.size - 8) {
             val id = String(data, offset, 4, Charsets.ISO_8859_1)
-            val size = readLeU32(data, offset + 4).toInt()
+            val sizeLong = readLeU32(data, offset + 4)
             val start = offset + 8
-            if (size <= 0 || start + size > data.size) break
+            if (sizeLong <= 0L || sizeLong > (data.size - start).toLong()) break
+            val size = sizeLong.toInt()
             val value = decodeSmartBytes(data, start, size).takeIf { it.isNotBlank() }
             if (value != null) {
                 when (id) {
@@ -1241,7 +1251,9 @@ object AudioMetadataParser {
                     "ITRK", "IPRT" -> track = parseSlashNumber(value)
                 }
             }
-            offset = start + size + (size and 1)
+            val padded = size + (size and 1)
+            if (padded <= 0 || padded > data.size - start) break
+            offset = start + padded
         }
 
         return ExtractedAudioMetadata(
@@ -1254,31 +1266,94 @@ object AudioMetadataParser {
         )
     }
 
-    // ═══ AIFF Parser (delegates to AiffMetadataHelper) ═══
-    private fun parseAiff(pathHint: String, channel: FileChannel): ExtractedAudioMetadata? {
-        val meta = if (pathHint.isNotBlank()) AiffMetadataHelper.readMetadata(pathHint) else null
-        if (meta != null) {
-            val bitrate = if (meta.sampleRate > 0 && meta.bitDepth > 0 && meta.channels > 0) {
-                meta.sampleRate * meta.bitDepth * meta.channels
-            } else 0
-            return ExtractedAudioMetadata(
-                title = meta.title,
-                artist = meta.artist,
-                album = meta.album,
-                albumArtist = meta.albumArtist,
-                genre = meta.genre,
-                year = meta.year,
-                trackNumber = meta.trackNumber,
-                discNumber = meta.discNumber,
-                durationMs = meta.durationMs,
-                sampleRate = meta.sampleRate,
-                bitDepth = meta.bitDepth,
-                bitrate = bitrate,
-                codec = "AIFF",
-                isFloat = meta.isFloat
-            )
+    // ═══ AIFF / AIFC Direct FileChannel Parser (Supports Direct Files & SAF/Scoped Storage) ═══
+    private fun parseAiff(channel: FileChannel, fileSize: Long, isAifc: Boolean): ExtractedAudioMetadata? {
+        var offset = 12L
+        var steps = 0
+        var channels = 0
+        var numSampleFrames = 0L
+        var bitDepth = 0
+        var sampleRate = 0
+        var isFloat = false
+        var nameChunkTitle: String? = null
+        var authChunkArtist: String? = null
+        var id3Meta: ExtractedAudioMetadata? = null
+
+        while (offset <= fileSize - 8L && steps < MAX_CONTAINER_WALK_STEPS) {
+            steps++
+            val hdr = readChannelBytes(channel, offset, 8) ?: break
+            val chunkId = String(hdr, 0, 4, Charsets.ISO_8859_1)
+            val chunkSize = readBeU32(hdr, 4)
+            val contentStart = offset + 8L
+            if (chunkSize < 0L || contentStart > fileSize) break
+            val safeChunkSize = minOf(chunkSize, fileSize - contentStart)
+            val safeEnd = contentStart + safeChunkSize
+
+            when {
+                chunkId == "COMM" && safeChunkSize >= 18L -> {
+                    val readLen = minOf(safeChunkSize, 32L).toInt()
+                    val comm = readChannelBytes(channel, contentStart, readLen)
+                    if (comm != null && comm.size >= 18) {
+                        channels = readBeU16(comm, 0)
+                        numSampleFrames = readBeU32(comm, 2)
+                        bitDepth = readBeU16(comm, 6)
+                        sampleRate = AiffMetadataHelper.decodeIeee80BitFloat(comm, 8)
+                        if (isAifc && comm.size >= 22) {
+                            val compression = String(comm, 18, 4, Charsets.ISO_8859_1)
+                            if (compression.equals("fl32", ignoreCase = true) ||
+                                compression.equals("fl64", ignoreCase = true)
+                            ) {
+                                isFloat = true
+                            }
+                        }
+                    }
+                }
+                chunkId == "NAME" && safeChunkSize in 1L..MAX_TEXT_FRAME_BYTES.toLong() && nameChunkTitle == null -> {
+                    readChannelBytes(channel, contentStart, safeChunkSize.toInt())?.let { raw ->
+                        nameChunkTitle = decodeSmartBytes(raw, 0, raw.size).takeIf { it.isNotBlank() }
+                    }
+                }
+                chunkId == "AUTH" && safeChunkSize in 1L..MAX_TEXT_FRAME_BYTES.toLong() && authChunkArtist == null -> {
+                    readChannelBytes(channel, contentStart, safeChunkSize.toInt())?.let { raw ->
+                        authChunkArtist = decodeSmartBytes(raw, 0, raw.size).takeIf { it.isNotBlank() }
+                    }
+                }
+                chunkId.equals("ID3 ", ignoreCase = true) && safeChunkSize >= ID3_HEADER_BYTES -> {
+                    id3Meta = parseId3v2At(channel, contentStart, safeEnd)
+                }
+            }
+
+            val paddedSize = chunkSize + (chunkSize and 1L)
+            if (paddedSize < 0L || paddedSize > fileSize - contentStart) break
+            val next = contentStart + paddedSize
+            if (next <= offset) break
+            offset = next
         }
-        return null
+
+        if (sampleRate <= 0 && id3Meta == null && nameChunkTitle == null && authChunkArtist == null) {
+            return null
+        }
+
+        val durationMs = if (sampleRate > 0 && numSampleFrames > 0L) {
+            (numSampleFrames * 1_000L) / sampleRate
+        } else 0L
+        val bitrate = if (sampleRate > 0 && bitDepth > 0 && channels > 0) {
+            (sampleRate.toLong() * bitDepth.toLong() * channels.toLong())
+                .coerceAtMost(Int.MAX_VALUE.toLong())
+                .toInt()
+        } else 0
+
+        val base = id3Meta ?: ExtractedAudioMetadata()
+        return base.copy(
+            title = base.title ?: nameChunkTitle,
+            artist = base.artist ?: authChunkArtist,
+            durationMs = durationMs,
+            sampleRate = sampleRate,
+            bitDepth = bitDepth,
+            bitrate = bitrate,
+            codec = "AIFF",
+            isFloat = isFloat
+        )
     }
 
     // ═══ DSF (DSD Stream File) Parser ═══
@@ -1324,46 +1399,49 @@ object AudioMetadataParser {
         var diinArtist: String? = null
         var id3Meta: ExtractedAudioMetadata? = null
 
-        while (offset + 12L <= fileSize && steps < MAX_CONTAINER_WALK_STEPS) {
+        while (offset <= fileSize - 12L && steps < MAX_CONTAINER_WALK_STEPS) {
             steps++
             val hdr = readChannelBytes(channel, offset, 12) ?: break
             val chunkId = String(hdr, 0, 4, Charsets.ISO_8859_1)
             val chunkSize = readBeS64(hdr, 4)
             val contentStart = offset + 12L
-            if (chunkSize < 0L || contentStart > fileSize) break
-            val chunkEnd = minOf(fileSize, contentStart + chunkSize)
+            if (chunkSize < 0L || chunkSize > Long.MAX_VALUE - 1L || contentStart > fileSize) break
+            val safeChunkSize = minOf(chunkSize, fileSize - contentStart)
+            val chunkEnd = contentStart + safeChunkSize
 
             when (chunkId) {
-                "PROP" -> if (contentStart + 4L <= chunkEnd) {
+                "PROP" -> if (contentStart <= chunkEnd - 4L) {
                     var subPos = contentStart + 4L // skip "SND "
                     var subSteps = 0
-                    while (subPos + 12L <= chunkEnd && subSteps < 64) {
+                    while (subPos <= chunkEnd - 12L && subSteps < 64) {
                         subSteps++
                         val sh = readChannelBytes(channel, subPos, 12) ?: break
                         val sid = String(sh, 0, 4, Charsets.ISO_8859_1)
                         val ssize = readBeS64(sh, 4)
                         val scStart = subPos + 12L
-                        if (sid == "FS  " && ssize >= 4L && scStart + 4L <= chunkEnd) {
+                        if (ssize < 0L || ssize > Long.MAX_VALUE - 1L || ssize > chunkEnd - scStart) break
+                        if (sid == "FS  " && ssize >= 4L && scStart <= chunkEnd - 4L) {
                             readChannelBytes(channel, scStart, 4)?.let { sampleRate = readBeU32(it, 0).toInt() }
-                        } else if (sid == "CHNL" && ssize >= 2L && scStart + 2L <= chunkEnd) {
+                        } else if (sid == "CHNL" && ssize >= 2L && scStart <= chunkEnd - 2L) {
                             readChannelBytes(channel, scStart, 2)?.let { channels = readBeU16(it, 0) }
                         }
-                        val nextSub = scStart + ssize + (ssize and 1L)
-                        if (nextSub <= subPos) break
-                        subPos = nextSub
+                        val paddedSub = ssize + (ssize and 1L)
+                        if (paddedSub > chunkEnd - scStart) break
+                        subPos = scStart + paddedSub
                     }
                 }
-                "DSD " -> dsdDataSize = chunkSize
+                "DSD " -> dsdDataSize = safeChunkSize
                 "DIIN" -> {
                     var subPos = contentStart
                     var subSteps = 0
-                    while (subPos + 12L <= chunkEnd && subSteps < 64) {
+                    while (subPos <= chunkEnd - 12L && subSteps < 64) {
                         subSteps++
                         val sh = readChannelBytes(channel, subPos, 12) ?: break
                         val sid = String(sh, 0, 4, Charsets.ISO_8859_1)
                         val ssize = readBeS64(sh, 4)
                         val scStart = subPos + 12L
-                        if ((sid == "DIAR" || sid == "DITI") && ssize in 5L..4096L && scStart + ssize <= chunkEnd) {
+                        if (ssize < 0L || ssize > Long.MAX_VALUE - 1L || ssize > chunkEnd - scStart) break
+                        if ((sid == "DIAR" || sid == "DITI") && ssize in 5L..4096L) {
                             val bytes = readChannelBytes(channel, scStart, ssize.toInt())
                             if (bytes != null && bytes.size > 4) {
                                 val textLen = readBeU32(bytes, 0).toInt().coerceIn(0, bytes.size - 4)
@@ -1371,19 +1449,19 @@ object AudioMetadataParser {
                                 if (sid == "DIAR") diinArtist = text else diinTitle = text
                             }
                         }
-                        val nextSub = scStart + ssize + (ssize and 1L)
-                        if (nextSub <= subPos) break
-                        subPos = nextSub
+                        val paddedSub = ssize + (ssize and 1L)
+                        if (paddedSub > chunkEnd - scStart) break
+                        subPos = scStart + paddedSub
                     }
                 }
-                "ID3 " -> if (chunkSize >= ID3_HEADER_BYTES) {
+                "ID3 " -> if (safeChunkSize >= ID3_HEADER_BYTES) {
                     id3Meta = parseId3v2At(channel, contentStart, chunkEnd)
                 }
             }
 
-            val next = contentStart + chunkSize + (chunkSize and 1L)
-            if (next <= offset) break
-            offset = next
+            val paddedChunk = chunkSize + (chunkSize and 1L)
+            if (paddedChunk > fileSize - contentStart) break
+            offset = contentStart + paddedChunk
         }
 
         val durationMs = if (sampleRate > 0 && channels > 0 && dsdDataSize > 0L) {
@@ -1559,7 +1637,7 @@ object AudioMetadataParser {
             val key = String(body, offset, keyEnd - offset, Charsets.US_ASCII).trim().uppercase(Locale.ROOT)
             offset = keyEnd + 1
 
-            if (valLen < 0 || offset + valLen > body.size) break
+            if (valLen < 0 || valLen > body.size - offset) break
             val isBinary = ((flags ushr 1) and 0x03) == 1
             if (!isBinary && valLen in 1..MAX_TEXT_FRAME_BYTES) {
                 val value = String(body, offset, valLen, Charsets.UTF_8)

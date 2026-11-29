@@ -55,10 +55,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -75,6 +77,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -82,6 +85,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -111,7 +116,6 @@ import com.quandot.musicplayer.util.localizedPlaylistName
 import com.quandot.musicplayer.model.*
 import com.quandot.musicplayer.ui.theme.LocalBottomContentPadding
 import com.quandot.musicplayer.ui.theme.LocalScreenVisible
-import com.quandot.musicplayer.ui.theme.M3KeepAliveSlot
 import com.quandot.musicplayer.ui.theme.M3Motion
 import com.quandot.musicplayer.ui.theme.PredictiveBackEffect
 import com.quandot.musicplayer.ui.theme.paneContentPadding
@@ -233,18 +237,31 @@ private data class LibraryProcessedData(
     val songsDurationMs: Long = 0L
 )
 
+private const val LIBRARY_TAB_OFFSCREEN_X = 100000f
+
 /**
- * Keeps a tab's Compose subtree alive in memory so switching tabs avoids recreating
- * lazy list states and fast-scroller index caches, while propagating [LocalScreenVisible]
- * so off-screen animated indicators pause automatically.
+ * Keeps a tab's Compose subtree alive in memory so switching tabs is instantaneous (no fade)
+ * and avoids recreating lazy list states and fast-scroller index caches, while propagating
+ * [LocalScreenVisible] so off-screen animated indicators pause automatically.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun KeepAliveSlot(
     visible: Boolean,
     content: @Composable () -> Unit
 ) {
     val parentVisible = LocalScreenVisible.current
-    M3KeepAliveSlot(visible = visible) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(if (visible) 1f else 0f)
+            .focusProperties { canFocus = visible }
+            .semantics { if (!visible) invisibleToUser() }
+            .graphicsLayer {
+                alpha = if (visible) 1f else 0f
+                translationX = if (visible) 0f else LIBRARY_TAB_OFFSCREEN_X
+            }
+    ) {
         CompositionLocalProvider(LocalScreenVisible provides (parentVisible && visible)) {
             content()
         }
@@ -284,7 +301,7 @@ fun MusicLibraryScreen(
         selectedTabIndex = tab
         visitedTabMask = visitedTabMask or (1 shl tab)
     }
-    val isGridView by viewModel.isLibraryGridView.collectAsState()
+    val isGridView by viewModel.isLibraryGridView.collectAsStateWithLifecycle()
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
     var selectedSongForAction by remember { mutableStateOf<Song?>(null) }
 
@@ -317,6 +334,27 @@ fun MusicLibraryScreen(
             firstVisibleItemScrollOffset = prefs.getInt(PREF_SAVED_LIB_TAB_ROW_OFFSET, 0)
         )
     }
+    // Separate list state for landscape inline header tabs so AnimatedContent's 80ms search morph
+    // never attaches two LazyRows to the same LazyListState concurrently.
+    val landscapeInlineTabsRowState = remember {
+        LazyListState(
+            firstVisibleItemIndex = tabsRowListState.firstVisibleItemIndex,
+            firstVisibleItemScrollOffset = tabsRowListState.firstVisibleItemScrollOffset
+        )
+    }
+    LaunchedEffect(isSearchActive) {
+        if (isSearchActive) {
+            tabsRowListState.scrollToItem(
+                landscapeInlineTabsRowState.firstVisibleItemIndex,
+                landscapeInlineTabsRowState.firstVisibleItemScrollOffset
+            )
+        } else {
+            landscapeInlineTabsRowState.scrollToItem(
+                tabsRowListState.firstVisibleItemIndex,
+                tabsRowListState.firstVisibleItemScrollOffset
+            )
+        }
+    }
     LaunchedEffect(tabsRowListState) {
         snapshotFlow { tabsRowListState.isScrollInProgress }
             .distinctUntilChanged()
@@ -325,6 +363,18 @@ fun MusicLibraryScreen(
                     prefs.edit()
                         .putInt(PREF_SAVED_LIB_TAB_ROW_INDEX, tabsRowListState.firstVisibleItemIndex)
                         .putInt(PREF_SAVED_LIB_TAB_ROW_OFFSET, tabsRowListState.firstVisibleItemScrollOffset)
+                        .apply()
+                }
+            }
+    }
+    LaunchedEffect(landscapeInlineTabsRowState) {
+        snapshotFlow { landscapeInlineTabsRowState.isScrollInProgress }
+            .distinctUntilChanged()
+            .collect { scrolling ->
+                if (!scrolling) {
+                    prefs.edit()
+                        .putInt(PREF_SAVED_LIB_TAB_ROW_INDEX, landscapeInlineTabsRowState.firstVisibleItemIndex)
+                        .putInt(PREF_SAVED_LIB_TAB_ROW_OFFSET, landscapeInlineTabsRowState.firstVisibleItemScrollOffset)
                         .apply()
                 }
             }
@@ -338,17 +388,17 @@ fun MusicLibraryScreen(
     val foldersListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     val playlistsListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
 
-    val allSongs by viewModel.allSongs.collectAsState()
-    val albums by viewModel.albums.collectAsState()
-    val artists by viewModel.artists.collectAsState()
-    val genres by viewModel.genres.collectAsState()
-    val yearGroups by viewModel.yearGroups.collectAsState()
-    val folders by viewModel.folders.collectAsState()
-    val playlists by viewModel.playlists.collectAsState()
-    val searchQuery by viewModel.searchQuery.collectAsState()
-    val sortOption by viewModel.sortOption.collectAsState()
-    val currentSong by viewModel.currentSong.collectAsState()
-    val isPlaying by viewModel.isPlaying.collectAsState()
+    val allSongs by viewModel.allSongs.collectAsStateWithLifecycle()
+    val albums by viewModel.albums.collectAsStateWithLifecycle()
+    val artists by viewModel.artists.collectAsStateWithLifecycle()
+    val genres by viewModel.genres.collectAsStateWithLifecycle()
+    val yearGroups by viewModel.yearGroups.collectAsStateWithLifecycle()
+    val folders by viewModel.folders.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val sortOption by viewModel.sortOption.collectAsStateWithLifecycle()
+    val currentSong by viewModel.currentSong.collectAsStateWithLifecycle()
+    val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
 
     val unknownAlbumLabel = stringResource(R.string.unknown_album)
     val unknownArtistLabel = stringResource(R.string.unknown_artist)
@@ -366,7 +416,26 @@ fun MusicLibraryScreen(
         }
     }
 
-    var processedLibrary by remember { mutableStateOf(LibraryProcessedData()) }
+    // Seed Frame 0 with current raw lists when search is blank so recreation never flashes EmptyLibraryMessage
+    var processedLibrary by remember {
+        mutableStateOf(
+            if (searchQuery.isBlank()) {
+                LibraryProcessedData(
+                    filteredSongs = allSongs,
+                    sortedSongs = allSongs,
+                    filteredAlbums = albums,
+                    filteredArtists = artists,
+                    filteredGenres = genres,
+                    filteredYears = yearGroups,
+                    filteredFolders = folders,
+                    filteredPlaylists = playlists,
+                    songsDurationMs = allSongs.sumOf { it.duration }
+                )
+            } else {
+                LibraryProcessedData()
+            }
+        )
+    }
     LaunchedEffect(
         allSongs,
         albums,
@@ -574,17 +643,17 @@ fun MusicLibraryScreen(
         Spacer(modifier = Modifier.height(if (layout.isLandscape) 4.dp else 8.dp))
         AnimatedContent(
             targetState = isSearchActive,
-            transitionSpec = { M3Motion.searchHeaderTransform().using(M3Motion.NoClipSizeTransform) },
+            transitionSpec = { M3Motion.searchHeaderTransform() },
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(paneHorizontalInsets())
                 .padding(horizontal = layout.horizontalPadding)
-                .height(if (layout.isLandscape) 48.dp else 54.dp),
+                .heightIn(min = if (layout.isLandscape) 48.dp else 54.dp),
             label = "LibrarySearchBarMorph"
         ) { searching ->
             if (!searching) {
                 Row(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -601,7 +670,7 @@ fun MusicLibraryScreen(
                             selectedTabIndex = selectedTabIndex,
                             onSelectTab = selectTab,
                             contentPadding = PaddingValues(horizontal = 12.dp),
-                            listState = tabsRowListState,
+                            listState = landscapeInlineTabsRowState,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -633,7 +702,7 @@ fun MusicLibraryScreen(
                 }
             } else {
                 Box(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
                     Surface(
@@ -645,12 +714,12 @@ fun MusicLibraryScreen(
                                 else Modifier
                             )
                             .fillMaxWidth()
-                            .height(if (layout.isLandscape) 46.dp else 50.dp)
+                            .heightIn(min = if (layout.isLandscape) 46.dp else 50.dp)
                             .predictiveBackInline(searchBackState)
                     ) {
                         Row(
                             modifier = Modifier
-                                .fillMaxSize()
+                                .fillMaxWidth()
                                 .padding(horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -727,7 +796,17 @@ fun MusicLibraryScreen(
 
         Spacer(modifier = Modifier.height(4.dp))
 
+        // Add conditional IME clearance while searching so bottom results remain scrollable above the keyboard
+        val baseBottomPadding = LocalBottomContentPadding.current
+        val searchImeBottom = if (isSearchActive) {
+            WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+        } else {
+            0.dp
+        }
+        val effectiveBottomPadding = maxOf(baseBottomPadding, searchImeBottom)
+
         // Lazily mount each tab on first visit and keep visited tabs alive for zero-latency switching
+        CompositionLocalProvider(LocalBottomContentPadding provides effectiveBottomPadding) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -980,11 +1059,12 @@ fun MusicLibraryScreen(
             }
             }
         }
+        }
     }
 
-    if (selectedSongForAction != null) {
+    selectedSongForAction?.let { actionSong ->
         SongActionBottomSheet(
-            song = selectedSongForAction!!,
+            song = actionSong,
             viewModel = viewModel,
             onDismissRequest = { selectedSongForAction = null },
             onNavigateToAlbum = { albumId ->
@@ -1117,9 +1197,9 @@ fun LibraryActionBar(
                     ) {
                         Row(
                             modifier = Modifier
-                                .height(34.dp)
+                                .heightIn(min = 34.dp)
                                 .clickable(enabled = isPlayEnabled, role = Role.Button, onClick = onPlayAll)
-                                .padding(horizontal = 12.dp),
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
@@ -1144,9 +1224,9 @@ fun LibraryActionBar(
                     ) {
                         Row(
                             modifier = Modifier
-                                .height(34.dp)
+                                .heightIn(min = 34.dp)
                                 .clickable(enabled = isPlayEnabled, role = Role.Button, onClick = onShuffleAll)
-                                .padding(horizontal = 12.dp),
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
@@ -1174,9 +1254,9 @@ fun LibraryActionBar(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .height(34.dp)
+                                    .heightIn(min = 34.dp)
                                     .clickable(role = Role.Button, onClick = { setExpanded(true) })
-                                    .padding(horizontal = 10.dp),
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -3143,8 +3223,8 @@ fun PlaylistsListView(
         )
     }
 
-    if (playlistToRename != null) {
-        var newName by remember { mutableStateOf(playlistToRename!!.name) }
+    playlistToRename?.let { targetPlaylist ->
+        var newName by remember(targetPlaylist.id) { mutableStateOf(targetPlaylist.name) }
         AlertDialog(
             onDismissRequest = { playlistToRename = null },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -3162,8 +3242,9 @@ fun PlaylistsListView(
             confirmButton = {
                 Button(
                     onClick = {
-                        if (newName.isNotBlank()) {
-                            viewModel.renamePlaylist(playlistToRename!!.id, newName)
+                        val trimmed = newName.trim()
+                        if (trimmed.isNotEmpty()) {
+                            viewModel.renamePlaylist(targetPlaylist.id, trimmed)
                             playlistToRename = null
                         }
                     },
@@ -3180,17 +3261,17 @@ fun PlaylistsListView(
         )
     }
 
-    if (playlistToDelete != null) {
+    playlistToDelete?.let { targetPlaylist ->
         AlertDialog(
             onDismissRequest = { playlistToDelete = null },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             shape = RoundedCornerShape(28.dp),
             title = { Text(stringResource(R.string.playlist_delete_title), fontWeight = FontWeight.Bold) },
-            text = { Text(stringResource(R.string.playlist_delete_msg, playlistToDelete!!.name)) },
+            text = { Text(stringResource(R.string.playlist_delete_msg, targetPlaylist.name)) },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        viewModel.deletePlaylist(playlistToDelete!!.id)
+                        viewModel.deletePlaylist(targetPlaylist.id)
                         playlistToDelete = null
                     }
                 ) {
@@ -3264,13 +3345,13 @@ private fun CompactCategoryCard(
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier
             .fillMaxWidth()
-            .height(112.dp)
+            .heightIn(min = 112.dp)
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
                 .padding(16.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Surface(
                 modifier = Modifier.size(40.dp),

@@ -78,6 +78,7 @@ class AiffExtractor : Extractor {
     private var effectiveDataSize = 0L
     private var dataEndPosition = 0L
     private var currentFrameIndex = 0L
+    private var pendingSeekPosition = C.INDEX_UNSET.toLong()
 
     private val headerBuf = ByteArray(IFF_HEADER_BYTES)
     private val chunkHdrBuf = ByteArray(CHUNK_HEADER_BYTES)
@@ -142,6 +143,12 @@ class AiffExtractor : Extractor {
                         val ssndHdr = ByteArray(8)
                         input.readFully(ssndHdr, 0, 8)
                         val ssndOffset = readBeU32(ssndHdr, 0)
+                        if (ssndOffset > chunkSize - 8L) {
+                            throw ParserException.createForMalformedContainer(
+                                "Invalid AIFF SSND offset: $ssndOffset > ${chunkSize - 8L}",
+                                null
+                            )
+                        }
                         if (ssndOffset > 0L) skipFullyLarge(input, ssndOffset)
                         dataStartPosition = input.position
                         ssndDataSize = (chunkSize - 8L - ssndOffset).coerceAtLeast(0L)
@@ -164,10 +171,11 @@ class AiffExtractor : Extractor {
                 return Extractor.RESULT_END_OF_INPUT
             }
 
-            finalizeAudioGeometry()
+            finalizeAudioGeometry(input.length)
             state = STATE_READING_SAMPLES
             currentFrameIndex = 0L
             pendingBytes = 0
+            pendingSeekPosition = C.INDEX_UNSET.toLong()
 
             if (input.position != dataStartPosition) {
                 seekPosition.position = dataStartPosition
@@ -180,6 +188,15 @@ class AiffExtractor : Extractor {
             formatAndSeekMapEmitted = true
         }
 
+        if (pendingSeekPosition != C.INDEX_UNSET.toLong()) {
+            val targetPos = pendingSeekPosition
+            pendingSeekPosition = C.INDEX_UNSET.toLong()
+            if (input.position != targetPos) {
+                seekPosition.position = targetPos
+                return Extractor.RESULT_SEEK
+            }
+        }
+
         if (input.position < dataStartPosition) {
             seekPosition.position = dataStartPosition
             return Extractor.RESULT_SEEK
@@ -190,7 +207,10 @@ class AiffExtractor : Extractor {
 
     override fun seek(position: Long, timeUs: Long) {
         pendingBytes = 0
+        pendingSeekPosition = C.INDEX_UNSET.toLong()
         if (!commParsed || !ssndParsed) {
+            commParsed = false
+            ssndParsed = false
             state = STATE_READING_HEADER
             currentFrameIndex = 0L
             return
@@ -198,6 +218,10 @@ class AiffExtractor : Extractor {
         state = STATE_READING_SAMPLES
         val clampedOffset = (position - dataStartPosition).coerceIn(0L, effectiveDataSize)
         currentFrameIndex = if (blockAlign > 0) clampedOffset / blockAlign else 0L
+        val alignedPosition = dataStartPosition + currentFrameIndex * blockAlign
+        if (position != alignedPosition) {
+            pendingSeekPosition = alignedPosition
+        }
     }
 
     override fun release() {
@@ -251,8 +275,13 @@ class AiffExtractor : Extractor {
         blockAlign = channels * inputBytesPerSample
     }
 
-    private fun finalizeAudioGeometry() {
-        val framesInSsnd = if (blockAlign > 0) ssndDataSize / blockAlign else 0L
+    private fun finalizeAudioGeometry(inputLength: Long) {
+        val availableSsndBytes = if (inputLength != C.LENGTH_UNSET.toLong() && inputLength >= dataStartPosition) {
+            minOf(ssndDataSize, inputLength - dataStartPosition)
+        } else {
+            ssndDataSize
+        }
+        val framesInSsnd = if (blockAlign > 0) availableSsndBytes / blockAlign else 0L
         totalFrames = if (numSampleFrames > 0L) minOf(numSampleFrames, framesInSsnd) else framesInSsnd
         effectiveDataSize = totalFrames * blockAlign
         dataEndPosition = dataStartPosition + effectiveDataSize

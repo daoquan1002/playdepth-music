@@ -38,9 +38,6 @@
     <string name="home_menu_options">Tùy chọn</string>
     <string name="home_rescan">Quét lại thư viện</string>
     <string name="home_settings">Cài đặt</string>
-    <string name="home_permission_title">Yêu cầu quyền truy cập âm thanh</string>
-    <string name="home_permission_desc">Ứng dụng cần quyền đọc tệp âm thanh trên thiết bị để quét và phát danh sách bài hát offline của bạn.</string>
-    <string name="home_permission_grant">Cấp quyền truy cập</string>
     <string name="home_scanning">Đang quét thư viện nhạc trên máy…</string>
     <string name="home_recent_albums">Album nghe gần đây</string>
     <string name="home_recent_songs">Bài hát nghe gần đây</string>
@@ -160,6 +157,8 @@
     <string name="toast_deleted_song">Đã xóa bài hát khỏi thiết bị</string>
     <string name="toast_delete_cancelled">Đã hủy xóa bài hát</string>
     <string name="toast_delete_failed">Không thể xóa bài hát</string>
+    <string name="toast_playback_error_skip">Không thể phát "%1$s". Đang chuyển sang bài tiếp theo.</string>
+    <string name="toast_playback_error_stopped">Không thể phát "%1$s". Tệp có thể đã bị xóa hoặc không được hỗ trợ.</string>
     <string name="share_chooser_title">Chia sẻ "%1$s"</string>
     <string name="dialog_delete_song_title">Xóa bài hát khỏi thiết bị?</string>
     <string name="dialog_delete_song_msg">Tệp nhạc "%1$s" sẽ bị xóa vĩnh viễn khỏi bộ nhớ máy. Hành động này không thể hoàn tác.</string>
@@ -192,7 +191,12 @@
     <string name="about_app_license_value">GPL-3.0</string>
     <string name="about_maintainer_title">Người chủ trì</string>
     <string name="about_maintainer_name">Quan.</string>
-    <string name="about_maintainer_handle">quandot-works</string>
+    <string name="about_maintainer_handle">daoquan1002</string>
+    <string name="about_links_section_title">Liên kết của dự án</string>
+    <string name="about_link_github_title">GitHub</string>
+    <string name="about_link_github_subtitle">github.com/daoquan1002/playdepth-music</string>
+    <string name="about_link_telegram_title">Telegram</string>
+    <string name="about_link_telegram_subtitle">t.me/playdepth</string>
     <string name="about_brand_logo_cd">Quan. Works</string>
     <string name="about_copyright_format">© %1$d</string>
     <string name="settings_theme_title">Chế độ giao diện</string>
@@ -338,13 +342,13 @@
     <string name="settings_logs_title">Nhật ký &amp; Gỡ lỗi</string>
     <string name="settings_logs_toggle_title">Ghi nhật ký hoạt động chi tiết</string>
     <string name="settings_logs_preview_title">Xem chẩn đoán &amp; nhật ký</string>
-    <string name="settings_logs_preview_desc">Kiểm tra nhanh đường ra âm thanh, USB DAC và Bit-Perfect</string>
+    <string name="settings_logs_preview_desc">Xem nhanh trạng thái âm thanh và nhật ký lỗi</string>
     <string name="settings_logs_share_title">Xuất &amp; chia sẻ tệp log</string>
-    <string name="settings_logs_share_desc">Gửi tệp báo cáo đầy đủ (đầu ra âm thanh, DAC, Bit-Perfect, logcat)</string>
+    <string name="settings_logs_share_desc">Gửi tệp nhật ký qua ứng dụng khác để hỗ trợ sửa lỗi</string>
     <string name="settings_logs_save_title">Lưu tệp log vào máy</string>
-    <string name="settings_logs_save_desc">Lưu báo cáo gỡ lỗi (.txt) vào bộ nhớ hoặc Tải xuống</string>
+    <string name="settings_logs_save_desc">Lưu tệp nhật ký (.txt) vào bộ nhớ máy</string>
     <string name="settings_logs_clear_title">Xóa nhật ký gỡ lỗi</string>
-    <string name="settings_logs_clear_desc">Xóa toàn bộ tệp log đã ghi trước đó</string>
+    <string name="settings_logs_clear_desc">Xóa toàn bộ nhật ký đã lưu</string>
     <string name="dialog_logs_preview_title">Chẩn đoán âm thanh &amp; Nhật ký</string>
     <string name="dialog_logs_clear_title">Xóa nhật ký gỡ lỗi?</string>
     <string name="dialog_logs_clear_msg">Toàn bộ lịch sử log đã ghi sẽ bị xóa khỏi bộ nhớ ứng dụng.</string>
@@ -403,6 +407,9 @@
     <string name="settings_excluded_folders_desc_none">Chưa loại trừ thư mục nào • Bấm để chọn thư mục bỏ qua khi quét nhạc</string>
     <string name="settings_excluded_folders_add">Thêm thư mục loại trừ</string>
     <string name="settings_excluded_folders_empty">Chưa có thư mục nào trong danh sách loại trừ</string>
+    <string name="settings_enhanced_access_title">Truy cập nâng cao (DSD / .lrc / .nomedia)</string>
+    <string name="settings_enhanced_access_desc_on">Đã bật — đang hỗ trợ quét trực tiếp tệp DSD, lời bài hát .lrc và thư mục .nomedia.</string>
+    <string name="settings_enhanced_access_desc_off">Không bắt buộc — đang dùng Scoped Storage &amp; chọn thư mục SAF. Bật để quét trực tiếp DSD, .lrc và .nomedia.</string>
     <string name="settings_custom_scan_folders_title">Thư mục quét bổ sung</string>
     <string name="settings_custom_scan_folders_desc_none">Quét thêm thư mục bộ nhớ hoặc thư mục ngoài qua SAF</string>
     <string name="settings_custom_scan_folders_add">Thêm thư mục cần quét</string>
@@ -413,17 +420,14 @@
     <!-- Welcome & Onboarding Permissions -->
     <string name="welcome_title">Chào mừng đến với PlayDepth</string>
     <string name="welcome_subtitle">Vui lòng cấp quyền cho ứng dụng để ứng dụng có thể hoạt động</string>
-    <string name="welcome_perm_storage_title">Quyền truy cập bộ nhớ</string>
+    <string name="welcome_perm_storage_title">Quyền truy cập nhạc &amp; âm thanh</string>
     <string name="welcome_perm_storage_desc_legacy">Cho phép ứng dụng truy cập bộ nhớ thiết bị để quét và phát thư viện nhạc của bạn.</string>
-    <string name="welcome_perm_storage_desc_r_plus">Cấp quyền liên tiếp: ảnh và video, nhạc và âm thanh và quyền truy cập vào mọi tệp.</string>
-    <string name="welcome_storage_step_photos_videos">Ảnh và video</string>
-    <string name="welcome_storage_step_music_audio">Nhạc và âm thanh</string>
-    <string name="welcome_storage_step_media_legacy">Bộ nhớ và phương tiện</string>
-    <string name="welcome_storage_step_all_files">Truy cập mọi tệp</string>
+    <string name="welcome_perm_storage_desc_audio">Cho phép PlayDepth đọc tệp nhạc và âm thanh trên thiết bị của bạn.</string>
+    <string name="welcome_perm_enhanced_title">Truy cập nâng cao (DSD / .lrc / .nomedia)</string>
+    <string name="welcome_perm_enhanced_desc">Không bắt buộc. Giúp PlayDepth quét trực tiếp tệp DSD, lời bài hát .lrc và thư mục .nomedia mà không cần chọn thủ công từng thư mục.</string>
     <string name="welcome_perm_notification_title">Quyền truy cập thông báo</string>
     <string name="welcome_perm_notification_desc">Hiển thị trình điều khiển phát nhạc và thông báo tiến trình quét thư viện nhạc.</string>
     <string name="welcome_perm_grant">Cấp quyền</string>
-    <string name="welcome_perm_continue">Tiếp tục</string>
     <string name="welcome_perm_granted">Đã cấp</string>
     <string name="welcome_perm_optional_badge">Không bắt buộc</string>
     <string name="welcome_status_storage_required">Cần cấp quyền truy cập bộ nhớ để tiếp tục</string>
@@ -472,10 +476,10 @@
         <item quantity="other">%1$d bài</item>
     </plurals>
     <plurals name="settings_logs_toggle_desc_on">
-        <item quantity="other">Đang ghi (%1$d dòng • %2$s): loa, tai nghe, USB DAC, Bit-Perfect</item>
+        <item quantity="other">Đang ghi • %1$d dòng (%2$s)</item>
     </plurals>
     <plurals name="settings_logs_toggle_desc_off">
-        <item quantity="other">Đã tạm tắt • Đang lưu %1$d dòng (%2$s)</item>
+        <item quantity="other">Đang tắt • %1$d dòng (%2$s)</item>
     </plurals>
     <plurals name="settings_excluded_folders_desc_count">
         <item quantity="other">Đã loại trừ %1$d thư mục • Bấm để quản lý</item>
