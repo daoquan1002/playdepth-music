@@ -7,7 +7,10 @@
 > **Project Scope**
 >
 > PlayDepth is a **personal project** published primarily for **transparency and auditability** — allowing users to inspect how local files, permissions, and USB audio hardware are handled, or build the app from source.
+>
 > Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening an issue.
+>
+> I will soon be expanding the project if you want to contribute.
 
 ---
 
@@ -16,7 +19,7 @@
 - **Bit-Perfect USB DAC Output (No Root Required):** Direct userspace USB Audio Class (UAC 1.0 / 2.0 / 3.0) streaming via native C++17 `usbdevfs` isochronous transfers, bypassing Android's `AudioFlinger` resampling. Includes asynchronous feedback clock sync, UAC hardware volume control, and Native DSD / DoP / DSD-to-PCM support.
 - **Broad Audio Format Support:** Plays FLAC, WAV (including 32-bit float), AIFF/AIFC, DSF/DFF (DSD), ALAC, APE, WMA, MP3, AAC, and Opus using AndroidX Media3 (`ExoPlayer`), Jellyfin `media3-ffmpeg-decoder`, and custom container extractors.
 - **Offline Library & Metadata:** Hybrid MediaStore + direct filesystem scanner, SQLite-backed playlists, favorites, and listening history, deduplicated album artwork caching, offline synced (`.lrc`) and static lyrics, and detailed audio spec inspection.
-- **Adaptive Material 3 UI:** Built 100% in Jetpack Compose for phones and tablets, featuring both **Classic** and **Modern** edge-to-edge Now Playing styles, drag-and-drop queue reordering, and alphabetical fast scrolling. Localized in English and Vietnamese.
+- **Adaptive Material 3 UI:** Built 100% in Jetpack Compose for phones and tablets, featuring both **Classic** and **Modern** edge-to-edge Now Playing styles, drag-and-drop queue reordering, and alphabetical fast scrolling.
 - **Built-in Diagnostics:** Real-time USB DAC telemetry sheet and a ring-buffered debug logger with shareable diagnostic reports for troubleshooting hardware compatibility.
 
 ---
@@ -29,15 +32,9 @@
 
 ---
 
-## Tech Stack
+## Requirements
 
-| Layer             | Technologies                                                                                                           |
-| :---------------- | :--------------------------------------------------------------------------------------------------------------------- |
-| **Languages**     | Kotlin (JVM 17), C++17 (Android NDK)                                                                                   |
-| **UI**            | Jetpack Compose (`compose-bom:2024.10.01`), Material 3, Coil `2.7.0`                                                   |
-| **Audio & Media** | AndroidX Media3 `1.5.0`, Jellyfin `media3-ffmpeg-decoder:1.5.0+1`, custom JNI + `usbdevfs` driver (`playdepth_usbdac`) |
-| **Storage**       | SQLite (`SQLiteOpenHelper`), Jetpack DataStore Preferences                                                             |
-| **Platform**      | Android 8.0+ (`minSdk 26`, `targetSdk 36`) · ABIs: `arm64-v8a`, `armeabi-v7a`                                          |
+Android 8.0+ (support both `arm64-v8a` and `armeabi-v7a`)
 
 ---
 
@@ -61,21 +58,6 @@
 # Build release APK
 ./gradlew assembleRelease
 ```
-
----
-
-## Project Layout
-
-```text
-app/src/
-├── main/
-│   ├── cpp/       # Native C++17 UAC 1.0/2.0/3.0 USB DAC driver & JNI bridge
-│   ├── java/      # Kotlin app code (audio, data, scanner, service, ui, util)
-│   └── res/       # Resources & localization (English default, Vietnamese)
-└── test/          # JUnit unit tests
-```
-
-See [CONVENTIONS.md](CONVENTIONS.md) for coding guidelines and the full module map.
 
 ---
 
