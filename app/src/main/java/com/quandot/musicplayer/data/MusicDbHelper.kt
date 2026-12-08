@@ -21,6 +21,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -28,20 +29,35 @@ import org.json.JSONObject
 import com.quandot.musicplayer.data.scanner.SongFingerprint
 import com.quandot.musicplayer.data.scanner.SongUpsertEntry
 import com.quandot.musicplayer.data.scanner.normalizePathKey
+import com.quandot.musicplayer.data.webdav.WebDavUrlUtils
 import com.quandot.musicplayer.debug.PDLog
+import com.quandot.musicplayer.debug.PerfTrace
 
 // Domain models & theme tokens (last)
 import com.quandot.musicplayer.model.Album
 import com.quandot.musicplayer.model.NATURAL_TEXT_COMPARATOR
 import com.quandot.musicplayer.model.Playlist
 import com.quandot.musicplayer.model.Song
+import com.quandot.musicplayer.model.computeStableWebDavSongId
+import com.quandot.musicplayer.model.isWebDavPath
+
+data class BackupLibraryImportResult(
+    val playlistsCount: Int,
+    val favoritesCount: Int,
+    val historyCount: Int,
+    val seededWebDavTracksCount: Int = 0,
+)
 
 class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
+
+    private val historyInsertCounter = AtomicInteger(0)
 
     // ═══ Schema & Constants ═══
     companion object {
         const val DATABASE_NAME = "soopidoo_music.db"
-        const val DATABASE_VERSION = 8
+        const val DATABASE_VERSION = 9
+        private const val PLAYBACK_HISTORY_MAX_ROWS = 5_000
+        private const val PLAYBACK_HISTORY_PRUNE_INTERVAL = 50
 
         const val TABLE_SONGS = "songs"
         const val COL_ID = "id"
@@ -99,12 +115,18 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
 
         const val FAVORITES_PLAYLIST_ID = 1L
         const val FAVORITES_PLAYLIST_NAME = "Bài hát yêu thích"
+        const val HISTORY_PLAYLIST_ID = -1L
+        const val HISTORY_PLAYLIST_NAME = "Lịch sử nghe"
     }
 
     // ═══ SQLiteOpenHelper Lifecycle ═══
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         db.enableWriteAheadLogging()
+        // Use rawQuery().use {} for PRAGMAs because Android SQLite throws on execSQL for PRAGMAs that return rows
+        runCatching { db.rawQuery("PRAGMA synchronous = NORMAL", null).use { it.moveToFirst() } }
+        runCatching { db.rawQuery("PRAGMA temp_store = MEMORY", null).use { it.moveToFirst() } }
+        runCatching { db.rawQuery("PRAGMA cache_size = -4000", null).use { it.moveToFirst() } }
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -171,7 +193,7 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
             )
             """.trimIndent()
         )
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_history_song_id ON $TABLE_PLAYBACK_HISTORY ($COL_HISTORY_SONG_ID)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_history_sid_time ON $TABLE_PLAYBACK_HISTORY ($COL_HISTORY_SONG_ID, $COL_HISTORY_PLAYED_AT DESC)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_history_played_at ON $TABLE_PLAYBACK_HISTORY ($COL_HISTORY_PLAYED_AT DESC)")
 
         db.execSQL(
@@ -195,7 +217,7 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
             )
             """.trimIndent()
         )
-        db.execSQL("CREATE INDEX IF NOT EXISTS idx_ps_pid ON $TABLE_PLAYLIST_SONGS ($COL_PS_PLAYLIST_ID)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_ps_pid_added ON $TABLE_PLAYLIST_SONGS ($COL_PS_PLAYLIST_ID, $COL_PS_ADDED_AT DESC, $COL_PS_SONG_ID)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_ps_sid ON $TABLE_PLAYLIST_SONGS ($COL_PS_SONG_ID)")
 
         // Seed the default system Favorites playlist
@@ -252,12 +274,20 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
         if (oldVersion < 8) {
             ensureV8Columns(db)
         }
-    }
-
-    override fun onOpen(db: SQLiteDatabase) {
-        super.onOpen(db)
-        if (!db.isReadOnly) {
+        if (oldVersion < 9) {
             ensureV8Columns(db)
+            runCatching { db.execSQL("DROP INDEX IF EXISTS idx_ps_pid") }
+            runCatching {
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS idx_ps_pid_added ON $TABLE_PLAYLIST_SONGS ($COL_PS_PLAYLIST_ID, $COL_PS_ADDED_AT DESC, $COL_PS_SONG_ID)"
+                )
+            }
+            runCatching { db.execSQL("DROP INDEX IF EXISTS idx_history_song_id") }
+            runCatching {
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS idx_history_sid_time ON $TABLE_PLAYBACK_HISTORY ($COL_HISTORY_SONG_ID, $COL_HISTORY_PLAYED_AT DESC)"
+                )
+            }
         }
     }
 
@@ -329,12 +359,13 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
     }
 
     // ═══ Songs & Albums Cache ═══
-    fun getAllSongs(): List<Song> {
-        val list = mutableListOf<Song>()
+    fun getAllSongs(): List<Song> = PerfTrace.section("PD:DB:GetAllSongs") {
+        var list = emptyList<Song>()
         try {
             val db = readableDatabase
-            val cursor = db.rawQuery("SELECT * FROM $TABLE_SONGS ORDER BY $COL_TITLE COLLATE NOCASE ASC", null)
+            val cursor = db.rawQuery("SELECT * FROM $TABLE_SONGS", null)
             cursor.use { c ->
+                val result = ArrayList<Song>(c.count.coerceAtLeast(0))
                 val idCol = c.getColumnIndexOrThrow(COL_ID)
                 val titleCol = c.getColumnIndexOrThrow(COL_TITLE)
                 val artistCol = c.getColumnIndexOrThrow(COL_ARTIST)
@@ -361,18 +392,18 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
                 val codecCol = c.getColumnIndex(COL_CODEC)
 
                 while (c.moveToNext()) {
-                    val contentUri = Uri.parse(c.getString(contentUriCol))
-                    val storedArtUri = c.getString(albumArtUriCol)?.let { Uri.parse(it) }
-                    // Normalize legacy shared albumart URIs on read so tracks immediately resolve isolated artwork
-                    val resolvedArtUri = if (
+                    val contentUriStr = c.getString(contentUriCol)
+                    val contentUri = if (contentUriStr.isNullOrEmpty()) Uri.EMPTY else Uri.parse(contentUriStr)
+                    val storedArtStr = c.getString(albumArtUriCol)
+                    // Normalize legacy shared albumart URIs before Uri.parse to skip redundant allocations
+                    val resolvedArtUri = when {
                         contentUri != Uri.EMPTY &&
-                        (storedArtUri == null || storedArtUri.toString().contains("/audio/albumart"))
-                    ) {
-                        contentUri
-                    } else {
-                        storedArtUri
+                            (storedArtStr.isNullOrEmpty() || storedArtStr.contains("/audio/albumart")) -> contentUri
+                        storedArtStr == contentUriStr -> contentUri
+                        !storedArtStr.isNullOrEmpty() -> Uri.parse(storedArtStr)
+                        else -> null
                     }
-                    list.add(
+                    result.add(
                         Song(
                             id = c.getLong(idCol),
                             title = c.getString(titleCol),
@@ -401,20 +432,22 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
                         )
                     )
                 }
+                result.sortWith(compareBy(NATURAL_TEXT_COMPARATOR) { it.title })
+                list = result
             }
-            list.sortWith(compareBy(NATURAL_TEXT_COMPARATOR) { it.title })
         } catch (e: Exception) {
             PDLog.e(PDLog.SCANNER, "DB_ERR", "op=getAllSongs err=${e.message}", e)
         }
-        return list
+        list
     }
 
-    fun getAllAlbums(): List<Album> {
-        val list = mutableListOf<Album>()
+    fun getAllAlbums(): List<Album> = PerfTrace.section("PD:DB:GetAllAlbums") {
+        var list = emptyList<Album>()
         try {
             val db = readableDatabase
-            val cursor = db.rawQuery("SELECT * FROM $TABLE_ALBUMS ORDER BY $COL_ALBUM_TITLE COLLATE NOCASE ASC", null)
+            val cursor = db.rawQuery("SELECT * FROM $TABLE_ALBUMS", null)
             cursor.use { c ->
+                val result = ArrayList<Album>(c.count.coerceAtLeast(0))
                 val idCol = c.getColumnIndexOrThrow(COL_ID)
                 val titleCol = c.getColumnIndexOrThrow(COL_ALBUM_TITLE)
                 val artistCol = c.getColumnIndexOrThrow(COL_ALBUM_ARTIST)
@@ -425,7 +458,7 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
                 val yearCol = c.getColumnIndex(COL_ALBUM_YEAR)
 
                 while (c.moveToNext()) {
-                    list.add(
+                    result.add(
                         Album(
                             id = c.getLong(idCol),
                             title = c.getString(titleCol),
@@ -438,16 +471,13 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
                         )
                     )
                 }
+                result.sortWith(compareBy(NATURAL_TEXT_COMPARATOR) { it.title })
+                list = result
             }
-            list.sortWith(compareBy(NATURAL_TEXT_COMPARATOR) { it.title })
         } catch (e: Exception) {
             PDLog.e(PDLog.SCANNER, "DB_ERR", "op=getAllAlbums err=${e.message}", e)
         }
-        return list
-    }
-
-    fun hasCachedSongs(): Boolean {
-        return getSongCount() > 0
+        list
     }
 
     fun hasCachedAlbums(): Boolean {
@@ -459,28 +489,6 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
             PDLog.w(PDLog.SCANNER, "DB_ERR", "op=hasCachedAlbums err=${e.message}")
             false
         }
-    }
-
-    fun getSongCount(): Int {
-        val db = readableDatabase
-        val cursor = db.rawQuery("SELECT COUNT(*) FROM $TABLE_SONGS", null)
-        cursor.use {
-            if (it.moveToFirst()) {
-                return it.getInt(0)
-            }
-        }
-        return 0
-    }
-
-    fun getMaxDateAdded(): Long {
-        val db = readableDatabase
-        val cursor = db.rawQuery("SELECT MAX($COL_DATE_ADDED) FROM $TABLE_SONGS", null)
-        cursor.use {
-            if (it.moveToFirst()) {
-                return it.getLong(0)
-            }
-        }
-        return 0L
     }
 
     /**
@@ -596,6 +604,17 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
         } finally {
             db.endTransaction()
         }
+    }
+
+    fun deleteSongsByUriPrefix(uriPrefix: String): Int {
+        if (uriPrefix.isBlank()) return 0
+        val db = writableDatabase
+        val likeArg = "$uriPrefix%"
+        return db.delete(
+            TABLE_SONGS,
+            "$COL_CONTENT_URI LIKE ? OR $COL_PATH LIKE ?",
+            arrayOf(likeArg, likeArg)
+        )
     }
 
     /**
@@ -780,55 +799,6 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
         stmt.bindLong(24, s.id)
     }
 
-    fun replaceAllSongsAndAlbums(songs: List<Song>, albums: List<Album>) {
-        val db = writableDatabase
-        db.beginTransactionNonExclusive()
-        try {
-            db.execSQL("DELETE FROM $TABLE_SONGS")
-            db.compileStatement(
-                """
-                INSERT INTO $TABLE_SONGS (
-                    $COL_ID, $COL_TITLE, $COL_ARTIST, $COL_ALBUM, $COL_DURATION, $COL_CONTENT_URI,
-                    $COL_ALBUM_ART_URI, $COL_GRAD_START, $COL_GRAD_END, $COL_PATH, $COL_DATE_ADDED,
-                    $COL_ALBUM_ID, $COL_TRACK_NUMBER, $COL_SONG_YEAR, $COL_GENRE, $COL_SONG_ALBUM_ARTIST,
-                    $COL_FILE_SIZE, $COL_DATE_MODIFIED, $COL_GENERATION_MODIFIED, $COL_DISC_NUMBER,
-                    $COL_SAMPLE_RATE, $COL_BIT_DEPTH, $COL_BITRATE, $COL_CODEC
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """.trimIndent()
-            ).use { songStmt ->
-                for (s in songs) {
-                    bindSongInsertStatement(songStmt, s)
-                    songStmt.executeInsert()
-                }
-            }
-
-            db.execSQL("DELETE FROM $TABLE_ALBUMS")
-            db.compileStatement(
-                "INSERT INTO $TABLE_ALBUMS ($COL_ID, $COL_ALBUM_TITLE, $COL_ALBUM_ARTIST, $COL_SONG_COUNT, $COL_ALBUM_ART_URI, $COL_COLOR_START, $COL_COLOR_END, $COL_ALBUM_YEAR) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-            ).use { albumStmt ->
-                for (a in albums) {
-                    albumStmt.bindLong(1, a.id)
-                    albumStmt.bindString(2, a.title)
-                    albumStmt.bindString(3, a.artist)
-                    albumStmt.bindLong(4, a.songCount.toLong())
-                    if (a.albumArtUri != null) {
-                        albumStmt.bindString(5, a.albumArtUri.toString())
-                    } else {
-                        albumStmt.bindNull(5)
-                    }
-                    albumStmt.bindLong(6, a.colorStart)
-                    albumStmt.bindLong(7, a.colorEnd)
-                    albumStmt.bindLong(8, a.year.toLong())
-                    albumStmt.executeInsert()
-                }
-            }
-
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
-        }
-    }
-
     // ═══ Playback History ═══
 
     /**
@@ -844,84 +814,63 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
                 stmt.bindLong(2, System.currentTimeMillis())
                 stmt.executeInsert()
             }
+            if (historyInsertCounter.incrementAndGet() % PLAYBACK_HISTORY_PRUNE_INTERVAL == 0) {
+                prunePlaybackHistoryIfNeeded(db)
+            }
         } catch (e: Exception) {
             PDLog.e(PDLog.SCANNER, "DB_ERR", "op=recordSongPlay songId=$songId", e)
         }
     }
 
-    /**
-     * Returns the most frequently played `(songId, playCount)` pairs ordered by count and recency.
-     */
-    fun getTopPlayedSongIds(limit: Int = 30): List<Pair<Long, Int>> {
-        val list = mutableListOf<Pair<Long, Int>>()
-        val db = readableDatabase
-        try {
-            val cursor = db.rawQuery(
-                """
-                SELECT $COL_HISTORY_SONG_ID, COUNT(*) as play_count 
-                FROM $TABLE_PLAYBACK_HISTORY 
-                GROUP BY $COL_HISTORY_SONG_ID 
-                ORDER BY play_count DESC, MAX($COL_HISTORY_PLAYED_AT) DESC 
-                LIMIT ?
-                """.trimIndent(),
-                arrayOf(limit.toString())
-            )
-            cursor.use { c ->
-                while (c.moveToNext()) {
-                    list.add(c.getLong(0) to c.getInt(1))
-                }
-            }
-        } catch (e: Exception) {
-            PDLog.e(PDLog.SCANNER, "DB_ERR", "op=getTopPlayedSongIds limit=$limit", e)
+    private fun prunePlaybackHistoryIfNeeded(db: SQLiteDatabase) {
+        runCatching {
+            val cutoffMs = db.rawQuery(
+                "SELECT $COL_HISTORY_PLAYED_AT FROM $TABLE_PLAYBACK_HISTORY ORDER BY $COL_HISTORY_PLAYED_AT DESC LIMIT 1 OFFSET $PLAYBACK_HISTORY_MAX_ROWS",
+                null
+            ).use { c ->
+                if (c.moveToFirst()) c.getLong(0) else null
+            } ?: return
+            db.delete(TABLE_PLAYBACK_HISTORY, "$COL_HISTORY_PLAYED_AT < ?", arrayOf(cutoffMs.toString()))
         }
-        return list
     }
 
-    /**
-     * Returns all distinct played song IDs ordered from most recently played to oldest.
-     */
-    fun getRecentlyPlayedSongIds(): List<Long> {
-        val list = mutableListOf<Long>()
-        val db = readableDatabase
-        try {
-            val cursor = db.rawQuery(
+    private fun getHistorySongCount(db: SQLiteDatabase): Int {
+        return try {
+            db.rawQuery(
                 """
-                SELECT $COL_HISTORY_SONG_ID 
-                FROM $TABLE_PLAYBACK_HISTORY 
-                GROUP BY $COL_HISTORY_SONG_ID 
-                ORDER BY MAX($COL_HISTORY_PLAYED_AT) DESC
+                SELECT COUNT(DISTINCT h.$COL_HISTORY_SONG_ID)
+                FROM $TABLE_PLAYBACK_HISTORY h
+                INNER JOIN $TABLE_SONGS s ON h.$COL_HISTORY_SONG_ID = s.$COL_ID
                 """.trimIndent(),
                 null
-            )
-            cursor.use { c ->
-                while (c.moveToNext()) {
-                    list.add(c.getLong(0))
-                }
+            ).use { c ->
+                if (c.moveToFirst()) c.getInt(0) else 0
             }
         } catch (e: Exception) {
-            PDLog.e(PDLog.SCANNER, "DB_ERR", "op=getRecentlyPlayedSongIds", e)
+            PDLog.e(PDLog.SCANNER, "DB_ERR", "op=getHistorySongCount", e)
+            0
         }
-        return list
     }
 
-    fun getPlaybackHistoryCount(): Int {
-        try {
-            val db = readableDatabase
-            val cursor = db.rawQuery("SELECT COUNT(*) FROM $TABLE_PLAYBACK_HISTORY", null)
-            cursor.use {
-                if (it.moveToFirst()) return it.getInt(0)
-            }
-        } catch (e: Exception) {
-            PDLog.w(PDLog.SCANNER, "DB_ERR", "op=getPlaybackHistoryCount err=${e.message}")
-        }
-        return 0
-    }
-
-    fun clearPlaybackHistory() {
-        try {
-            writableDatabase.execSQL("DELETE FROM $TABLE_PLAYBACK_HISTORY")
+    fun clearPlaybackHistory(): Boolean {
+        return try {
+            writableDatabase.delete(TABLE_PLAYBACK_HISTORY, null, null) >= 0
         } catch (e: Exception) {
             PDLog.e(PDLog.SCANNER, "DB_ERR", "op=clearPlaybackHistory", e)
+            false
+        }
+    }
+
+    fun removeSongFromPlaybackHistory(songId: Long): Boolean {
+        return try {
+            writableDatabase.delete(
+                TABLE_PLAYBACK_HISTORY,
+                "$COL_HISTORY_SONG_ID = ?",
+                arrayOf(songId.toString())
+            ) > 0
+        } catch (e: Exception) {
+            PDLog.e(PDLog.SCANNER, "DB_ERR", "op=removeSongFromPlaybackHistory sid=$songId", e)
+            false
         }
     }
 
@@ -961,6 +910,15 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
                     )
                 }
             }
+            val historyPlaylist = Playlist(
+                id = HISTORY_PLAYLIST_ID,
+                name = HISTORY_PLAYLIST_NAME,
+                isSystem = true,
+                createdAt = 0L,
+                songCount = getHistorySongCount(db)
+            )
+            val insertIdx = list.indexOfLast { it.isSystem }.let { if (it >= 0) it + 1 else 0 }
+            list.add(insertIdx, historyPlaylist)
         } catch (e: Exception) {
             PDLog.e(PDLog.SCANNER, "DB_ERR", "op=getAllPlaylists", e)
         }
@@ -984,8 +942,8 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
     }
 
     fun deletePlaylist(playlistId: Long): Boolean {
-        // Protect system Favorites playlist from deletion
-        if (playlistId == FAVORITES_PLAYLIST_ID) return false
+        // Protect built-in system playlists from deletion
+        if (playlistId == FAVORITES_PLAYLIST_ID || playlistId == HISTORY_PLAYLIST_ID) return false
         val db = writableDatabase
         return try {
             db.beginTransactionNonExclusive()
@@ -1004,7 +962,7 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
     }
 
     fun renamePlaylist(playlistId: Long, newName: String): Boolean {
-        if (playlistId == FAVORITES_PLAYLIST_ID || newName.isBlank()) return false
+        if (playlistId == FAVORITES_PLAYLIST_ID || playlistId == HISTORY_PLAYLIST_ID || newName.isBlank()) return false
         val db = writableDatabase
         return try {
             val values = ContentValues().apply {
@@ -1021,11 +979,19 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
         val list = mutableListOf<Long>()
         val db = readableDatabase
         try {
-            val cursor = db.rawQuery(
-                "SELECT $COL_PS_SONG_ID FROM $TABLE_PLAYLIST_SONGS WHERE $COL_PS_PLAYLIST_ID = ? ORDER BY $COL_PS_ADDED_AT DESC",
-                arrayOf(playlistId.toString())
-            )
-            cursor.use { c ->
+            val (query, args) = if (playlistId == HISTORY_PLAYLIST_ID) {
+                """
+                SELECT h.$COL_HISTORY_SONG_ID
+                FROM $TABLE_PLAYBACK_HISTORY h
+                INNER JOIN $TABLE_SONGS s ON h.$COL_HISTORY_SONG_ID = s.$COL_ID
+                GROUP BY h.$COL_HISTORY_SONG_ID
+                ORDER BY MAX(h.$COL_HISTORY_PLAYED_AT) DESC
+                """.trimIndent() to null
+            } else {
+                "SELECT $COL_PS_SONG_ID FROM $TABLE_PLAYLIST_SONGS WHERE $COL_PS_PLAYLIST_ID = ? ORDER BY $COL_PS_ADDED_AT DESC" to
+                    arrayOf(playlistId.toString())
+            }
+            db.rawQuery(query, args).use { c ->
                 while (c.moveToNext()) {
                     list.add(c.getLong(0))
                 }
@@ -1037,6 +1003,7 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
     }
 
     fun addSongToPlaylist(playlistId: Long, songId: Long): Boolean {
+        if (playlistId == HISTORY_PLAYLIST_ID) return false
         val db = writableDatabase
         return try {
             val values = ContentValues().apply {
@@ -1052,7 +1019,7 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
     }
 
     fun addSongsToPlaylist(playlistId: Long, songIds: List<Long>): Boolean {
-        if (songIds.isEmpty()) return false
+        if (playlistId == HISTORY_PLAYLIST_ID || songIds.isEmpty()) return false
         val db = writableDatabase
         return try {
             db.beginTransactionNonExclusive()
@@ -1080,6 +1047,9 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
     }
 
     fun removeSongFromPlaylist(playlistId: Long, songId: Long): Boolean {
+        if (playlistId == HISTORY_PLAYLIST_ID) {
+            return removeSongFromPlaybackHistory(songId)
+        }
         val db = writableDatabase
         return try {
             db.delete(
@@ -1196,11 +1166,17 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
             }
         }
 
+        val referencedWebDavIds = LinkedHashSet<Long>()
+
         fun buildSongEntry(songId: Long, timestamp: Long, timeKey: String): JSONObject {
             val meta = songLookup[songId]
+            val path = meta?.first ?: ""
+            if (isWebDavPath(path)) {
+                referencedWebDavIds.add(songId)
+            }
             return JSONObject().apply {
                 put("songId", songId)
-                put("path", meta?.first ?: "")
+                put("path", path)
                 put("title", meta?.second ?: "")
                 put("artist", meta?.third ?: "")
                 put(timeKey, timestamp)
@@ -1253,11 +1229,11 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
         }
         root.put("playlists", playlistsArray)
 
-        // 3. Playback history (up to 500 most recent entries)
+        // 3. Playback history (up to full retention limit so listening history playlist stays intact)
         val historyArray = JSONArray()
         runCatching {
             db.rawQuery(
-                "SELECT $COL_HISTORY_SONG_ID, $COL_HISTORY_PLAYED_AT FROM $TABLE_PLAYBACK_HISTORY ORDER BY $COL_HISTORY_PLAYED_AT DESC LIMIT 500",
+                "SELECT $COL_HISTORY_SONG_ID, $COL_HISTORY_PLAYED_AT FROM $TABLE_PLAYBACK_HISTORY ORDER BY $COL_HISTORY_PLAYED_AT DESC LIMIT $PLAYBACK_HISTORY_MAX_ROWS",
                 null
             ).use { c ->
                 while (c.moveToNext()) {
@@ -1267,10 +1243,115 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
         }
         root.put("history", historyArray)
 
+        // 4. Snapshot metadata of referenced WebDAV tracks so playlists/favorites/history survive offline restore
+        if (referencedWebDavIds.isNotEmpty()) {
+            val webDavArray = JSONArray()
+            val songsById = getAllSongs().associateBy { it.id }
+            for (sid in referencedWebDavIds) {
+                val song = songsById[sid] ?: continue
+                if (!isWebDavPath(song.path) && !isWebDavPath(song.contentUri.toString())) continue
+                webDavArray.put(
+                    JSONObject().apply {
+                        put("id", song.id)
+                        put("title", song.title)
+                        put("artist", song.artist)
+                        put("album", song.album)
+                        put("duration", song.duration)
+                        put("contentUri", song.contentUri.toString())
+                        put("albumArtUri", song.albumArtUri?.toString() ?: "")
+                        put("gradStart", song.albumGradientColorStart)
+                        put("gradEnd", song.albumGradientColorEnd)
+                        put("path", song.path)
+                        put("dateAdded", song.dateAdded)
+                        put("albumId", song.albumId)
+                        put("trackNumber", song.trackNumber)
+                        put("year", song.year)
+                        put("genre", song.genre)
+                        put("albumArtist", song.albumArtist)
+                        put("discNumber", song.discNumber)
+                        put("fileSize", song.fileSize)
+                        put("dateModified", song.dateModified)
+                        put("sampleRate", song.sampleRate)
+                        put("bitDepth", song.bitDepth)
+                        put("bitrate", song.bitrate)
+                        put("codec", song.codec)
+                    }
+                )
+            }
+            if (webDavArray.length() > 0) {
+                root.put("webdavTracks", webDavArray)
+            }
+        }
+
         return root
     }
 
     fun importUserDataJson(data: JSONObject): Pair<Int, Int> {
+        val result = importUserDataJsonWithStats(data)
+        return result.playlistsCount to result.favoritesCount
+    }
+
+    fun importUserDataJsonWithStats(
+        data: JSONObject,
+        webDavAccountIdRemap: Map<String, String> = emptyMap(),
+        validRestoredWebDavAccountIds: Set<String> = emptySet(),
+    ): BackupLibraryImportResult {
+        var seededWebDavTracksCount = 0
+        val webDavTracksArr = data.optJSONArray("webdavTracks")
+        if (webDavTracksArr != null && validRestoredWebDavAccountIds.isNotEmpty()) {
+            val existingIds = getAllSongs().mapTo(HashSet()) { it.id }
+            val toSeed = ArrayList<SongUpsertEntry>()
+            for (i in 0 until webDavTracksArr.length()) {
+                val obj = webDavTracksArr.optJSONObject(i) ?: continue
+                val rawPath = obj.optString("path", "")
+                val rawContentUri = obj.optString("contentUri", rawPath)
+                val sourceWebDav = rawContentUri.takeIf(::isWebDavPath) ?: rawPath.takeIf(::isWebDavPath) ?: continue
+                val (parsedAccountId, remotePath) = WebDavUrlUtils.parseWebDavInternalUri(sourceWebDav) ?: continue
+                val resolvedAccountId = webDavAccountIdRemap[parsedAccountId] ?: parsedAccountId
+                if (resolvedAccountId !in validRestoredWebDavAccountIds) continue
+
+                val resolvedInternalUri = WebDavUrlUtils.buildWebDavInternalUri(resolvedAccountId, remotePath)
+                val resolvedDisplayPath = WebDavUrlUtils.buildWebDavDisplayPath(resolvedAccountId, remotePath)
+                val resolvedSongId = computeStableWebDavSongId(resolvedInternalUri)
+                if (resolvedSongId in existingIds) continue
+                existingIds.add(resolvedSongId)
+
+                val resolvedArtStr = obj.optString("albumArtUri", "").takeIf { it.isNotBlank() }
+                val song = Song(
+                    id = resolvedSongId,
+                    title = obj.optString("title", ""),
+                    artist = obj.optString("artist", ""),
+                    album = obj.optString("album", ""),
+                    duration = obj.optLong("duration", 0L),
+                    contentUri = Uri.parse(resolvedInternalUri),
+                    albumArtUri = resolvedArtStr?.let { rawArt ->
+                        if (isWebDavPath(rawArt)) Uri.parse(resolvedInternalUri) else Uri.parse(rawArt)
+                    },
+                    albumGradientColorStart = obj.optLong("gradStart", 0xFF667EEAL),
+                    albumGradientColorEnd = obj.optLong("gradEnd", 0xFF764BA2L),
+                    path = resolvedDisplayPath,
+                    dateAdded = obj.optLong("dateAdded", 0L),
+                    albumId = obj.optLong("albumId", 0L),
+                    trackNumber = obj.optInt("trackNumber", 0),
+                    year = obj.optInt("year", 0),
+                    genre = obj.optString("genre", ""),
+                    albumArtist = obj.optString("albumArtist", ""),
+                    discNumber = obj.optInt("discNumber", 0),
+                    fileSize = obj.optLong("fileSize", 0L),
+                    dateModified = obj.optLong("dateModified", 0L),
+                    sampleRate = obj.optInt("sampleRate", 0),
+                    bitDepth = obj.optInt("bitDepth", 0),
+                    bitrate = obj.optInt("bitrate", 0),
+                    codec = obj.optString("codec", ""),
+                )
+                toSeed.add(SongUpsertEntry(song = song, isUpdate = false))
+            }
+            if (toSeed.isNotEmpty()) {
+                upsertSongsBatch(toSeed)
+                seededWebDavTracksCount = toSeed.size
+            }
+        }
+
         val db = writableDatabase
         val idSet = HashSet<Long>()
         val pathMap = HashMap<String, Long>()
@@ -1302,14 +1383,18 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
             }
         }
 
+        fun remapPathIfNeeded(rawPath: String): String {
+            if (!isWebDavPath(rawPath) || webDavAccountIdRemap.isEmpty()) return rawPath
+            val parsed = WebDavUrlUtils.parseWebDavInternalUri(rawPath) ?: return rawPath
+            val mappedAccountId = webDavAccountIdRemap[parsed.first] ?: return rawPath
+            return WebDavUrlUtils.buildWebDavDisplayPath(mappedAccountId, parsed.second)
+        }
+
         fun resolveSongId(obj: JSONObject): Long? {
-            val path = obj.optString("path", "")
+            val rawPath = obj.optString("path", "")
+            val path = remapPathIfNeeded(rawPath)
             if (path.isNotBlank()) {
                 pathMap[path.lowercase()]?.let { return it }
-            }
-            val rawId = obj.optLong("songId", -1L)
-            if (rawId > 0L && idSet.contains(rawId)) {
-                return rawId
             }
             val title = obj.optString("title", "")
             val artist = obj.optString("artist", "")
@@ -1320,11 +1405,16 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
             if (title.isNotBlank()) {
                 titleArtistMap["${title.trim().lowercase()}|${artist.trim().lowercase()}"]?.let { return it }
             }
+            val rawId = obj.optLong("songId", -1L)
+            if (rawId != 0L && idSet.contains(rawId)) {
+                return rawId
+            }
             return null
         }
 
         var restoredPlaylistsCount = 0
         var restoredFavoritesCount = 0
+        var restoredHistoryCount = 0
 
         db.beginTransactionNonExclusive()
         try {
@@ -1422,7 +1512,9 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
                         put(COL_HISTORY_SONG_ID, resolvedId)
                         put(COL_HISTORY_PLAYED_AT, playedAt)
                     }
-                    db.insert(TABLE_PLAYBACK_HISTORY, null, hValues)
+                    if (db.insert(TABLE_PLAYBACK_HISTORY, null, hValues) >= 0L) {
+                        restoredHistoryCount++
+                    }
                 }
             }
 
@@ -1430,6 +1522,11 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
         } finally {
             db.endTransaction()
         }
-        return restoredPlaylistsCount to restoredFavoritesCount
+        return BackupLibraryImportResult(
+            playlistsCount = restoredPlaylistsCount,
+            favoritesCount = restoredFavoritesCount,
+            historyCount = restoredHistoryCount,
+            seededWebDavTracksCount = seededWebDavTracksCount,
+        )
     }
 }

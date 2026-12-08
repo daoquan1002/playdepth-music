@@ -20,9 +20,10 @@
 
 # Keep persisted, backup-serialized, and saved-state enum classes & constant names under -repackageclasses ''
 -keep enum com.quandot.musicplayer.model.** { *; }
--keepclassmembers enum com.quandot.musicplayer.model.** { *; }
--keep enum com.quandot.musicplayer.ui.screens.CommonSortMode { *; }
+-keep enum com.quandot.musicplayer.ui.screens.FileBrowserSortMode { *; }
 -keep enum com.quandot.musicplayer.ui.screens.SettingsSubPage { *; }
+-keep enum com.quandot.musicplayer.data.lyrics.CachedLyricFormat { *; }
+-keep enum com.quandot.musicplayer.data.lyrics.CacheRecordStatus { *; }
 
 # Suppress harmless warnings for optional platform classes referenced by libraries
 -dontwarn org.checkerframework.**

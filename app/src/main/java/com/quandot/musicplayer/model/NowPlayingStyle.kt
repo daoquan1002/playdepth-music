@@ -46,7 +46,7 @@ enum class NowPlayingSeekbarStyle {
 
     companion object {
         fun fromStoredValue(raw: String?): NowPlayingSeekbarStyle {
-            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: SLIDER
+            return entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: WAVY
         }
     }
 }

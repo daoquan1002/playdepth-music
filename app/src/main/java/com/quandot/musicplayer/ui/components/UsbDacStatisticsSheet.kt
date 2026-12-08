@@ -12,27 +12,21 @@
 package com.quandot.musicplayer.ui.components
 
 // External SDK / Jetpack / third-party libraries
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Usb
-import androidx.compose.material.icons.outlined.AvTimer
-import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.util.Locale
@@ -48,6 +42,10 @@ import com.quandot.musicplayer.ui.AudioOutputUiState
 // Domain models & theme tokens (last)
 import com.quandot.musicplayer.ui.theme.rememberAdaptiveLayoutInfo
 
+// ═══ Constants ═══
+private val SHEET_SHAPE_TABLET = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+private val SHEET_SHAPE_PHONE = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+
 // ═══ Modal Flyout Bottom Sheet (Now Playing) ═══
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,64 +59,63 @@ fun UsbDacStatisticsBottomSheet(
     }
 
     val layout = rememberAdaptiveLayoutInfo()
+    val listState = rememberLazyListState()
 
-    ModalBottomSheet(
+    AppModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         sheetMaxWidth = if (layout.isTabletOrExpanded) 580.dp else BottomSheetDefaults.SheetMaxWidth,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(
-            topStart = if (layout.isTabletOrExpanded) 28.dp else 24.dp,
-            topEnd = if (layout.isTabletOrExpanded) 28.dp else 24.dp
-        )
-    ) {
-        SyncDialogSystemBars()
-
+        shape = if (layout.isTabletOrExpanded) SHEET_SHAPE_TABLET else SHEET_SHAPE_PHONE
+    ) { navBottomPadding ->
         val maxListHeight = (layout.screenHeightDp * 0.68f).coerceIn(160f, 640f).dp
 
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                .navigationBarsPadding()
+                .padding(start = 20.dp, end = 16.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 12.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Usb,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp)
-                )
-                Text(
-                    text = stringResource(R.string.settings_usb_stats_screen_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = onRefresh) {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = stringResource(R.string.usb_stats_refresh),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            Text(
+                text = stringResource(R.string.settings_usb_stats_screen_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            CircleIconButton(
+                onClick = onRefresh,
+                icon = Icons.Default.Refresh,
+                contentDescription = stringResource(R.string.usb_stats_refresh),
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
 
-            val sheetCardColor = MaterialTheme.colorScheme.surfaceContainerLow
+        val sheetCardColor = MaterialTheme.colorScheme.surfaceContainerLow
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .sheetScrollDismissGuard(
+                    canScrollBackward = {
+                        listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+                    },
+                    isScrollInProgress = { listState.isScrollInProgress }
+                )
+        ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = maxListHeight),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 20.dp),
+                    .heightIn(max = maxListHeight + navBottomPadding),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 4.dp,
+                    bottom = 20.dp + navBottomPadding
+                ),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 usbDacStatisticsItems(
@@ -162,7 +159,6 @@ fun LazyListScope.usbDacStatisticsItems(
         }
 
         UsbStatsSectionCard(
-            icon = Icons.Default.Usb,
             title = stringResource(R.string.usb_stats_section_hardware),
             badgeText = statusText,
             badgeContainerColor = badgeContainer,
@@ -238,7 +234,6 @@ fun LazyListScope.usbDacStatisticsItems(
         val isBitExact = audioOutputState.isDirectStreaming && audioOutputState.isBitExactRoute
 
         UsbStatsSectionCard(
-            icon = Icons.Outlined.GraphicEq,
             title = stringResource(R.string.usb_stats_section_stream),
             badgeText = routeBadge,
             badgeContainerColor = if (isBitExact) {
@@ -285,14 +280,14 @@ fun LazyListScope.usbDacStatisticsItems(
             } else {
                 val stageNames = audioOutputState.activeDspStages.map { stage ->
                     when (stage) {
-                        ActiveDspStage.DSD_TO_PCM -> "DSD → PCM"
+                        ActiveDspStage.DSD_TO_PCM -> "DSD to PCM"
                         ActiveDspStage.RESAMPLED -> "Resampled"
                         ActiveDspStage.DOWNMIXED -> "Downmixed"
-                        ActiveDspStage.MONO_TO_STEREO -> "Mono → Stereo"
+                        ActiveDspStage.MONO_TO_STEREO -> "Mono to Stereo"
                         ActiveDspStage.DITHERED -> "Dithered (TPDF)"
                         ActiveDspStage.SW_VOLUME -> "SW Volume (64-bit)"
                         ActiveDspStage.ZERO_PADDED -> "Zero-Padded"
-                        ActiveDspStage.FLOAT_TO_PCM -> "Float32 → PCM"
+                        ActiveDspStage.FLOAT_TO_PCM -> "Float32 to PCM"
                     }
                 }
                 if (stageNames.isEmpty()) {
@@ -316,7 +311,6 @@ fun LazyListScope.usbDacStatisticsItems(
             audioOutputState.dacStatus == UsbDacStatus.STREAMING
 
         UsbStatsSectionCard(
-            icon = Icons.Outlined.AvTimer,
             title = stringResource(R.string.usb_stats_section_volume_clock),
             containerColor = cardColor ?: MaterialTheme.colorScheme.surfaceContainer
         ) {
@@ -402,111 +396,5 @@ fun LazyListScope.usbDacStatisticsItems(
                 value = healthValue
             )
         }
-    }
-}
-
-// ═══ Private Sub-components & Formatters ═══
-@Composable
-private fun UsbStatsSectionCard(
-    icon: ImageVector,
-    title: String,
-    badgeText: String? = null,
-    badgeContainerColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-    badgeContentColor: Color = MaterialTheme.colorScheme.primary,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = containerColor,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)),
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
-                if (!badgeText.isNullOrBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = badgeContainerColor
-                    ) {
-                        Text(
-                            text = badgeText,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = badgeContentColor,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-            }
-            content()
-        }
-    }
-}
-
-@Composable
-private fun UsbStatRow(
-    label: String,
-    value: String,
-    highlight: Boolean = false
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 7.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(0.46f)
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (highlight) FontWeight.Bold else FontWeight.Medium,
-            color = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.End,
-            modifier = Modifier.weight(0.54f)
-        )
-    }
-}
-
-@Composable
-private fun UsbStatDivider() {
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f))
-}
-
-private fun formatClockSyncLabel(mode: Int, idleLabel: String): String = when (mode) {
-    UsbDacNative.SYNC_MODE_ASYNC_FEEDBACK -> "Async Feedback"
-    UsbDacNative.SYNC_MODE_ADAPTIVE -> "Adaptive"
-    UsbDacNative.SYNC_MODE_SYNCHRONOUS -> "Synchronous"
-    UsbDacNative.SYNC_MODE_WATCHDOG_FALLBACK -> "Nominal (Watchdog)"
-    else -> idleLabel
-}
-
-private fun formatSampleRateList(rates: List<Int>): String {
-    return rates.sorted().joinToString(", ") { hz ->
-        AudioSpecsHelper.formatKhz(hz)
     }
 }

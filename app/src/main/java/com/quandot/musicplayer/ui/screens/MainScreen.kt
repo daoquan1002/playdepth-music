@@ -1,13 +1,12 @@
 /**
- * MainScreen — Root adaptive navigation shell, overlay coordinator, and DAC volume HUD.
+ * MainScreen — Root adaptive shell, overlay coordinator, and DAC volume HUD.
  *
  * @remarks
- * Keeps Home, Library, and pre-warmed full-screen overlays (NowPlaying, Settings) alive in
+ * Keeps Library and pre-warmed full-screen overlays (NowPlaying, Settings) alive in
  * composition and animates transitions via pure `translationX`/`translationY` transforms so
  * opaque layers avoid `saveLayerAlpha` offscreen buffer allocations and base-layer overdraw.
  * System bar tint updates wait for sheet settle state to prevent WindowManager frame drops.
  *
- * @see HomeScreen
  * @see MusicLibraryScreen
  * @see NowPlayingSheet
  * @see SettingsScreen
@@ -17,12 +16,10 @@
 package com.quandot.musicplayer.ui.screens
 
 // External SDK / Jetpack / third-party libraries
-import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,72 +29,68 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 
 // Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.SystemBarsColorController
 import com.quandot.musicplayer.audio.UsbDacManager
 import com.quandot.musicplayer.ui.MusicViewModel
+import com.quandot.musicplayer.ui.components.FastDropdownOverlayHost
 import com.quandot.musicplayer.ui.components.MiniPlayer
 import com.quandot.musicplayer.ui.components.NowPlayingSheet
+import com.quandot.musicplayer.util.isUnknownArtistName
 
 // Domain models & theme tokens (last)
 import com.quandot.musicplayer.model.*
+import com.quandot.musicplayer.ui.theme.AppWallpaperBackdrop
 import com.quandot.musicplayer.ui.theme.LocalBottomContentPadding
 import com.quandot.musicplayer.ui.theme.LocalHasLeftRail
+import com.quandot.musicplayer.ui.theme.LocalMotionConfig
 import com.quandot.musicplayer.ui.theme.LocalScreenVisible
 import com.quandot.musicplayer.ui.theme.M3Motion
 import com.quandot.musicplayer.ui.theme.ParallaxSlideOverSlot
 import com.quandot.musicplayer.ui.theme.ParallaxSlideOverState
 import com.quandot.musicplayer.ui.theme.PredictiveBackEffect
+import com.quandot.musicplayer.ui.theme.applyPredictiveBackSheetTransform
+import com.quandot.musicplayer.ui.theme.collectWhenActive
 import com.quandot.musicplayer.ui.theme.parallaxUnderlay
-import com.quandot.musicplayer.ui.theme.predictiveBackSheet
 import com.quandot.musicplayer.ui.theme.rememberAdaptiveLayoutInfo
 import com.quandot.musicplayer.ui.theme.rememberParallaxSlideOverState
 import com.quandot.musicplayer.ui.theme.rememberPredictiveBackState
 import com.quandot.musicplayer.ui.theme.systemSafeInsets
 
 // ═══ Constants ═══
-private const val PREFS_NAME = "music_playback_prefs"
-private const val PREF_SAVED_NAV_TAB = "saved_nav_tab"
-private const val PREF_SAVED_ALBUM_ID = "saved_album_id"
-
 private const val THEME_LIGHT = "light"
 private const val THEME_DARK = "dark"
 
-private const val NAV_TAB_HOME = 0
-private const val NAV_TAB_LIBRARY = 1
-private const val LIBRARY_TAB_ALBUMS = 1
-
 private const val VOLUME_HUD_TIMEOUT_MS = 1600L
 
-private const val NOW_PLAYING_ENTER_MS = M3Motion.FLYOUT_ENTER_MS
-private const val NOW_PLAYING_EXIT_MS = M3Motion.FLYOUT_EXIT_MS
 private const val VOLUME_HUD_STEP_ANIM_MS = 70
 private const val NOW_PLAYING_SCRIM_MAX_ALPHA = 0.38f
 
@@ -105,13 +98,13 @@ private const val ACTIVE_ANIM_THRESHOLD = 0.005f
 private const val OFFSCREEN_TRANSLATION_PX = 100_000f
 
 // ═══ Root Navigation Shell ═══
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun MainScreen(
-    viewModel: MusicViewModel
+    viewModel: MusicViewModel,
+    onNowPlayingTransitioningChanged: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
     LaunchedEffect(viewModel) {
         viewModel.playbackErrorEvent.collect { event ->
             if (event != null) {
@@ -132,75 +125,53 @@ fun MainScreen(
         else -> isSystemDark
     }
 
-    var selectedNavTab by rememberSaveable {
-        mutableIntStateOf(prefs.getInt(PREF_SAVED_NAV_TAB, NAV_TAB_HOME))
-    }
-    var requestedLibraryTab by remember { mutableStateOf<Int?>(null) }
     var showNowPlayingSheet by rememberSaveable { mutableStateOf(false) }
     var showSettingsScreen by rememberSaveable { mutableStateOf(false) }
+    var showWebDavManagementScreen by rememberSaveable { mutableStateOf(false) }
 
-    // Separate per-tab detail stacks so switching between Home and Library preserves Library's
-    // open detail screens, scroll positions, sub-tabs, folder browser, and search state intact,
-    // and nested navigation (e.g. Album -> Artist -> Album) retains every preceding detail screen.
-    var homeDetailStack by rememberSaveable(stateSaver = DetailStackSaver) {
+    // Nested navigation (e.g. Album -> Artist -> Album) retains every preceding detail screen
+    // in memory for the current session without persisting across cold launches.
+    var detailStack by rememberSaveable(stateSaver = DetailStackSaver) {
         mutableStateOf(emptyList())
-    }
-    var libDetailStack by rememberSaveable(stateSaver = DetailStackSaver) {
-        val savedId = prefs.getLong(PREF_SAVED_ALBUM_ID, -1L)
-        mutableStateOf(
-            if (savedId != -1L) listOf(DetailStackEntry(uid = 1, route = DetailRoute.Album(savedId)))
-            else emptyList()
-        )
     }
     var nextDetailUid by rememberSaveable {
         mutableIntStateOf(
             maxOf(
                 1,
-                (homeDetailStack.maxOfOrNull { it.uid } ?: 0) + 1,
-                (libDetailStack.maxOfOrNull { it.uid } ?: 0) + 1
+                (detailStack.maxOfOrNull { it.uid } ?: 0) + 1
             )
         )
     }
 
-    fun pushHomeDetail(route: DetailRoute) {
-        if (homeDetailStack.lastOrNull()?.route == route) return
-        val uid = nextDetailUid++
-        homeDetailStack = homeDetailStack + DetailStackEntry(uid = uid, route = route)
-    }
-
-    fun pushLibDetail(route: DetailRoute) {
-        if (libDetailStack.lastOrNull()?.route == route) return
-        val uid = nextDetailUid++
-        libDetailStack = libDetailStack + DetailStackEntry(uid = uid, route = route)
-    }
-
-    val lastSavedNavTabRef = remember { intArrayOf(selectedNavTab) }
-    val currentSavedAlbumId = (libDetailStack.lastOrNull()?.route as? DetailRoute.Album)?.albumId ?: -1L
-    val lastSavedAlbumIdRef = remember { longArrayOf(currentSavedAlbumId) }
-    SideEffect {
-        if (lastSavedNavTabRef[0] != selectedNavTab) {
-            lastSavedNavTabRef[0] = selectedNavTab
-            prefs.edit().putInt(PREF_SAVED_NAV_TAB, selectedNavTab).apply()
-        }
-        if (lastSavedAlbumIdRef[0] != currentSavedAlbumId) {
-            lastSavedAlbumIdRef[0] = currentSavedAlbumId
-            prefs.edit().putLong(PREF_SAVED_ALBUM_ID, currentSavedAlbumId).apply()
+    val pushDetail = remember {
+        { route: DetailRoute, skipEnterAnimation: Boolean ->
+            if (detailStack.lastOrNull()?.route != route) {
+                val uid = nextDetailUid++
+                detailStack = detailStack + DetailStackEntry(
+                    uid = uid,
+                    route = route,
+                    skipEnterAnimation = skipEnterAnimation
+                )
+            }
         }
     }
 
-    val currentSong by viewModel.currentSong.collectAsStateWithLifecycle()
-    val trackDirection by viewModel.trackDirection.collectAsStateWithLifecycle()
+    var pendingSheetDismissAfterDetail by remember { mutableStateOf(false) }
+    val currentSongState = viewModel.currentSong.collectAsStateWithLifecycle()
+    val currentSong by currentSongState
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
     val keepScreenOnInPlayer by viewModel.keepScreenOnInPlayer.collectAsStateWithLifecycle()
     val openNowPlayingRequest by viewModel.openNowPlayingRequest.collectAsStateWithLifecycle()
     val view = LocalView.current
 
-    var settledSheetOpen by remember { mutableStateOf(showNowPlayingSheet) }
-    var isSheetFullyCovering by remember { mutableStateOf(showNowPlayingSheet) }
-    val nowPlayingAnim = remember { Animatable(if (showNowPlayingSheet) 1f else 0f) }
+    val initialSheetVisible = showNowPlayingSheet && currentSong != null
+    var settledSheetOpen by remember { mutableStateOf(initialSheetVisible) }
+    var isSheetFullyCovering by remember { mutableStateOf(initialSheetVisible) }
+    val nowPlayingAnim = remember { Animatable(if (initialSheetVisible) 1f else 0f) }
     val nowPlayingDragFractionState = remember { mutableFloatStateOf(0f) }
     val nowPlayingBackState = rememberPredictiveBackState()
-    LaunchedEffect(currentSong) {
+    val motionConfigState = LocalMotionConfig.current
+    LaunchedEffect(currentSong, showNowPlayingSheet) {
         if (currentSong == null && (showNowPlayingSheet || isSheetFullyCovering || settledSheetOpen)) {
             showNowPlayingSheet = false
             isSheetFullyCovering = false
@@ -209,23 +180,46 @@ fun MainScreen(
             nowPlayingBackState.reset()
         }
     }
+    LaunchedEffect(pendingSheetDismissAfterDetail) {
+        if (!pendingSheetDismissAfterDetail) return@LaunchedEffect
+        // Let the newly pushed detail screen complete 1 layout frame behind the opaque sheet
+        withFrameNanos { }
+        pendingSheetDismissAfterDetail = false
+        showNowPlayingSheet = false
+    }
+
     LaunchedEffect(showNowPlayingSheet) {
+        val animationsEnabled = motionConfigState.value.animationsEnabled
         if (showNowPlayingSheet) {
             isSheetFullyCovering = false
             nowPlayingDragFractionState.floatValue = 0f
             nowPlayingBackState.reset()
-            nowPlayingAnim.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = NOW_PLAYING_ENTER_MS, easing = M3Motion.SheetDecelerate)
-            )
+            if (animationsEnabled) {
+                nowPlayingAnim.animateTo(
+                    targetValue = 1f,
+                    animationSpec = M3Motion.spatialSpring(
+                        stiffness = Spring.StiffnessMediumLow,
+                        visibilityThreshold = 0.001f
+                    )
+                )
+            } else {
+                nowPlayingAnim.snapTo(1f)
+            }
             isSheetFullyCovering = true
             settledSheetOpen = true
         } else {
             isSheetFullyCovering = false
-            nowPlayingAnim.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(durationMillis = NOW_PLAYING_EXIT_MS, easing = M3Motion.SheetAccelerate)
-            )
+            if (animationsEnabled) {
+                nowPlayingAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = M3Motion.spatialSpring(
+                        stiffness = Spring.StiffnessMediumLow,
+                        visibilityThreshold = 0.001f
+                    )
+                )
+            } else {
+                nowPlayingAnim.snapTo(0f)
+            }
             settledSheetOpen = false
             nowPlayingDragFractionState.floatValue = 0f
             nowPlayingBackState.reset()
@@ -233,88 +227,92 @@ fun MainScreen(
     }
 
     val settingsSlideState = rememberParallaxSlideOverState(initialOpen = showSettingsScreen)
-    val homeDetailParallax = remember { DetailStackParallaxTracker() }
-    val libDetailParallax = remember { DetailStackParallaxTracker() }
+    val webDavSlideState = rememberParallaxSlideOverState(initialOpen = showWebDavManagementScreen)
+    val detailParallax = remember { DetailStackParallaxTracker() }
 
     // Use derivedStateOf so per-frame drag/animation ticks never trigger MainScreen recomposition;
-    // reveal the base layer immediately when a predictive back gesture starts peeling back an overlay.
+    // cull the underlying library once NowPlayingSheet covers >= 85% of the viewport height.
     val isBaseLayerHidden by remember {
         derivedStateOf {
-            (isSheetFullyCovering &&
-                nowPlayingDragFractionState.floatValue <= ACTIVE_ANIM_THRESHOLD &&
-                nowPlayingBackState.progress <= ACTIVE_ANIM_THRESHOLD) ||
-                (showSettingsScreen && settingsSlideState.isFullyCovering)
+            val nowPlayingCoverage = nowPlayingAnim.value *
+                (1f - nowPlayingDragFractionState.floatValue) *
+                (1f - nowPlayingBackState.progress)
+            val nowPlayingCovers = shouldHideBaseLayerForNowPlaying(
+                hasCurrentSong = currentSongState.value != null,
+                isSheetFullyCovering = isSheetFullyCovering,
+                dragFraction = nowPlayingDragFractionState.floatValue,
+                backProgress = nowPlayingBackState.progress,
+                nowPlayingCoverage = nowPlayingCoverage,
+            )
+            nowPlayingCovers ||
+                (showSettingsScreen && settingsSlideState.isFullyCovering) ||
+                (showWebDavManagementScreen && webDavSlideState.isFullyCovering)
         }
     }
 
-    LaunchedEffect(openNowPlayingRequest) {
-        if (openNowPlayingRequest) {
+    val isNowPlayingTransitioning by remember {
+        derivedStateOf {
+            nowPlayingAnim.isRunning ||
+                nowPlayingDragFractionState.floatValue > ACTIVE_ANIM_THRESHOLD ||
+                nowPlayingBackState.progress > ACTIVE_ANIM_THRESHOLD
+        }
+    }
+    LaunchedEffect(isNowPlayingTransitioning) {
+        onNowPlayingTransitioningChanged(isNowPlayingTransitioning)
+    }
+
+    // Wait for currentSong to hydrate (e.g. cold-start MediaController reconnect on notification tap)
+    // before setting showNowPlayingSheet = true so the base layer never gets hidden under a null sheet.
+    LaunchedEffect(openNowPlayingRequest, currentSong) {
+        if (openNowPlayingRequest && currentSong != null) {
             if (showSettingsScreen) {
                 showSettingsScreen = false
                 settingsSlideState.snapClosed()
-                selectedNavTab = NAV_TAB_HOME
-                homeDetailStack = emptyList()
+            }
+            if (showWebDavManagementScreen) {
+                showWebDavManagementScreen = false
+                webDavSlideState.snapClosed()
             }
             showNowPlayingSheet = true
             viewModel.consumeOpenNowPlayingRequest()
         }
     }
 
-    DisposableEffect(showNowPlayingSheet, keepScreenOnInPlayer) {
-        view.keepScreenOn = showNowPlayingSheet && keepScreenOnInPlayer
+    DisposableEffect(settledSheetOpen, keepScreenOnInPlayer) {
+        view.keepScreenOn = settledSheetOpen && keepScreenOnInPlayer
         onDispose {
             view.keepScreenOn = false
         }
     }
 
-    val isAnyHomeDetailOpen = homeDetailStack.isNotEmpty()
-    val isAnyLibDetailOpen = libDetailStack.isNotEmpty()
+    val isAnyDetailOpen = detailStack.isNotEmpty()
 
     val layout = rememberAdaptiveLayoutInfo()
     val safeInsets = systemSafeInsets()
     val bottomSystemPadding = safeInsets.asPaddingValues().calculateBottomPadding()
-    val bottomContentClearance = if (layout.useNavigationRail) {
-        64.dp + bottomSystemPadding + 10.dp
-    } else {
-        64.dp + 80.dp + bottomSystemPadding + 10.dp
-    }
-
-    val onSelectHomeTab: () -> Unit = {
-        if (selectedNavTab == NAV_TAB_HOME && isAnyHomeDetailOpen) {
-            homeDetailStack = emptyList()
-        }
-        selectedNavTab = NAV_TAB_HOME
-    }
-
-    val onSelectLibraryTab: () -> Unit = {
-        selectedNavTab = NAV_TAB_LIBRARY
-    }
+    val bottomContentClearance = 64.dp + 8.dp + bottomSystemPadding + 10.dp
 
     // Sync system bar tint only after the sheet settles to prevent WindowManager jank mid-transition
     var nowPlayingStatusBarDarkOverride by remember { mutableStateOf<Boolean?>(null) }
     var nowPlayingNavBarDarkOverride by remember { mutableStateOf<Boolean?>(null) }
     SystemBarsColorController(
         statusBarColor = MaterialTheme.colorScheme.surface,
-        navBarColor = if (settledSheetOpen) {
-            MaterialTheme.colorScheme.surface
-        } else if (layout.useNavigationRail) {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        } else {
-            MaterialTheme.colorScheme.surfaceContainer
-        },
+        navBarColor = MaterialTheme.colorScheme.surface,
         darkTheme = darkTheme,
         statusBarDarkOverride = if (settledSheetOpen) nowPlayingStatusBarDarkOverride else null,
         navBarDarkOverride = if (settledSheetOpen) nowPlayingNavBarDarkOverride else null,
-        hideSystemBars = showNowPlayingSheet && !showSettingsScreen && layout.isLandscape
+        hideSystemBars = settledSheetOpen && !showSettingsScreen && !showWebDavManagementScreen && layout.isLandscape
     )
 
+    FastDropdownOverlayHost {
     Box(modifier = Modifier.fillMaxSize()) {
         // Park the base layer off-screen once an opaque overlay covers the viewport to avoid GPU overdraw
         CompositionLocalProvider(
             LocalBottomContentPadding provides bottomContentClearance,
-            LocalHasLeftRail provides layout.useNavigationRail
+            LocalHasLeftRail provides false
         ) {
-            Row(
+            val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .focusProperties { canFocus = !isBaseLayerHidden }
@@ -325,314 +323,227 @@ fun MainScreen(
                             translationX = OFFSCREEN_TRANSLATION_PX
                         } else {
                             alpha = 1f
-                            val p = settingsSlideState.underlayProgress
+                            val p = maxOf(settingsSlideState.underlayProgress, webDavSlideState.underlayProgress)
                             translationX = if (p > ACTIVE_ANIM_THRESHOLD) {
-                                -size.width * 0.28f * p
+                                val dir = if (isRtl) 1f else -1f
+                                dir * size.width * 0.28f * p
                             } else {
                                 0f
                             }
                         }
                     }
             ) {
-                if (layout.useNavigationRail) {
-                    NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        windowInsets = safeInsets.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start)
-                    ) {
-                        Spacer(modifier = Modifier.weight(1f))
-                        NavigationRailItem(
-                            selected = selectedNavTab == NAV_TAB_HOME,
-                            onClick = onSelectHomeTab,
-                            icon = { Icon(Icons.Default.Home, contentDescription = stringResource(R.string.nav_home)) },
-                            label = if (!layout.isShortLandscape || layout.screenHeightDp >= 360) {
-                                { Text(stringResource(R.string.nav_home), maxLines = 1) }
-                            } else null,
-                            alwaysShowLabel = true,
-                            colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                selectedTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                indicatorColor = MaterialTheme.colorScheme.secondaryContainer
+                Box(modifier = Modifier.fillMaxSize()) {
+                    AppWallpaperBackdrop(modifier = Modifier.fillMaxSize())
+
+                    val isLibraryVisible = !isBaseLayerHidden
+
+                    val onAlbumClick = remember { { album: Album -> pushDetail(DetailRoute.Album(album.id), false) } }
+                    val onArtistClick = remember { { artist: Artist -> pushDetail(DetailRoute.Artist(artist.name), false) } }
+                    val onFolderClick = remember { { folder: Folder -> pushDetail(DetailRoute.Folder(folder.path), false) } }
+                    val onGenreClick = remember { { genre: Genre -> pushDetail(DetailRoute.Genre(genre.name), false) } }
+                    val onYearClick = remember { { yg: YearGroup -> pushDetail(DetailRoute.Year(yg.year), false) } }
+                    val onPlaylistClick = remember { { pl: Playlist -> pushDetail(DetailRoute.Playlist(pl.id), false) } }
+                    val onNavigateToSettings = remember { { showSettingsScreen = true } }
+                    val onNavigateToCloudSettings = remember { { showWebDavManagementScreen = true } }
+                    val onPushDetailRoute = remember { { route: DetailRoute -> pushDetail(route, false) } }
+                    val onPopDetailEntry = remember {
+                        { uid: Int -> detailStack = detailStack.filterNot { it.uid == uid } }
+                    }
+
+                    CompositionLocalProvider(LocalScreenVisible provides (isLibraryVisible && !isAnyDetailOpen)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .parallaxUnderlay(isRtl = isRtl) { detailParallax.baseUnderlayProgress }
+                        ) {
+                            MusicLibraryScreen(
+                                viewModel = viewModel,
+                                onAlbumClick = onAlbumClick,
+                                onArtistClick = onArtistClick,
+                                onFolderClick = onFolderClick,
+                                onGenreClick = onGenreClick,
+                                onYearClick = onYearClick,
+                                onPlaylistClick = onPlaylistClick,
+                                onNavigateToSettings = onNavigateToSettings,
+                                onNavigateToCloudSettings = onNavigateToCloudSettings,
+                                isActiveOnTop = !showNowPlayingSheet && !showSettingsScreen && !showWebDavManagementScreen && !isAnyDetailOpen
                             )
+                        }
+                    }
+                    CompositionLocalProvider(LocalScreenVisible provides isLibraryVisible) {
+                        DetailStackOverlay(
+                            viewModel = viewModel,
+                            isTabActive = !showNowPlayingSheet && !showSettingsScreen && !showWebDavManagementScreen,
+                            stack = detailStack,
+                            parallaxTracker = detailParallax,
+                            onPushRoute = onPushDetailRoute,
+                            onPopEntry = onPopDetailEntry
                         )
-                        Spacer(modifier = Modifier.height(if (layout.isShortLandscape) 8.dp else 16.dp))
-                        NavigationRailItem(
-                            selected = selectedNavTab == NAV_TAB_LIBRARY,
-                            onClick = onSelectLibraryTab,
-                            icon = { Icon(Icons.Default.LibraryMusic, contentDescription = stringResource(R.string.nav_library)) },
-                            label = if (!layout.isShortLandscape || layout.screenHeightDp >= 360) {
-                                { Text(stringResource(R.string.nav_library), maxLines = 1) }
-                            } else null,
-                            alwaysShowLabel = true,
-                            colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                selectedTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                indicatorColor = MaterialTheme.colorScheme.secondaryContainer
-                            )
-                        )
-                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clipToBounds()
-                ) {
-                    // Keep Home and Library (along with each tab's detail stack) composed simultaneously
-                    // so switching tabs preserves scroll offsets, sub-tabs, and open detail screens.
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        val isHomeTabVisible = !isBaseLayerHidden && selectedNavTab == NAV_TAB_HOME
-                        val isLibraryTabVisible = !isBaseLayerHidden && selectedNavTab == NAV_TAB_LIBRARY
-
-                        val isHomeSelected = selectedNavTab == NAV_TAB_HOME
-                        val isLibrarySelected = selectedNavTab == NAV_TAB_LIBRARY
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .focusProperties { canFocus = isHomeSelected && !isBaseLayerHidden }
-                                .semantics { if (!isHomeSelected) invisibleToUser() }
-                                .graphicsLayer {
-                                    alpha = if (isHomeSelected) 1f else 0f
-                                    translationX = if (isHomeSelected) 0f else OFFSCREEN_TRANSLATION_PX
-                                }
-                        ) {
-                            CompositionLocalProvider(LocalScreenVisible provides (isHomeTabVisible && !isAnyHomeDetailOpen)) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .parallaxUnderlay { homeDetailParallax.baseUnderlayProgress }
-                                ) {
-                                    HomeScreen(
-                                        viewModel = viewModel,
-                                        onSongSelected = { song -> viewModel.playSong(song) },
-                                        onNavigateToLibraryAlbums = {
-                                            libDetailStack = emptyList()
-                                            requestedLibraryTab = LIBRARY_TAB_ALBUMS
-                                            selectedNavTab = NAV_TAB_LIBRARY
-                                        },
-                                        onAlbumClick = { album -> pushHomeDetail(DetailRoute.Album(album.id)) },
-                                        onArtistClick = { artist -> pushHomeDetail(DetailRoute.Artist(artist.name)) },
-                                        onNavigateToSettings = { showSettingsScreen = true }
-                                    )
-                                }
-                            }
-                            CompositionLocalProvider(LocalScreenVisible provides isHomeTabVisible) {
-                                DetailStackOverlay(
-                                    viewModel = viewModel,
-                                    isTabActive = selectedNavTab == NAV_TAB_HOME && !showNowPlayingSheet && !showSettingsScreen,
-                                    stack = homeDetailStack,
-                                    parallaxTracker = homeDetailParallax,
-                                    onPushRoute = { route -> pushHomeDetail(route) },
-                                    onPopEntry = { uid ->
-                                        homeDetailStack = homeDetailStack.filterNot { it.uid == uid }
-                                    }
-                                )
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .focusProperties { canFocus = isLibrarySelected && !isBaseLayerHidden }
-                                .semantics { if (!isLibrarySelected) invisibleToUser() }
-                                .graphicsLayer {
-                                    alpha = if (isLibrarySelected) 1f else 0f
-                                    translationX = if (isLibrarySelected) 0f else OFFSCREEN_TRANSLATION_PX
-                                }
-                        ) {
-                            CompositionLocalProvider(LocalScreenVisible provides (isLibraryTabVisible && !isAnyLibDetailOpen)) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .parallaxUnderlay { libDetailParallax.baseUnderlayProgress }
-                                ) {
-                                    MusicLibraryScreen(
-                                        viewModel = viewModel,
-                                        requestedTab = requestedLibraryTab,
-                                        onRequestedTabHandled = { requestedLibraryTab = null },
-                                        onSongSelected = { song -> viewModel.playSong(song) },
-                                        onAlbumClick = { album -> pushLibDetail(DetailRoute.Album(album.id)) },
-                                        onArtistClick = { artist -> pushLibDetail(DetailRoute.Artist(artist.name)) },
-                                        onFolderClick = { folder -> pushLibDetail(DetailRoute.Folder(folder.path)) },
-                                        onGenreClick = { genre -> pushLibDetail(DetailRoute.Genre(genre.name)) },
-                                        onYearClick = { yg -> pushLibDetail(DetailRoute.Year(yg.year)) },
-                                        onPlaylistClick = { pl -> pushLibDetail(DetailRoute.Playlist(pl.id)) },
-                                        isActiveOnTop = selectedNavTab == NAV_TAB_LIBRARY &&
-                                            !showNowPlayingSheet && !showSettingsScreen && !isAnyLibDetailOpen
-                                    )
-                                }
-                            }
-                            CompositionLocalProvider(LocalScreenVisible provides isLibraryTabVisible) {
-                                DetailStackOverlay(
-                                    viewModel = viewModel,
-                                    isTabActive = selectedNavTab == NAV_TAB_LIBRARY && !showNowPlayingSheet && !showSettingsScreen,
-                                    stack = libDetailStack,
-                                    parallaxTracker = libDetailParallax,
-                                    onPushRoute = { route -> pushLibDetail(route) },
-                                    onPopEntry = { uid ->
-                                        libDetailStack = libDetailStack.filterNot { it.uid == uid }
-                                    }
-                                )
-                            }
-                        }
+                // Translucent gradient backdrop behind the floating MiniPlayer and system navigation bar
+                if (bottomSystemPadding > 0.dp) {
+                    val surfaceColor = MaterialTheme.colorScheme.surface
+                    val navBarFadeBrush = remember(surfaceColor) {
+                        Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            0.35f to surfaceColor.copy(alpha = 0.55f),
+                            0.72f to surfaceColor.copy(alpha = 0.82f),
+                            1.0f to surfaceColor.copy(alpha = 0.92f)
+                        )
                     }
-
-                    // Bottom dock anchors MiniPlayer above NavigationBar on compact portrait screens
-                    Column(
+                    Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .background(Color.Transparent)
-                    ) {
-                        MiniPlayer(
-                            song = currentSong,
-                            isPlaying = isPlaying,
-                            progressFlow = viewModel.playbackProgress,
-                            onTogglePlay = { viewModel.togglePlayPause() },
-                            onStopAndReset = { viewModel.stopAndReset() },
-                            onPrevious = { viewModel.skipPrevious() },
-                            onNext = { viewModel.skipNext() },
-                            onClick = { if (currentSong != null && !showNowPlayingSheet) showNowPlayingSheet = true },
-                            trackDirection = trackDirection,
-                            isActive = !isBaseLayerHidden,
-                            showPreviousButton = layout.isTabletOrExpanded,
-                            contentWindowInsets = if (layout.useNavigationRail) {
-                                safeInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.End)
-                            } else {
-                                safeInsets.only(WindowInsetsSides.Horizontal)
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        if (!layout.useNavigationRail) {
-                            NavigationBar(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                tonalElevation = 0.dp,
-                                windowInsets = safeInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
-                            ) {
-                                NavigationBarItem(
-                                    selected = selectedNavTab == NAV_TAB_HOME,
-                                    onClick = onSelectHomeTab,
-                                    icon = { Icon(Icons.Default.Home, contentDescription = stringResource(R.string.nav_home)) },
-                                    label = {
-                                        Text(
-                                            text = stringResource(R.string.nav_home),
-                                            maxLines = 1
-                                        )
-                                    },
-                                    alwaysShowLabel = true,
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        indicatorColor = MaterialTheme.colorScheme.secondaryContainer
-                                    )
-                                )
-
-                                NavigationBarItem(
-                                    selected = selectedNavTab == NAV_TAB_LIBRARY,
-                                    onClick = onSelectLibraryTab,
-                                    icon = { Icon(Icons.Default.LibraryMusic, contentDescription = stringResource(R.string.nav_library)) },
-                                    label = {
-                                        Text(
-                                            text = stringResource(R.string.nav_library),
-                                            maxLines = 1
-                                        )
-                                    },
-                                    alwaysShowLabel = true,
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        indicatorColor = MaterialTheme.colorScheme.secondaryContainer
-                                    )
-                                )
-                            }
-                        }
-                    }
+                            .height(bottomSystemPadding + 40.dp)
+                            .background(navBarFadeBrush)
+                    )
                 }
+
+                val onMiniTogglePlay = remember(viewModel) { { viewModel.togglePlayPause() } }
+                val onMiniStopAndReset = remember(viewModel) { { viewModel.stopAndReset() } }
+                val onMiniPrevious = remember(viewModel) { { viewModel.skipPrevious() } }
+                val onMiniNext = remember(viewModel) { { viewModel.skipNext() } }
+                val onMiniClick = remember {
+                    { if (currentSong != null && !showNowPlayingSheet) showNowPlayingSheet = true }
+                }
+
+                // Floating MiniPlayer card anchored above the system navigation bar
+                MiniPlayer(
+                    song = currentSong,
+                    isPlaying = isPlaying,
+                    progressFlow = viewModel.playbackProgress,
+                    onTogglePlay = onMiniTogglePlay,
+                    onStopAndReset = onMiniStopAndReset,
+                    onPrevious = onMiniPrevious,
+                    onNext = onMiniNext,
+                    onClick = onMiniClick,
+                    isActive = !isBaseLayerHidden,
+                    showPreviousButton = layout.isTabletOrExpanded,
+                    contentWindowInsets = safeInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
+                )
             }
         }
 
-        // Mount NowPlaying as a GPU-only slide flyout; derivedStateOf + graphicsLayer prevent per-frame recomposition
+        // Lazy-mount NowPlaying once and keep it alive offscreen so subsequent opens skip tree composition;
+        // derivedStateOf + graphicsLayer prevent per-frame recomposition. Also pre-warm after startup idle.
         val activeSheetSong = currentSong
         val isSheetActive by remember {
             derivedStateOf { showNowPlayingSheet || nowPlayingAnim.value > ACTIVE_ANIM_THRESHOLD }
         }
+        var hasMountedNowPlaying by remember { mutableStateOf(showNowPlayingSheet) }
         if (isSheetActive && activeSheetSong != null) {
-            PredictiveBackEffect(
-                enabled = showNowPlayingSheet && !showSettingsScreen,
-                state = nowPlayingBackState,
-                onBack = { showNowPlayingSheet = false }
-            )
-            val scrimInteraction = remember { MutableInteractionSource() }
-            Box(modifier = Modifier.fillMaxSize()) {
-                // Static dimmed scrim modulated strictly in GPU draw phase (zero composition per frame)
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            alpha = (
-                                nowPlayingAnim.value *
-                                    (1f - nowPlayingDragFractionState.floatValue) *
-                                    (1f - nowPlayingBackState.progress)
-                                ).coerceIn(0f, 1f)
-                        }
-                        .background(Color.Black.copy(alpha = NOW_PLAYING_SCRIM_MAX_ALPHA))
-                        .clickable(
-                            interactionSource = scrimInteraction,
-                            indication = null,
-                            onClick = { showNowPlayingSheet = false }
-                        )
+            hasMountedNowPlaying = true
+        } else if (activeSheetSong == null) {
+            hasMountedNowPlaying = false
+        }
+        LaunchedEffect(activeSheetSong != null) {
+            if (activeSheetSong == null || hasMountedNowPlaying) return@LaunchedEffect
+            delay(1_200L)
+            if (currentSongState.value != null && !hasMountedNowPlaying) {
+                hasMountedNowPlaying = true
+            }
+        }
+        if (hasMountedNowPlaying && activeSheetSong != null) {
+            if (isSheetActive) {
+                PredictiveBackEffect(
+                    enabled = showNowPlayingSheet && !showSettingsScreen && !showWebDavManagementScreen,
+                    state = nowPlayingBackState,
+                    onBack = { showNowPlayingSheet = false }
                 )
+            }
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (isSheetActive) {
+                    val scrimInteraction = remember { MutableInteractionSource() }
+                    // Static dimmed scrim drawn directly in GPU draw phase (zero extra graphicsLayer or saveLayer)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .drawBehind {
+                                val p = nowPlayingAnim.value
+                                val drag = nowPlayingDragFractionState.floatValue
+                                val back = nowPlayingBackState.progress
+                                // Skip full-screen scrim overdraw once opaque NowPlayingSheet covers the viewport
+                                if (p >= 1f - ACTIVE_ANIM_THRESHOLD &&
+                                    drag <= ACTIVE_ANIM_THRESHOLD &&
+                                    back <= ACTIVE_ANIM_THRESHOLD
+                                ) {
+                                    return@drawBehind
+                                }
+                                val scrimAlpha = (
+                                    p * (1f - drag) * (1f - back)
+                                    ).coerceIn(0f, 1f) * NOW_PLAYING_SCRIM_MAX_ALPHA
+                                if (scrimAlpha > 0.001f) {
+                                    drawRect(color = Color.Black, alpha = scrimAlpha)
+                                }
+                            }
+                            .clickable(
+                                interactionSource = scrimInteraction,
+                                indication = null,
+                                onClick = { showNowPlayingSheet = false }
+                            )
+                    )
+                }
 
-                // Full-screen NowPlaying sliding smoothly from bottom like a flyout
+                // Full-screen NowPlaying combining vertical flyout + predictive back in a single GPU RenderNode
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .zIndex(if (isSheetActive) 1f else -1f)
+                        .focusProperties { canFocus = isSheetActive }
+                        .semantics { if (!isSheetActive) invisibleToUser() }
                         .graphicsLayer {
-                            translationY = (1f - nowPlayingAnim.value) * size.height
+                            if (!isSheetActive) {
+                                alpha = 0f
+                                translationY = OFFSCREEN_TRANSLATION_PX
+                            } else {
+                                alpha = 1f
+                                translationY = (1f - nowPlayingAnim.value) * size.height
+                                applyPredictiveBackSheetTransform(nowPlayingBackState)
+                            }
                         }
-                        .predictiveBackSheet(nowPlayingBackState)
                 ) {
+                    val onDragDismissFractionChanged = remember(nowPlayingDragFractionState) {
+                        { fraction: Float -> nowPlayingDragFractionState.floatValue = fraction }
+                    }
+                    val onSystemBarsDarkOverrideChanged = remember {
+                        { isStatusDark: Boolean?, isNavDark: Boolean? ->
+                            nowPlayingStatusBarDarkOverride = isStatusDark
+                            nowPlayingNavBarDarkOverride = isNavDark
+                        }
+                    }
+                    val onDismissSheetRequest = remember { { showNowPlayingSheet = false } }
+                    val onNavigateToAlbum = remember {
+                        { albumId: Long ->
+                            pushDetail(DetailRoute.Album(albumId), true)
+                            pendingSheetDismissAfterDetail = true
+                        }
+                    }
+                    val onNavigateToArtist = remember {
+                        { artistName: String ->
+                            pushDetail(DetailRoute.Artist(artistName), true)
+                            pendingSheetDismissAfterDetail = true
+                        }
+                    }
                     NowPlayingOverlaySlot(
                         song = activeSheetSong,
                         isPlaying = isPlaying,
-                        trackDirection = trackDirection,
                         isSheetActive = isSheetActive,
                         isSheetOpen = showNowPlayingSheet,
+                        isSheetSettled = settledSheetOpen,
                         viewModel = viewModel,
-                        onDragDismissFractionChanged = { fraction ->
-                            nowPlayingDragFractionState.floatValue = fraction
-                        },
-                        onSystemBarsDarkOverrideChanged = { isStatusDark, isNavDark ->
-                            nowPlayingStatusBarDarkOverride = isStatusDark
-                            nowPlayingNavBarDarkOverride = isNavDark
-                        },
-                        onDismissRequest = { showNowPlayingSheet = false },
-                        onNavigateToAlbum = { albumId ->
-                            showNowPlayingSheet = false
-                            if (selectedNavTab == NAV_TAB_HOME) {
-                                pushHomeDetail(DetailRoute.Album(albumId))
-                            } else {
-                                pushLibDetail(DetailRoute.Album(albumId))
-                            }
-                        },
-                        onNavigateToArtist = { artistName ->
-                            showNowPlayingSheet = false
-                            if (selectedNavTab == NAV_TAB_HOME) {
-                                pushHomeDetail(DetailRoute.Artist(artistName))
-                            } else {
-                                pushLibDetail(DetailRoute.Artist(artistName))
-                            }
-                        }
+                        onDragDismissFractionChanged = onDragDismissFractionChanged,
+                        onSystemBarsDarkOverrideChanged = onSystemBarsDarkOverrideChanged,
+                        onDismissRequest = onDismissSheetRequest,
+                        onNavigateToAlbum = onNavigateToAlbum,
+                        onNavigateToArtist = onNavigateToArtist
                     )
                 }
             }
@@ -642,16 +553,37 @@ fun MainScreen(
         val isSettingsActive by remember {
             derivedStateOf { showSettingsScreen || settingsSlideState.progress > ACTIVE_ANIM_THRESHOLD }
         }
+        val onDismissSettings = remember { { showSettingsScreen = false } }
         ParallaxSlideOverSlot(
             target = if (showSettingsScreen) Unit else null,
             state = settingsSlideState,
-            onBack = { showSettingsScreen = false },
+            onBack = onDismissSettings,
             backEnabled = showSettingsScreen
         ) {
-            SettingsScreen(
+            CompositionLocalProvider(LocalScreenVisible provides !showWebDavManagementScreen) {
+                SettingsScreen(
+                    viewModel = viewModel,
+                    onBackClick = onDismissSettings,
+                    isActive = isSettingsActive
+                )
+            }
+        }
+
+        val onDismissWebDav = remember { { showWebDavManagementScreen = false } }
+        ParallaxSlideOverSlot(
+            target = if (showWebDavManagementScreen) Unit else null,
+            state = webDavSlideState,
+            onBack = onDismissWebDav,
+            backEnabled = showWebDavManagementScreen
+        ) {
+            val layoutDir = LocalLayoutDirection.current
+            val horizontalSafePad = safeInsets.only(WindowInsetsSides.Horizontal).asPaddingValues()
+            WebDavManagementScreen(
                 viewModel = viewModel,
-                onBackClick = { showSettingsScreen = false },
-                isActive = isSettingsActive
+                safeInsets = safeInsets,
+                safeStart = horizontalSafePad.calculateStartPadding(layoutDir) + layout.horizontalPadding,
+                safeEnd = horizontalSafePad.calculateEndPadding(layoutDir) + layout.horizontalPadding,
+                onBackClick = onDismissWebDav
             )
         }
 
@@ -664,15 +596,31 @@ fun MainScreen(
                 .widthIn(max = 460.dp)
         )
     }
+    }
 }
 
 // ═══ Overlay & HUD Slots ═══
-@OptIn(ExperimentalMaterial3Api::class)
+@Immutable
+private data class VolumeHudSnapshot(
+    val volumeHudTick: Long,
+    val volumeStep: Int,
+    val maxVolumeSteps: Int
+)
+
 @Composable
 private fun BitPerfectVolumeHud(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
-    val usbState by UsbDacManager.state.collectAsStateWithLifecycle()
+    val initialHud = remember {
+        UsbDacManager.state.value.let {
+            VolumeHudSnapshot(it.volumeHudTick, it.volumeStep, it.maxVolumeSteps)
+        }
+    }
+    val usbState by remember {
+        UsbDacManager.state
+            .map { VolumeHudSnapshot(it.volumeHudTick, it.volumeStep, it.maxVolumeSteps) }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = initialHud)
     var visible by remember { mutableStateOf(false) }
     var isSliding by remember { mutableStateOf(false) }
 
@@ -686,17 +634,22 @@ private fun BitPerfectVolumeHud(
         }
     }
 
-    val displayVolume by animateFloatAsState(
+    val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
+    val displayVolumeState = animateFloatAsState(
         targetValue = usbState.volumeStep.toFloat(),
-        animationSpec = if (isSliding) snap() else tween(durationMillis = VOLUME_HUD_STEP_ANIM_MS, easing = M3Motion.Standard),
+        animationSpec = M3Motion.effectTween(
+            durationMillis = VOLUME_HUD_STEP_ANIM_MS,
+            easing = M3Motion.Standard,
+            enabled = animationsEnabled && !isSliding
+        ),
         label = "BitPerfectHudSlider"
     )
 
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = M3Motion.hudEnter(),
-        exit = M3Motion.hudExit()
+        enter = M3Motion.hudEnter(animationsEnabled),
+        exit = M3Motion.hudExit(animationsEnabled)
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(0.9f),
@@ -738,26 +691,15 @@ private fun BitPerfectVolumeHud(
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
-                Slider(
-                    value = displayVolume,
+                BitPerfectHudVolumeSlider(
+                    volumeState = displayVolumeState,
+                    maxVolumeSteps = usbState.maxVolumeSteps,
                     onValueChange = {
                         isSliding = true
                         UsbDacManager.setVolumeStep(it.roundToInt(), showHud = true, source = "hud_slider")
                     },
                     onValueChangeFinished = {
                         isSliding = false
-                    },
-                    valueRange = 0f..usbState.maxVolumeSteps.toFloat(),
-                    track = { sliderState ->
-                        SliderDefaults.Track(
-                            sliderState = sliderState,
-                            drawStopIndicator = null,
-                            colors = SliderDefaults.colors(
-                                thumbColor = MaterialTheme.colorScheme.primary,
-                                activeTrackColor = MaterialTheme.colorScheme.primary,
-                                inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
-                            )
-                        )
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -766,93 +708,48 @@ private fun BitPerfectVolumeHud(
     }
 }
 
-private sealed interface DetailRoute {
-    data class Album(val albumId: Long) : DetailRoute
-    data class Artist(val artistName: String) : DetailRoute
-    data class Folder(val folderPath: String) : DetailRoute
-    data class Genre(val genreName: String) : DetailRoute
-    data class Year(val year: Int) : DetailRoute
-    data class Playlist(val playlistId: Long) : DetailRoute
+/**
+ * Isolates animated slider value reads from the HUD card/header tree during volume transitions.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BitPerfectHudVolumeSlider(
+    volumeState: State<Float>,
+    maxVolumeSteps: Int,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val sliderColors = SliderDefaults.colors(
+        thumbColor = MaterialTheme.colorScheme.primary,
+        activeTrackColor = MaterialTheme.colorScheme.primary,
+        inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
+    )
+    Slider(
+        value = volumeState.value,
+        onValueChange = onValueChange,
+        onValueChangeFinished = onValueChangeFinished,
+        valueRange = 0f..maxVolumeSteps.toFloat(),
+        track = { sliderState ->
+            SliderDefaults.Track(
+                sliderState = sliderState,
+                drawStopIndicator = null,
+                colors = sliderColors
+            )
+        },
+        modifier = modifier
+    )
 }
 
-@Immutable
-private data class DetailStackEntry(
-    val uid: Int,
-    val route: DetailRoute
-)
+// ═══ Detail Stack Routing ═══
 
-private val DetailStackSaver = listSaver<List<DetailStackEntry>, String>(
-    save = { stack ->
-        stack.map { entry ->
-            val encodedRoute = when (val r = entry.route) {
-                is DetailRoute.Album -> "album:${r.albumId}"
-                is DetailRoute.Artist -> "artist:${r.artistName}"
-                is DetailRoute.Folder -> "folder:${r.folderPath}"
-                is DetailRoute.Genre -> "genre:${r.genreName}"
-                is DetailRoute.Year -> "year:${r.year}"
-                is DetailRoute.Playlist -> "playlist:${r.playlistId}"
-            }
-            "${entry.uid}|$encodedRoute"
-        }
-    },
-    restore = { saved ->
-        saved.mapNotNull { item ->
-            val sep = item.indexOf('|')
-            if (sep <= 0) return@mapNotNull null
-            val uid = item.substring(0, sep).toIntOrNull() ?: return@mapNotNull null
-            val rest = item.substring(sep + 1)
-            val colon = rest.indexOf(':')
-            if (colon <= 0) return@mapNotNull null
-            val type = rest.substring(0, colon)
-            val value = rest.substring(colon + 1)
-            val route = when (type) {
-                "album" -> value.toLongOrNull()?.let { DetailRoute.Album(it) }
-                "artist" -> DetailRoute.Artist(value)
-                "folder" -> DetailRoute.Folder(value)
-                "genre" -> DetailRoute.Genre(value)
-                "year" -> value.toIntOrNull()?.let { DetailRoute.Year(it) }
-                "playlist" -> value.toLongOrNull()?.let { DetailRoute.Playlist(it) }
-                else -> null
-            } ?: return@mapNotNull null
-            DetailStackEntry(uid = uid, route = route)
-        }
-    }
-)
-
-@Stable
-private class DetailStackParallaxTracker {
-    private val states = mutableStateMapOf<Int, ParallaxSlideOverState>()
-
-    fun register(uid: Int, state: ParallaxSlideOverState) {
-        if (states[uid] !== state) {
-            states[uid] = state
-        }
-    }
-
-    fun unregister(uid: Int) {
-        states.remove(uid)
-    }
-
-    fun underlayProgressAbove(mountedEntries: List<DetailStackEntry>, index: Int): Float {
-        var maxP = 0f
-        for (j in (index + 1) until mountedEntries.size) {
-            val p = states[mountedEntries[j].uid]?.underlayProgress ?: 0f
-            if (p > maxP) maxP = p
-        }
-        return maxP
-    }
-
-    val baseUnderlayProgress: Float
-        get() {
-            var maxP = 0f
-            for (state in states.values) {
-                val p = state.underlayProgress
-                if (p > maxP) maxP = p
-            }
-            return maxP
-        }
-}
-
+/**
+ * DetailStackOverlay — Manages nested detail screen slide-over layers in memory.
+ *
+ * @remarks
+ * Keeps pre-warmed detail routes alive in composition during parallax push/pop gestures
+ * to prevent recomposition churn and layout rebuilds during navigation.
+ */
 @Composable
 private fun DetailStackOverlay(
     viewModel: MusicViewModel,
@@ -878,7 +775,9 @@ private fun DetailStackOverlay(
     mountedEntries.forEachIndexed { index, entry ->
         key(entry.uid) {
             val isInStack = entry.uid in activeUids
-            val slotState = rememberParallaxSlideOverState(initialOpen = entry.uid in initialUids)
+            val slotState = rememberParallaxSlideOverState(
+                initialOpen = entry.uid in initialUids || entry.skipEnterAnimation
+            )
 
             SideEffect {
                 parallaxTracker.register(entry.uid, slotState)
@@ -918,15 +817,17 @@ private fun AutoPopMissingDetailTarget(
     viewModel: MusicViewModel,
     onPop: () -> Unit
 ) {
+    val hasSeenTargetRef = remember { booleanArrayOf(target != null) }
+    if (target != null) {
+        SideEffect { hasSeenTargetRef[0] = true }
+        return
+    }
+    if (!isInStack) return
+
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
     val allSongs by viewModel.allSongs.collectAsStateWithLifecycle()
-    var hasSeenTarget by remember { mutableStateOf(target != null) }
-    if (target != null && !hasSeenTarget) {
-        hasSeenTarget = true
-    }
-    LaunchedEffect(isInStack, target == null, isScanning, allSongs.isNotEmpty(), hasSeenTarget) {
-        if (!isInStack || target != null) return@LaunchedEffect
-        if (hasSeenTarget) {
+    LaunchedEffect(isScanning, allSongs.isNotEmpty()) {
+        if (hasSeenTargetRef[0]) {
             onPop()
         } else if (!isScanning) {
             // Allow initial cold-start DB hydration a brief window before popping a deleted restored route
@@ -949,11 +850,17 @@ private fun DetailStackSlot(
     onPushRoute: (DetailRoute) -> Unit,
     onPop: () -> Unit
 ) {
+    val hasResolvedOnceRef = remember { booleanArrayOf(false) }
+    val collectActive = isInStack && (isTop || !hasResolvedOnceRef[0])
+    val isDetailVisibleOnTop = LocalScreenVisible.current && isTop
+
+    CompositionLocalProvider(LocalScreenVisible provides isDetailVisibleOnTop) {
     when (val route = entry.route) {
         is DetailRoute.Album -> {
             val selectedAlbum = if (isInStack) {
-                val albums by viewModel.albums.collectAsStateWithLifecycle()
+                val albums by viewModel.albums.collectWhenActive(collectActive)
                 remember(albums, route.albumId) { albums.find { it.id == route.albumId } }
+                    ?.also { hasResolvedOnceRef[0] = true }
             } else null
             AutoPopMissingDetailTarget(isInStack, selectedAlbum, viewModel, onPop)
 
@@ -969,8 +876,12 @@ private fun DetailStackSlot(
                         viewModel = viewModel,
                         onBackClick = onPop,
                         onArtistClick = { artistName ->
-                            if (viewModel.artists.value.any { it.name.equals(artistName, ignoreCase = true) }) {
-                                onPushRoute(DetailRoute.Artist(artistName))
+                            val target = artistName.trim()
+                            val hasArtist = viewModel.artists.value.any {
+                                it.name == target || (isUnknownArtistName(target) && isUnknownArtistName(it.name))
+                            }
+                            if (hasArtist) {
+                                onPushRoute(DetailRoute.Artist(target))
                             }
                         }
                     )
@@ -979,10 +890,12 @@ private fun DetailStackSlot(
         }
         is DetailRoute.Artist -> {
             val selectedArtist = if (isInStack) {
-                val artists by viewModel.artists.collectAsStateWithLifecycle()
+                val artists by viewModel.artists.collectWhenActive(collectActive)
                 remember(artists, route.artistName) {
-                    artists.find { it.name.equals(route.artistName, ignoreCase = true) }
-                }
+                    val target = route.artistName.trim()
+                    artists.find { it.name == target }
+                        ?: if (isUnknownArtistName(target)) artists.find { isUnknownArtistName(it.name) } else null
+                }?.also { hasResolvedOnceRef[0] = true }
             } else null
             AutoPopMissingDetailTarget(isInStack, selectedArtist, viewModel, onPop)
 
@@ -1004,8 +917,9 @@ private fun DetailStackSlot(
         }
         is DetailRoute.Folder -> {
             val selectedFolder = if (isInStack) {
-                val folders by viewModel.folders.collectAsStateWithLifecycle()
+                val folders by viewModel.folders.collectWhenActive(collectActive)
                 remember(folders, route.folderPath) { folders.find { it.path == route.folderPath } }
+                    ?.also { hasResolvedOnceRef[0] = true }
             } else null
             AutoPopMissingDetailTarget(isInStack, selectedFolder, viewModel, onPop)
 
@@ -1026,10 +940,10 @@ private fun DetailStackSlot(
         }
         is DetailRoute.Genre -> {
             val selectedGenre = if (isInStack) {
-                val genres by viewModel.genres.collectAsStateWithLifecycle()
+                val genres by viewModel.genres.collectWhenActive(collectActive)
                 remember(genres, route.genreName) {
                     genres.find { it.name.equals(route.genreName, ignoreCase = true) }
-                }
+                }?.also { hasResolvedOnceRef[0] = true }
             } else null
             AutoPopMissingDetailTarget(isInStack, selectedGenre, viewModel, onPop)
 
@@ -1050,8 +964,9 @@ private fun DetailStackSlot(
         }
         is DetailRoute.Year -> {
             val selectedYearGroup = if (isInStack) {
-                val yearGroups by viewModel.yearGroups.collectAsStateWithLifecycle()
+                val yearGroups by viewModel.yearGroups.collectWhenActive(collectActive)
                 remember(yearGroups, route.year) { yearGroups.find { it.year == route.year } }
+                    ?.also { hasResolvedOnceRef[0] = true }
             } else null
             AutoPopMissingDetailTarget(isInStack, selectedYearGroup, viewModel, onPop)
 
@@ -1072,8 +987,9 @@ private fun DetailStackSlot(
         }
         is DetailRoute.Playlist -> {
             val selectedPlaylist = if (isInStack) {
-                val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+                val playlists by viewModel.playlists.collectWhenActive(collectActive)
                 remember(playlists, route.playlistId) { playlists.find { it.id == route.playlistId } }
+                    ?.also { hasResolvedOnceRef[0] = true }
             } else null
             AutoPopMissingDetailTarget(isInStack, selectedPlaylist, viewModel, onPop)
 
@@ -1093,15 +1009,16 @@ private fun DetailStackSlot(
             }
         }
     }
+    }
 }
 
 @Composable
 private fun NowPlayingOverlaySlot(
     song: Song,
     isPlaying: Boolean,
-    trackDirection: Int,
     isSheetActive: Boolean,
     isSheetOpen: Boolean,
+    isSheetSettled: Boolean,
     viewModel: MusicViewModel,
     onDragDismissFractionChanged: (Float) -> Unit,
     onSystemBarsDarkOverrideChanged: (Boolean?, Boolean?) -> Unit,
@@ -1109,22 +1026,24 @@ private fun NowPlayingOverlaySlot(
     onNavigateToAlbum: (Long) -> Unit,
     onNavigateToArtist: (String) -> Unit
 ) {
-    // Freeze offscreen collection when NowPlayingSheet is hidden to avoid background recomposition
-    val isLiked by remember(isSheetActive) {
-        if (isSheetActive) viewModel.isLiked else MutableStateFlow(viewModel.isLiked.value)
-    }.collectAsStateWithLifecycle()
-    val isShuffle by remember(isSheetActive) {
-        if (isSheetActive) viewModel.isShuffle else MutableStateFlow(viewModel.isShuffle.value)
-    }.collectAsStateWithLifecycle()
-    val repeatMode by remember(isSheetActive) {
-        if (isSheetActive) viewModel.repeatMode else MutableStateFlow(viewModel.repeatMode.value)
-    }.collectAsStateWithLifecycle()
-    val currentQueue by remember(isSheetActive) {
-        if (isSheetActive) viewModel.currentQueue else MutableStateFlow(viewModel.currentQueue.value)
-    }.collectAsStateWithLifecycle()
-    val queueSource by remember(isSheetActive) {
-        if (isSheetActive) viewModel.queueSource else MutableStateFlow(viewModel.queueSource.value)
-    }.collectAsStateWithLifecycle()
+    // Freeze offscreen snapshot and collection while NowPlayingSheet is hidden so MiniPlayer skips
+    // or notification toggles never trigger offscreen palette/cover recompositions.
+    val frozenSongRef = remember { arrayOf(song) }
+    val frozenPlayingRef = remember { booleanArrayOf(isPlaying) }
+    val activeSong = if (isSheetActive) song else frozenSongRef[0]
+    val activeIsPlaying = if (isSheetActive) isPlaying else frozenPlayingRef[0]
+    SideEffect {
+        if (isSheetActive) {
+            frozenSongRef[0] = song
+            frozenPlayingRef[0] = isPlaying
+        }
+    }
+
+    val isLiked by viewModel.isLiked.collectWhenActive(isSheetActive)
+    val isShuffle by viewModel.isShuffle.collectWhenActive(isSheetActive)
+    val repeatMode by viewModel.repeatMode.collectWhenActive(isSheetActive)
+    val currentQueue by viewModel.currentQueue.collectWhenActive(isSheetActive)
+    val queueSource by viewModel.queueSource.collectWhenActive(isSheetActive)
 
     val onProgressChange = remember(viewModel) { { progress: Float -> viewModel.seekToProgress(progress) } }
     val onTogglePlay = remember(viewModel) { { viewModel.togglePlayPause() } }
@@ -1139,9 +1058,9 @@ private fun NowPlayingOverlaySlot(
     val onRemoveFromQueue = remember(viewModel) { { s: Song -> viewModel.removeFromQueue(s) } }
 
     NowPlayingSheet(
-        song = song,
+        song = activeSong,
         audioSpecsFlow = viewModel.currentAudioSpecs,
-        isPlaying = isPlaying,
+        isPlaying = activeIsPlaying,
         progressFlow = viewModel.playbackProgress,
         currentPositionMsFlow = viewModel.currentPosition,
         isLiked = isLiked,
@@ -1166,8 +1085,22 @@ private fun NowPlayingOverlaySlot(
         viewModel = viewModel,
         onNavigateToAlbum = onNavigateToAlbum,
         onNavigateToArtist = onNavigateToArtist,
-        trackDirection = trackDirection,
         isSheetActive = isSheetActive,
-        isSheetOpen = isSheetOpen
+        isSheetOpen = isSheetOpen,
+        isSheetSettled = isSheetSettled,
     )
 }
+
+internal fun shouldHideBaseLayerForNowPlaying(
+    hasCurrentSong: Boolean,
+    isSheetFullyCovering: Boolean,
+    dragFraction: Float,
+    backProgress: Float,
+    nowPlayingCoverage: Float,
+): Boolean = hasCurrentSong && (
+    (isSheetFullyCovering &&
+        dragFraction <= ACTIVE_ANIM_THRESHOLD &&
+        backProgress <= ACTIVE_ANIM_THRESHOLD) ||
+        nowPlayingCoverage >= 0.85f
+    )
+

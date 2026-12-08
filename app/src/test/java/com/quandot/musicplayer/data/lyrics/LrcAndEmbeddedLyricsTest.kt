@@ -1,0 +1,216 @@
+package com.quandot.musicplayer.data.lyrics
+
+import com.quandot.musicplayer.model.LyricLine
+import com.quandot.musicplayer.model.LyricSource
+import com.quandot.musicplayer.ui.components.ActiveLyricState
+import com.quandot.musicplayer.ui.components.resolveActiveLyricState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LrcAndEmbeddedLyricsTest {
+
+    @Test
+    fun parseLrcOrPlain_standardLrcAssignsEndTimesAndMergesBilingualLines() {
+        val lrc = """
+            [ti:Sample Track]
+            [ar:Test Artist]
+            [al:Test Album]
+            [offset:500]
+            [00:10.50]First line
+            [00:10.50]Dòng đầu tiên
+            [00:15.00]Second line
+        """.trimIndent()
+
+        val doc = LrcLyricsParser.parseLrcOrPlain(lrc, LyricSource.SIDECAR_LRC, trackDurationMs = 20_000L)
+        assertNotNull(doc)
+        doc!!
+        assertEquals(LyricSource.SIDECAR_LRC, doc.source)
+        assertFalse(doc.isWordSynced)
+        assertTrue(doc.isSynced)
+        assertEquals("Sample Track", doc.metadata?.title)
+        assertEquals("Test Artist", doc.metadata?.artist)
+        assertEquals("Test Album", doc.metadata?.album)
+        assertEquals(2, doc.lines.size)
+
+        // Offset +500 subtracts 500ms: 10500 - 500 = 10000, 15000 - 500 = 14500
+        assertEquals(10_000L, doc.lines[0].startMs)
+        assertEquals(14_500L, doc.lines[0].endMs)
+        assertEquals("First line", doc.lines[0].text)
+        assertEquals("Dòng đầu tiên", doc.lines[0].translation)
+
+        assertEquals(14_500L, doc.lines[1].startMs)
+        assertEquals(20_000L, doc.lines[1].endMs)
+    }
+
+    @Test
+    fun parseLrcOrPlain_enhancedLrcExtractsWordTimingsWithSpaces() {
+        val enhanced = """
+            [00:12.00]<00:12.00>Hello <00:12.50>world <00:13.20>today<00:14.00>
+            [00:15.00]Normal line
+        """.trimIndent()
+
+        val doc = LrcLyricsParser.parseLrcOrPlain(enhanced, LyricSource.SIDECAR_LRC)
+        assertNotNull(doc)
+        doc!!
+        assertTrue(doc.isWordSynced)
+        assertEquals(2, doc.lines.size)
+
+        val line1 = doc.lines[0]
+        assertEquals("Hello world today", line1.text)
+        assertEquals(3, line1.words.size)
+        assertEquals("Hello ", line1.words[0].text)
+        assertEquals(12_000L, line1.words[0].startMs)
+        assertEquals(12_500L, line1.words[0].endMs)
+        assertEquals("world ", line1.words[1].text)
+        assertEquals(12_500L, line1.words[1].startMs)
+        assertEquals(13_200L, line1.words[1].endMs)
+        assertEquals("today", line1.words[2].text)
+        assertEquals(13_200L, line1.words[2].startMs)
+        assertEquals(14_000L, line1.words[2].endMs)
+    }
+
+    @Test
+    fun parseLrcOrPlain_plainTextCreatesZeroTimestampLines() {
+        val plain = "Line one\n\nLine two"
+        val doc = LrcLyricsParser.parseLrcOrPlain(plain, LyricSource.EMBEDDED)
+        assertNotNull(doc)
+        doc!!
+        assertFalse(doc.isSynced)
+        assertFalse(doc.isWordSynced)
+        assertEquals(3, doc.lines.size)
+        assertTrue(doc.lines.all { it.startMs == 0L && it.endMs == 0L })
+    }
+
+    @Test
+    fun embeddedPayloadDetector_routesTtmlYamlAndLrcAutomatically() {
+        val ttmlPayload = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <tt xmlns="http://www.w3.org/ns/ttml">
+              <body><div><p begin="1.0s" end="3.0s"><span begin="1.0s" end="2.0s">One </span><span begin="2.0s" end="3.0s">two</span></p></div></body>
+            </tt>
+        """.trimIndent()
+        val ttmlDoc = EmbeddedLyricsExtractor.parseDetectedPayload(ttmlPayload, LyricSource.EMBEDDED, 10_000L)
+        assertNotNull(ttmlDoc)
+        assertEquals(LyricSource.EMBEDDED, ttmlDoc!!.source)
+        assertTrue(ttmlDoc.isWordSynced)
+        assertEquals("One two", ttmlDoc.lines[0].text)
+
+        val yamlPayload = """
+            version: "1.0"
+            lines:
+              - text: "Embedded YAML"
+                start_ms: 2000
+                end_ms: 4000
+                words:
+                  - text: "Embedded "
+                    start_ms: 2000
+                    end_ms: 3000
+                  - text: "YAML"
+                    start_ms: 3000
+                    end_ms: 4000
+        """.trimIndent()
+        val yamlDoc = EmbeddedLyricsExtractor.parseDetectedPayload(yamlPayload, LyricSource.EMBEDDED, 10_000L)
+        assertNotNull(yamlDoc)
+        assertEquals(LyricSource.EMBEDDED, yamlDoc!!.source)
+        assertTrue(yamlDoc.isWordSynced)
+        assertEquals("Embedded YAML", yamlDoc.lines[0].text)
+
+        val lrcPayload = "[00:05.00]Embedded LRC"
+        val lrcDoc = EmbeddedLyricsExtractor.parseDetectedPayload(lrcPayload, LyricSource.EMBEDDED, 10_000L)
+        assertNotNull(lrcDoc)
+        assertEquals(LyricSource.EMBEDDED, lrcDoc!!.source)
+        assertEquals(5_000L, lrcDoc.lines[0].startMs)
+        assertEquals(10_000L, lrcDoc.lines[0].endMs)
+    }
+
+    @Test
+    fun parseLrc_emptyTimestampLinesClearHighlightWhileNonBlankGapsRetainHighlight() {
+        val lrc = """
+            [00:10.00]First vocal line
+            [00:15.00]
+            [00:25.00]Second vocal line
+            [00:30.00]   
+        """.trimIndent()
+
+        val doc = LrcLyricsParser.parseLrcOrPlain(lrc, LyricSource.SIDECAR_LRC, trackDurationMs = 40_000L)
+        assertNotNull(doc)
+        doc!!
+        assertEquals(listOf(15_000L, 30_000L), doc.blankTimestampsMs)
+        assertEquals(2, doc.lines.size)
+        assertEquals(10_000L, doc.lines[0].startMs)
+        assertEquals(15_000L, doc.lines[0].endMs)
+        assertEquals(25_000L, doc.lines[1].startMs)
+        assertEquals(30_000L, doc.lines[1].endMs)
+
+        // Blank lines clear highlight while preserving scroll anchor
+        assertEquals(
+            ActiveLyricState(-1, -1),
+            resolveActiveLyricState(doc.lines, 5_000L, blankTimestampsMs = doc.blankTimestampsMs)
+        )
+        assertEquals(
+            ActiveLyricState(0, 0, setOf(0)),
+            resolveActiveLyricState(doc.lines, 12_000L, blankTimestampsMs = doc.blankTimestampsMs)
+        )
+        assertEquals(
+            ActiveLyricState(-1, 0),
+            resolveActiveLyricState(doc.lines, 18_000L, blankTimestampsMs = doc.blankTimestampsMs)
+        )
+        assertEquals(
+            ActiveLyricState(1, 1, setOf(1)),
+            resolveActiveLyricState(doc.lines, 27_000L, blankTimestampsMs = doc.blankTimestampsMs)
+        )
+        assertEquals(
+            ActiveLyricState(-1, 1),
+            resolveActiveLyricState(doc.lines, 35_000L, blankTimestampsMs = doc.blankTimestampsMs)
+        )
+
+        // When no blank lines exist, highlight stays lit even after line endMs expires
+        val noBlankLrc = """
+            [00:10.00]First vocal line
+            [00:25.00]Second vocal line
+        """.trimIndent()
+        val noBlankDoc = LrcLyricsParser.parseLrcOrPlain(noBlankLrc, LyricSource.SIDECAR_LRC, trackDurationMs = 0L)!!
+        assertTrue(noBlankDoc.blankTimestampsMs.isEmpty())
+        assertEquals(
+            ActiveLyricState(1, 1, setOf(1)),
+            resolveActiveLyricState(noBlankDoc.lines, 40_000L, blankTimestampsMs = noBlankDoc.blankTimestampsMs)
+        )
+
+        // Overlapping lead + shorter background line: lead stays highlighted after background & lead end when no blank line exists
+        val overlapping = listOf(
+            LyricLine(startMs = 10_000L, endMs = 16_000L, text = "Lead line"),
+            LyricLine(startMs = 12_000L, endMs = 14_000L, text = "(bg)", isBackgroundVocal = true)
+        )
+        assertEquals(ActiveLyricState(0, 1, setOf(0)), resolveActiveLyricState(overlapping, 15_000L))
+        assertEquals(ActiveLyricState(0, 1, setOf(0)), resolveActiveLyricState(overlapping, 17_000L))
+    }
+
+    @Test
+    fun enhancedLrc_keepsWordSyncAndBlankBreakTimestamps() {
+        val lrc = """
+            [00:10.00]<00:10.00>Hello <00:10.50>world
+            [00:12.00]
+        """.trimIndent()
+
+        val doc = LrcLyricsParser.parseLrcOrPlain(lrc, LyricSource.SIDECAR_LRC, trackDurationMs = 20_000L)
+        assertNotNull(doc)
+        assertTrue(doc!!.isWordSynced)
+        assertEquals(listOf(12_000L), doc.blankTimestampsMs)
+    }
+
+    @Test
+    fun parseLrc_enhancedLrcWithZeroWordTimings_disablesWordSync() {
+        val lrc = """
+            [00:10.00]<00:00.00>Hello <00:00.00>world
+            [00:12.00]
+        """.trimIndent()
+
+        val doc = LrcLyricsParser.parseLrcOrPlain(lrc, LyricSource.SIDECAR_LRC, trackDurationMs = 20_000L)
+        assertNotNull(doc)
+        assertFalse(doc!!.isWordSynced)
+        assertTrue(doc.isSynced)
+    }
+}

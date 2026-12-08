@@ -30,6 +30,7 @@
 #include "usb_transport.h"
 
 #include <atomic>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -51,7 +52,6 @@ public:
     bool attachDevice(int fd, const std::string& devicePath, const uint8_t* rawDescriptors, size_t descLen);
     void detachDevice();
 
-    bool isAttached() const { return transport_.isAttached(); }
     UacDeviceDescriptorInfo getDescriptorInfo() const;
 
     // ─── Stream Lifecycle & Transport ───
@@ -141,7 +141,6 @@ private:
     static void nativeLogSinkCallback(char level, const char* tag, const char* msg, void* ctx);
     void appendLogLine(char level, const char* tag, const char* msg);
     void flushRtEventsToLogs();
-    useconds_t computeSilenceDrainUs() const;
 
     std::vector<int> queryUac2SampleRatesForClock(int clockId, bool isProgrammable);
     void queryAllUac2ClockSampleRates();
@@ -157,7 +156,17 @@ private:
         const std::vector<int>& channels,
         int targetDb256
     );
+    bool writeAndVerifyFeatureUnitVolumeLocked(
+        uint16_t wIndex,
+        const UacFeatureUnitInfo* activeFu,
+        bool& useMasterVolume,
+        int targetDb256,
+        bool verifyChannels
+    );
     void applyHardwareVolumeLocked(float normalized01, bool forceMuteOverride, bool muteOverrideValue);
+    void armDeferredHardwareUnmuteLocked();
+    void disarmDeferredHardwareUnmuteLocked();
+    void unmuteThreadLoop();
 
     void promoteRealtimeThreadPriority();
     void streamingLoop();
@@ -187,7 +196,6 @@ private:
     // ─── Negotiated Stream & DSP Preferences ───
     DspUserOptions dspOptions_{};
     NegotiatedStreamPlan activePlan_{};
-    UsbIsoPoolConfig activePoolConfig_{};
     StreamNegotiationRequest lastStreamRequest_{};
     int lastStreamWarmUpMs_ = 0;
     bool hasLastStreamRequest_ = false;
@@ -233,19 +241,29 @@ private:
     std::atomic<int> fadeInFramesRemaining_{0};
     std::atomic<int> fadeOutFramesTotal_{0};
     std::atomic<int> fadeOutFramesRemaining_{0};
+    std::atomic<bool> fadeOutForFlush_{false};
     std::atomic<bool> mtkQmuLimited_{false};
     std::atomic<bool> prebuffering_{true};
-    std::atomic<bool> feedbackResetRequested_{false};
     std::atomic<bool> accumulatorResetRequested_{false};
     std::atomic<size_t> maxBufferedBytes_{512 * 1024};
+
+    // ─── Deferred DSD Unmute Synchronization (RT sets atomic only; worker handles USB EP0 I/O) ───
+    std::atomic<bool> deferredUnmuteArmed_{false};
+    std::atomic<bool> deferredUnmuteReady_{false};
+    std::atomic<bool> unmuteStop_{false};
+    std::atomic<uint64_t> deferredUnmuteSeq_{0};
+    std::atomic<int64_t> deferredUnmuteArmedMs_{0};
 
     // ─── Lock-Free RT Telemetry & Non-Blocking Seqlock Event Latch ───
     PdRtTelemetry rtTelemetry_;
 
     // ─── Threading & Synchronization (Never Acquired by RT ISO Thread) ───
     std::thread streamThread_;
+    std::thread unmuteThread_;
     mutable std::mutex controlMutex_;
     mutable std::mutex producerMutex_;
     mutable std::mutex logMutex_;
+    std::mutex unmuteMutex_;
+    std::condition_variable unmuteCv_;
     std::deque<std::string> nativeLogRing_;
 };

@@ -43,10 +43,16 @@ object MaterialYouColorEngine {
     private const val MIN_LIGHTNESS_FOR_SEED = 0.08f
     private const val MAX_LIGHTNESS_FOR_SEED = 0.95f
     private const val ACHROMATIC_SENTINEL_ARGB = 0xFF808080.toInt()
+    private const val EMPTY_COVER_SEED_ARGB = 0xFF5A7CA8.toInt()
     private const val SEED_CACHE_MAX_ENTRIES = 160
+    private const val SCHEME_CACHE_MAX_ENTRIES = 64
     private val seedColorCache = object : LinkedHashMap<String, Int>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>?): Boolean =
             size > SEED_CACHE_MAX_ENTRIES
+    }
+    private val colorSchemeCache = object : LinkedHashMap<Long, ColorScheme>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, ColorScheme>?): Boolean =
+            size > SCHEME_CACHE_MAX_ENTRIES
     }
 
     /**
@@ -67,14 +73,10 @@ object MaterialYouColorEngine {
     }
 
     /**
-     * Derives a cohesive Material You seed color (ARGB) from a song's default fallback gradient
-     * when no embedded or folder album artwork exists.
+     * Returns the cool slate-blue Material You seed color matching `ic_cover_empty`'s disc sheen
+     * when a track has no embedded or folder album artwork.
      */
-    fun extractFallbackGradientSeedArgb(startColorLong: Long, endColorLong: Long): Int {
-        val startArgb = startColorLong.toInt() or (0xFF shl 24)
-        val endArgb = endColorLong.toInt() or (0xFF shl 24)
-        return ColorUtils.blendARGB(startArgb, endArgb, 0.45f) or (0xFF shl 24)
-    }
+    fun extractEmptyCoverSeedArgb(): Int = EMPTY_COVER_SEED_ARGB
 
     /**
      * Extracts the most prominent Material You seed color (ARGB) from [bitmap].
@@ -87,9 +89,7 @@ object MaterialYouColorEngine {
         var softwareCopy: Bitmap? = null
         var scaled: Bitmap? = null
         return try {
-            val readable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                bitmap.config == Bitmap.Config.HARDWARE
-            ) {
+            val readable = if (bitmap.config == Bitmap.Config.HARDWARE) {
                 bitmap.copy(Bitmap.Config.ARGB_8888, false)?.also { softwareCopy = it } ?: return null
             } else {
                 bitmap
@@ -225,7 +225,8 @@ object MaterialYouColorEngine {
             val (adjPrimary, adjOnPrimary) = resolveContrastPrimaryInOklch(
                 hue = fallbackLch[2],
                 primaryChroma = fallbackLch[1].coerceIn(0.10f, 0.165f),
-                backgroundArgb = opaqueBgArgb
+                backgroundArgb = opaqueBgArgb,
+                preferLight = !isLightBg
             )
             return baseFallback.copy(primary = adjPrimary, onPrimary = adjOnPrimary)
         }
@@ -246,7 +247,8 @@ object MaterialYouColorEngine {
         val (adjPrimary, adjOnPrimary) = resolveContrastPrimaryInOklch(
             hue = seedLch[2],
             primaryChroma = seedLch[1].coerceIn(0.10f, 0.165f),
-            backgroundArgb = opaqueBgArgb
+            backgroundArgb = opaqueBgArgb,
+            preferLight = !isLightBg
         )
         return baseScheme.copy(
             primary = adjPrimary,
@@ -257,7 +259,8 @@ object MaterialYouColorEngine {
     private fun resolveContrastPrimaryInOklch(
         hue: Float,
         primaryChroma: Float,
-        backgroundArgb: Int
+        backgroundArgb: Int,
+        preferLight: Boolean
     ): Pair<Color, Color> {
         val opaqueBgArgb = backgroundArgb or (0xFF shl 24)
         val darkLevels = floatArrayOf(0.42f, 0.37f, 0.32f, 0.27f)
@@ -277,8 +280,8 @@ object MaterialYouColorEngine {
             }
         }
 
-        val lightLevels = floatArrayOf(0.82f, 0.85f)
-        val lightChroma = primaryChroma * 0.85f
+        val lightLevels = floatArrayOf(0.82f, 0.87f, 0.92f)
+        val lightChroma = primaryChroma * 0.78f
         var bestLightArgb = oklchToArgb(lightLevels.last(), lightChroma, hue)
         var bestLightContrast = ColorUtils.calculateContrast(bestLightArgb, opaqueBgArgb)
         for (l in lightLevels) {
@@ -295,7 +298,14 @@ object MaterialYouColorEngine {
             }
         }
 
-        val chosenArgb = if (bestDarkContrast >= bestLightContrast) bestDarkArgb else bestLightArgb
+        val chosenArgb = when {
+            preferLight && bestLightContrast >= 3.0 -> bestLightArgb
+            !preferLight && bestDarkContrast >= 3.0 -> bestDarkArgb
+            preferLight && bestLightContrast >= bestDarkContrast * 0.85 -> bestLightArgb
+            !preferLight && bestDarkContrast >= bestLightContrast * 0.85 -> bestDarkArgb
+            bestDarkContrast >= bestLightContrast -> bestDarkArgb
+            else -> bestLightArgb
+        }
         val chosenOnPrimary = if (ColorUtils.calculateLuminance(chosenArgb) > 0.42) {
             oklchColor(0.24f, primaryChroma * 0.60f, hue)
         } else {
@@ -308,13 +318,18 @@ object MaterialYouColorEngine {
      * Synthesizes a Material 3 `TonalSpot` [ColorScheme] from [seedColorArgb] for light or dark mode.
      */
     fun buildColorScheme(seedColorArgb: Int, darkTheme: Boolean): ColorScheme {
+        val cacheKey = (seedColorArgb.toLong() shl 1) or (if (darkTheme) 1L else 0L)
+        synchronized(colorSchemeCache) { colorSchemeCache[cacheKey] }?.let { return it }
+
         val seedLch = FloatArray(3)
         argbToOklch(seedColorArgb, seedLch)
         val seedChroma = seedLch[1]
         val seedHue = seedLch[2]
 
         if (seedChroma < 0.025f) {
-            return if (darkTheme) DARK_COLOR_SCHEME else LIGHT_COLOR_SCHEME
+            val mono = if (darkTheme) DARK_COLOR_SCHEME else LIGHT_COLOR_SCHEME
+            synchronized(colorSchemeCache) { colorSchemeCache[cacheKey] = mono }
+            return mono
         }
 
         val primaryChroma = seedChroma.coerceIn(0.10f, 0.165f)
@@ -324,7 +339,7 @@ object MaterialYouColorEngine {
         val neutralChroma = 0.011f
         val neutralVarChroma = 0.022f
 
-        return if (darkTheme) {
+        val scheme = if (darkTheme) {
             darkColorScheme(
                 primary = oklchColor(0.82f, primaryChroma * 0.85f, seedHue),
                 onPrimary = oklchColor(0.24f, primaryChroma * 0.60f, seedHue),
@@ -385,6 +400,8 @@ object MaterialYouColorEngine {
                 outlineVariant = oklchColor(0.80f, neutralVarChroma * 0.75f, seedHue)
             )
         }
+        synchronized(colorSchemeCache) { colorSchemeCache[cacheKey] = scheme }
+        return scheme
     }
 
     // ═══ OKLab / OKLCH Color Space Math ═══

@@ -17,9 +17,17 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.StateFlow
 
 // ═══ Color Schemes ═══
 internal val DARK_COLOR_SCHEME = darkColorScheme(
@@ -136,9 +144,38 @@ fun MusicPlayerTheme(
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
+    val motionConfigState = rememberMotionConfigState()
+    val renderCapabilities = rememberUiRenderCapabilities()
+
+    CompositionLocalProvider(
+        LocalMotionConfig provides motionConfigState,
+        LocalUiRenderCapabilities provides renderCapabilities
+    ) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            content = content
+        )
+    }
+}
+
+// ═══ State Collection Helpers ═══
+
+/**
+ * Collects a [StateFlow] only while [active] is `true`, avoiding lifecycle-observer and coroutine
+ * churn for parked/off-screen UI layers while syncing the latest snapshot on reactivation.
+ */
+@Composable
+internal fun <T> StateFlow<T>.collectWhenActive(active: Boolean): State<T> {
+    val state = remember(this, active) { mutableStateOf(value) }
+    if (!active) return state
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(this, lifecycleOwner) {
+        state.value = value
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            collect { state.value = it }
+        }
+    }
+    return state
 }

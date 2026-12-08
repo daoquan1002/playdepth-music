@@ -21,6 +21,7 @@
 #include "clock_sync.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 
 namespace {
@@ -141,10 +142,6 @@ void ClockSyncEngine::clear() {
     nominalSamplesPerPacket_ = 0.0;
     resetFeedbackLoopState(false);
     activeMode_.store(static_cast<int>(ClockSyncMode::NONE), std::memory_order_release);
-}
-
-void ClockSyncEngine::resetAfterDiscard() {
-    resetFeedbackLoopState(true);
 }
 
 void ClockSyncEngine::resetAccumulatorOnly() {
@@ -313,8 +310,8 @@ bool ClockSyncEngine::onFeedbackPacketReceived(
 
     lastFeedbackActivityMs_ = nowMs;
 
-    // Silently ignore unlink/cancel completions (-ENOENT = -2, -ECONNRESET = -104)
-    if (urbStatus == -2 || urbStatus == -104) {
+    // Silently ignore unlink/cancel completions (-ENOENT, -ECONNRESET)
+    if (urbStatus == -ENOENT || urbStatus == -ECONNRESET) {
         return false;
     }
 

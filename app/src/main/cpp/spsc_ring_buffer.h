@@ -26,6 +26,7 @@
 #include <cstring>
 #include <memory>
 #include <sys/mman.h>
+#include <unistd.h>
 
 // ═══ Constants ═══
 constexpr size_t SPSC_CACHE_LINE_BYTES = 64;
@@ -53,16 +54,22 @@ public:
 
     // ─── Lifecycle (Control Thread Only, While Stream Thread Is Stopped) ───
     bool allocate(size_t powerOfTwoCapacity = SPSC_DEFAULT_CAPACITY_BYTES) {
-        if (powerOfTwoCapacity < 4096 || (powerOfTwoCapacity & (powerOfTwoCapacity - 1)) != 0) {
+        const long rawPageSize = sysconf(_SC_PAGESIZE);
+        const size_t pageSize = (rawPageSize > 0 &&
+            (static_cast<size_t>(rawPageSize) & (static_cast<size_t>(rawPageSize) - 1u)) == 0)
+            ? static_cast<size_t>(rawPageSize)
+            : 4096u;
+        const size_t alignBytes = std::max(SPSC_CACHE_LINE_BYTES, pageSize);
+        if (powerOfTwoCapacity < alignBytes || (powerOfTwoCapacity & (powerOfTwoCapacity - 1u)) != 0) {
             return false;
         }
         void* rawPtr = nullptr;
-        if (posix_memalign(&rawPtr, SPSC_CACHE_LINE_BYTES, powerOfTwoCapacity) != 0 || rawPtr == nullptr) {
+        if (posix_memalign(&rawPtr, alignBytes, powerOfTwoCapacity) != 0 || rawPtr == nullptr) {
             capacity_.store(0, std::memory_order_release);
             storage_.reset();
             return false;
         }
-        // Pre-fault every 4 KB page off the RT thread and advise kernel residency so the real-time
+        // Pre-fault every page off the RT thread and advise kernel residency so the real-time
         // ISO loop never triggers demand-paging minor faults during Hi-Res / DSD playback.
         std::memset(rawPtr, 0, powerOfTwoCapacity);
         madvise(rawPtr, powerOfTwoCapacity, MADV_WILLNEED);
@@ -80,9 +87,8 @@ public:
     }
 
     void resetImmediate() {
-        flushSeq_.store(0, std::memory_order_relaxed);
-        appliedFlushSeq_.store(0, std::memory_order_relaxed);
-        flushTargetHead_.store(0, std::memory_order_relaxed);
+        flushState_.store(0u, std::memory_order_relaxed);
+        appliedFlushSeq_.store(0u, std::memory_order_relaxed);
         head_.store(0, std::memory_order_release);
         tail_.store(0, std::memory_order_release);
     }
@@ -101,10 +107,10 @@ public:
         if (cap == 0) return 0;
         const size_t mask = cap - 1u;
         const size_t head = head_.load(std::memory_order_acquire);
-        const bool flushPending =
-            flushSeq_.load(std::memory_order_acquire) != appliedFlushSeq_.load(std::memory_order_acquire);
+        const uint64_t fState = flushState_.load(std::memory_order_acquire);
+        const bool flushPending = unpackFlushSeq(fState) != appliedFlushSeq_.load(std::memory_order_acquire);
         const size_t tail = flushPending
-            ? flushTargetHead_.load(std::memory_order_acquire)
+            ? unpackFlushTarget(fState)
             : tail_.load(std::memory_order_acquire);
         return (head - tail) & mask;
     }
@@ -145,22 +151,24 @@ public:
 
     void requestFlush(bool consumerRunning) {
         const size_t head = head_.load(std::memory_order_acquire);
+        const uint32_t nextSeq = unpackFlushSeq(flushState_.load(std::memory_order_relaxed)) + 1u;
         if (consumerRunning) {
-            flushTargetHead_.store(head, std::memory_order_release);
-            flushSeq_.fetch_add(1u, std::memory_order_release);
+            flushState_.store(packFlushState(nextSeq, head), std::memory_order_release);
         } else {
             tail_.store(head, std::memory_order_release);
-            appliedFlushSeq_.store(flushSeq_.load(std::memory_order_acquire), std::memory_order_release);
+            flushState_.store(packFlushState(nextSeq, head), std::memory_order_release);
+            appliedFlushSeq_.store(nextSeq, std::memory_order_release);
         }
     }
 
     // ─── Consumer Operations (Single RT Consumer Thread Only) ───
     bool applyPendingFlush() {
-        const uint64_t reqSeq = flushSeq_.load(std::memory_order_acquire);
+        const uint64_t fState = flushState_.load(std::memory_order_acquire);
+        const uint32_t reqSeq = unpackFlushSeq(fState);
         if (reqSeq == appliedFlushSeq_.load(std::memory_order_relaxed)) {
             return false;
         }
-        const size_t target = flushTargetHead_.load(std::memory_order_acquire);
+        const size_t target = unpackFlushTarget(fState);
         // Commit tail_ BEFORE publishing appliedFlushSeq_ so concurrent availableBytes() readers
         // never observe flushPending == false alongside a stale pre-flush tail_.
         tail_.store(target, std::memory_order_release);
@@ -201,6 +209,18 @@ public:
     }
 
 private:
+    static constexpr uint64_t packFlushState(uint32_t seq, size_t targetHead) noexcept {
+        return (static_cast<uint64_t>(seq) << 32) | static_cast<uint64_t>(static_cast<uint32_t>(targetHead));
+    }
+
+    static constexpr uint32_t unpackFlushSeq(uint64_t packed) noexcept {
+        return static_cast<uint32_t>(packed >> 32);
+    }
+
+    static constexpr size_t unpackFlushTarget(uint64_t packed) noexcept {
+        return static_cast<size_t>(static_cast<uint32_t>(packed & 0xFFFFFFFFULL));
+    }
+
     struct AlignedFreeDeleter {
         void operator()(uint8_t* ptr) const { std::free(ptr); }
     };
@@ -210,7 +230,6 @@ private:
 
     alignas(SPSC_CACHE_LINE_BYTES) std::atomic<size_t> head_{0};
     alignas(SPSC_CACHE_LINE_BYTES) std::atomic<size_t> tail_{0};
-    alignas(SPSC_CACHE_LINE_BYTES) std::atomic<uint64_t> flushSeq_{0};
-    std::atomic<size_t> flushTargetHead_{0};
-    alignas(SPSC_CACHE_LINE_BYTES) std::atomic<uint64_t> appliedFlushSeq_{0};
+    alignas(SPSC_CACHE_LINE_BYTES) std::atomic<uint64_t> flushState_{0};
+    alignas(SPSC_CACHE_LINE_BYTES) std::atomic<uint32_t> appliedFlushSeq_{0};
 };

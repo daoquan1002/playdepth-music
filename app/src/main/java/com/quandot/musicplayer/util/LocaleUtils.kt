@@ -26,10 +26,23 @@ import java.util.Locale
 
 // Internal modules
 import com.quandot.musicplayer.R
+import com.quandot.musicplayer.data.MusicDbHelper
 
 // ═══ Constants ═══
 private const val LANG_VI = "vi"
 private const val LANG_EN = "en"
+private const val LANG_IN = "in"
+private const val LANG_ID = "id"
+private const val LANG_NB = "nb"
+private const val LANG_NO = "no"
+private const val LANG_ZH = "zh"
+private const val LANG_ZH_CN = "zh-CN"
+private const val LANG_ZH_TW = "zh-TW"
+
+private val SUPPORTED_SIMPLE_LANGUAGES = setOf(
+    LANG_EN, LANG_VI, "de", "es", "fr", "it", LANG_NB,
+    "pl", "pt", "ro", "tr", "ru", "uk", "ar", "fa", "hi", "ko", "ja"
+)
 
 // ═══ Locale Resolution ═══
 object LocaleUtils {
@@ -40,7 +53,7 @@ object LocaleUtils {
                 context.getSystemService(LocaleManager::class.java)?.applicationLocales
             }.getOrNull()
             if (appLocales != null && !appLocales.isEmpty) {
-                return if (appLocales[0].language.equals(LANG_VI, ignoreCase = true)) LANG_VI else LANG_EN
+                return resolveSupportedTag(appLocales[0])
             }
         }
         val sysLocales = Resources.getSystem().configuration.locales
@@ -50,15 +63,11 @@ object LocaleUtils {
             context?.resources?.configuration?.locales?.let { if (!it.isEmpty) it[0] else null }
                 ?: Locale.getDefault()
         }
-        return if (primaryLocale.language.equals(LANG_VI, ignoreCase = true)) LANG_VI else LANG_EN
+        return resolveSupportedTag(primaryLocale)
     }
 
     fun getResolvedLocale(context: Context? = null): Locale =
         localeForCode(getResolvedLanguageCode(context))
-
-    fun applyDefaultLocale(languageCode: String = getResolvedLanguageCode()) {
-        Locale.setDefault(localeForCode(languageCode))
-    }
 
     fun getLocalizedContext(
         baseContext: Context,
@@ -66,15 +75,45 @@ object LocaleUtils {
     ): Context {
         val targetLocale = localeForCode(languageCode)
         Locale.setDefault(targetLocale)
-        val config = Configuration(baseContext.resources.configuration).apply {
+        // Use an empty Configuration delta so only locale/layoutDirection are overridden;
+        // copying baseContext's Configuration freezes screenWidthDp/screenHeightDp/orientation
+        // across rotations and breaks Compose Dialog window sizing in landscape.
+        val config = Configuration().apply {
             setLocale(targetLocale)
             setLocales(LocaleList(targetLocale))
+            setLayoutDirection(targetLocale)
         }
         return baseContext.createConfigurationContext(config)
     }
 
-    private fun localeForCode(languageCode: String): Locale =
-        if (languageCode == LANG_VI) Locale.forLanguageTag(LANG_VI) else Locale.ENGLISH
+    private fun resolveSupportedTag(locale: Locale): String {
+        val lang = locale.language.lowercase(Locale.ROOT)
+        return when {
+            lang == LANG_ID || lang == LANG_IN -> LANG_ID
+            lang == LANG_NO || lang == LANG_NB -> LANG_NB
+            lang == LANG_ZH -> {
+                val script = locale.script
+                val country = locale.country.uppercase(Locale.ROOT)
+                if (script.equals("Hant", ignoreCase = true) ||
+                    country == "TW" || country == "HK" || country == "MO"
+                ) {
+                    LANG_ZH_TW
+                } else {
+                    LANG_ZH_CN
+                }
+            }
+            lang in SUPPORTED_SIMPLE_LANGUAGES -> lang
+            else -> LANG_EN
+        }
+    }
+
+    private fun localeForCode(languageCode: String): Locale = when (languageCode) {
+        LANG_EN -> Locale.ENGLISH
+        LANG_IN, LANG_ID -> Locale.forLanguageTag(LANG_ID)
+        LANG_ZH_CN -> Locale.SIMPLIFIED_CHINESE
+        LANG_ZH_TW -> Locale.TRADITIONAL_CHINESE
+        else -> Locale.forLanguageTag(languageCode)
+    }
 }
 
 // ═══ Unknown Sentinel Matchers & Localized Display Mappers ═══
@@ -134,14 +173,17 @@ fun localizedGenreName(raw: String): String {
 }
 
 @Composable
-fun localizedPlaylistName(raw: String, isSystem: Boolean = false): String {
+fun localizedPlaylistName(raw: String, isSystem: Boolean = false, playlistId: Long = 0L): String {
     val trimmed = raw.trim()
-    return if (isSystem || trimmed.equals("Bài hát yêu thích", ignoreCase = true) ||
-        trimmed.equals("Favorite songs", ignoreCase = true)
-    ) {
-        stringResource(R.string.favorites_playlist_name)
-    } else {
-        raw
+    return when {
+        playlistId == MusicDbHelper.HISTORY_PLAYLIST_ID ||
+            trimmed.equals(MusicDbHelper.HISTORY_PLAYLIST_NAME, ignoreCase = true) ||
+            trimmed.equals("Listening history", ignoreCase = true) -> stringResource(R.string.history_playlist_name)
+        isSystem ||
+            playlistId == MusicDbHelper.FAVORITES_PLAYLIST_ID ||
+            trimmed.equals("Bài hát yêu thích", ignoreCase = true) ||
+            trimmed.equals("Favorite songs", ignoreCase = true) -> stringResource(R.string.favorites_playlist_name)
+        else -> raw
     }
 }
 

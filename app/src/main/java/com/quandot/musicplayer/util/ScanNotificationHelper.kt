@@ -61,23 +61,21 @@ object ScanNotificationHelper {
 
     // ═══ Public API ═══
     fun createNotificationChannel(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val lang = LocaleUtils.getResolvedLanguageCode(context)
-            if (lastCreatedChannelLang == lang) return
-            val locContext = LocaleUtils.getLocalizedContext(context, lang)
-            val name = locContext.getString(R.string.notif_channel_scan_name)
-            val descriptionText = locContext.getString(R.string.notif_channel_scan_desc)
-            val channel = NotificationChannel(CHANNEL_ID, name, NotificationManager.IMPORTANCE_LOW).apply {
-                description = descriptionText
-                setShowBadge(false)
-                setSound(null, null)
-                enableVibration(false)
-            }
-            val notificationManager =
-                context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            notificationManager.createNotificationChannel(channel)
-            lastCreatedChannelLang = lang
+        val lang = LocaleUtils.getResolvedLanguageCode(context)
+        if (lastCreatedChannelLang == lang) return
+        val locContext = LocaleUtils.getLocalizedContext(context, lang)
+        val name = locContext.getString(R.string.notif_channel_scan_name)
+        val descriptionText = locContext.getString(R.string.notif_channel_scan_desc)
+        val channel = NotificationChannel(CHANNEL_ID, name, NotificationManager.IMPORTANCE_LOW).apply {
+            description = descriptionText
+            setShowBadge(false)
+            setSound(null, null)
+            enableVibration(false)
         }
+        val notificationManager =
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        notificationManager.createNotificationChannel(channel)
+        lastCreatedChannelLang = lang
     }
 
     fun showProgress(

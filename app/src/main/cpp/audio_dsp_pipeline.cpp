@@ -52,10 +52,26 @@ constexpr size_t MAX_WIRE_SCRATCH_BYTES = 256 * 1024;
 constexpr size_t MAX_DSD_UNPACK_BYTES = 131072; // 128 KB handles batched DSD256/DSD512 blocks in one pass
 
 constexpr int RESAMPLER_NUM_PHASES = 256;
+constexpr int RESAMPLER_MAX_DOWNSAMPLE_TAPS = 256;
 constexpr int DSD_STAGE1_RING_SIZE = 32;        // Power-of-2 ring (>= max stage1LutBytes_ = 20)
 constexpr int DSD_STAGE1_RING_MASK = DSD_STAGE1_RING_SIZE - 1;
 constexpr int DSD_HALFBAND_INTERM_TAPS = 31;
 constexpr int DSD_HALFBAND_FINAL_TAPS = 63;
+constexpr int DSD_POST_FILTER_RATE_THRESHOLD_HZ = 176400;
+constexpr double DSD_POST_FILTER_CUTOFF_HZ = 50000.0; // Scarlet Book ultrasonic roll-off target
+constexpr double DSD_SOFT_LIMITER_KNEE = 0.92;        // Linear <= -0.72 dBFS; protects hot SACDs
+constexpr double SW_VOLUME_RAMP_MS = 12.0;            // 12 ms per-frame slew removes zipper noise
+
+double applyDsdSoftLimiter(double sample) noexcept {
+    const double absVal = std::fabs(sample);
+    if (absVal <= DSD_SOFT_LIMITER_KNEE) {
+        return sample;
+    }
+    constexpr double headroom = 1.0 - DSD_SOFT_LIMITER_KNEE;
+    const double limited = DSD_SOFT_LIMITER_KNEE +
+        headroom * std::tanh((absVal - DSD_SOFT_LIMITER_KNEE) / headroom);
+    return (sample < 0.0) ? -limited : limited;
+}
 
 // ═══ Private Math & Helper Functions ═══
 double besselI0(double x) {
@@ -432,8 +448,6 @@ bool PolyphaseResampler64::configure(int inputRate, int outputRate, int channels
         return false;
     }
 
-    inputRate_ = inputRate;
-    outputRate_ = outputRate;
     channels_ = channels;
     ratio_ = static_cast<double>(outputRate) / static_cast<double>(inputRate);
     step_ = static_cast<double>(inputRate) / static_cast<double>(outputRate);
@@ -444,25 +458,32 @@ bool PolyphaseResampler64::configure(int inputRate, int outputRate, int channels
         return true;
     }
 
+    int baseTaps = 64;
     double beta = 12.2;
-    double passbandEdge = 0.465;
+    double passbandEdge = 0.438;
     switch (quality) {
         case ResamplerQuality::MEDIUM:
-            tapsPerPhase_ = 32;
+            baseTaps = 32;
             beta = 9.5;
-            passbandEdge = 0.450;
+            passbandEdge = 0.405; // Stopband reaches -95 dB strictly by 0.50 Nyquist
             break;
         case ResamplerQuality::HIGH:
-            tapsPerPhase_ = 64;
+            baseTaps = 64;
             beta = 12.2;
-            passbandEdge = 0.465;
+            passbandEdge = 0.438; // Stopband reaches -120 dB strictly by 0.50 Nyquist
             break;
         case ResamplerQuality::ULTRA:
-            tapsPerPhase_ = 128;
+            baseTaps = 128;
             beta = 14.8;
-            passbandEdge = 0.475;
+            passbandEdge = 0.463; // Stopband reaches -143 dB strictly by 0.50 Nyquist
             break;
     }
+
+    // Preserve steep anti-aliasing transition width when downsampling by stretching the input-rate window
+    const int downsampleScale = (outputRate < inputRate)
+        ? std::clamp(static_cast<int>(std::ceil(step_)), 1, 4)
+        : 1;
+    tapsPerPhase_ = std::min(RESAMPLER_MAX_DOWNSAMPLE_TAPS, baseTaps * downsampleScale);
 
     numPhases_ = RESAMPLER_NUM_PHASES;
     const double cutoff = (outputRate < inputRate)
@@ -642,6 +663,13 @@ bool DsdToPcmDecimator::configure(int dsdBitRate, int targetPcmRate, int channel
     stage1History_.clear();
     stageScratchA_.clear();
     stageScratchB_.clear();
+    hasPostFilter_ = false;
+    postFilterTaps_ = 0;
+    postFilterCenterCoeff_ = 0.0;
+    postFilterSymmetricCoeffs_.clear();
+    postFilterHistory_.clear();
+    postFilterWorkBuf_.clear();
+    postFilterStageBuf_.clear();
 
     if (dsdBitRate <= 0 || targetPcmRate <= 0 || channels <= 0 || (dsdBitRate % targetPcmRate) != 0) {
         return false;
@@ -726,6 +754,27 @@ bool DsdToPcmDecimator::configure(int dsdBitRate, int targetPcmRate, int channel
         st.emitPhase = false;
     }
 
+    // Engage a linear-phase ~50 kHz Scarlet Book low-pass filter on high-rate DSD->PCM targets
+    // (>= 176.4 kHz) so ultrasonic DSD delta-sigma noise (> 68 kHz) is attenuated by >= 95 dB
+    // while keeping 0..32 kHz passband completely flat.
+    if (targetPcmRate >= DSD_POST_FILTER_RATE_THRESHOLD_HZ) {
+        const int postTaps = (targetPcmRate >= 352800) ? 63 : 33;
+        const double normCutoff = std::min(0.45, DSD_POST_FILTER_CUTOFF_HZ / static_cast<double>(targetPcmRate));
+        const auto postCoeffs = designKaiserLowpassFir(postTaps, normCutoff, 9.5);
+        const int half = postTaps / 2;
+        postFilterTaps_ = postTaps;
+        postFilterCenterCoeff_ = postCoeffs[static_cast<size_t>(half)];
+        postFilterSymmetricCoeffs_.reserve(static_cast<size_t>(half));
+        for (int d = 1; d <= half; ++d) {
+            postFilterSymmetricCoeffs_.push_back(postCoeffs[static_cast<size_t>(half - d)]);
+        }
+        const size_t postHistFrames = static_cast<size_t>(postTaps - 1);
+        postFilterHistory_.assign(postHistFrames * static_cast<size_t>(channels_), 0.0);
+        postFilterWorkBuf_.assign((postHistFrames + MAX_DECIMATOR_CHUNK_FRAMES) * static_cast<size_t>(channels_), 0.0);
+        postFilterStageBuf_.assign(MAX_DECIMATOR_CHUNK_FRAMES * static_cast<size_t>(channels_), 0.0);
+        hasPostFilter_ = true;
+    }
+
     stageScratchA_.assign(MAX_DECIMATOR_CHUNK_FRAMES * static_cast<size_t>(channels_), 0.0);
     stageScratchB_.assign(MAX_DECIMATOR_CHUNK_FRAMES * static_cast<size_t>(channels_), 0.0);
     active_ = true;
@@ -739,6 +788,7 @@ void DsdToPcmDecimator::reset() {
         std::fill(st.history.begin(), st.history.end(), 0.0);
         st.emitPhase = false;
     }
+    std::fill(postFilterHistory_.begin(), postFilterHistory_.end(), 0.0);
 }
 
 size_t DsdToPcmDecimator::processDsdU8(
@@ -766,13 +816,13 @@ size_t DsdToPcmDecimator::processDsdU8(
 
         // Stage 1: Byte-LUT FIR decimation (8:1, 16:1, or 32:1 — processes 8 DSD bits per table lookup)
         double* const curBuf = halfBandStages_.empty()
-            ? (outInterleavedPcm + totalOutFrames * ch)
+            ? (hasPostFilter_ ? postFilterStageBuf_.data() : (outInterleavedPcm + totalOutFrames * ch))
             : stageScratchA_.data();
         const size_t stage1Frames = halfBandStages_.empty()
             ? std::min(chunkSteps, maxOutFrames - totalOutFrames)
             : chunkSteps;
 
-        const bool applyGainStage1 = halfBandStages_.empty();
+        const bool finalizeStage1 = halfBandStages_.empty() && !hasPostFilter_;
         if (ch == 2u) {
             uint8_t* const histL = stage1History_.data();
             uint8_t* const histR = histL + DSD_STAGE1_RING_SIZE;
@@ -794,8 +844,8 @@ size_t DsdToPcmDecimator::processDsdU8(
                     readIdx = (readIdx + 1) & DSD_STAGE1_RING_MASK;
                 }
                 double* const outRow = curBuf + f * 2u;
-                outRow[0] = applyGainStage1 ? (accL * gainLinear_) : accL;
-                outRow[1] = applyGainStage1 ? (accR * gainLinear_) : accR;
+                outRow[0] = finalizeStage1 ? applyDsdSoftLimiter(accL * gainLinear_) : accL;
+                outRow[1] = finalizeStage1 ? applyDsdSoftLimiter(accR * gainLinear_) : accR;
             }
             stage1HistPos_ = writePos;
         } else {
@@ -819,100 +869,158 @@ size_t DsdToPcmDecimator::processDsdU8(
                         acc += lutData[static_cast<size_t>(b) * 256u + histC[readIdx]];
                         readIdx = (readIdx + 1) & DSD_STAGE1_RING_MASK;
                     }
-                    outRow[c] = applyGainStage1 ? (acc * gainLinear_) : acc;
+                    outRow[c] = finalizeStage1 ? applyDsdSoftLimiter(acc * gainLinear_) : acc;
                 }
             }
             stage1HistPos_ = writePos;
         }
 
-        if (halfBandStages_.empty()) {
-            totalOutFrames += stage1Frames;
-            inStepOffset += stage1Frames;
-            continue;
+        size_t curFrames = stage1Frames;
+        if (!halfBandStages_.empty()) {
+            // Cascaded 2:1 symmetric half-band stages with contiguous workBuf (zero modulo branches)
+            double* srcBuf = stageScratchA_.data();
+            double* dstBuf = stageScratchB_.data();
+
+            for (size_t s = 0; s < halfBandStages_.size(); ++s) {
+                HalfBandStage& st = halfBandStages_[s];
+                const size_t taps = static_cast<size_t>(st.taps);
+                const size_t histFrames = taps - 1u;
+                const size_t half = taps / 2u;
+                const size_t oddCount = st.oddCoeffs.size();
+                const double* const oddCoeffs = st.oddCoeffs.data();
+                const double centerCoeff = st.centerCoeff;
+                const bool isLastHb = (s + 1u == halfBandStages_.size());
+                const bool finalizeHere = isLastHb && !hasPostFilter_;
+                double* const writeTarget = isLastHb
+                    ? (hasPostFilter_ ? postFilterStageBuf_.data() : (outInterleavedPcm + totalOutFrames * ch))
+                    : dstBuf;
+                const size_t maxWrite = isLastHb
+                    ? std::min(MAX_DECIMATOR_CHUNK_FRAMES, maxOutFrames - totalOutFrames)
+                    : MAX_DECIMATOR_CHUNK_FRAMES;
+
+                std::memcpy(st.workBuf.data(), st.history.data(), histFrames * ch * sizeof(double));
+                std::memcpy(st.workBuf.data() + histFrames * ch, srcBuf, curFrames * ch * sizeof(double));
+
+                const double* const work = st.workBuf.data();
+                size_t outCount = 0;
+
+                if (ch == 2u) {
+                    for (size_t f = 0; f < curFrames; ++f) {
+                        if (st.emitPhase && outCount < maxWrite) {
+                            const size_t center = f + half;
+                            double accL = centerCoeff * work[center * 2u];
+                            double accR = centerCoeff * work[center * 2u + 1u];
+                            for (size_t j = 0; j < oddCount; ++j) {
+                                const size_t d = j * 2u + 1u;
+                                const double w = oddCoeffs[j];
+                                const size_t lo = (center - d) * 2u;
+                                const size_t hi = (center + d) * 2u;
+                                accL += w * (work[lo] + work[hi]);
+                                accR += w * (work[lo + 1u] + work[hi + 1u]);
+                            }
+                            double* const outRow = writeTarget + outCount * 2u;
+                            outRow[0] = finalizeHere ? applyDsdSoftLimiter(accL * gainLinear_) : accL;
+                            outRow[1] = finalizeHere ? applyDsdSoftLimiter(accR * gainLinear_) : accR;
+                            outCount++;
+                        }
+                        st.emitPhase = !st.emitPhase;
+                    }
+                } else {
+                    for (size_t f = 0; f < curFrames; ++f) {
+                        if (st.emitPhase && outCount < maxWrite) {
+                            const size_t center = f + half;
+                            double* const outRow = writeTarget + outCount * ch;
+                            const double* const cRow = work + center * ch;
+                            for (size_t c = 0; c < ch; ++c) {
+                                outRow[c] = centerCoeff * cRow[c];
+                            }
+                            for (size_t j = 0; j < oddCount; ++j) {
+                                const size_t d = j * 2u + 1u;
+                                const double w = oddCoeffs[j];
+                                const double* const loRow = work + (center - d) * ch;
+                                const double* const hiRow = work + (center + d) * ch;
+                                for (size_t c = 0; c < ch; ++c) {
+                                    outRow[c] += w * (loRow[c] + hiRow[c]);
+                                }
+                            }
+                            if (finalizeHere) {
+                                for (size_t c = 0; c < ch; ++c) {
+                                    outRow[c] = applyDsdSoftLimiter(outRow[c] * gainLinear_);
+                                }
+                            }
+                            outCount++;
+                        }
+                        st.emitPhase = !st.emitPhase;
+                    }
+                }
+
+                std::memcpy(st.history.data(), work + curFrames * ch, histFrames * ch * sizeof(double));
+                curFrames = outCount;
+                if (!isLastHb) {
+                    std::swap(srcBuf, dstBuf);
+                }
+            }
         }
 
-        // Cascaded 2:1 symmetric half-band stages with contiguous workBuf (zero modulo branches)
-        size_t curFrames = stage1Frames;
-        double* srcBuf = stageScratchA_.data();
-        double* dstBuf = stageScratchB_.data();
+        if (hasPostFilter_ && curFrames > 0) {
+            const size_t postTaps = static_cast<size_t>(postFilterTaps_);
+            const size_t postHistFrames = postTaps - 1u;
+            const size_t postHalf = postTaps / 2u;
+            const size_t symCount = postFilterSymmetricCoeffs_.size();
+            const double* const symCoeffs = postFilterSymmetricCoeffs_.data();
+            const double postCenter = postFilterCenterCoeff_;
 
-        for (size_t s = 0; s < halfBandStages_.size(); ++s) {
-            HalfBandStage& st = halfBandStages_[s];
-            const size_t taps = static_cast<size_t>(st.taps);
-            const size_t histFrames = taps - 1u;
-            const size_t half = taps / 2u;
-            const size_t oddCount = st.oddCoeffs.size();
-            const double* const oddCoeffs = st.oddCoeffs.data();
-            const double centerCoeff = st.centerCoeff;
-            const bool isLast = (s + 1u == halfBandStages_.size());
-            double* const writeTarget = isLast ? (outInterleavedPcm + totalOutFrames * ch) : dstBuf;
-            const size_t maxWrite = isLast ? (maxOutFrames - totalOutFrames) : MAX_DECIMATOR_CHUNK_FRAMES;
+            std::memcpy(postFilterWorkBuf_.data(), postFilterHistory_.data(), postHistFrames * ch * sizeof(double));
+            std::memcpy(postFilterWorkBuf_.data() + postHistFrames * ch, postFilterStageBuf_.data(), curFrames * ch * sizeof(double));
 
-            std::memcpy(st.workBuf.data(), st.history.data(), histFrames * ch * sizeof(double));
-            std::memcpy(st.workBuf.data() + histFrames * ch, srcBuf, curFrames * ch * sizeof(double));
-
-            const double* const work = st.workBuf.data();
-            size_t outCount = 0;
+            const double* const work = postFilterWorkBuf_.data();
+            double* const dstFinal = outInterleavedPcm + totalOutFrames * ch;
 
             if (ch == 2u) {
                 for (size_t f = 0; f < curFrames; ++f) {
-                    if (st.emitPhase && outCount < maxWrite) {
-                        const size_t center = f + half;
-                        double accL = centerCoeff * work[center * 2u];
-                        double accR = centerCoeff * work[center * 2u + 1u];
-                        for (size_t j = 0; j < oddCount; ++j) {
-                            const size_t d = j * 2u + 1u;
-                            const double w = oddCoeffs[j];
-                            const size_t lo = (center - d) * 2u;
-                            const size_t hi = (center + d) * 2u;
-                            accL += w * (work[lo] + work[hi]);
-                            accR += w * (work[lo + 1u] + work[hi + 1u]);
-                        }
-                        double* const outRow = writeTarget + outCount * 2u;
-                        outRow[0] = isLast ? (accL * gainLinear_) : accL;
-                        outRow[1] = isLast ? (accR * gainLinear_) : accR;
-                        outCount++;
+                    const size_t center = f + postHalf;
+                    double accL = postCenter * work[center * 2u];
+                    double accR = postCenter * work[center * 2u + 1u];
+                    for (size_t d = 0; d < symCount; ++d) {
+                        const double w = symCoeffs[d];
+                        const size_t offset = d + 1u;
+                        const size_t lo = (center - offset) * 2u;
+                        const size_t hi = (center + offset) * 2u;
+                        accL += w * (work[lo] + work[hi]);
+                        accR += w * (work[lo + 1u] + work[hi + 1u]);
                     }
-                    st.emitPhase = !st.emitPhase;
+                    double* const outRow = dstFinal + f * 2u;
+                    outRow[0] = applyDsdSoftLimiter(accL * gainLinear_);
+                    outRow[1] = applyDsdSoftLimiter(accR * gainLinear_);
                 }
             } else {
                 for (size_t f = 0; f < curFrames; ++f) {
-                    if (st.emitPhase && outCount < maxWrite) {
-                        const size_t center = f + half;
-                        double* const outRow = writeTarget + outCount * ch;
-                        const double* const cRow = work + center * ch;
-                        for (size_t c = 0; c < ch; ++c) {
-                            outRow[c] = centerCoeff * cRow[c];
-                        }
-                        for (size_t j = 0; j < oddCount; ++j) {
-                            const size_t d = j * 2u + 1u;
-                            const double w = oddCoeffs[j];
-                            const double* const loRow = work + (center - d) * ch;
-                            const double* const hiRow = work + (center + d) * ch;
-                            for (size_t c = 0; c < ch; ++c) {
-                                outRow[c] += w * (loRow[c] + hiRow[c]);
-                            }
-                        }
-                        if (isLast) {
-                            for (size_t c = 0; c < ch; ++c) {
-                                outRow[c] *= gainLinear_;
-                            }
-                        }
-                        outCount++;
+                    const size_t center = f + postHalf;
+                    const double* const cRow = work + center * ch;
+                    double* const outRow = dstFinal + f * ch;
+                    for (size_t c = 0; c < ch; ++c) {
+                        outRow[c] = postCenter * cRow[c];
                     }
-                    st.emitPhase = !st.emitPhase;
+                    for (size_t d = 0; d < symCount; ++d) {
+                        const double w = symCoeffs[d];
+                        const size_t offset = d + 1u;
+                        const double* const loRow = work + (center - offset) * ch;
+                        const double* const hiRow = work + (center + offset) * ch;
+                        for (size_t c = 0; c < ch; ++c) {
+                            outRow[c] += w * (loRow[c] + hiRow[c]);
+                        }
+                    }
+                    for (size_t c = 0; c < ch; ++c) {
+                        outRow[c] = applyDsdSoftLimiter(outRow[c] * gainLinear_);
+                    }
                 }
             }
 
-            std::memcpy(st.history.data(), work + curFrames * ch, histFrames * ch * sizeof(double));
-            curFrames = outCount;
-            if (!isLast) {
-                std::swap(srcBuf, dstBuf);
-            }
+            std::memcpy(postFilterHistory_.data(), work + curFrames * ch, postHistFrames * ch * sizeof(double));
         }
 
         totalOutFrames += curFrames;
-        inStepOffset += chunkSteps;
+        inStepOffset += halfBandStages_.empty() ? stage1Frames : chunkSteps;
     }
 
     return totalOutFrames;
@@ -1455,14 +1563,44 @@ NegotiatedStreamPlan AudioDspPipeline::negotiate(
 
 // ═══ Pipeline Configuration & Control ═══
 bool AudioDspPipeline::configure(const StreamNegotiationRequest& request, const NegotiatedStreamPlan& plan) {
+    if (!plan.valid || plan.wireChannels <= 0 || plan.wireSubslotSize <= 0 || plan.wireSampleRate <= 0) {
+        configured_ = false;
+        return false;
+    }
+
+    const bool identicalConfig = configured_ &&
+        plan_.valid &&
+        request_.inputSampleRate == request.inputSampleRate &&
+        request_.inputChannels == request.inputChannels &&
+        request_.preferredBitDepth == request.preferredBitDepth &&
+        request_.inputEncoding == request.inputEncoding &&
+        request_.options.dsdMode == request.options.dsdMode &&
+        request_.options.dsdGainCompensationDb == request.options.dsdGainCompensationDb &&
+        request_.options.ditherEnabled == request.options.ditherEnabled &&
+        request_.options.resamplerQuality == request.options.resamplerQuality &&
+        plan_.wireSampleRate == plan.wireSampleRate &&
+        plan_.wireBitDepth == plan.wireBitDepth &&
+        plan_.wireSubslotSize == plan.wireSubslotSize &&
+        plan_.wireChannels == plan.wireChannels &&
+        plan_.outputMode == plan.outputMode &&
+        plan_.dspFlags == plan.dspFlags &&
+        plan_.dsdDecimationFactor == plan.dsdDecimationFactor &&
+        plan_.selectedAlt.interfaceNumber == plan.selectedAlt.interfaceNumber &&
+        plan_.selectedAlt.alternateSetting == plan.selectedAlt.alternateSetting &&
+        plan_.selectedAlt.dsdFormat == plan.selectedAlt.dsdFormat &&
+        !stageBufA_.empty() &&
+        !stageBufB_.empty() &&
+        !wireOutScratch_.empty() &&
+        (!isDsdEncoding(request.inputEncoding) || !dsdUnpackScratch_.empty());
+    if (identicalConfig) {
+        return true;
+    }
+
+    configured_ = false;
     request_ = request;
     plan_ = plan;
     dopMarkerToggle_ = DOP_MARKER_EVEN;
     dither_.reset();
-
-    if (!plan.valid || plan.wireChannels <= 0 || plan.wireSubslotSize <= 0 || plan.wireSampleRate <= 0) {
-        return false;
-    }
 
     channelMatrix_.configure(request.inputChannels, plan.wireChannels);
 
@@ -1480,6 +1618,7 @@ bool AudioDspPipeline::configure(const StreamNegotiationRequest& request, const 
         const size_t wireFrameBytes = static_cast<size_t>(plan.wireChannels) * static_cast<size_t>(plan.wireSubslotSize);
         const size_t requiredWireBytes = std::max<size_t>(MAX_WIRE_SCRATCH_BYTES, MAX_DSP_BLOCK_FRAMES * wireFrameBytes);
         wireOutScratch_.assign(requiredWireBytes, 0u);
+        configured_ = true;
         return true;
     }
 
@@ -1538,6 +1677,10 @@ bool AudioDspPipeline::configure(const StreamNegotiationRequest& request, const 
         dsdUnpackScratch_.clear();
     }
 
+    currentSoftwareGain_ = hwVolumeActive_.load(std::memory_order_acquire)
+        ? 1.0
+        : softwareGainLinear_.load(std::memory_order_acquire);
+    configured_ = true;
     return true;
 }
 
@@ -1546,10 +1689,14 @@ void AudioDspPipeline::reset() {
     dither_.reset();
     resampler_.reset();
     dsdDecimator_.reset();
+    currentSoftwareGain_ = hwVolumeActive_.load(std::memory_order_acquire)
+        ? 1.0
+        : softwareGainLinear_.load(std::memory_order_acquire);
 }
 
 void AudioDspPipeline::clearPlan() {
     reset();
+    configured_ = false;
     plan_ = NegotiatedStreamPlan{};
 }
 
@@ -1567,6 +1714,61 @@ bool AudioDspPipeline::isSoftwareVolumeBypassed() const {
         return true;
     }
     return softwareGainLinear_.load(std::memory_order_acquire) >= SW_VOLUME_BYPASS_THRESHOLD;
+}
+
+bool AudioDspPipeline::isSoftwareVolumeBlockBypassed() const {
+    if (hwVolumeActive_.load(std::memory_order_acquire)) {
+        return true;
+    }
+    return softwareGainLinear_.load(std::memory_order_acquire) >= SW_VOLUME_BYPASS_THRESHOLD &&
+           currentSoftwareGain_ >= SW_VOLUME_BYPASS_THRESHOLD;
+}
+
+void AudioDspPipeline::applySoftwareVolumeRamp(double* interleavedSamples, size_t frames, size_t channels) {
+    if (!interleavedSamples || frames == 0 || channels == 0 || hwVolumeActive_.load(std::memory_order_acquire)) {
+        return;
+    }
+    const double targetGain = softwareGainLinear_.load(std::memory_order_acquire);
+    double gain = currentSoftwareGain_;
+    if (targetGain >= SW_VOLUME_BYPASS_THRESHOLD && gain >= SW_VOLUME_BYPASS_THRESHOLD) {
+        currentSoftwareGain_ = 1.0;
+        return;
+    }
+
+    const double rampFrames = std::max(1.0, static_cast<double>(plan_.wireSampleRate) * (SW_VOLUME_RAMP_MS / 1000.0));
+    const double maxStep = 1.0 / rampFrames;
+    const bool isRamping = std::fabs(targetGain - gain) > 1e-12;
+
+    if (!isRamping) {
+        const size_t totalSamples = frames * channels;
+        for (size_t i = 0; i < totalSamples; ++i) {
+            interleavedSamples[i] *= gain;
+        }
+        return;
+    }
+
+    if (channels == 2u) {
+        for (size_t f = 0; f < frames; ++f) {
+            const double diff = targetGain - gain;
+            gain = (std::fabs(diff) <= maxStep)
+                ? targetGain
+                : (gain + ((diff > 0.0) ? maxStep : -maxStep));
+            interleavedSamples[f * 2u] *= gain;
+            interleavedSamples[f * 2u + 1u] *= gain;
+        }
+    } else {
+        for (size_t f = 0; f < frames; ++f) {
+            const double diff = targetGain - gain;
+            gain = (std::fabs(diff) <= maxStep)
+                ? targetGain
+                : (gain + ((diff > 0.0) ? maxStep : -maxStep));
+            double* const row = interleavedSamples + f * channels;
+            for (size_t c = 0; c < channels; ++c) {
+                row[c] *= gain;
+            }
+        }
+    }
+    currentSoftwareGain_ = gain;
 }
 
 uint32_t AudioDspPipeline::activeDspFlags() const {
@@ -1598,9 +1800,14 @@ size_t AudioDspPipeline::processToWire(
         return 0;
     }
 
+    if (hwVolumeActive_.load(std::memory_order_acquire)) {
+        currentSoftwareGain_ = 1.0;
+    }
+
     switch (plan_.outputMode) {
         case OutputTransportMode::PCM_BIT_PERFECT:
-            if (isSoftwareVolumeBypassed()) {
+            if (isSoftwareVolumeBlockBypassed()) {
+                currentSoftwareGain_ = 1.0;
                 return processPcmFastPath(inputData, inputBytes, maxWireBytes, outInputBytesConsumed, outWireData);
             }
             return processPcmDspPath(inputData, inputBytes, maxWireBytes, outInputBytesConsumed, outWireData);
@@ -1680,25 +1887,6 @@ size_t AudioDspPipeline::processPcmFastPath(
                 (static_cast<uint32_t>(src[i * 3u + 2u]) << 24);
             std::memcpy(dst + i * 4u, &w, sizeof(uint32_t));
         }
-    } else {
-        // Fallback through exact 32-bit MSB-aligned packing
-        for (size_t i = 0; i < totalSamples; ++i) {
-            int32_t s32 = 0;
-            if (request_.inputEncoding == AudioInputEncoding::PCM_16BIT) {
-                const uint16_t lo = src[i * 2u];
-                const uint16_t hi = src[i * 2u + 1u];
-                s32 = static_cast<int32_t>(static_cast<uint32_t>(static_cast<int16_t>(lo | (hi << 8))) << 16);
-            } else if (request_.inputEncoding == AudioInputEncoding::PCM_24BIT) {
-                const uint32_t raw = (static_cast<uint32_t>(src[i * 3u]) << 8) |
-                                     (static_cast<uint32_t>(src[i * 3u + 1u]) << 16) |
-                                     (static_cast<uint32_t>(src[i * 3u + 2u]) << 24);
-                s32 = static_cast<int32_t>(raw);
-            } else {
-                s32 = static_cast<int32_t>(readLeU32(src + i * 4u));
-            }
-            writeMsbAlignedSample(dst, s32, static_cast<int>(outSubslot));
-            dst += outSubslot;
-        }
     }
 
     outInputBytesConsumed = packFrames * inFrameBytes;
@@ -1733,7 +1921,7 @@ size_t AudioDspPipeline::processPcmDspPath(
     if (request_.inputEncoding == AudioInputEncoding::PCM_FLOAT &&
         !channelMatrix_.isActive() &&
         !resampler_.isActive() &&
-        isSoftwareVolumeBypassed() &&
+        isSoftwareVolumeBlockBypassed() &&
         !applyDitherNow) {
         const size_t frames = std::min(availInFrames, maxWireOutFrames);
         if (frames == 0) return 0;
@@ -1813,15 +2001,9 @@ size_t AudioDspPipeline::processPcmDspPath(
         activeBuf = dstResamp;
     }
 
-    // 4. 64-bit software volume (hard-bypassed when HW volume is active or gain >= 0 dB)
+    // 4. 64-bit software volume with smooth 12 ms per-frame slew (hard-bypassed at 0 dB or HW volume)
     double* mutableOut = (activeBuf == stageBufA_.data()) ? stageBufA_.data() : stageBufB_.data();
-    if (!isSoftwareVolumeBypassed()) {
-        const double gain = softwareGainLinear_.load(std::memory_order_acquire);
-        const size_t totalSamples = activeFrames * outCh;
-        for (size_t i = 0; i < totalSamples; ++i) {
-            mutableOut[i] *= gain;
-        }
-    }
+    applySoftwareVolumeRamp(mutableOut, activeFrames, outCh);
 
     // 5. Quantize with optional TPDF dither and pack into Little-Endian MSB-aligned wire slots
     quantizeAndPackWire(mutableOut, activeFrames, wireOutScratch_.data());
@@ -2108,15 +2290,9 @@ size_t AudioDspPipeline::processDsdToPcmPath(
         activeBuf = dstResamp;
     }
 
-    // 4. Optional 64-bit software volume (hard-bypassed at 0 dB or with hardware volume)
+    // 4. Optional 64-bit software volume with smooth 12 ms slew (hard-bypassed at 0 dB or HW volume)
     double* mutableOut = (activeBuf == stageBufA_.data()) ? stageBufA_.data() : stageBufB_.data();
-    if (!isSoftwareVolumeBypassed()) {
-        const double gain = softwareGainLinear_.load(std::memory_order_acquire);
-        const size_t totalSamples = pcmFrames * outCh;
-        for (size_t i = 0; i < totalSamples; ++i) {
-            mutableOut[i] *= gain;
-        }
-    }
+    applySoftwareVolumeRamp(mutableOut, pcmFrames, outCh);
 
     // 5. Quantize with TPDF dither and pack to wire format
     quantizeAndPackWire(mutableOut, pcmFrames, wireOutScratch_.data());

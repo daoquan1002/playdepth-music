@@ -15,10 +15,7 @@ package com.quandot.musicplayer.ui.screens
 // External SDK / Jetpack / third-party libraries
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +41,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -54,20 +52,31 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorProducer
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -75,21 +84,18 @@ import androidx.compose.ui.unit.sp
 
 // Internal modules
 import com.quandot.musicplayer.R
+import com.quandot.musicplayer.ui.components.APP_DIALOG_PROPERTIES
+import com.quandot.musicplayer.ui.components.appDialogWidth
 import com.quandot.musicplayer.util.WelcomePermissionState
 
 // Domain models & theme tokens (last)
+import com.quandot.musicplayer.ui.theme.LocalMotionConfig
+import com.quandot.musicplayer.ui.theme.M3Motion
 import com.quandot.musicplayer.ui.theme.rememberAdaptiveLayoutInfo
 import com.quandot.musicplayer.ui.theme.systemSafeInsets
 
 // ═══ Constants ═══
 private const val CONTENT_MAX_WIDTH_DP = 560
-private const val COLOR_ANIM_DURATION_MS = 260
-
-// ═══ Types ═══
-enum class SettingsRedirectReason {
-    STORAGE,
-    NOTIFICATION
-}
 
 // ═══ Welcome Screen ═══
 @Composable
@@ -227,17 +233,18 @@ fun WelcomeScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     val canStart = permissionState.allRequiredGranted
-                    val statusHintColor by animateColorAsState(
+                    val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
+                    val statusHintColorState = animateColorAsState(
                         targetValue = if (canStart) {
                             MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        animationSpec = tween(COLOR_ANIM_DURATION_MS),
+                        animationSpec = M3Motion.effectTween(COLOR_ANIM_DURATION_MS, enabled = animationsEnabled),
                         label = "welcomeStatusHintColor"
                     )
 
-                    Text(
+                    AnimatedColorText(
                         text = if (canStart) {
                             stringResource(R.string.welcome_status_all_granted)
                         } else {
@@ -245,54 +252,61 @@ fun WelcomeScreen(
                         },
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (canStart) FontWeight.SemiBold else FontWeight.Medium,
-                        color = statusHintColor,
+                        colorProvider = { statusHintColorState.value },
                         textAlign = TextAlign.Center
                     )
 
-                    val startBgColor by animateColorAsState(
+                    val startBgColorState = animateColorAsState(
                         targetValue = if (canStart) {
                             MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.surfaceContainerHighest
                         },
-                        animationSpec = tween(COLOR_ANIM_DURATION_MS),
+                        animationSpec = M3Motion.effectTween(COLOR_ANIM_DURATION_MS, enabled = animationsEnabled),
                         label = "welcomeStartBgColor"
                     )
-                    val startTextColor by animateColorAsState(
+                    val startTextColorState = animateColorAsState(
                         targetValue = if (canStart) {
                             MaterialTheme.colorScheme.onPrimary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                         },
-                        animationSpec = tween(COLOR_ANIM_DURATION_MS),
+                        animationSpec = M3Motion.effectTween(COLOR_ANIM_DURATION_MS, enabled = animationsEnabled),
                         label = "welcomeStartTextColor"
                     )
 
+                    // Draw animated background in drawBehind to avoid recomposing the whole CTA subtree
+                    val ctaShape = remember { RoundedCornerShape(28.dp) }
                     Button(
                         onClick = onStartApp,
                         enabled = canStart,
-                        shape = RoundedCornerShape(28.dp),
+                        shape = ctaShape,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = startBgColor,
-                            contentColor = startTextColor,
-                            disabledContainerColor = startBgColor,
-                            disabledContentColor = startTextColor
+                            containerColor = Color.Transparent,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            disabledContainerColor = Color.Transparent,
+                            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                         ),
                         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 56.dp)
+                            .clip(ctaShape)
+                            .drawBehind {
+                                drawRect(color = startBgColorState.value)
+                            }
                     ) {
-                        Text(
+                        AnimatedColorText(
                             text = stringResource(R.string.welcome_action_start),
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            colorProvider = { startTextColorState.value }
                         )
                         if (canStart) {
                             Spacer(modifier = Modifier.width(8.dp))
-                            Icon(
+                            AnimatedTintIcon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = null,
+                                tintProvider = { startTextColorState.value },
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -309,6 +323,8 @@ fun WelcomeScreen(
         }
         AlertDialog(
             onDismissRequest = onDismissSettingsDialog,
+            modifier = Modifier.appDialogWidth(),
+            properties = APP_DIALOG_PROPERTIES,
             title = {
                 Text(
                     text = stringResource(R.string.welcome_settings_dialog_title),
@@ -365,177 +381,5 @@ private fun WelcomeHeroHeader(compact: Boolean) {
             textAlign = TextAlign.Start,
             lineHeight = 24.sp
         )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun PermissionActionCard(
-    icon: ImageVector,
-    title: String,
-    description: String,
-    isGranted: Boolean,
-    actionLabel: String,
-    optionalBadge: String?,
-    onClick: () -> Unit
-) {
-    val containerColor by animateColorAsState(
-        targetValue = if (isGranted) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainer
-        },
-        animationSpec = tween(COLOR_ANIM_DURATION_MS),
-        label = "permCardBg"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (isGranted) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-        } else {
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)
-        },
-        animationSpec = tween(COLOR_ANIM_DURATION_MS),
-        label = "permCardBorder"
-    )
-    val iconContainerColor by animateColorAsState(
-        targetValue = if (isGranted) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.secondaryContainer
-        },
-        animationSpec = tween(COLOR_ANIM_DURATION_MS),
-        label = "permIconBg"
-    )
-    val iconTintColor by animateColorAsState(
-        targetValue = if (isGranted) {
-            MaterialTheme.colorScheme.onPrimary
-        } else {
-            MaterialTheme.colorScheme.onSecondaryContainer
-        },
-        animationSpec = tween(COLOR_ANIM_DURATION_MS),
-        label = "permIconTint"
-    )
-
-    val cardShape = RoundedCornerShape(24.dp)
-
-    Surface(
-        shape = cardShape,
-        color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .clickable(enabled = !isGranted, onClick = onClick)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = iconContainerColor,
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (isGranted) Icons.Rounded.CheckCircle else icon,
-                            contentDescription = null,
-                            tint = iconTintColor,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.align(Alignment.CenterVertically)
-                        )
-                        if (optionalBadge != null) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                modifier = Modifier.align(Alignment.CenterVertically)
-                            ) {
-                                Text(
-                                    text = optionalBadge,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        text = description,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 18.sp
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (isGranted) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = actionLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                    }
-                } else {
-                    FilledTonalButton(
-                        onClick = onClick,
-                        shape = RoundedCornerShape(20.dp),
-                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
-                    ) {
-                        Text(
-                            text = actionLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-        }
     }
 }

@@ -27,8 +27,10 @@ import kotlinx.coroutines.Dispatchers
 import com.quandot.musicplayer.data.AlbumArtManager
 import com.quandot.musicplayer.data.AudioCoverFetcher
 import com.quandot.musicplayer.data.AudioSpecsHelper
-import com.quandot.musicplayer.data.LyricsHelper
+import com.quandot.musicplayer.data.lyrics.LyricsRepository
+import com.quandot.musicplayer.data.webdav.WebDavLibraryScanner
 import com.quandot.musicplayer.debug.AppLogManager
+import com.quandot.musicplayer.debug.PerfTrace
 
 // ═══ Constants ═══
 private const val COIL_MEMORY_CACHE_MAX_SIZE_PERCENT = 0.04
@@ -43,8 +45,10 @@ class MusicApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
-        AppLogManager.init(this)
-        AlbumArtManager.init(this)
+        PerfTrace.section("PD:App:OnCreate") {
+            AppLogManager.init(this)
+            AlbumArtManager.init(this)
+        }
     }
 
     override fun newImageLoader(): ImageLoader {
@@ -85,7 +89,8 @@ class MusicApplication : Application(), ImageLoaderFactory {
                         Coil.imageLoader(this).memoryCache?.clear()
                     }
                     AudioSpecsHelper.clearCache()
-                    LyricsHelper.clearCache()
+                    WebDavLibraryScanner.clearProbeCache()
+                    LyricsRepository.getInstance(this).clearMemoryCache()
                 }
                 level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
                     level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||

@@ -9,7 +9,8 @@
  * Ref-counted in-flight deduplication ensures multiple visible songs from the same album trigger
  * exactly one disk/IPC decode, while scrolling all waiters off-screen cancels the shared job and
  * its `CancellationSignal` immediately. All I/O, downsampling, and WebP serialization execute
- * strictly on `Dispatchers.IO`.
+ * strictly on background-priority worker threads (`THREAD_PRIORITY_BACKGROUND` /
+ * `THREAD_PRIORITY_LOWEST`) so UI and `RenderThread` never suffer CPU contention.
  *
  * @see AlbumArtCache
  * @see AudioCoverFetcher
@@ -29,11 +30,11 @@ import android.os.Build
 import android.os.CancellationSignal
 import android.os.Looper
 import android.os.OperationCanceledException
+import android.os.Process
 import android.provider.MediaStore
 import android.util.LruCache
 import android.util.Size
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.media3.common.Player
@@ -53,8 +54,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -64,14 +63,27 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 // Internal modules
+import com.quandot.musicplayer.data.scanner.AudioMetadataParser
+import com.quandot.musicplayer.data.scanner.extractExtensionLower
+import com.quandot.musicplayer.data.webdav.HttpRangeByteSource
+import com.quandot.musicplayer.data.webdav.WebDavAccountRepository
+import com.quandot.musicplayer.data.webdav.WebDavClient
+import com.quandot.musicplayer.data.webdav.WebDavHttpClientFactory
+import com.quandot.musicplayer.data.webdav.WebDavUrlUtils
 import com.quandot.musicplayer.debug.PDLog
+import com.quandot.musicplayer.debug.PerfTrace
+import com.quandot.musicplayer.util.AppDispatchers
 
 // Domain models & theme tokens (last)
 import com.quandot.musicplayer.model.Album
 import com.quandot.musicplayer.model.Song
+import com.quandot.musicplayer.model.isWebDavPath
+import com.quandot.musicplayer.model.isWebDavUri
 
 // ═══ Constants ═══
 private const val DISK_CACHE_DIR_NAME = "album_art_cache"
@@ -88,10 +100,13 @@ private const val L2_WEBP_QUALITY = 86
 private const val L2_ATIME_TOUCH_INTERVAL_MS = 60L * 60L * 1000L
 private const val L2_PRUNE_WRITE_INTERVAL = 24
 
-private const val IO_DECODE_CONCURRENCY = 4
+private const val IO_DECODE_CONCURRENCY = 2
+private const val WEBDAV_ART_DECODE_CONCURRENCY = 6
+private const val WEBDAV_BG_ART_CONCURRENCY = 4
+private const val WEBDAV_MAX_RANGE_BYTES = 4L * 1024L * 1024L
 private const val MIN_SYSTEM_THUMB_RATIO = 0.75f
 private const val MAX_FOLDER_CACHE_ENTRIES = 1024
-private const val MAX_ALBUM_PROBE_TRACKS = 16
+private const val MAX_ALBUM_PROBE_TRACKS = 3
 private const val BYTES_PER_KB = 1024
 private const val HASH_HEX_LENGTH = 16
 
@@ -128,8 +143,8 @@ enum class ArtResolutionBucket(
     /** 1024px (within 800-1080px target) for Classic Now Playing artwork and Media3 notifications. */
     HIGH_RES(maxSizePx = 1024, diskTag = "hires"),
 
-    /** 1500px ultra-crisp artwork for Modern edge-to-edge Now Playing cover display. */
-    ULTRA_RES(maxSizePx = 1500, diskTag = "ultra")
+    /** 1080px crisp artwork matching 1080p full-bleed Modern Now Playing cover width. */
+    ULTRA_RES(maxSizePx = 1080, diskTag = "ultra")
 }
 
 /**
@@ -168,6 +183,17 @@ private data class AlbumSourceHint(
 
 private class InFlightDecode(
     val deferred: Deferred<CachedArtEntry?>,
+    val waiters: AtomicInteger = AtomicInteger(1)
+)
+
+private sealed interface WebDavBytesResult {
+    class Found(val bytes: ByteArray) : WebDavBytesResult
+    data object NotFound : WebDavBytesResult
+    data object TransientError : WebDavBytesResult
+}
+
+private class InFlightWebDavBytes(
+    val deferred: Deferred<WebDavBytesResult>,
     val waiters: AtomicInteger = AtomicInteger(1)
 )
 
@@ -214,7 +240,7 @@ fun computeTrackArtKey(
     songPath: String? = null,
     contentUriStr: String? = null
 ): String {
-    if (songId > 0L) {
+    if (songId != 0L) {
         return "trk_$songId"
     }
     val seed = normalizeMetadataToken(songPath?.takeIf { it.isNotBlank() } ?: contentUriStr)
@@ -367,17 +393,36 @@ class AlbumArtManager private constructor(private val appContext: Context) {
     private val diskCacheDir = File(appContext.cacheDir, DISK_CACHE_DIR_NAME)
 
     private sealed interface ArtFetchResult {
-        data class Found(val bitmap: Bitmap) : ArtFetchResult
+        class Found(
+            val bitmap: Bitmap,
+            val sourceBytes: ByteArray? = null
+        ) : ArtFetchResult
         data object NotFound : ArtFetchResult
         data object TransientError : ArtFetchResult
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val ioDecodeDispatcher = Dispatchers.IO.limitedParallelism(IO_DECODE_CONCURRENCY)
+    private val ioDecodeDispatcher = AppDispatchers.newBackgroundDispatcher(
+        threads = IO_DECODE_CONCURRENCY,
+        namePrefix = "PD-ArtDecode",
+        priority = Process.THREAD_PRIORITY_BACKGROUND
+    )
+    private val webDavArtDispatcher = AppDispatchers.newBackgroundDispatcher(
+        threads = WEBDAV_ART_DECODE_CONCURRENCY,
+        namePrefix = "PD-WebDavArt",
+        priority = Process.THREAD_PRIORITY_BACKGROUND
+    )
+    private val l2WriteDispatcher = AppDispatchers.newBackgroundDispatcher(
+        threads = 1,
+        namePrefix = "PD-ArtDisk",
+        priority = Process.THREAD_PRIORITY_LOWEST
+    )
     private val managerExceptionHandler = CoroutineExceptionHandler { _, throwable ->
         PDLog.e(PDLog.ART_CACHE, "ART_MGR_COROUTINE_ERR", "err=${throwable.message}", throwable)
     }
     private val managerScope = CoroutineScope(SupervisorJob() + ioDecodeDispatcher + managerExceptionHandler)
+    private val webDavArtScope = CoroutineScope(SupervisorJob() + webDavArtDispatcher + managerExceptionHandler)
+    private val l2WriteScope = CoroutineScope(SupervisorJob() + l2WriteDispatcher + managerExceptionHandler)
+    private val webDavBgSemaphore = Semaphore(WEBDAV_BG_ART_CONCURRENCY)
 
     private val l1MaxSizeKb: Int = computeL1CacheSizeKb()
     private val l1Cache = object : LruCache<String, CachedArtEntry>(l1MaxSizeKb) {
@@ -393,14 +438,22 @@ class AlbumArtManager private constructor(private val appContext: Context) {
 
     // Per-directory folder-cover lookup cache to avoid repeated filesystem probes during scrolling
     private val folderCoverCache = ConcurrentHashMap<String, Optional<File>>()
+    private val webDavClient: WebDavClient get() = WebDavClient.shared
 
     // O(1) in-memory map from albumKey -> representative song URI/path hydrated from library snapshots
     @Volatile
     private var albumSourceIndex: Map<String, AlbumSourceHint> = emptyMap()
 
+    @Volatile
+    private var webDavRequestIndex: Map<String, AlbumArtRequest> = emptyMap()
+
     // Single-flight deduplication table keyed by "${albumKey}_${bucket.name}"
     private val inFlightDecodes = ConcurrentHashMap<String, InFlightDecode>()
     private val inFlightLock = Any()
+
+    // Single-flight WebDAV download deduplication keyed by albumKey across all resolution buckets
+    private val inFlightWebDavBytes = ConcurrentHashMap<String, InFlightWebDavBytes>()
+    private val webDavFetchLock = Any()
 
     // Pinned entries for the currently playing track so closing & reopening NowPlayingSheet
     // (after library scrolling or background TRIM_MEMORY_UI_HIDDEN) always hits L1 on Frame 0
@@ -408,9 +461,6 @@ class AlbumArtManager private constructor(private val appContext: Context) {
     @Volatile
     private var pinnedAlbumKey: String? = null
     private val pinnedEntries = ConcurrentHashMap<ArtResolutionBucket, CachedArtEntry>()
-
-    // Bounded LRU cache of ambient colors derived exclusively from L1 THUMBNAIL bitmaps
-    private val ambientColorCache = LruCache<String, Color>(256)
 
     private val diskWriteCounter = AtomicInteger(0)
     private val isPruningL2 = AtomicBoolean(false)
@@ -444,6 +494,7 @@ class AlbumArtManager private constructor(private val appContext: Context) {
      */
     fun indexLibrarySources(songs: List<Song>, albums: List<Album>) {
         val nextIndex = HashMap<String, AlbumSourceHint>(albums.size.coerceAtLeast(16))
+        val nextWebDavIndex = HashMap<String, AlbumArtRequest>()
         for (song in songs) {
             val req = song.toAlbumArtRequest()
             if (!nextIndex.containsKey(req.albumKey)) {
@@ -453,6 +504,10 @@ class AlbumArtManager private constructor(private val appContext: Context) {
                     sampleSongUri = req.songContentUri,
                     sampleSongPath = req.songPath
                 )
+            }
+            if (isWebDavUri(req.songContentUri) || isWebDavPath(req.songPath)) {
+                req.songPath?.let { nextWebDavIndex.putIfAbsent(it, req) }
+                req.songContentUri?.toString()?.let { nextWebDavIndex.putIfAbsent(it, req) }
             }
         }
         for (album in albums) {
@@ -467,6 +522,7 @@ class AlbumArtManager private constructor(private val appContext: Context) {
             }
         }
         albumSourceIndex = nextIndex
+        webDavRequestIndex = nextWebDavIndex
     }
 
     // ═══ Synchronous L1 Reads (Safe for Main Thread Frame 0) ═══
@@ -492,52 +548,68 @@ class AlbumArtManager private constructor(private val appContext: Context) {
         }
     }
 
-    fun getFromL1(albumKey: String, bucket: ArtResolutionBucket): CachedArtEntry? {
-        val compKey = compositeKey(albumKey, bucket)
-        val entry = l1Cache.get(compKey)
-        if (entry != null) {
-            if (entry.bitmap.isRecycled) {
-                l1Cache.remove(compKey)
-                return null
-            }
-            return entry
-        }
-        if (albumKey == pinnedAlbumKey) {
-            val pinned = synchronized(pinnedLock) {
-                if (albumKey == pinnedAlbumKey) pinnedEntries[bucket] else null
-            }
-            if (pinned != null) {
-                if (pinned.bitmap.isRecycled) {
-                    synchronized(pinnedLock) {
-                        if (albumKey == pinnedAlbumKey) pinnedEntries.remove(bucket)
-                    }
-                    return null
+    fun getFromL1(albumKey: String, bucket: ArtResolutionBucket): CachedArtEntry? =
+        PerfTrace.section("PD:Art:L1Lookup") {
+            val compKey = compositeKey(albumKey, bucket)
+            val entry = l1Cache.get(compKey)
+            if (entry != null) {
+                if (entry.bitmap.isRecycled) {
+                    l1Cache.remove(compKey)
+                    return@section null
                 }
-                l1Cache.put(compKey, pinned)
-                return pinned
+                return@section entry
             }
+            if (albumKey == pinnedAlbumKey) {
+                val pinned = synchronized(pinnedLock) {
+                    if (albumKey == pinnedAlbumKey) pinnedEntries[bucket] else null
+                }
+                if (pinned != null) {
+                    if (pinned.bitmap.isRecycled) {
+                        synchronized(pinnedLock) {
+                            if (albumKey == pinnedAlbumKey) pinnedEntries.remove(bucket)
+                        }
+                        return@section null
+                    }
+                    l1Cache.put(compKey, pinned)
+                    return@section pinned
+                }
+            }
+            null
         }
-        return null
-    }
 
     fun getCachedImageBitmap(albumKey: String, bucket: ArtResolutionBucket): ImageBitmap? {
         return getFromL1(albumKey, bucket)?.imageBitmap
     }
 
-    /**
-     * Returns the compact L1 `THUMBNAIL` [Bitmap] for [albumKey] so blurred backgrounds or color
-     * extractors reuse already-decoded RAM art instead of decoding an extra bitmap.
-     */
-    fun getCachedThumbnailBitmap(albumKey: String): Bitmap? {
-        return getFromL1(albumKey, ArtResolutionBucket.THUMBNAIL)?.bitmap
+    fun isKnownMissing(albumKey: String): Boolean = isNegativelyCached(albumKey)
+
+    fun hasDiskCachedArt(albumKey: String, bucket: ArtResolutionBucket): Boolean {
+        if (getFromL1(albumKey, bucket) != null) return true
+        return ArtResolutionBucket.entries.any { candidate ->
+            candidate.maxSizePx >= bucket.maxSizePx &&
+                diskCacheFile(albumKey, candidate).let { it.exists() && it.length() > 0L }
+        }
     }
 
-    fun isKnownMissing(albumKey: String): Boolean = isNegativelyCached(albumKey)
+    /**
+     * Warms WebDAV artwork into L1 RAM + L2 WebP disk cache if missing, deduplicating with any
+     * concurrent UI artwork request for the same album.
+     */
+    suspend fun warmWebDavArtworkIfMissing(song: Song): Boolean {
+        val req = song.toAlbumArtRequest()
+        if (hasDiskCachedArt(req.albumKey, ArtResolutionBucket.CARD)) return false
+        removeNegativeCache(req.albumKey)
+        return loadEntry(req, ArtResolutionBucket.CARD, isPriority = false) != null
+    }
+
+    fun notifyArtworkChanged() {
+        bumpCacheVersion()
+    }
 
     // ═══ Asynchronous Deduplicated Load Pipeline ═══
 
     /**
-     * Loads and caches album artwork for [request] at [bucket] resolution on `Dispatchers.IO`.
+     * Loads and caches album artwork for [request] at [bucket] resolution.
      *
      * Concurrent requests sharing `(request.albumKey, bucket)` attach to a single in-flight job.
      * Cancelling the caller decrements the waiter count and cancels the underlying I/O job once
@@ -545,7 +617,8 @@ class AlbumArtManager private constructor(private val appContext: Context) {
      */
     suspend fun loadEntry(
         request: AlbumArtRequest,
-        bucket: ArtResolutionBucket
+        bucket: ArtResolutionBucket,
+        isPriority: Boolean = false
     ): CachedArtEntry? {
         val compKey = compositeKey(request.albumKey, bucket)
 
@@ -559,7 +632,7 @@ class AlbumArtManager private constructor(private val appContext: Context) {
 
         // 3. Single-flight in-flight deduplication with ref-counted cancellation
         val enriched = enrichRequest(request)
-        val inFlight = acquireOrCreateInFlight(compKey, enriched, bucket)
+        val inFlight = acquireOrCreateInFlight(compKey, enriched, bucket, isPriority)
 
         return try {
             inFlight.deferred.await()
@@ -571,13 +644,15 @@ class AlbumArtManager private constructor(private val appContext: Context) {
 
     suspend fun loadImageBitmap(
         request: AlbumArtRequest,
-        bucket: ArtResolutionBucket
-    ): ImageBitmap? = loadEntry(request, bucket)?.imageBitmap
+        bucket: ArtResolutionBucket,
+        isPriority: Boolean = false
+    ): ImageBitmap? = loadEntry(request, bucket, isPriority)?.imageBitmap
 
     suspend fun loadBitmap(
         request: AlbumArtRequest,
-        bucket: ArtResolutionBucket
-    ): Bitmap? = loadEntry(request, bucket)?.bitmap
+        bucket: ArtResolutionBucket,
+        isPriority: Boolean = false
+    ): Bitmap? = loadEntry(request, bucket, isPriority)?.bitmap
 
     /**
      * Resolves a raw `Uri` (e.g., from Coil or Media3 notifications) through the unified pipeline.
@@ -665,26 +740,6 @@ class AlbumArtManager private constructor(private val appContext: Context) {
         }
     }
 
-    /**
-     * Extracts a representative dominant color directly from the compact L1 `THUMBNAIL` bitmap on
-     * `Dispatchers.Default` (loading `THUMBNAIL` only if absent), avoiding any duplicate decode.
-     */
-    suspend fun extractDominantColorFromThumbnail(request: AlbumArtRequest): Color? {
-        ambientColorCache.get(request.albumKey)?.let { return it }
-        val thumbBitmap = getCachedThumbnailBitmap(request.albumKey)
-            ?: loadBitmap(request, ArtResolutionBucket.THUMBNAIL)
-            ?: return null
-
-        return withContext(Dispatchers.Default) {
-            if (thumbBitmap.isRecycled) return@withContext null
-            val color = sampleDominantColor(thumbBitmap)
-            if (color != null) {
-                ambientColorCache.put(request.albumKey, color)
-            }
-            color
-        }
-    }
-
     // ═══ Cache Invalidation & Lifecycle Management ═══
 
     /**
@@ -692,29 +747,41 @@ class AlbumArtManager private constructor(private val appContext: Context) {
      * marker, and ambient color entry (e.g., after editing tags or deleting/updating a track).
      */
     fun invalidateAlbumArt(albumKey: String) {
-        synchronized(inFlightLock) {
+        invalidateAlbumArts(listOf(albumKey))
+    }
+
+    fun invalidateAlbumArts(albumKeys: Collection<String>) {
+        if (albumKeys.isEmpty()) return
+        for (albumKey in albumKeys) {
+            synchronized(inFlightLock) {
+                for (bucket in ArtResolutionBucket.entries) {
+                    val compKey = compositeKey(albumKey, bucket)
+                    inFlightDecodes.remove(compKey)?.deferred?.cancel()
+                }
+            }
+            synchronized(webDavFetchLock) {
+                inFlightWebDavBytes.remove(albumKey)?.deferred?.cancel()
+            }
             for (bucket in ArtResolutionBucket.entries) {
-                val compKey = compositeKey(albumKey, bucket)
-                inFlightDecodes.remove(compKey)?.deferred?.cancel()
+                l1Cache.remove(compositeKey(albumKey, bucket))
             }
-        }
-        for (bucket in ArtResolutionBucket.entries) {
-            l1Cache.remove(compositeKey(albumKey, bucket))
-        }
-        synchronized(pinnedLock) {
-            if (pinnedAlbumKey == albumKey) {
-                pinnedEntries.clear()
+            synchronized(pinnedLock) {
+                if (pinnedAlbumKey == albumKey) {
+                    pinnedEntries.clear()
+                }
             }
+            removeNegativeCache(albumKey)
         }
-        removeNegativeCache(albumKey)
-        ambientColorCache.remove(albumKey)
         folderCoverCache.clear()
 
+        val snapshotKeys = albumKeys.toList()
         val deleteDiskAndBump = {
-            for (bucket in ArtResolutionBucket.entries) {
-                val file = diskCacheFile(albumKey, bucket)
-                if (file.exists()) {
-                    runCatching { file.delete() }
+            for (albumKey in snapshotKeys) {
+                for (bucket in ArtResolutionBucket.entries) {
+                    val file = diskCacheFile(albumKey, bucket)
+                    if (file.exists()) {
+                        runCatching { file.delete() }
+                    }
                 }
             }
             bumpCacheVersion()
@@ -743,12 +810,15 @@ class AlbumArtManager private constructor(private val appContext: Context) {
             inFlightDecodes.values.forEach { it.deferred.cancel() }
             inFlightDecodes.clear()
         }
+        synchronized(webDavFetchLock) {
+            inFlightWebDavBytes.values.forEach { it.deferred.cancel() }
+            inFlightWebDavBytes.clear()
+        }
         synchronized(pinnedLock) {
             pinnedEntries.clear()
         }
         clearNegativeCache()
         folderCoverCache.clear()
-        ambientColorCache.evictAll()
         l1Cache.evictAll()
 
         val purgeDiskAndBump = {
@@ -779,7 +849,6 @@ class AlbumArtManager private constructor(private val appContext: Context) {
             level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
                 level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE -> {
                 l1Cache.evictAll()
-                ambientColorCache.evictAll()
                 folderCoverCache.clear()
                 clearNegativeCache()
                 // Under severe memory pressure, release large pinned buckets while keeping the
@@ -817,23 +886,32 @@ class AlbumArtManager private constructor(private val appContext: Context) {
         return total
     }
 
-    fun formatDiskCacheSize(): String = artExtractor.formatCacheSize(getDiskCacheSizeBytes())
-
     // ═══ Core Fetch & Decode Pipeline (Dispatchers.IO) ═══
+
+    private fun isWebDavRequest(request: AlbumArtRequest): Boolean {
+        return isWebDavUri(request.songContentUri) ||
+            isWebDavPath(request.songPath) ||
+            albumSourceIndex[request.albumKey]?.let {
+                isWebDavUri(it.sampleSongUri) || isWebDavPath(it.sampleSongPath)
+            } == true
+    }
 
     private fun acquireOrCreateInFlight(
         compKey: String,
         request: AlbumArtRequest,
-        bucket: ArtResolutionBucket
+        bucket: ArtResolutionBucket,
+        isPriority: Boolean
     ): InFlightDecode {
+        val isWebDav = isWebDavRequest(request)
         synchronized(inFlightLock) {
             val existing = inFlightDecodes[compKey]
             if (existing != null && !existing.deferred.isCancelled && !existing.deferred.isCompleted) {
                 existing.waiters.incrementAndGet()
                 return existing
             }
-            val deferred = managerScope.async {
-                executeFetchAndDecode(request, bucket)
+            val scope = if (isWebDav) webDavArtScope else managerScope
+            val deferred = scope.async {
+                executeFetchAndDecode(request, bucket, isWebDav, isPriority)
             }
             val created = InFlightDecode(deferred)
             inFlightDecodes[compKey] = created
@@ -861,54 +939,83 @@ class AlbumArtManager private constructor(private val appContext: Context) {
 
     private suspend fun executeFetchAndDecode(
         request: AlbumArtRequest,
-        bucket: ArtResolutionBucket
-    ): CachedArtEntry? = withContext(ioDecodeDispatcher) {
-        val compKey = compositeKey(request.albumKey, bucket)
-
+        bucket: ArtResolutionBucket,
+        isWebDav: Boolean,
+        isPriority: Boolean
+    ): CachedArtEntry? = withContext(if (isWebDav) webDavArtDispatcher else ioDecodeDispatcher) {
         // Double-check L1 after acquiring slot
         getFromL1(request.albumKey, bucket)?.let { return@withContext it }
         if (isNegativelyCached(request.albumKey)) return@withContext null
 
         currentCoroutineContext().ensureActive()
 
-        // 1. L2 Disk Cache (<5ms pre-downsampled WebP read, no source file open required)
+        // 1. Exact L2 Disk Cache (<5ms pre-downsampled WebP read, no source file open required)
         decodeFromL2DiskCache(request.albumKey, bucket)?.let { diskBitmap ->
-            val entry = putIntoL1(request.albumKey, bucket, diskBitmap)
+            return@withContext putIntoL1(request.albumKey, bucket, diskBitmap)
+        }
+
+        // 2. Higher-resolution L2 Disk Cache fallback -> local downsample (<5ms, 0 network)
+        decodeFromHigherL2DiskCache(request.albumKey, bucket)?.let { derivedBitmap ->
+            val entry = putIntoL1(request.albumKey, bucket, derivedBitmap)
+            l2WriteScope.launch {
+                writeToL2DiskCache(request.albumKey, bucket, derivedBitmap)
+            }
             return@withContext entry
         }
 
         currentCoroutineContext().ensureActive()
 
-        // 2. Multi-Source Priority Fetcher (Folder Art -> System Thumbnail -> Embedded Metadata)
-        val fetchResult = fetchFromMultiSourcePriority(request, bucket)
+        // 3. Multi-Source Priority Fetcher (background WebDAV loads yield priority to NowPlaying/MiniPlayer)
+        val highPriorityWebDav = isPriority ||
+            bucket == ArtResolutionBucket.HIGH_RES ||
+            bucket == ArtResolutionBucket.ULTRA_RES ||
+            request.albumKey == pinnedAlbumKey
+        val fetchResult = if (isWebDav && !highPriorityWebDav) {
+            webDavBgSemaphore.withPermit {
+                fetchFromMultiSourcePriority(request, bucket)
+            }
+        } else {
+            fetchFromMultiSourcePriority(request, bucket)
+        }
         currentCoroutineContext().ensureActive()
 
-        val decodedBitmap = when (fetchResult) {
-            is ArtFetchResult.Found -> fetchResult.bitmap
+        val decodedBitmap: Bitmap
+        val rawSourceBytes: ByteArray?
+        when (fetchResult) {
+            is ArtFetchResult.Found -> {
+                decodedBitmap = fetchResult.bitmap
+                rawSourceBytes = fetchResult.sourceBytes
+            }
             ArtFetchResult.NotFound -> {
                 markNegativelyCached(request.albumKey)
                 return@withContext null
             }
             ArtFetchResult.TransientError -> {
-                // Transient OOM/IO error must never poison the negative cache for this album
+                // Transient OOM/IO/network error must never poison the negative cache for this album
                 return@withContext null
             }
         }
 
-        // Populate L1 immediately, then persist compressed WebP into L2 cacheDir/album_art_cache
+        // Populate L1 immediately, then persist compressed WebP & sibling buckets asynchronously
+        // so decode workers never stall on WebP encoding or L2 pruning.
         val entry = putIntoL1(request.albumKey, bucket, decodedBitmap)
-        writeToL2DiskCache(request.albumKey, bucket, decodedBitmap)
-
-        // If CARD or HIGH_RES was decoded and THUMBNAIL is not yet in L1, derive a lightweight
-        // thumbnail in memory so transitioning to Compact Lists / MiniPlayer stays 0ms with zero I/O
-        if (bucket != ArtResolutionBucket.THUMBNAIL &&
-            getFromL1(request.albumKey, ArtResolutionBucket.THUMBNAIL) == null
-        ) {
-            runCatching {
-                val derivedThumb = scaleDownIfNeeded(decodedBitmap, ArtResolutionBucket.THUMBNAIL.maxSizePx, recycleSource = false)
-                if (derivedThumb !== decodedBitmap) {
-                    putIntoL1(request.albumKey, ArtResolutionBucket.THUMBNAIL, derivedThumb)
-                    writeToL2DiskCache(request.albumKey, ArtResolutionBucket.THUMBNAIL, derivedThumb)
+        l2WriteScope.launch {
+            writeToL2DiskCache(request.albumKey, bucket, decodedBitmap)
+            if (rawSourceBytes != null) {
+                writeWebDavBucketFanOutToL2(request.albumKey, bucket, rawSourceBytes)
+            } else if (bucket != ArtResolutionBucket.THUMBNAIL &&
+                getFromL1(request.albumKey, ArtResolutionBucket.THUMBNAIL) == null
+            ) {
+                runCatching {
+                    val derivedThumb = scaleDownIfNeeded(
+                        decodedBitmap,
+                        ArtResolutionBucket.THUMBNAIL.maxSizePx,
+                        recycleSource = false
+                    )
+                    if (derivedThumb !== decodedBitmap) {
+                        putIntoL1(request.albumKey, ArtResolutionBucket.THUMBNAIL, derivedThumb)
+                        writeToL2DiskCache(request.albumKey, ArtResolutionBucket.THUMBNAIL, derivedThumb)
+                    }
                 }
             }
         }
@@ -917,7 +1024,7 @@ class AlbumArtManager private constructor(private val appContext: Context) {
     }
 
     /**
-     * Multi-source priority fetcher executed strictly on `Dispatchers.IO`:
+     * Multi-source priority fetcher executed on background/WebDAV decode pools:
      * - For normal albums: Folder Art -> System Thumbnail (when >= 75% of bucket target) -> Embedded Picture.
      * - For standalone/empty-album tracks ([AlbumArtRequest.isTrackIsolated]): Embedded Picture from
      *   this exact file -> Song-URI-only System Thumbnail -> Standard Folder Art (never MediaStore
@@ -926,12 +1033,16 @@ class AlbumArtManager private constructor(private val appContext: Context) {
     private suspend fun fetchFromMultiSourcePriority(
         request: AlbumArtRequest,
         bucket: ArtResolutionBucket
-    ): ArtFetchResult {
+    ): ArtFetchResult = PerfTrace.async("PD:Art:FetchMultiSource") {
         val targetPx = bucket.maxSizePx
         val minAcceptableSystemPx = (targetPx * MIN_SYSTEM_THUMB_RATIO).roundToInt()
         val resolvedPath = resolveSongPath(request)
         val resolvedSongUri = resolveSongUri(request)
         var hadTransientError = false
+
+        if (isWebDavUri(resolvedSongUri) || isWebDavPath(resolvedPath)) {
+            return@async fetchWebDavArtwork(request, resolvedSongUri, resolvedPath, targetPx)
+        }
 
         if (request.isTrackIsolated) {
             // ── Isolated Track Priority 1: Embedded Picture strictly from this file ──
@@ -952,7 +1063,7 @@ class AlbumArtManager private constructor(private val appContext: Context) {
                 if (embeddedBytes != null && embeddedBytes.isNotEmpty()) {
                     currentCoroutineContext().ensureActive()
                     when (val decoded = decodeByteArrayDownsampled(embeddedBytes, targetPx)) {
-                        is ArtFetchResult.Found -> return decoded
+                        is ArtFetchResult.Found -> return@async decoded
                         ArtFetchResult.TransientError -> hadTransientError = true
                         ArtFetchResult.NotFound -> Unit
                     }
@@ -962,7 +1073,7 @@ class AlbumArtManager private constructor(private val appContext: Context) {
             // ── Isolated Track Priority 2: System Thumbnail for this song URI only ──
             currentCoroutineContext().ensureActive()
             when (val sysRes = fetchSystemThumbnail(request, resolvedSongUri, targetPx, songUriOnly = true)) {
-                is ArtFetchResult.Found -> return ArtFetchResult.Found(
+                is ArtFetchResult.Found -> return@async ArtFetchResult.Found(
                     scaleDownIfNeeded(sysRes.bitmap, targetPx, recycleSource = true)
                 )
                 ArtFetchResult.TransientError -> hadTransientError = true
@@ -974,13 +1085,13 @@ class AlbumArtManager private constructor(private val appContext: Context) {
             if (!resolvedPath.isNullOrBlank()) {
                 findFolderCoverCached(resolvedPath)?.let { coverFile ->
                     when (val decoded = decodeFileDownsampled(coverFile, targetPx)) {
-                        is ArtFetchResult.Found -> return decoded
+                        is ArtFetchResult.Found -> return@async decoded
                         ArtFetchResult.TransientError -> hadTransientError = true
                         ArtFetchResult.NotFound -> Unit
                     }
                 }
             }
-            return if (hadTransientError) ArtFetchResult.TransientError else ArtFetchResult.NotFound
+            return@async if (hadTransientError) ArtFetchResult.TransientError else ArtFetchResult.NotFound
         }
 
         // ── Priority 1: Folder Art ──
@@ -988,7 +1099,7 @@ class AlbumArtManager private constructor(private val appContext: Context) {
         if (!resolvedPath.isNullOrBlank()) {
             findFolderCoverCached(resolvedPath)?.let { coverFile ->
                 when (val decoded = decodeFileDownsampled(coverFile, targetPx)) {
-                    is ArtFetchResult.Found -> return decoded
+                    is ArtFetchResult.Found -> return@async decoded
                     ArtFetchResult.TransientError -> hadTransientError = true
                     ArtFetchResult.NotFound -> Unit
                 }
@@ -1004,7 +1115,7 @@ class AlbumArtManager private constructor(private val appContext: Context) {
                 if (bucket == ArtResolutionBucket.THUMBNAIL ||
                     max(systemThumb.width, systemThumb.height) >= minAcceptableSystemPx
                 ) {
-                    return ArtFetchResult.Found(scaleDownIfNeeded(systemThumb, targetPx, recycleSource = true))
+                    return@async ArtFetchResult.Found(scaleDownIfNeeded(systemThumb, targetPx, recycleSource = true))
                 }
                 // Many OEM MediaStore providers cap loadThumbnail at 256-384px; prefer crisp embedded
                 // art for CARD (512px) and HIGH_RES (1024px) before falling back to this thumbnail.
@@ -1031,7 +1142,7 @@ class AlbumArtManager private constructor(private val appContext: Context) {
                     if (systemThumbFallback != null && !systemThumbFallback.isRecycled) {
                         systemThumbFallback.recycle()
                     }
-                    return decoded
+                    return@async decoded
                 }
                 ArtFetchResult.TransientError -> hadTransientError = true
                 ArtFetchResult.NotFound -> Unit
@@ -1040,9 +1151,222 @@ class AlbumArtManager private constructor(private val appContext: Context) {
 
         // Fall back to the smaller system thumbnail if embedded extraction yielded nothing
         if (systemThumbFallback != null) {
-            return ArtFetchResult.Found(scaleDownIfNeeded(systemThumbFallback, targetPx, recycleSource = true))
+            return@async ArtFetchResult.Found(scaleDownIfNeeded(systemThumbFallback, targetPx, recycleSource = true))
         }
-        return if (hadTransientError) ArtFetchResult.TransientError else ArtFetchResult.NotFound
+        if (hadTransientError) ArtFetchResult.TransientError else ArtFetchResult.NotFound
+    }
+
+    // ═══ WebDAV Artwork Fetcher (Single-Flight + Folder Cover Priority + Range Fallback) ═══
+    private suspend fun fetchWebDavArtwork(
+        request: AlbumArtRequest,
+        songUri: Uri?,
+        songPath: String?,
+        targetPx: Int
+    ): ArtFetchResult {
+        val rawUri = songUri?.toString()?.takeIf { isWebDavPath(it) }
+            ?: songPath?.takeIf { isWebDavPath(it) }
+            ?: return ArtFetchResult.NotFound
+
+        return when (val bytesRes = acquireOrFetchWebDavBytes(request, rawUri)) {
+            is WebDavBytesResult.Found -> {
+                currentCoroutineContext().ensureActive()
+                when (val decoded = decodeByteArrayDownsampled(bytesRes.bytes, targetPx)) {
+                    is ArtFetchResult.Found -> ArtFetchResult.Found(decoded.bitmap, sourceBytes = bytesRes.bytes)
+                    ArtFetchResult.TransientError -> ArtFetchResult.TransientError
+                    ArtFetchResult.NotFound -> ArtFetchResult.NotFound
+                }
+            }
+            WebDavBytesResult.TransientError -> ArtFetchResult.TransientError
+            WebDavBytesResult.NotFound -> ArtFetchResult.NotFound
+        }
+    }
+
+    private suspend fun acquireOrFetchWebDavBytes(
+        request: AlbumArtRequest,
+        rawUri: String
+    ): WebDavBytesResult {
+        val inFlight = synchronized(webDavFetchLock) {
+            val existing = inFlightWebDavBytes[request.albumKey]
+            if (existing != null && !existing.deferred.isCancelled && !existing.deferred.isCompleted) {
+                existing.waiters.incrementAndGet()
+                existing
+            } else {
+                val deferred = webDavArtScope.async {
+                    fetchWebDavArtworkBytes(rawUri, request.isTrackIsolated)
+                }
+                val created = InFlightWebDavBytes(deferred)
+                inFlightWebDavBytes[request.albumKey] = created
+                deferred.invokeOnCompletion {
+                    synchronized(webDavFetchLock) {
+                        if (inFlightWebDavBytes[request.albumKey] === created) {
+                            inFlightWebDavBytes.remove(request.albumKey)
+                        }
+                    }
+                }
+                created
+            }
+        }
+        return try {
+            inFlight.deferred.await()
+        } catch (ce: CancellationException) {
+            synchronized(webDavFetchLock) {
+                if (inFlight.waiters.decrementAndGet() <= 0) {
+                    inFlight.deferred.cancel()
+                    if (inFlightWebDavBytes[request.albumKey] === inFlight) {
+                        inFlightWebDavBytes.remove(request.albumKey)
+                    }
+                }
+            }
+            throw ce
+        }
+    }
+
+    private suspend fun fetchWebDavArtworkBytes(
+        rawUri: String,
+        isTrackIsolated: Boolean
+    ): WebDavBytesResult {
+        val (accountId, remotePath) = WebDavUrlUtils.parseWebDavInternalUri(rawUri)
+            ?: return WebDavBytesResult.NotFound
+        val creds = WebDavAccountRepository.getInstance(appContext).getCredentials(accountId)
+            ?: return WebDavBytesResult.NotFound
+        val (account, password) = creds
+        val httpFactory = WebDavHttpClientFactory.getInstance()
+        val client = httpFactory.getClient(account)
+        val authHeader = httpFactory.buildBasicAuthHeader(account.username, password)
+        val httpUrl = WebDavUrlUtils.buildHttpUrl(account, remotePath)
+        if (httpUrl.isBlank()) return WebDavBytesResult.NotFound
+
+        var hadTransient = false
+
+        suspend fun tryFolderCover(): ByteArray? {
+            currentCoroutineContext().ensureActive()
+            val parentDir = WebDavUrlUtils.parentRemotePath(remotePath) ?: "/"
+            val dirName = parentDir.trimEnd('/').substringAfterLast('/', "")
+            if (parentDir == "/" || isGenericAlbumOrFolderName(dirName)) {
+                return null
+            }
+            val cachedCoverPath = webDavClient.getCachedFolderCoverPath(account.id, parentDir)
+            if (cachedCoverPath != null) {
+                if (cachedCoverPath.isEmpty()) return null
+                val bytes = webDavClient.fetchBytesBlocking(account, password, cachedCoverPath)
+                if (bytes == null) hadTransient = true
+                return bytes?.takeIf { it.isNotEmpty() }
+            }
+            val dirResult = webDavClient.listDirectory(
+                account = account,
+                password = password,
+                remotePath = parentDir,
+                forceRefresh = false
+            )
+            if (dirResult.isFailure) {
+                hadTransient = true
+                return null
+            }
+            val coverEntry = WebDavUrlUtils.selectBestCoverEntry(dirResult.getOrNull()?.first.orEmpty())
+                ?: return null
+            currentCoroutineContext().ensureActive()
+            val bytes = webDavClient.fetchBytesBlocking(account, password, coverEntry.remotePath)
+            if (bytes == null) hadTransient = true
+            return bytes?.takeIf { it.isNotEmpty() }
+        }
+
+        suspend fun tryEmbedded(): ByteArray? {
+            currentCoroutineContext().ensureActive()
+            val job = currentCoroutineContext()[Job]
+            val byteSource = HttpRangeByteSource(
+                client = client,
+                url = httpUrl,
+                authHeader = authHeader,
+                maxTotalFetchedBytes = WEBDAV_MAX_RANGE_BYTES,
+                parentJob = job
+            )
+            val ext = extractExtensionLower(remotePath)
+            val embeddedBytes = runCatching {
+                AudioMetadataParser.extractEmbeddedPicture(byteSource, ext)
+            }.getOrNull()
+            if (embeddedBytes != null && embeddedBytes.isNotEmpty()) {
+                return embeddedBytes
+            }
+            if (byteSource.hasNetworkError) {
+                hadTransient = true
+            }
+            return null
+        }
+
+        val resolvedBytes = if (isTrackIsolated) {
+            tryEmbedded() ?: tryFolderCover()
+        } else {
+            tryFolderCover() ?: tryEmbedded()
+        }
+
+        if (resolvedBytes != null) {
+            return WebDavBytesResult.Found(resolvedBytes)
+        }
+        return if (hadTransient) WebDavBytesResult.TransientError else WebDavBytesResult.NotFound
+    }
+
+    private fun decodeFromHigherL2DiskCache(
+        albumKey: String,
+        targetBucket: ArtResolutionBucket
+    ): Bitmap? {
+        val candidates = ArtResolutionBucket.entries
+            .filter { it.maxSizePx > targetBucket.maxSizePx }
+            .sortedBy { it.maxSizePx }
+        for (candidate in candidates) {
+            val higher = decodeFromL2DiskCache(albumKey, candidate) ?: continue
+            return scaleDownIfNeeded(higher, targetBucket.maxSizePx, recycleSource = true)
+        }
+        return null
+    }
+
+    private fun writeWebDavBucketFanOutToL2(
+        albumKey: String,
+        alreadyDecodedBucket: ArtResolutionBucket,
+        sourceBytes: ByteArray
+    ) {
+        val needHiRes = alreadyDecodedBucket != ArtResolutionBucket.HIGH_RES &&
+            alreadyDecodedBucket != ArtResolutionBucket.ULTRA_RES &&
+            !diskCacheFile(albumKey, ArtResolutionBucket.HIGH_RES).let { it.exists() && it.length() > 0L }
+        val needCard = alreadyDecodedBucket != ArtResolutionBucket.CARD &&
+            !diskCacheFile(albumKey, ArtResolutionBucket.CARD).let { it.exists() && it.length() > 0L }
+        val needThumb = alreadyDecodedBucket != ArtResolutionBucket.THUMBNAIL &&
+            !diskCacheFile(albumKey, ArtResolutionBucket.THUMBNAIL).let { it.exists() && it.length() > 0L }
+        if (!needHiRes && !needCard && !needThumb) return
+
+        val masterTargetPx = when {
+            needHiRes -> ArtResolutionBucket.HIGH_RES.maxSizePx
+            needCard -> ArtResolutionBucket.CARD.maxSizePx
+            else -> ArtResolutionBucket.THUMBNAIL.maxSizePx
+        }
+        val masterResult = decodeByteArrayDownsampled(sourceBytes, masterTargetPx)
+        val masterBitmap = (masterResult as? ArtFetchResult.Found)?.bitmap ?: return
+        var masterOwnedByL1 = false
+        try {
+            if (needHiRes) {
+                writeToL2DiskCache(albumKey, ArtResolutionBucket.HIGH_RES, masterBitmap)
+            }
+            if (needCard) {
+                val cardBitmap = scaleDownIfNeeded(masterBitmap, ArtResolutionBucket.CARD.maxSizePx, recycleSource = false)
+                writeToL2DiskCache(albumKey, ArtResolutionBucket.CARD, cardBitmap)
+                if (cardBitmap !== masterBitmap && !cardBitmap.isRecycled) {
+                    cardBitmap.recycle()
+                }
+            }
+            if (needThumb) {
+                val thumbBitmap = scaleDownIfNeeded(masterBitmap, ArtResolutionBucket.THUMBNAIL.maxSizePx, recycleSource = false)
+                if (thumbBitmap === masterBitmap) {
+                    masterOwnedByL1 = true
+                }
+                if (getFromL1(albumKey, ArtResolutionBucket.THUMBNAIL) == null) {
+                    putIntoL1(albumKey, ArtResolutionBucket.THUMBNAIL, thumbBitmap)
+                }
+                writeToL2DiskCache(albumKey, ArtResolutionBucket.THUMBNAIL, thumbBitmap)
+            }
+        } finally {
+            if (!masterOwnedByL1 && !masterBitmap.isRecycled) {
+                masterBitmap.recycle()
+            }
+        }
     }
 
     // ═══ Priority Source Helpers ═══
@@ -1280,7 +1604,9 @@ class AlbumArtManager private constructor(private val appContext: Context) {
     }
 
     private fun ensureSoftwareRgb565IfOpaque(bitmap: Bitmap): Bitmap {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) {
+        val isHardware = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE
+        val isOpaqueSoftwareArgb8888 = bitmap.config == Bitmap.Config.ARGB_8888 && !bitmap.hasAlpha()
+        if (isHardware || isOpaqueSoftwareArgb8888) {
             val targetConfig = if (bitmap.hasAlpha()) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
             val copy = runCatching { bitmap.copy(targetConfig, false) }.getOrNull()
             if (copy != null) {
@@ -1329,7 +1655,7 @@ class AlbumArtManager private constructor(private val appContext: Context) {
                 if (now - file.lastModified() > L2_ATIME_TOUCH_INTERVAL_MS) {
                     runCatching { file.setLastModified(now) }
                 }
-                bitmap
+                scaleDownIfNeeded(bitmap, bucket.maxSizePx, recycleSource = true)
             } else {
                 // Evict corrupt partial cache entry
                 runCatching { file.delete() }
@@ -1353,7 +1679,7 @@ class AlbumArtManager private constructor(private val appContext: Context) {
                 diskCacheDir.mkdirs()
             }
             val targetFile = diskCacheFile(albumKey, bucket)
-            tmpFile = File(diskCacheDir, "${targetFile.name}.${Thread.currentThread().id}.${System.nanoTime()}.tmp")
+            tmpFile = File(diskCacheDir, "${targetFile.name}.${Process.myTid()}.${System.nanoTime()}.tmp")
             val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 Bitmap.CompressFormat.WEBP_LOSSY
             } else {
@@ -1461,6 +1787,27 @@ class AlbumArtManager private constructor(private val appContext: Context) {
     ): AlbumArtRequest {
         val cleanUri = if (!uri.query.isNullOrEmpty()) uri.buildUpon().clearQuery().build() else uri
         val uriStr = cleanUri.toString()
+        if (isWebDavUri(cleanUri)) {
+            webDavRequestIndex[uriStr]?.let { return it }
+            val standaloneWebDav = isStandaloneTrackAlbum(albumNameHint, uriStr)
+            val webDavKey = if (standaloneWebDav) {
+                computeTrackArtKey(0L, uriStr, uriStr)
+            } else {
+                computeAlbumArtKey(0L, albumNameHint, albumArtistHint, uriStr)
+            }
+            return enrichRequest(
+                AlbumArtRequest(
+                    albumKey = webDavKey,
+                    albumId = 0L,
+                    albumName = albumNameHint,
+                    albumArtist = albumArtistHint,
+                    songContentUri = cleanUri,
+                    albumArtUri = null,
+                    songPath = uriStr,
+                    isTrackIsolated = standaloneWebDav
+                )
+            )
+        }
         val isSongMediaUri = uriStr.contains("/audio/media/") || cleanUri.scheme == ContentResolver.SCHEME_FILE
         val resolvedHintPath = songPathHint ?: if (cleanUri.scheme == ContentResolver.SCHEME_FILE) cleanUri.path else null
 
@@ -1626,37 +1973,6 @@ class AlbumArtManager private constructor(private val appContext: Context) {
         }.getOrNull()
     }
 
-    private fun sampleDominantColor(bitmap: Bitmap): Color? {
-        val w = bitmap.width
-        val h = bitmap.height
-        if (w <= 0 || h <= 0) return null
-        val stepX = max(1, w / 16)
-        val stepY = max(1, h / 16)
-        var rSum = 0L
-        var gSum = 0L
-        var bSum = 0L
-        var count = 0L
-        var y = 0
-        while (y < h) {
-            var x = 0
-            while (x < w) {
-                val pixel = bitmap.getPixel(x, y)
-                rSum += (pixel shr 16) and 0xFF
-                gSum += (pixel shr 8) and 0xFF
-                bSum += pixel and 0xFF
-                count++
-                x += stepX
-            }
-            y += stepY
-        }
-        if (count == 0L) return null
-        return Color(
-            red = (rSum / count).toInt().coerceIn(0, 255),
-            green = (gSum / count).toInt().coerceIn(0, 255),
-            blue = (bSum / count).toInt().coerceIn(0, 255)
-        )
-    }
-
     private fun computeL1CacheSizeKb(): Int {
         val maxHeapKb = (Runtime.getRuntime().maxMemory() / BYTES_PER_KB).toInt()
         val targetKb = (maxHeapKb * L1_HEAP_FRACTION).toInt()
@@ -1679,8 +1995,14 @@ private fun normalizeMetadataToken(raw: String?): String {
     return raw.trim().lowercase(Locale.ROOT).replace(WHITESPACE_REGEX, " ")
 }
 
+private val SHA256_THREAD_LOCAL = object : ThreadLocal<MessageDigest>() {
+    override fun initialValue(): MessageDigest = MessageDigest.getInstance("SHA-256")
+}
+
 private fun stableShortSha256(input: String): String {
-    val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+    val md = SHA256_THREAD_LOCAL.get() ?: MessageDigest.getInstance("SHA-256")
+    md.reset()
+    val digest = md.digest(input.toByteArray(Charsets.UTF_8))
     val chars = CharArray(HASH_HEX_LENGTH)
     val hex = "0123456789abcdef"
     for (i in 0 until HASH_HEX_LENGTH / 2) {

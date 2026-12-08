@@ -25,7 +25,6 @@
 // ═══ Includes ═══
 #include "uac_descriptor.h"
 
-#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -126,7 +125,6 @@ public:
     void reset();
 
     bool isActive() const { return active_; }
-    double ratio() const { return ratio_; }
     size_t maxOutputFramesForInput(size_t inputFrames) const;
     size_t maxInputFramesForOutput(size_t maxOutputFrames) const;
 
@@ -135,8 +133,6 @@ public:
 
 private:
     bool active_ = false;
-    int inputRate_ = 0;
-    int outputRate_ = 0;
     int channels_ = 2;
     int tapsPerPhase_ = 64;
     int numPhases_ = 256;
@@ -156,8 +152,6 @@ public:
     bool configure(int dsdBitRate, int targetPcmRate, int channels, float gainCompensationDb);
     void reset();
 
-    bool isActive() const { return active_; }
-    int decimationFactor() const { return totalDecimation_; }
     int dsdBytesPerOutputFramePerChannel() const { return totalDecimation_ / 8; }
 
     /**
@@ -196,6 +190,15 @@ private:
     std::vector<HalfBandStage> halfBandStages_;
     std::vector<double> stageScratchA_;
     std::vector<double> stageScratchB_;
+
+    // Optional 1:1 symmetric Kaiser ~50 kHz Scarlet Book ultrasonic noise filter (>= 176.4 kHz PCM)
+    bool hasPostFilter_ = false;
+    int postFilterTaps_ = 0;
+    double postFilterCenterCoeff_ = 0.0;
+    std::vector<double> postFilterSymmetricCoeffs_;
+    std::vector<double> postFilterHistory_;
+    std::vector<double> postFilterWorkBuf_;
+    std::vector<double> postFilterStageBuf_;
 };
 
 class ChannelMatrixProcessor {
@@ -204,8 +207,6 @@ public:
 
     void configure(int inputChannels, int outputChannels);
     bool isActive() const { return inputChannels_ != outputChannels_; }
-    int inputChannels() const { return inputChannels_; }
-    int outputChannels() const { return outputChannels_; }
 
     // Converts interleaved double frames using ITU-R BS.775-3 coefficients
     void process(const double* inInterleaved, double* outInterleaved, size_t frames) const;
@@ -303,12 +304,16 @@ private:
     );
 
     void quantizeAndPackWire(const double* srcInterleaved, size_t frames, uint8_t* dstWire);
+    bool isSoftwareVolumeBlockBypassed() const;
+    void applySoftwareVolumeRamp(double* interleavedSamples, size_t frames, size_t channels);
 
     StreamNegotiationRequest request_{};
     NegotiatedStreamPlan plan_{};
+    bool configured_ = false;
 
     std::atomic<bool> hwVolumeActive_{false};
     std::atomic<double> softwareGainLinear_{1.0};
+    double currentSoftwareGain_ = 1.0; // Producer-thread smoothed gain toward softwareGainLinear_
 
     TpdfDitherGenerator dither_;
     PolyphaseResampler64 resampler_;

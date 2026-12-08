@@ -41,12 +41,9 @@ enum class UacDsdFormat : uint8_t {
 struct UacTerminalInfo {
     int terminalId = -1;
     uint16_t terminalType = 0;
-    int assocTerminal = 0;
     int sourceId = -1;
     int clockSourceId = -1;
     int channels = 2;
-    uint32_t channelConfig = 0;
-    bool isInput = false;
 };
 
 struct UacFeatureUnitInfo {
@@ -62,9 +59,7 @@ struct UacFeatureUnitInfo {
 
 struct UacClockSourceInfo {
     int clockId = -1;
-    uint8_t attributes = 0;
     uint8_t controls = 0;
-    int assocTerminal = 0;
     bool isProgrammable = false;
     std::vector<int> supportedSampleRates; // Populated at runtime via UAC 2.0/3.0 RANGE / GET_CUR
 };
@@ -106,13 +101,10 @@ struct UacStreamAltSetting {
 };
 
 struct UacDeviceDescriptorInfo {
-    uint16_t vendorId = 0;             // Extracted from leading USB Device Descriptor (0x01)
-    uint16_t productId = 0;
     uint8_t activeConfigValue = 1;     // bConfigurationValue of the selected USB configuration
     uint16_t uacVersion = 0;           // UAC_VERSION_1_0, UAC_VERSION_2_0, or UAC_VERSION_3_0
     bool isHighSpeed = true;           // Updated from kernel USBDEVFS_GET_SPEED on attach
     bool isUac3Badd = false;           // UAC 3.0 Basic Audio Device Definition profile
-    uint8_t baddProfile = 0;
     int controlInterface = -1;
     int clockSourceId = -1;            // Primary playback clock source entity (UAC 2.0/3.0)
     int clockSelectorId = -1;

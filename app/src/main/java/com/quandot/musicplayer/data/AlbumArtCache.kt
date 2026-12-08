@@ -39,7 +39,6 @@ class AlbumArtCache(private val context: Context) {
 
     // ═══ Constants ═══
     private companion object {
-        const val IMAGE_CACHE_DIR_NAME = "image_cache"
         const val STREAM_BUFFER_BYTES = 64 * 1024
         const val MAX_FLAC_PICTURE_BYTES = 30 * 1024 * 1024
         const val MAX_ID3_TAG_BYTES = 25 * 1024 * 1024
@@ -73,14 +72,6 @@ class AlbumArtCache(private val context: Context) {
     // ═══ Public API ═══
 
     /**
-     * Retained for source compatibility; `cacheDir/album_art_cache` is now managed directly as a
-     * bounded WebP L2 disk cache by [AlbumArtManager].
-     */
-    fun purgeOldBloatedCache() {
-        // No-op: album_art_cache now holds bounded WebP-compressed L2 artwork managed by AlbumArtManager.
-    }
-
-    /**
      * Extracts raw embedded picture bytes via file path, ContentResolver file descriptors, or
      * direct binary container parsing (DSF trailing ID3v2 `APIC`, DFF `ID3 `, FLAC, ID3v2, Ogg/Opus, MP4).
      */
@@ -95,39 +86,55 @@ class AlbumArtCache(private val context: Context) {
             return extractPictureFromSeekableContainer(contentUri, songPath, SeekableContainerType.DFF)
         }
 
-        // 1. Prefer direct file path to skip ContentResolver Binder IPC
+        // 1. Fast in-process binary parser first (0 Binder IPC) for FLAC, ID3, Ogg/Opus, MP4, WAV, AIFF
+        when (val streamRes = extractPictureFromStreamResult(contentUri, songPath)) {
+            is StreamArtResult.Found -> return streamRes.bytes
+            StreamArtResult.ConfirmedNoArt -> return null
+            StreamArtResult.FallbackToMmr -> Unit
+        }
+
+        // 2. Fallback to MediaMetadataRetriever via direct path when container header is unrecognized
         if (!songPath.isNullOrBlank()) {
             val file = File(songPath)
             if (file.exists() && file.canRead()) {
-                extractWithMmr { it.setDataSource(songPath) }?.let { return it }
+                val res = extractWithMmr { it.setDataSource(songPath) }
+                if (res.bytes != null) return res.bytes
+                if (res.opened) return null
             }
         }
 
-        // 2. Fallback via ContentResolver Context + Uri, AssetFileDescriptor & ParcelFileDescriptor
+        // 3. Last-resort ContentResolver fallback (Uri / AFD / PFD) for scoped-storage exotic formats
         if (contentUri != null) {
-            extractWithMmr { it.setDataSource(context, contentUri) }?.let { return it }
+            val uriRes = extractWithMmr { it.setDataSource(context, contentUri) }
+            if (uriRes.bytes != null) return uriRes.bytes
 
-            try {
-                context.contentResolver.openAssetFileDescriptor(contentUri, "r")?.use { afd ->
-                    extractWithMmr { mmr ->
-                        if (afd.declaredLength == AssetFileDescriptor.UNKNOWN_LENGTH && afd.startOffset == 0L) {
-                            mmr.setDataSource(afd.fileDescriptor)
-                        } else {
-                            mmr.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            if (!uriRes.opened) {
+                var afdOpened = false
+                try {
+                    context.contentResolver.openAssetFileDescriptor(contentUri, "r")?.use { afd ->
+                        val afdRes = extractWithMmr { mmr ->
+                            if (afd.declaredLength == AssetFileDescriptor.UNKNOWN_LENGTH && afd.startOffset == 0L) {
+                                mmr.setDataSource(afd.fileDescriptor)
+                            } else {
+                                mmr.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                            }
                         }
-                    }?.let { return it }
-                }
-            } catch (_: Exception) {}
+                        if (afdRes.bytes != null) return afdRes.bytes
+                        afdOpened = afdRes.opened
+                    }
+                } catch (_: Exception) {}
 
-            try {
-                context.contentResolver.openFileDescriptor(contentUri, "r")?.use { pfd ->
-                    extractWithMmr { it.setDataSource(pfd.fileDescriptor) }?.let { return it }
+                if (!afdOpened) {
+                    try {
+                        context.contentResolver.openFileDescriptor(contentUri, "r")?.use { pfd ->
+                            extractWithMmr { it.setDataSource(pfd.fileDescriptor) }.bytes?.let { return it }
+                        }
+                    } catch (_: Exception) {}
                 }
-            } catch (_: Exception) {}
+            }
         }
 
-        // 3. Binary container parser fallback (.dsf, .dff, .opus, .ogg, .flac, .mp3, .m4a, .aiff, .wav)
-        return extractPictureFromStream(contentUri, songPath)
+        return null
     }
 
     /**
@@ -156,7 +163,8 @@ class AlbumArtCache(private val context: Context) {
                 return null
             }
 
-            var targetImageFile = STANDARD_COVER_NAMES.map { File(parentDir, it) }
+            var targetImageFile = STANDARD_COVER_NAMES.asSequence()
+                .map { File(parentDir, it) }
                 .firstOrNull { it.exists() && it.length() > 0 }
 
             if (targetImageFile == null) {
@@ -200,14 +208,22 @@ class AlbumArtCache(private val context: Context) {
         }
     }
 
+    private data class MmrExtractResult(val opened: Boolean, val bytes: ByteArray?)
+
+    private sealed interface StreamArtResult {
+        data class Found(val bytes: ByteArray) : StreamArtResult
+        data object ConfirmedNoArt : StreamArtResult
+        data object FallbackToMmr : StreamArtResult
+    }
+
     // ═══ Stream & Container Parsers ═══
-    private inline fun extractWithMmr(configure: (MediaMetadataRetriever) -> Unit): ByteArray? {
+    private inline fun extractWithMmr(configure: (MediaMetadataRetriever) -> Unit): MmrExtractResult {
         val mmr = MediaMetadataRetriever()
         return try {
             configure(mmr)
-            mmr.embeddedPicture?.takeIf { it.isNotEmpty() }
+            MmrExtractResult(opened = true, bytes = mmr.embeddedPicture?.takeIf { it.isNotEmpty() })
         } catch (_: Throwable) {
-            null
+            MmrExtractResult(opened = false, bytes = null)
         } finally {
             try {
                 mmr.release()
@@ -215,7 +231,7 @@ class AlbumArtCache(private val context: Context) {
         }
     }
 
-    private fun extractPictureFromStream(contentUri: Uri?, songPath: String?): ByteArray? {
+    private fun extractPictureFromStreamResult(contentUri: Uri?, songPath: String?): StreamArtResult {
         var input: InputStream? = null
         var seekableType: SeekableContainerType? = null
         try {
@@ -238,22 +254,25 @@ class AlbumArtCache(private val context: Context) {
 
                 if (read >= 4) {
                     if (isAsciiTag(header, 0, "fLaC")) {
-                        return parseFlacPicture(buffered)
+                        val pic = parseFlacPicture(buffered)
+                        return if (pic != null) StreamArtResult.Found(pic) else StreamArtResult.ConfirmedNoArt
                     } else if (header[0] == 0x49.toByte() && header[1] == 0x44.toByte() &&
                         header[2] == 0x33.toByte()
                     ) {
-                        parseId3v2Picture(buffered)?.let { return it }
+                        parseId3v2Picture(buffered)?.let { return StreamArtResult.Found(it) }
                         // Fall through to trailing fLaC metadata when a FLAC track starts with an APIC-less ID3v2 tag
                         buffered.mark(8)
                         val trailing = ByteArray(4)
                         val trailingRead = readFully(buffered, trailing)
                         buffered.reset()
                         if (trailingRead == 4 && isAsciiTag(trailing, 0, "fLaC")) {
-                            return parseFlacPicture(buffered)
+                            val pic = parseFlacPicture(buffered)
+                            return if (pic != null) StreamArtResult.Found(pic) else StreamArtResult.ConfirmedNoArt
                         }
-                        return null
+                        return StreamArtResult.ConfirmedNoArt
                     } else if (isAsciiTag(header, 0, "OggS")) {
-                        return parseOggOpusPicture(buffered)
+                        val pic = parseOggOpusPicture(buffered)
+                        return if (pic != null) StreamArtResult.Found(pic) else StreamArtResult.FallbackToMmr
                     } else if (isAsciiTag(header, 0, "DSD ")) {
                         seekableType = SeekableContainerType.DSF
                     } else if (read >= 16 && isAsciiTag(header, 0, "FRM8") && isAsciiTag(header, 12, "DSD ")) {
@@ -279,9 +298,20 @@ class AlbumArtCache(private val context: Context) {
         }
 
         if (seekableType != null) {
-            return extractPictureFromSeekableContainer(contentUri, songPath, seekableType)
+            val pic = extractPictureFromSeekableContainer(contentUri, songPath, seekableType)
+            if (pic != null) return StreamArtResult.Found(pic)
+            return if (seekableType == SeekableContainerType.DSF ||
+                seekableType == SeekableContainerType.DFF ||
+                seekableType == SeekableContainerType.MP4 ||
+                seekableType == SeekableContainerType.AIFF ||
+                seekableType == SeekableContainerType.WAV
+            ) {
+                StreamArtResult.ConfirmedNoArt
+            } else {
+                StreamArtResult.FallbackToMmr
+            }
         }
-        return null
+        return StreamArtResult.FallbackToMmr
     }
 
     private enum class SeekableContainerType {

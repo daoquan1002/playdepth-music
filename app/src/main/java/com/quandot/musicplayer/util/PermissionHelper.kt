@@ -76,8 +76,13 @@ object PermissionHelper {
         )
     }
 
-    fun hasAllRequiredPermissions(context: Context): Boolean =
-        evaluateStoragePermissions(context).isRequiredGranted
+    fun hasAllRequiredPermissions(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            isGranted(context, Manifest.permission.READ_MEDIA_AUDIO)
+        } else {
+            isGranted(context, Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
+    }
 
     fun isAllFilesAccessGranted(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -96,6 +101,7 @@ object PermissionHelper {
             false
         }
         val allFilesAccess = if (sdkInt >= Build.VERSION_CODES.R) {
+            @Suppress("NewApi")
             Environment.isExternalStorageManager()
         } else {
             legacyRead

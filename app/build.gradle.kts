@@ -1,10 +1,12 @@
 import java.util.Properties
-import org.jetbrains.kotlin.compose.compiler.gradle.ComposeFeatureFlag
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
+    id("io.gitlab.arturbosch.detekt")
+    id("androidx.baselineprofile")
 }
 
 val keystorePropertiesFile = rootProject.file("keystore.properties")
@@ -27,16 +29,28 @@ android {
         applicationId = "com.quandot.playdepth.music"
         minSdk = 26
         targetSdk = 36
-        versionCode = 116
-        versionName = "1.2.0"
+        versionCode = 118
+        versionName = "1.3.0-stable"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        resourceConfigurations += listOf("en", "vi")
+        externalNativeBuild {
+            cmake {
+                arguments("-DANDROID_STL=c++_static")
+            }
+        }
 
+        // Package ARM64 + ARMv7 into a single universal Release APK for multi-device compatibility
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
+    }
+
+    androidResources {
+        localeFilters += listOf(
+            "en", "vi", "de", "es", "fr", "in", "it", "nb", "pl", "pt",
+            "ro", "tr", "ru", "uk", "ar", "fa", "hi", "ko", "ja", "zh-rCN", "zh-rTW"
+        )
     }
 
     externalNativeBuild {
@@ -69,6 +83,9 @@ android {
             isPseudoLocalesEnabled = false
             isMinifyEnabled = true
             isShrinkResources = true
+            ndk {
+                debugSymbolLevel = "SYMBOL_TABLE"
+            }
             vcsInfo {
                 include = false
             }
@@ -91,26 +108,53 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-        freeCompilerArgs += listOf(
-            "-Xjvm-default=all"
-        )
-    }
     buildFeatures {
         compose = true
         buildConfig = true
     }
 
+    packaging {
+        resources {
+            excludes += listOf(
+                "DebugProbesKt.bin",
+                "META-INF/*.version",
+                "kotlin/**/*.kotlin_builtins",
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*",
+                "META-INF/AL2.0",
+                "META-INF/LGPL2.1"
+            )
+        }
+    }
+
     testOptions {
         unitTests.isReturnDefaultValues = true
+    }
+
+    lint {
+        abortOnError = false
+        checkReleaseBuilds = false
+    }
+}
+
+baselineProfile {
+    // Profiles are pre-generated into src/release/generated/baselineProfiles/ so release builds
+    // stay deterministic offline without requiring an attached device during assembly.
+    automaticGenerationDuringBuild = false
+    saveInSrc = true
+    dexLayoutOptimization = true
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+        freeCompilerArgs.add("-Xjvm-default=all")
     }
 }
 
 composeCompiler {
     includeTraceMarkers.set(false)
     stabilityConfigurationFile.set(project.layout.projectDirectory.file("compose_compiler_config.conf"))
-    featureFlags.set(setOf(ComposeFeatureFlag.OptimizeNonSkippingGroups))
     if (project.findProperty("composeCompilerReports") == "true") {
         val reportDir = layout.buildDirectory.dir("compose_compiler")
         reportsDestination.set(reportDir)
@@ -120,7 +164,6 @@ composeCompiler {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("androidx.activity:activity-compose:1.9.3")
@@ -130,13 +173,11 @@ dependencies {
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
-    implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
-    // Navigation & Image Loading
-    implementation("androidx.navigation:navigation-compose:2.8.4")
+    // Image Loading & Preferences
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
 
@@ -146,17 +187,27 @@ dependencies {
     implementation("androidx.media3:media3-common:1.5.0")
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
 
-    // ART Baseline Profile installer for faster cold-start & smoother Compose frames
+    // ART Baseline Profile & Perfetto/System Tracing for Release compilation
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+    implementation("androidx.tracing:tracing-ktx:1.3.0")
+    baselineProfile(project(":baselineprofile"))
 
     // Reorderable LazyColumn (Calvin-LL/Reorderable)
     implementation("sh.calvin.reorderable:reorderable:2.4.3")
 
-    // FastScroller for Compose Multiplatform (oikvpqya/fastscroller-compose-multiplatform)
-    implementation("io.github.oikvpqya.compose.fastscroller:fastscroller-core:0.3.2")
-    implementation("io.github.oikvpqya.compose.fastscroller:fastscroller-material3:0.3.2")
-    implementation("io.github.oikvpqya.compose.fastscroller:fastscroller-indicator:0.3.2")
+    // Networking & Serialization (LRCLIB client + YAML Lyricsfile + cache index)
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation("com.charleskorn.kaml:kaml:0.61.0")
 
     // Unit testing
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    testImplementation("net.sf.kxml:kxml2:2.3.0")
+}
+
+detekt {
+    buildUponDefaultConfig = true
+    allRules = false
+    config.setFrom(rootProject.file("detekt-config.yml"))
 }

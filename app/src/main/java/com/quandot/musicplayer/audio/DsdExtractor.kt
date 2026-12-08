@@ -39,10 +39,6 @@ import androidx.media3.extractor.TrackOutput
 
 // ═══ Constants ═══
 const val MIME_AUDIO_DSD = "audio/dsd"
-const val DSD64_SAMPLE_RATE_HZ = 2_822_400
-const val DSD128_SAMPLE_RATE_HZ = 5_644_800
-const val DSD256_SAMPLE_RATE_HZ = 11_289_600
-const val DSD512_SAMPLE_RATE_HZ = 22_579_200
 
 private const val DSD_U8_CODEC_HINT = "dsd-u8"
 
@@ -120,7 +116,7 @@ class DsdExtractor : Extractor {
 
     private val sniffBuf = ByteArray(SNIFF_BYTES)
     private val chunkHdrBuf = ByteArray(DFF_CHUNK_HEADER_BYTES)
-    private val dffReadBuf = ByteArray(TARGET_READ_BYTES + MAX_CHANNELS * DFF_SEEK_WORD_FRAMES.toInt())
+    private var dffReadBuf = ByteArray(0)
     private var dsfBatchBuf = ByteArray(0)
     private var dsfInterleavedBuf = ByteArray(0)
     private val parsableData = ParsableByteArray()
@@ -229,6 +225,7 @@ class DsdExtractor : Extractor {
     }
 
     override fun release() {
+        dffReadBuf = ByteArray(0)
         dsfBatchBuf = ByteArray(0)
         dsfInterleavedBuf = ByteArray(0)
     }
@@ -266,19 +263,35 @@ class DsdExtractor : Extractor {
             skipFullyLarge(input, extraFmtBytes)
         }
 
-        val formatVersion = readLeU32(fmtBody, 0).toInt()
-        val formatId = readLeU32(fmtBody, 4).toInt()
-        channels = readLeU32(fmtBody, 12).toInt()
-        sampleRate = readLeU32(fmtBody, 16).toInt()
-        val bitsPerSample = readLeU32(fmtBody, 20).toInt()
+        val formatVersionRaw = readLeU32(fmtBody, 0)
+        val formatIdRaw = readLeU32(fmtBody, 4)
+        val channelsRaw = readLeU32(fmtBody, 12)
+        val sampleRateRaw = readLeU32(fmtBody, 16)
+        val bitsPerSampleRaw = readLeU32(fmtBody, 20)
         val sampleCount = readLeU64(fmtBody, 24)
-        blockSizePerChannel = readLeU32(fmtBody, 32).toInt()
+        val blockSizeRaw = readLeU32(fmtBody, 32)
 
-        if (formatVersion != DSF_FORMAT_VERSION_1 || formatId != DSF_FORMAT_ID_RAW) {
+        if (formatVersionRaw != DSF_FORMAT_VERSION_1.toLong() || formatIdRaw != DSF_FORMAT_ID_RAW.toLong()) {
             throw ParserException.createForUnsupportedContainerFeature(
-                "Unsupported DSF format: version=$formatVersion, id=$formatId"
+                "Unsupported DSF format: version=$formatVersionRaw, id=$formatIdRaw"
             )
         }
+        if (channelsRaw !in 1L..MAX_CHANNELS.toLong() || sampleRateRaw !in MIN_DSD_SAMPLE_RATE_HZ.toLong()..MAX_DSD_SAMPLE_RATE_HZ.toLong()) {
+            throw ParserException.createForMalformedContainer(
+                "Invalid DSF stream parameters: ch=$channelsRaw rate=$sampleRateRaw",
+                null
+            )
+        }
+        if (blockSizeRaw <= 0L || blockSizeRaw > DSF_MAX_BLOCK_SIZE_BYTES.toLong()) {
+            throw ParserException.createForMalformedContainer(
+                "Invalid DSF block size per channel: $blockSizeRaw",
+                null
+            )
+        }
+        channels = channelsRaw.toInt()
+        sampleRate = sampleRateRaw.toInt()
+        val bitsPerSample = bitsPerSampleRaw.toInt()
+        blockSizePerChannel = blockSizeRaw.toInt()
         validateDsdStreamParameters()
 
         reverseBits = when (bitsPerSample) {
@@ -286,12 +299,6 @@ class DsdExtractor : Extractor {
             DSF_BITS_MSB_FIRST -> false
             else -> throw ParserException.createForUnsupportedContainerFeature(
                 "Unsupported DSF bits-per-sample: $bitsPerSample"
-            )
-        }
-        if (blockSizePerChannel <= 0 || blockSizePerChannel > DSF_MAX_BLOCK_SIZE_BYTES) {
-            throw ParserException.createForMalformedContainer(
-                "Invalid DSF block size per channel: $blockSizePerChannel",
-                null
             )
         }
 
@@ -439,6 +446,7 @@ class DsdExtractor : Extractor {
         } else {
             C.TIME_UNSET
         }
+        dffReadBuf = ByteArray(TARGET_READ_BYTES + channels * DFF_SEEK_WORD_FRAMES.toInt())
     }
 
     private fun parseDffSoundProperties(input: ExtractorInput, propPayloadSize: Long) {
@@ -450,7 +458,7 @@ class DsdExtractor : Extractor {
             input.readFully(chunkHdrBuf, 0, DFF_CHUNK_HEADER_BYTES)
             val subId = String(chunkHdrBuf, 0, 4, Charsets.ISO_8859_1)
             val subSize = readBeU64(chunkHdrBuf, 4)
-            if (subSize < 0L || input.position + subSize > propEndPosition) {
+            if (subSize < 0L || subSize > propEndPosition - input.position) {
                 break
             }
             val subPad = subSize and 1L
@@ -463,7 +471,11 @@ class DsdExtractor : Extractor {
                     }
                     val fsBuf = ByteArray(4)
                     input.readFully(fsBuf, 0, 4)
-                    sampleRate = readBeU32(fsBuf, 0).toInt()
+                    val rawFs = readBeU32(fsBuf, 0)
+                    if (rawFs > Int.MAX_VALUE.toLong()) {
+                        throw ParserException.createForMalformedContainer("Invalid DSDIFF sample rate: $rawFs", null)
+                    }
+                    sampleRate = rawFs.toInt()
                 }
                 "CHNL" -> {
                     if (subSize < 2L) {

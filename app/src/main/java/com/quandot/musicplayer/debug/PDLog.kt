@@ -23,7 +23,6 @@ object PDLog {
     const val ART_CACHE = "PD:ArtCache"
     const val USB_DAC = "PD:UsbDac"
     const val JNI_BRIDGE = "PD:JniBridge"
-    const val NATIVE_AUDIO = "PD:NativeAudio"
 
     @JvmStatic
     fun e(tag: String, event: String, details: String = "", throwable: Throwable? = null) {

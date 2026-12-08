@@ -22,11 +22,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,123 +36,12 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.cos
-import kotlin.math.max
-import kotlin.math.min
 import com.quandot.musicplayer.ui.theme.LocalIsUiForeground
+import com.quandot.musicplayer.ui.theme.LocalMotionConfig
 import com.quandot.musicplayer.ui.theme.LocalScreenVisible
-import kotlin.math.pow
-import kotlin.math.sin
-import kotlin.math.sqrt
+import kotlin.math.min
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-// ═══ Constants & Precomputed Material 3 Expressive Shape Tables ═══
-private const val SAMPLE_COUNT = 72
-private const val MORPH_INTERVAL_MS = 650L
-private const val CONTINUOUS_ROTATION_DEG_PER_SEC = 50f / (MORPH_INTERVAL_MS / 1000f)
-private const val MORPH_TWIST_DEGREES = 90f
-private const val MAX_NORMALIZED_RADIUS = 0.92f
-private val DEFAULT_INDICATOR_SIZE = 48.dp
-
-private object ExpressiveShapeTables {
-    val cosTable = FloatArray(SAMPLE_COUNT)
-    val sinTable = FloatArray(SAMPLE_COUNT)
-    val shapes: Array<FloatArray>
-
-    init {
-        val twoPi = 2.0 * PI
-        for (i in 0 until SAMPLE_COUNT) {
-            val theta = twoPi * i / SAMPLE_COUNT
-            cosTable[i] = cos(theta).toFloat()
-            sinTable[i] = sin(theta).toFloat()
-        }
-
-        // Exact 7-shape Material 3 Expressive LoadingIndicator sequence:
-        // SoftBurst -> Cookie9Sided -> Pentagon -> Pill -> Sunny -> Cookie4Sided -> Oval
-        shapes = arrayOf(
-            normalize(buildSoftBurst()),
-            normalize(buildCookie9Sided()),
-            normalize(buildRoundedPentagon()),
-            normalize(buildPill()),
-            normalize(buildSunny()),
-            normalize(buildCookie4Sided()),
-            normalize(buildOval())
-        )
-    }
-
-    private fun normalize(radii: FloatArray): FloatArray {
-        var maxR = 0.0001f
-        for (r in radii) {
-            if (r > maxR) maxR = r
-        }
-        val scale = MAX_NORMALIZED_RADIUS / maxR
-        for (i in radii.indices) {
-            radii[i] *= scale
-        }
-        return radii
-    }
-
-    private fun buildSoftBurst(): FloatArray = FloatArray(SAMPLE_COUNT) { i ->
-        val theta = 2.0 * PI * i / SAMPLE_COUNT
-        (0.84 + 0.145 * cos(10.0 * theta) - 0.018 * cos(20.0 * theta)).toFloat()
-    }
-
-    private fun buildCookie9Sided(): FloatArray = FloatArray(SAMPLE_COUNT) { i ->
-        val theta = 2.0 * PI * i / SAMPLE_COUNT
-        (0.89 + 0.11 * cos(9.0 * theta) - 0.024 * cos(18.0 * theta)).toFloat()
-    }
-
-    private fun buildRoundedPentagon(): FloatArray = FloatArray(SAMPLE_COUNT) { i ->
-        val theta = 2.0 * PI * i / SAMPLE_COUNT
-        val p = 8.0
-        var sum = 0.0
-        for (j in 0 until 5) {
-            val normalAngle = 2.0 * PI * j / 5.0 - PI / 2.0
-            val proj = max(0.0, cos(theta - normalAngle))
-            sum += proj.pow(p)
-        }
-        val support = sum.pow(1.0 / p).coerceAtLeast(0.001)
-        (1.0 / support).toFloat()
-    }
-
-    private fun buildPill(): FloatArray = FloatArray(SAMPLE_COUNT) { i ->
-        val theta = 2.0 * PI * i / SAMPLE_COUNT
-        val cosT = abs(cos(theta))
-        val sinT = abs(sin(theta))
-        val halfStraight = 0.34
-        val capRadius = 0.66
-        val r = if (sinT > 1e-6 && (capRadius / sinT) * cosT <= halfStraight) {
-            capRadius / sinT
-        } else {
-            val b = halfStraight * cosT
-            val disc = (b * b - (halfStraight * halfStraight - capRadius * capRadius)).coerceAtLeast(0.0)
-            b + sqrt(disc)
-        }
-        r.toFloat()
-    }
-
-    private fun buildSunny(): FloatArray = FloatArray(SAMPLE_COUNT) { i ->
-        val theta = 2.0 * PI * i / SAMPLE_COUNT
-        (0.845 + 0.155 * cos(8.0 * theta) - 0.024 * cos(16.0 * theta)).toFloat()
-    }
-
-    private fun buildCookie4Sided(): FloatArray = FloatArray(SAMPLE_COUNT) { i ->
-        val theta = 2.0 * PI * i / SAMPLE_COUNT
-        (0.82 + 0.185 * cos(4.0 * theta) - 0.036 * cos(8.0 * theta)).toFloat()
-    }
-
-    private fun buildOval(): FloatArray = FloatArray(SAMPLE_COUNT) { i ->
-        val theta = 2.0 * PI * i / SAMPLE_COUNT
-        val a = 1.0
-        val b = 0.72
-        val cosT = cos(theta)
-        val sinT = sin(theta)
-        ((a * b) / sqrt((b * cosT) * (b * cosT) + (a * sinT) * (a * sinT))).toFloat()
-    }
-}
 
 // ═══ Public Composables ═══
 /**
@@ -169,14 +56,15 @@ fun ExpressiveLoadingIndicator(
     val shapes = ExpressiveShapeTables.shapes
     val shapeCount = shapes.size
 
-    var currentShapeIndex by remember { mutableIntStateOf(0) }
-    var steppedRotation by remember { mutableFloatStateOf(0f) }
+    val currentShapeIndex = remember { mutableIntStateOf(0) }
+    val steppedRotation = remember { mutableFloatStateOf(0f) }
     val continuousRotation = remember { mutableFloatStateOf(0f) }
     val morphAnim = remember { Animatable(0f) }
 
     val isUiForeground = LocalIsUiForeground.current.value
     val isScreenVisible = LocalScreenVisible.current
-    val shouldAnimate = isUiForeground && isScreenVisible
+    val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
+    val shouldAnimate = isUiForeground && isScreenVisible && animationsEnabled
 
     LaunchedEffect(shouldAnimate) {
         if (!shouldAnimate) return@LaunchedEffect
@@ -205,8 +93,8 @@ fun ExpressiveLoadingIndicator(
             }
             delay(MORPH_INTERVAL_MS)
             animJob.cancel()
-            steppedRotation = (steppedRotation + MORPH_TWIST_DEGREES * morphAnim.value) % 360f
-            currentShapeIndex = (currentShapeIndex + 1) % shapeCount
+            steppedRotation.floatValue = (steppedRotation.floatValue + MORPH_TWIST_DEGREES * morphAnim.value) % 360f
+            currentShapeIndex.intValue = (currentShapeIndex.intValue + 1) % shapeCount
             morphAnim.snapTo(0f)
         }
     }
@@ -222,10 +110,11 @@ fun ExpressiveLoadingIndicator(
                 progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
             }
     ) {
-        val fromRadii = shapes[currentShapeIndex]
-        val toRadii = shapes[(currentShapeIndex + 1) % shapeCount]
+        val shapeIdx = currentShapeIndex.intValue
+        val fromRadii = shapes[shapeIdx]
+        val toRadii = shapes[(shapeIdx + 1) % shapeCount]
         val morph = morphAnim.value
-        val rotationDeg = (continuousRotation.floatValue + steppedRotation + MORPH_TWIST_DEGREES * morph) % 360f
+        val rotationDeg = (continuousRotation.floatValue + steppedRotation.floatValue + MORPH_TWIST_DEGREES * morph) % 360f
 
         val halfSide = min(size.width, size.height) * 0.5f
         val cx = size.width * 0.5f
@@ -256,29 +145,5 @@ fun ExpressiveLoadingIndicator(
         rotate(degrees = rotationDeg) {
             drawPath(path = path, color = color)
         }
-    }
-}
-
-/**
- * Contained Material 3 Expressive loading indicator rendered inside a circular tonal container.
- */
-@Composable
-fun ContainedExpressiveLoadingIndicator(
-    modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
-    indicatorColor: Color = MaterialTheme.colorScheme.onPrimaryContainer
-) {
-    Box(
-        modifier = modifier
-            .size(DEFAULT_INDICATOR_SIZE)
-            .clip(CircleShape)
-            .background(containerColor)
-            .padding(6.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        ExpressiveLoadingIndicator(
-            modifier = Modifier.fillMaxSize(),
-            color = indicatorColor
-        )
     }
 }

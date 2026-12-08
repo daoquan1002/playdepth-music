@@ -18,7 +18,6 @@ package com.quandot.musicplayer.debug
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.res.Resources
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbManager
@@ -61,8 +60,7 @@ import com.quandot.musicplayer.util.LocaleUtils
 data class DebugLogStats(
     val enabled: Boolean = BuildConfig.DEBUG,
     val fileSizeBytes: Long = 0L,
-    val lineCount: Int = 0,
-    val lastEventTimeMs: Long = 0L
+    val lineCount: Int = 0
 )
 
 data class PlaybackDiagnosticsSnapshot(
@@ -124,8 +122,6 @@ object AppLogManager {
     private const val EXPORT_DIR_NAME = "export"
     private const val CURRENT_LOG_FILE = "playdepth_debug.log"
     private const val PREV_LOG_FILE = "playdepth_debug_prev.log"
-    private const val DEFAULT_FLUSH_TIMEOUT_MS = 600L
-    private const val CRASH_FLUSH_TIMEOUT_MS = 800L
     private const val SUMMARY_BUILDER_CAPACITY = 4096
     private const val REPORT_BUILDER_CAPACITY = 64 * 1024
     private const val LOGCAT_QUERY_LINES = 1500
@@ -159,12 +155,14 @@ object AppLogManager {
     private val writerExecutor = ThreadPoolExecutor(
         1,
         1,
-        0L,
-        TimeUnit.MILLISECONDS,
+        15L,
+        TimeUnit.SECONDS,
         ArrayBlockingQueue(WRITER_QUEUE_CAPACITY),
         { r -> Thread(r, LOGGER_THREAD_NAME).apply { isDaemon = true } },
         ThreadPoolExecutor.DiscardOldestPolicy()
-    )
+    ).apply {
+        allowCoreThreadTimeOut(true)
+    }
     private val fileLock = Any()
     private val memoryLock = Any()
     private val recentLines = ArrayDeque<String>(MAX_MEMORY_LINES)
@@ -193,6 +191,9 @@ object AppLogManager {
 
     @Volatile
     private var crashHandlerInstalled = false
+
+    @Volatile
+    private var statsHydrated = false
 
     @Volatile
     var serviceSnapshotProvider: (() -> PlaybackDiagnosticsSnapshot)? = null
@@ -231,12 +232,14 @@ object AppLogManager {
             _stats.value = _stats.value.copy(enabled = loggingEnabled)
             installCrashHandler()
             isInitialized = true
-            refreshStatsAsync()
-            PDLog.i(
-                PDLog.UI,
-                "LOGGER_INIT",
-                "enabled=$loggingEnabled pid=${Process.myPid()} app=${getAppVersionLabel(ctx)} sdk=${Build.VERSION.SDK_INT}"
-            )
+            if (loggingEnabled) {
+                refreshStatsAsync()
+                PDLog.i(
+                    PDLog.UI,
+                    "LOGGER_INIT",
+                    "enabled=true pid=${Process.myPid()} app=${getAppVersionLabel()} sdk=${Build.VERSION.SDK_INT}"
+                )
+            }
         }
     }
 
@@ -250,6 +253,9 @@ object AppLogManager {
             ?.apply()
         _stats.value = _stats.value.copy(enabled = enabled)
         if (enabled) {
+            if (!statsHydrated) {
+                refreshStatsAsync()
+            }
             PDLog.i(PDLog.UI, "LOGGER_STATE", "enabled=true")
         } else {
             val msg = "LOGGER_STATE | enabled=false"
@@ -345,8 +351,7 @@ object AppLogManager {
                 _stats.value = DebugLogStats(
                     enabled = loggingEnabled,
                     fileSizeBytes = 0L,
-                    lineCount = 0,
-                    lastEventTimeMs = System.currentTimeMillis()
+                    lineCount = 0
                 )
             }
             if (loggingEnabled) {
@@ -413,7 +418,7 @@ object AppLogManager {
             "${context.packageName}.fileprovider",
             outFile
         )
-        val version = getAppVersionLabel(context)
+        val version = getAppVersionLabel()
         return Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_STREAM, uri)
@@ -540,8 +545,7 @@ object AppLogManager {
                 _stats.value = DebugLogStats(
                     enabled = loggingEnabled,
                     fileSizeBytes = totalBytes,
-                    lineCount = cachedLineCount,
-                    lastEventTimeMs = eventTimeMs
+                    lineCount = cachedLineCount
                 )
             } catch (t: Throwable) {
                 Log.w(PDLog.UI, "LOG_WRITE_FAIL | err=${t.message}")
@@ -558,19 +562,29 @@ object AppLogManager {
                 val prev = File(dir, PREV_LOG_FILE)
                 val totalBytes = (if (current.exists()) current.length() else 0L) +
                     (if (prev.exists()) prev.length() else 0L)
-                cachedLineCount = computeCombinedLineCountLocked(dir)
                 val shouldHydrateHistory = synchronized(memoryLock) { recentLines.size < MAX_MEMORY_LINES }
-                if (shouldHydrateHistory && current.exists()) {
+                var totalLines = 0
+                if (prev.exists()) {
                     runCatching {
-                        val tail = ArrayDeque<String>(MAX_MEMORY_LINES)
+                        prev.bufferedReader(Charsets.UTF_8).use { reader ->
+                            while (reader.readLine() != null) totalLines++
+                        }
+                    }
+                }
+                if (current.exists()) {
+                    val tail = if (shouldHydrateHistory) ArrayDeque<String>(MAX_MEMORY_LINES) else null
+                    runCatching {
                         current.bufferedReader(Charsets.UTF_8).use { reader ->
                             while (true) {
                                 val line = reader.readLine() ?: break
-                                if (tail.size >= MAX_MEMORY_LINES) tail.removeFirst()
-                                tail.addLast(line)
+                                totalLines++
+                                if (tail != null) {
+                                    if (tail.size >= MAX_MEMORY_LINES) tail.removeFirst()
+                                    tail.addLast(line)
+                                }
                             }
                         }
-                        if (tail.isNotEmpty()) {
+                        if (tail != null && tail.isNotEmpty()) {
                             synchronized(memoryLock) {
                                 val liveLines = recentLines.toList()
                                 recentLines.clear()
@@ -585,11 +599,12 @@ object AppLogManager {
                         }
                     }
                 }
+                cachedLineCount = totalLines
+                statsHydrated = true
                 _stats.value = DebugLogStats(
                     enabled = loggingEnabled,
                     fileSizeBytes = totalBytes,
-                    lineCount = cachedLineCount,
-                    lastEventTimeMs = current.lastModified()
+                    lineCount = cachedLineCount
                 )
             }
         }
@@ -627,7 +642,7 @@ object AppLogManager {
                 val nowMs = System.currentTimeMillis()
                 val ts = lineTimeFormat.get()?.format(Date(nowMs)) ?: nowMs.toString()
                 val tid = Process.myTid()
-                val rawBody = "FATAL_CRASH | thread=${thread.name} tid=${thread.id}\n" +
+                val rawBody = "FATAL_CRASH | thread=${thread.name} tid=$tid\n" +
                     Log.getStackTraceString(throwable).trimEnd()
                 val formatted = buildString {
                     rawBody.lines().forEachIndexed { idx, part ->
@@ -662,7 +677,7 @@ object AppLogManager {
         sb.appendLine("============================================================")
         sb.appendLine("Generated: ${lineTimeFormat.get()?.format(now)} (${tz.id}, UTC${formatUtcOffset(tz.rawOffset)})")
         sb.appendLine("UptimeElapsedRealtime: ${SystemClock.elapsedRealtime() / 1000L}s | PID=${Process.myPid()}")
-        sb.appendLine("App: ${context.packageName} | Version=${getAppVersionLabel(context)}")
+        sb.appendLine("App: ${context.packageName} | Version=${getAppVersionLabel()}")
         sb.appendLine("DebugLogger: enabled=${curStats.enabled}, sizeBytes=${curStats.fileSizeBytes}, lines=${curStats.lineCount}")
         sb.appendLine("Settings:")
         val sysLocales = Resources.getSystem().configuration.locales.toLanguageTags()
@@ -688,7 +703,7 @@ object AppLogManager {
 
         sb.appendLine("=== DEVICE & POWER / OS ===")
         sb.appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (brand=${Build.BRAND}, device=${Build.DEVICE}, board=${Build.BOARD}, hardware=${Build.HARDWARE})")
-        sb.appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), SecurityPatch=${if (Build.VERSION.SDK_INT >= 23) Build.VERSION.SECURITY_PATCH else "N/A"}")
+        sb.appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), SecurityPatch=${Build.VERSION.SECURITY_PATCH}")
         sb.appendLine("Build: ${Build.DISPLAY} | Fingerprint=${Build.FINGERPRINT}")
         sb.appendLine("ABIs: ${Build.SUPPORTED_ABIS.joinToString(", ")}")
         sb.appendLine("Power: isInteractive=${pm?.isInteractive}, ignoringBatteryOpt=${pm?.isIgnoringBatteryOptimizations(context.packageName)}")
@@ -1143,26 +1158,8 @@ object AppLogManager {
     private fun formatSignedDb(db: Float): String =
         String.format(Locale.US, "%+.1f dB", db)
 
-    private fun getAppVersionLabel(context: Context): String {
-        return try {
-            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.packageManager.getPackageInfo(
-                    context.packageName,
-                    PackageManager.PackageInfoFlags.of(0)
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                context.packageManager.getPackageInfo(context.packageName, 0)
-            }
-            val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else {
-                @Suppress("DEPRECATION")
-                info.versionCode.toLong()
-            }
-            "${info.versionName ?: "?"} ($code)"
-        } catch (_: Throwable) {
-            "unknown"
-        }
-    }
+    private fun getAppVersionLabel(): String =
+        "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
 
     private fun formatVidPid(vid: Int, pid: Int): String {
         if (vid == 0 && pid == 0) return "0000:0000"

@@ -28,6 +28,7 @@
 namespace {
 
 UsbAudioDriver gDriver;
+jclass gStringClass = nullptr;
 
 // Isolated native DSD-to-PCM FIR decimator for Android AudioSink fallback (speaker/Bluetooth/unplug)
 struct FallbackDsdBridge {
@@ -102,14 +103,34 @@ jintArray makeIntArray(JNIEnv* env, const int* values, size_t count) {
 // ═══ JNI Entrypoints ═══
 extern "C" {
 
-JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* /* vm */, void* /* reserved */) {
+JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* /* reserved */) {
+    JNIEnv* env = nullptr;
+    if (!vm || vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK || !env) {
+        return JNI_ERR;
+    }
+    jclass strCls = env->FindClass("java/lang/String");
+    if (strCls) {
+        gStringClass = static_cast<jclass>(env->NewGlobalRef(strCls));
+        env->DeleteLocalRef(strCls);
+    }
     return JNI_VERSION_1_6;
+}
+
+JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* vm, void* /* reserved */) {
+    JNIEnv* env = nullptr;
+    if (vm && vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_OK && env) {
+        if (gStringClass) {
+            env->DeleteGlobalRef(gStringClass);
+            gStringClass = nullptr;
+        }
+    }
 }
 
 // ─── Device Lifecycle & UAC Capability Queries ───
 JNIEXPORT jboolean JNICALL
 Java_com_quandot_musicplayer_audio_UsbDacNative_nativeAttach(
         JNIEnv* env, jobject /* thiz */, jint fd, jstring devicePath, jbyteArray rawDescriptors) {
+    PdScopedTrace trace("PD:JNI:NativeAttach");
     if (fd < 0 || !rawDescriptors) {
         PD_LOGE(PD_TAG_JNI_BRIDGE, "JNI_ATTACH_REJECT | reason=invalid_args fd=%d hasDesc=%d", fd, rawDescriptors ? 1 : 0);
         return JNI_FALSE;
@@ -148,6 +169,7 @@ Java_com_quandot_musicplayer_audio_UsbDacNative_nativeAttach(
 
 JNIEXPORT void JNICALL
 Java_com_quandot_musicplayer_audio_UsbDacNative_nativeDetach(JNIEnv* /* env */, jobject /* thiz */) {
+    PdScopedTrace trace("PD:JNI:NativeDetach");
     gDriver.detachDevice();
 }
 
@@ -205,6 +227,7 @@ Java_com_quandot_musicplayer_audio_UsbDacNative_nativeOpenStream(
         jint preferredBitDepth,
         jint inputEncoding,
         jint warmUpMs) {
+    PdScopedTrace trace("PD:JNI:NativeOpenStream");
     if (sampleRate <= 0 || channels <= 0 || !isValidInputEncoding(inputEncoding)) {
         PD_LOGE(PD_TAG_JNI_BRIDGE, "JNI_OPEN_REJECT | rate=%d ch=%d enc=%d prefBits=%d",
                 static_cast<int>(sampleRate), static_cast<int>(channels),
@@ -223,6 +246,7 @@ Java_com_quandot_musicplayer_audio_UsbDacNative_nativeOpenStream(
 
 JNIEXPORT void JNICALL
 Java_com_quandot_musicplayer_audio_UsbDacNative_nativeCloseStream(JNIEnv* /* env */, jobject /* thiz */) {
+    PdScopedTrace trace("PD:JNI:NativeCloseStream");
     gDriver.closeStream();
 }
 
@@ -577,11 +601,18 @@ Java_com_quandot_musicplayer_audio_UsbDacNative_nativeHasPendingLogs(JNIEnv* /* 
 JNIEXPORT jobjectArray JNICALL
 Java_com_quandot_musicplayer_audio_UsbDacNative_nativeDrainLogs(JNIEnv* env, jobject /* thiz */) {
     const auto logs = gDriver.drainNativeLogs();
-    jclass strCls = env->FindClass("java/lang/String");
+    jclass localStrCls = nullptr;
+    jclass strCls = gStringClass;
+    if (!strCls) {
+        localStrCls = env->FindClass("java/lang/String");
+        strCls = localStrCls;
+    }
     if (!strCls) return nullptr;
 
     jobjectArray arr = env->NewObjectArray(static_cast<jsize>(logs.size()), strCls, nullptr);
-    env->DeleteLocalRef(strCls);
+    if (localStrCls) {
+        env->DeleteLocalRef(localStrCls);
+    }
     if (!arr) return nullptr;
 
     for (size_t i = 0; i < logs.size(); ++i) {

@@ -1,0 +1,580 @@
+/**
+ * SyncedLyricsView — Synced line & word-by-word karaoke lyrics list rendering and autoscroll engine.
+ *
+ * @remarks
+ * Manages active line autoscrolling, user drag scroll overrides, sync delay adjustment pills,
+ * and line item rendering for synced LRC and word-level karaoke lyrics.
+ *
+ * @see NowPlayingLyricsPanel
+ * @see NowPlayingLyricsState
+ */
+package com.quandot.musicplayer.ui.components
+
+// External SDK / Jetpack / third-party libraries
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.AvTimer
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+
+// Internal modules
+import com.quandot.musicplayer.R
+import com.quandot.musicplayer.debug.PerfTrace
+import com.quandot.musicplayer.ui.theme.LocalIsUiForeground
+import com.quandot.musicplayer.ui.theme.LocalMotionConfig
+import com.quandot.musicplayer.ui.theme.M3Motion
+
+// Domain models & theme tokens
+import com.quandot.musicplayer.model.LyricDocument
+import com.quandot.musicplayer.model.LyricLine
+
+// ═══ Constants ═══
+private val SYNC_PILL_SHAPE = RoundedCornerShape(50)
+
+// ═══ Synced (Line & Word-by-Word) Lyrics List Composable ═══
+
+@Composable
+internal fun SyncedLyricsList(
+    songId: Long,
+    lyrics: LyricDocument,
+    currentPositionMsFlow: StateFlow<Long>,
+    isActive: Boolean,
+    isPlaying: Boolean,
+    isCompact: Boolean,
+    isTabletExpanded: Boolean,
+    syncButtonBottomPadding: Dp,
+    syncButtonOffsetYPxProvider: (() -> Float)?,
+    fontSizeMode: String,
+    alignmentMode: String,
+    autoScrollEnabled: Boolean,
+    syncDelayMs: Int,
+    canAdjustSyncDelay: Boolean,
+    isSyncDelayCustomized: Boolean,
+    primaryContentColor: Color,
+    chipContainerColor: Color,
+    chipContentColor: Color,
+    edgeFadeTopColor: Color? = null,
+    edgeFadeBottomColor: Color? = null,
+    onSeekToMs: (Long) -> Unit,
+    onOpenSyncDelayDialog: () -> Unit,
+    onReloadLyrics: () -> Unit,
+) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val viewportHeightPx = this.constraints.maxHeight
+        val viewportHeightDp = this.maxHeight
+        val topPad = if (viewportHeightPx > 0) (viewportHeightDp * 0.28f).coerceIn(28.dp, 130.dp) else 36.dp
+        val minBottomPad = if (isCompact) 72.dp else 140.dp
+        val bottomPad = if (viewportHeightPx > 0) {
+            (viewportHeightDp * 0.66f).coerceIn(minBottomPad, 420.dp)
+        } else if (isCompact) {
+            110.dp
+        } else {
+            200.dp
+        }
+
+        SyncedLyricsContent(
+            songId = songId,
+            lyrics = lyrics,
+            currentPositionMsFlow = currentPositionMsFlow,
+            isActive = isActive,
+            isPlaying = isPlaying,
+            isCompact = isCompact,
+            isTabletExpanded = isTabletExpanded,
+            viewportHeightPx = viewportHeightPx,
+            topPad = topPad,
+            bottomPad = bottomPad,
+            syncButtonBottomPadding = syncButtonBottomPadding,
+            syncButtonOffsetYPxProvider = syncButtonOffsetYPxProvider,
+            fontSizeMode = fontSizeMode,
+            alignmentMode = alignmentMode,
+            autoScrollEnabled = autoScrollEnabled,
+            syncDelayMs = syncDelayMs,
+            canAdjustSyncDelay = canAdjustSyncDelay,
+            isSyncDelayCustomized = isSyncDelayCustomized,
+            primaryContentColor = primaryContentColor,
+            chipContainerColor = chipContainerColor,
+            chipContentColor = chipContentColor,
+            edgeFadeTopColor = edgeFadeTopColor,
+            edgeFadeBottomColor = edgeFadeBottomColor,
+            onSeekToMs = onSeekToMs,
+            onOpenSyncDelayDialog = onOpenSyncDelayDialog,
+            onReloadLyrics = onReloadLyrics,
+        )
+    }
+}
+
+// ═══ Synced Lyrics Content Engine ═══
+
+@Composable
+private fun SyncedLyricsContent(
+    songId: Long,
+    lyrics: LyricDocument,
+    currentPositionMsFlow: StateFlow<Long>,
+    isActive: Boolean,
+    isPlaying: Boolean,
+    isCompact: Boolean,
+    isTabletExpanded: Boolean,
+    viewportHeightPx: Int,
+    topPad: Dp,
+    bottomPad: Dp,
+    syncButtonBottomPadding: Dp,
+    syncButtonOffsetYPxProvider: (() -> Float)?,
+    fontSizeMode: String,
+    alignmentMode: String,
+    autoScrollEnabled: Boolean,
+    syncDelayMs: Int,
+    canAdjustSyncDelay: Boolean,
+    isSyncDelayCustomized: Boolean,
+    primaryContentColor: Color,
+    chipContainerColor: Color,
+    chipContentColor: Color,
+    edgeFadeTopColor: Color? = null,
+    edgeFadeBottomColor: Color? = null,
+    onSeekToMs: (Long) -> Unit,
+    onOpenSyncDelayDialog: () -> Unit,
+    onReloadLyrics: () -> Unit,
+) {
+    val isUiForeground = LocalIsUiForeground.current.value
+    val isPanelActive = isActive && isUiForeground
+    val wordSyncOffsetMs = -syncDelayMs.toLong()
+    val activeStateHolder: State<ActiveLyricState> = remember(
+        songId,
+        isPanelActive,
+        currentPositionMsFlow,
+        lyrics.lines,
+        lyrics.blankTimestampsMs,
+        wordSyncOffsetMs,
+    ) {
+        mutableStateOf(
+            resolveActiveLyricState(
+                lines = lyrics.lines,
+                positionMs = currentPositionMsFlow.value + wordSyncOffsetMs,
+                blankTimestampsMs = lyrics.blankTimestampsMs,
+                anticipationMs = SYNC_ANTICIPATION_MS,
+            ),
+        )
+    }.also { holder ->
+        if (isPanelActive) {
+            val lifecycleOwner = LocalLifecycleOwner.current
+            LaunchedEffect(
+                currentPositionMsFlow,
+                lifecycleOwner,
+                lyrics.lines,
+                lyrics.blankTimestampsMs,
+                wordSyncOffsetMs,
+            ) {
+                lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    currentPositionMsFlow.collect { pos ->
+                        val next = PerfTrace.section("PD:UI:ResolveActiveLyric") {
+                            resolveActiveLyricState(
+                                lines = lyrics.lines,
+                                positionMs = pos + wordSyncOffsetMs,
+                                blankTimestampsMs = lyrics.blankTimestampsMs,
+                                anticipationMs = SYNC_ANTICIPATION_MS,
+                            )
+                        }
+                        if (holder.value != next) {
+                            holder.value = next
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val listState = rememberLazyListState()
+    val isUserDragging by listState.interactionSource.collectIsDraggedAsState()
+    var isManualBrowsing by remember(songId, lyrics) { mutableStateOf(false) }
+    var syncRequestNonce by remember(songId, lyrics) { mutableIntStateOf(0) }
+    var handledSyncNonce by remember(songId, lyrics) { mutableIntStateOf(0) }
+    var hasInitialSnapped by remember(songId, lyrics) { mutableStateOf(false) }
+
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val motionConfigState = LocalMotionConfig.current
+    val animationsEnabled = motionConfigState.value.animationsEnabled
+    val baseTitleStyle = MaterialTheme.typography.titleLarge
+    val baseBodyStyle = MaterialTheme.typography.bodyMedium
+
+    val rawBaseSizeSp = when (fontSizeMode) {
+        "small" -> when {
+            isCompact -> 15f
+            isTabletExpanded -> 20f
+            else -> 17f
+        }
+        "large" -> when {
+            isCompact -> 20f
+            isTabletExpanded -> 26f
+            else -> 23f
+        }
+        else -> when {
+            isCompact -> 17f
+            isTabletExpanded -> 23f
+            else -> 20f
+        }
+    }
+    val bgBaseSizeSp = (rawBaseSizeSp * 0.84f).coerceAtLeast(13f)
+    val mainStyle = remember(baseTitleStyle, rawBaseSizeSp) {
+        baseTitleStyle.copy(
+            fontSize = rawBaseSizeSp.sp,
+            lineHeight = (rawBaseSizeSp * 1.38f).sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+    val bgMainStyle = remember(baseTitleStyle, bgBaseSizeSp) {
+        baseTitleStyle.copy(
+            fontSize = bgBaseSizeSp.sp,
+            lineHeight = (bgBaseSizeSp * 1.38f).sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+    val subSizeSp = (rawBaseSizeSp * 0.72f).coerceAtLeast(12f)
+    val bgSubSizeSp = (bgBaseSizeSp * 0.72f).coerceAtLeast(12f)
+    val romanizationStyle = remember(baseBodyStyle, subSizeSp) {
+        baseBodyStyle.copy(
+            fontSize = subSizeSp.sp,
+            lineHeight = (subSizeSp * 1.38f).sp,
+            fontWeight = FontWeight.Normal,
+            fontStyle = FontStyle.Italic,
+        )
+    }
+    val bgRomanizationStyle = remember(baseBodyStyle, bgSubSizeSp) {
+        baseBodyStyle.copy(
+            fontSize = bgSubSizeSp.sp,
+            lineHeight = (bgSubSizeSp * 1.38f).sp,
+            fontWeight = FontWeight.Normal,
+            fontStyle = FontStyle.Italic,
+        )
+    }
+    val translationStyle = remember(baseBodyStyle, subSizeSp) {
+        baseBodyStyle.copy(
+            fontSize = subSizeSp.sp,
+            lineHeight = (subSizeSp * 1.38f).sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+    val bgTranslationStyle = remember(baseBodyStyle, bgSubSizeSp) {
+        baseBodyStyle.copy(
+            fontSize = bgSubSizeSp.sp,
+            lineHeight = (bgSubSizeSp * 1.38f).sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+
+    LaunchedEffect(isUserDragging) {
+        if (isUserDragging) {
+            isManualBrowsing = true
+        }
+    }
+
+    val showOffscreenSyncButton by remember(listState, activeStateHolder, autoScrollEnabled, isManualBrowsing) {
+        derivedStateOf {
+            if (autoScrollEnabled || isManualBrowsing) {
+                return@derivedStateOf false
+            }
+            val st = activeStateHolder.value
+            val target = if (st.anchorIndex >= 0) st.anchorIndex else st.highlightIndex
+            if (target < 0) return@derivedStateOf false
+            val visible = listState.layoutInfo.visibleItemsInfo
+            for (i in 0 until visible.size) {
+                if (visible[i].index == target) return@derivedStateOf false
+            }
+            true
+        }
+    }
+
+    val showSyncButton = lyrics.lines.isNotEmpty() && (
+        isManualBrowsing || showOffscreenSyncButton
+    )
+    val showFloatingControls = showSyncButton
+
+    LaunchedEffect(
+        isPanelActive,
+        autoScrollEnabled,
+        viewportHeightPx,
+        fontSizeMode,
+        songId,
+        lyrics,
+        activeStateHolder,
+    ) {
+        if (!isPanelActive || viewportHeightPx <= 0 || lyrics.lines.isEmpty()) {
+            return@LaunchedEffect
+        }
+        snapshotFlow {
+            val st = activeStateHolder.value
+            val focusIdx = if (st.anchorIndex >= 0) st.anchorIndex else st.highlightIndex
+            Triple(focusIdx, syncRequestNonce, isManualBrowsing)
+        }
+            .distinctUntilChanged()
+            .collectLatest { (focusIdx, nonce, manualBrowsing) ->
+                val isExplicitSync = nonce != handledSyncNonce
+                if (isExplicitSync) {
+                    handledSyncNonce = nonce
+                } else if (!autoScrollEnabled || manualBrowsing) {
+                    return@collectLatest
+                }
+
+                val targetIdx = focusIdx.coerceIn(0, lyrics.lines.lastIndex)
+                val layoutInfo = listState.layoutInfo
+                val beforePadPx = layoutInfo.beforeContentPadding
+                val desiredVisualCenterPx = viewportHeightPx * ACTIVE_LINE_CENTER_FRACTION
+                val estimatedHalfRowPx = with(density) { (if (isCompact) 18.dp else 24.dp).toPx() }
+                val desiredScrollOffset = (beforePadPx - (desiredVisualCenterPx - estimatedHalfRowPx)).toInt()
+
+                if (!hasInitialSnapped) {
+                    hasInitialSnapped = true
+                    listState.scrollToItem(index = targetIdx, scrollOffset = desiredScrollOffset)
+                    val snappedItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIdx }
+                    if (snappedItem != null) {
+                        val actualCenter = snappedItem.offset + listState.layoutInfo.beforeContentPadding + snappedItem.size / 2f
+                        val adjust = actualCenter - desiredVisualCenterPx
+                        if (abs(adjust) > 2f) {
+                            listState.scrollBy(adjust)
+                        }
+                    }
+                    return@collectLatest
+                }
+
+                val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIdx }
+                val allowSmoothScroll = motionConfigState.value.animationsEnabled
+                if (visibleItem != null) {
+                    val actualVisualCenterPx = visibleItem.offset + beforePadPx + visibleItem.size / 2f
+                    val delta = actualVisualCenterPx - desiredVisualCenterPx
+                    if (abs(delta) > 2f) {
+                        if (allowSmoothScroll) {
+                            listState.animateScrollBy(
+                                value = delta,
+                                animationSpec = tween(
+                                    durationMillis = SMOOTH_SCROLL_DURATION_MS,
+                                    easing = M3Motion.StandardDecelerate,
+                                ),
+                            )
+                        } else {
+                            listState.scrollBy(delta)
+                        }
+                    }
+                } else {
+                    val firstVisible = listState.firstVisibleItemIndex
+                    if (allowSmoothScroll && abs(targetIdx - firstVisible) <= FAR_JUMP_LINE_THRESHOLD) {
+                        listState.animateScrollToItem(index = targetIdx, scrollOffset = desiredScrollOffset)
+                    } else {
+                        listState.scrollToItem(index = targetIdx, scrollOffset = desiredScrollOffset)
+                    }
+                    val landedItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIdx }
+                    if (landedItem != null) {
+                        val actualCenter = landedItem.offset + listState.layoutInfo.beforeContentPadding + landedItem.size / 2f
+                        val adjust = actualCenter - desiredVisualCenterPx
+                        if (abs(adjust) > 4f) {
+                            if (allowSmoothScroll) {
+                                listState.animateScrollBy(
+                                    value = adjust,
+                                    animationSpec = tween(
+                                        durationMillis = 180,
+                                        easing = M3Motion.StandardDecelerate,
+                                    ),
+                                )
+                            } else {
+                                listState.scrollBy(adjust)
+                            }
+                        }
+                    }
+                }
+            }
+    }
+
+    val isCenteredAlign = alignmentMode == "center"
+    val onSelectLine = remember(haptic, syncDelayMs, onSeekToMs) {
+        { line: LyricLine ->
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            isManualBrowsing = false
+            syncRequestNonce++
+            val lyricStartMs = if (line.words.isNotEmpty()) {
+                minOf(line.startMs, line.words.first().startMs)
+            } else {
+                line.startMs
+            }
+            val seekTargetMs = (lyricStartMs + syncDelayMs.toLong()).coerceAtLeast(0L)
+            onSeekToMs(seekTargetMs)
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .fadingVerticalEdges(
+                    topOverlayColor = edgeFadeTopColor,
+                    bottomOverlayColor = edgeFadeBottomColor,
+                ),
+            contentPadding = PaddingValues(
+                top = topPad,
+                bottom = bottomPad,
+            ),
+            verticalArrangement = Arrangement.spacedBy(
+                when {
+                    isCompact -> 10.dp
+                    isTabletExpanded -> 16.dp
+                    else -> 14.dp
+                },
+            ),
+        ) {
+            itemsIndexed(
+                items = lyrics.lines,
+                key = { idx, line -> "${songId}_${line.startMs}_${line.isBackgroundVocal}_$idx" },
+                contentType = { _, _ -> "synced_lyric_line" },
+            ) { idx, line ->
+                SyncedLyricRow(
+                    index = idx,
+                    line = line,
+                    activeStateHolder = activeStateHolder,
+                    isManualBrowsing = isManualBrowsing,
+                    animationsEnabled = animationsEnabled,
+                    mainStyle = if (line.isBackgroundVocal) bgMainStyle else mainStyle,
+                    romanizationStyle = if (line.isBackgroundVocal) bgRomanizationStyle else romanizationStyle,
+                    translationStyle = if (line.isBackgroundVocal) bgTranslationStyle else translationStyle,
+                    alignmentMode = alignmentMode,
+                    primaryContentColor = primaryContentColor,
+                    currentPositionMsFlow = currentPositionMsFlow,
+                    isActivePanel = isPanelActive,
+                    isPlaying = isPlaying,
+                    effectiveAnticipationMs = wordSyncOffsetMs,
+                    onLineClick = onSelectLine,
+                )
+            }
+            val meta = lyrics.metadata
+            if (meta != null && !meta.providerName.isNullOrBlank()) {
+                item(
+                    key = "${songId}_lyrics_attribution",
+                    contentType = "lyrics_attribution",
+                ) {
+                    LyricsAttributionFooter(
+                        metadata = meta,
+                        isCentered = isCenteredAlign,
+                        primaryContentColor = primaryContentColor,
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = showFloatingControls,
+            enter = if (animationsEnabled) M3Motion.simpleFadeIn(160) else EnterTransition.None,
+            exit = if (animationsEnabled) M3Motion.simpleFadeOut(120) else ExitTransition.None,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 6.dp, bottom = syncButtonBottomPadding)
+                .then(
+                    if (syncButtonOffsetYPxProvider != null) {
+                        Modifier.offset { IntOffset(0, syncButtonOffsetYPxProvider().roundToInt()) }
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (canAdjustSyncDelay) {
+                    FloatingLyricsIconButton(
+                        icon = Icons.Outlined.AvTimer,
+                        contentDescription = stringResource(R.string.lyrics_delay_action),
+                        onClick = onOpenSyncDelayDialog,
+                        primaryContentColor = primaryContentColor,
+                        chipContainerColor = chipContainerColor,
+                        chipContentColor = chipContentColor,
+                    )
+                }
+
+                FloatingLyricsIconButton(
+                    icon = Icons.Default.Refresh,
+                    contentDescription = stringResource(R.string.lyrics_reload_action),
+                    onClick = onReloadLyrics,
+                    primaryContentColor = primaryContentColor,
+                    chipContainerColor = chipContainerColor,
+                    chipContentColor = chipContentColor,
+                )
+
+                CompositionLocalProvider(LocalContentColor provides chipContentColor) {
+                    Box(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(SYNC_PILL_SHAPE)
+                            .background(chipContainerColor.copy(alpha = 0.86f))
+                            .border(1.dp, primaryContentColor.copy(alpha = 0.16f), SYNC_PILL_SHAPE)
+                            .clickable {
+                                isManualBrowsing = false
+                                syncRequestNonce++
+                            }
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.lyrics_sync_action),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

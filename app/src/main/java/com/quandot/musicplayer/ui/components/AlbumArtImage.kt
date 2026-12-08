@@ -16,21 +16,18 @@
 package com.quandot.musicplayer.ui.components
 
 // External SDK / Jetpack / third-party libraries
-import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -39,23 +36,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlin.math.abs
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 // Internal modules
+import com.quandot.musicplayer.R
 import com.quandot.musicplayer.data.AlbumArtManager
 import com.quandot.musicplayer.data.AlbumArtRequest
 import com.quandot.musicplayer.data.ArtResolutionBucket
@@ -64,26 +64,23 @@ import com.quandot.musicplayer.data.toAlbumArtRequest
 // Domain models & theme tokens (last)
 import com.quandot.musicplayer.model.Album
 import com.quandot.musicplayer.model.Song
+import com.quandot.musicplayer.ui.theme.LocalMotionConfig
 
 // ═══ Constants ═══
 private const val HIGH_RES_CROSSFADE_MS = 180
 private const val THUMB_CROSSFADE_MS = 120
-private const val FAST_FLING_INDEX_JUMP_THRESHOLD = 3
-private const val FAST_FLING_WINDOW_MS = 65L
-private const val SLOW_SCROLL_SETTLE_MS = 90L
-private const val FULL_OPAQUE_THRESHOLD = 0.99f
+private const val MAX_TRANSIENT_ART_RETRIES = 2
+private const val TRANSIENT_RETRY_BASE_DELAY_MS = 450L
+private val DEFAULT_SONG_ART_SHAPE = RoundedCornerShape(8.dp)
+private val DEFAULT_ALBUM_ART_SHAPE = RoundedCornerShape(12.dp)
+
+@Immutable
+private data class LoadedArtState(
+    val bitmap: ImageBitmap,
+    val keepBackdropForFade: Boolean,
+)
 
 // ═══ Fast-Scroll Velocity Tracking ═══
-
-/**
- * Provides a stable [State] reference reporting whether an enclosing lazy list/grid is currently
- * undergoing a high-velocity fling or fast-scroller scrub. Passing a `State<Boolean>` wrapper via
- * `staticCompositionLocalOf` avoids recomposing the entire list subtree whenever scroll velocity
- * flips.
- */
-val LocalFastScrollingState = staticCompositionLocalOf<State<Boolean>> {
-    mutableStateOf(false)
-}
 
 /**
  * Root-hoisted [AlbumArtManager] instance provided once by `MainActivity` so lazy list items
@@ -97,82 +94,18 @@ val LocalAlbumArtManager = staticCompositionLocalOf<AlbumArtManager?> { null }
  */
 val LocalAlbumArtCacheVersion = staticCompositionLocalOf<State<Long>?> { null }
 
-@Composable
-fun rememberIsFastScrolling(listState: LazyListState): State<Boolean> {
-    val fastState = remember(listState) { mutableStateOf(false) }
-    LaunchedEffect(listState) {
-        var lastIdx = listState.firstVisibleItemIndex
-        var lastTimeMs = SystemClock.uptimeMillis()
-        snapshotFlow { listState.isScrollInProgress to listState.firstVisibleItemIndex }
-            .collect { (scrolling, idx) ->
-                if (!scrolling) {
-                    fastState.value = false
-                    lastIdx = idx
-                    lastTimeMs = SystemClock.uptimeMillis()
-                } else {
-                    val now = SystemClock.uptimeMillis()
-                    val dt = (now - lastTimeMs).coerceAtLeast(1L)
-                    val delta = abs(idx - lastIdx)
-                    if (delta >= FAST_FLING_INDEX_JUMP_THRESHOLD && dt <= FAST_FLING_WINDOW_MS) {
-                        fastState.value = true
-                        lastIdx = idx
-                        lastTimeMs = now
-                    } else if (delta > 0) {
-                        if (dt >= SLOW_SCROLL_SETTLE_MS && delta <= 1) {
-                            fastState.value = false
-                        }
-                        lastIdx = idx
-                        lastTimeMs = now
-                    }
-                }
-            }
-    }
-    return fastState
-}
-
-@Composable
-fun rememberIsFastScrolling(gridState: LazyGridState): State<Boolean> {
-    val fastState = remember(gridState) { mutableStateOf(false) }
-    LaunchedEffect(gridState) {
-        var lastIdx = gridState.firstVisibleItemIndex
-        var lastTimeMs = SystemClock.uptimeMillis()
-        snapshotFlow { gridState.isScrollInProgress to gridState.firstVisibleItemIndex }
-            .collect { (scrolling, idx) ->
-                if (!scrolling) {
-                    fastState.value = false
-                    lastIdx = idx
-                    lastTimeMs = SystemClock.uptimeMillis()
-                } else {
-                    val now = SystemClock.uptimeMillis()
-                    val dt = (now - lastTimeMs).coerceAtLeast(1L)
-                    val delta = abs(idx - lastIdx)
-                    if (delta >= FAST_FLING_INDEX_JUMP_THRESHOLD && dt <= FAST_FLING_WINDOW_MS) {
-                        fastState.value = true
-                        lastIdx = idx
-                        lastTimeMs = now
-                    } else if (delta > 0) {
-                        if (dt >= SLOW_SCROLL_SETTLE_MS && delta <= 1) {
-                            fastState.value = false
-                        }
-                        lastIdx = idx
-                        lastTimeMs = now
-                    }
-                }
-            }
-    }
-    return fastState
-}
-
 // ═══ Public Composables ═══
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun AlbumArtImage(
     song: Song,
     modifier: Modifier = Modifier,
     icon: ImageVector = Icons.Default.MusicNote,
     bucket: ArtResolutionBucket = ArtResolutionBucket.THUMBNAIL,
-    shape: Shape = RoundedCornerShape(8.dp),
-    enableCrossfade: Boolean = true
+    shape: Shape = DEFAULT_SONG_ART_SHAPE,
+    enableCrossfade: Boolean = true,
+    isPriority: Boolean = false
 ) {
     val request = remember(
         song.id,
@@ -188,24 +121,24 @@ fun AlbumArtImage(
     }
     AlbumArtImage(
         request = request,
-        fallbackGradientStart = song.albumGradientColorStart,
-        fallbackGradientEnd = song.albumGradientColorEnd,
         modifier = modifier,
-        icon = icon,
         bucket = bucket,
         shape = shape,
-        enableCrossfade = enableCrossfade
+        enableCrossfade = enableCrossfade,
+        isPriority = isPriority
     )
 }
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun AlbumArtImage(
     album: Album,
     modifier: Modifier = Modifier,
     icon: ImageVector = Icons.Default.Album,
     bucket: ArtResolutionBucket = ArtResolutionBucket.THUMBNAIL,
-    shape: Shape = RoundedCornerShape(12.dp),
-    enableCrossfade: Boolean = true
+    shape: Shape = DEFAULT_ALBUM_ART_SHAPE,
+    enableCrossfade: Boolean = true,
+    isPriority: Boolean = false
 ) {
     val request = remember(
         album.id,
@@ -219,30 +152,26 @@ fun AlbumArtImage(
     }
     AlbumArtImage(
         request = request,
-        fallbackGradientStart = album.colorStart,
-        fallbackGradientEnd = album.colorEnd,
         modifier = modifier,
-        icon = icon,
         bucket = bucket,
         shape = shape,
-        enableCrossfade = enableCrossfade
+        enableCrossfade = enableCrossfade,
+        isPriority = isPriority
     )
 }
 
 @Composable
 fun AlbumArtImage(
     request: AlbumArtRequest?,
-    fallbackGradientStart: Long,
-    fallbackGradientEnd: Long,
     modifier: Modifier = Modifier,
-    icon: ImageVector = Icons.Default.MusicNote,
     bucket: ArtResolutionBucket = ArtResolutionBucket.THUMBNAIL,
-    shape: Shape = RoundedCornerShape(8.dp),
-    enableCrossfade: Boolean = true
+    shape: Shape = DEFAULT_SONG_ART_SHAPE,
+    enableCrossfade: Boolean = true,
+    isPriority: Boolean = false
 ) {
-    Box(modifier = modifier.clip(shape)) {
+    Box(modifier = if (shape == RectangleShape) modifier else modifier.clip(shape)) {
         if (request == null) {
-            FallbackGradient(fallbackGradientStart, fallbackGradientEnd, icon)
+            EmptyCoverFallback()
             return@Box
         }
 
@@ -260,6 +189,7 @@ fun AlbumArtImage(
             artManager.cacheVersion.collectAsStateWithLifecycle().value
         }
         val fastScrollingState = LocalFastScrollingState.current
+        val motionConfigState = LocalMotionConfig.current
 
         // 1. Frame 0 synchronous L1 RAM lookup (0 ms, zero flicker even during fast fling)
         val syncTargetBitmap = remember(request.albumKey, bucket, cacheVersion) {
@@ -287,7 +217,11 @@ fun AlbumArtImage(
                             ?: artManager.getCachedImageBitmap(request.albumKey, ArtResolutionBucket.ULTRA_RES)
                             ?: artManager.getCachedImageBitmap(request.albumKey, ArtResolutionBucket.THUMBNAIL)
                     }
-                    ArtResolutionBucket.THUMBNAIL -> null
+                    ArtResolutionBucket.THUMBNAIL -> {
+                        artManager.getCachedImageBitmap(request.albumKey, ArtResolutionBucket.CARD)
+                            ?: artManager.getCachedImageBitmap(request.albumKey, ArtResolutionBucket.HIGH_RES)
+                            ?: artManager.getCachedImageBitmap(request.albumKey, ArtResolutionBucket.ULTRA_RES)
+                    }
                 }
             }
         }
@@ -307,15 +241,12 @@ fun AlbumArtImage(
         }
 
         if (isKnownMissing && syncBackdrop == null) {
-            FallbackGradient(fallbackGradientStart, fallbackGradientEnd, icon)
+            EmptyCoverFallback()
             return@Box
         }
 
-        var loadedBitmap by remember(request.albumKey, bucket, cacheVersion) {
-            mutableStateOf<ImageBitmap?>(null)
-        }
-        var isCrossfadeComplete by remember(request.albumKey, bucket, cacheVersion) {
-            mutableStateOf(false)
+        var loadedState by remember(request.albumKey, bucket, cacheVersion) {
+            mutableStateOf<LoadedArtState?>(null)
         }
         val revealAlpha = remember(request.albumKey, bucket, cacheVersion) {
             Animatable(0f)
@@ -325,15 +256,25 @@ fun AlbumArtImage(
         LaunchedEffect(request.albumKey, bucket, cacheVersion) {
             // During fast fling on list/grid thumbnails & cards, wait for velocity to settle before touching disk
             val isNowPlayingBucket = bucket == ArtResolutionBucket.HIGH_RES || bucket == ArtResolutionBucket.ULTRA_RES
-            if (!isNowPlayingBucket && fastScrollingState.value) {
+            val isPriorityLoad = isPriority || isNowPlayingBucket
+            if (!isPriorityLoad && fastScrollingState.value) {
                 snapshotFlow { fastScrollingState.value }.first { !it }
             }
 
-            val resolved = artManager.loadImageBitmap(request, bucket)
+            var resolved: ImageBitmap? = null
+            for (attempt in 0..MAX_TRANSIENT_ART_RETRIES) {
+                resolved = artManager.loadImageBitmap(request, bucket, isPriority = isPriorityLoad)
+                if (resolved != null || artManager.isKnownMissing(request.albumKey)) break
+                if (attempt < MAX_TRANSIENT_ART_RETRIES) {
+                    delay((TRANSIENT_RETRY_BASE_DELAY_MS * (attempt + 1)).milliseconds)
+                }
+            }
             if (resolved != null) {
-                val shouldAnimate = enableCrossfade && !fastScrollingState.value
-                loadedBitmap = resolved
+                val shouldAnimate = enableCrossfade &&
+                    motionConfigState.value.animationsEnabled &&
+                    !fastScrollingState.value
                 if (shouldAnimate) {
+                    loadedState = LoadedArtState(bitmap = resolved, keepBackdropForFade = true)
                     val duration = if (isNowPlayingBucket) {
                         HIGH_RES_CROSSFADE_MS
                     } else {
@@ -344,63 +285,76 @@ fun AlbumArtImage(
                         animationSpec = tween(durationMillis = duration)
                     )
                 } else {
+                    // Snap alpha before publishing state so non-animated loads trigger 1 recomposition total
                     revealAlpha.snapTo(1f)
+                    loadedState = LoadedArtState(bitmap = resolved, keepBackdropForFade = false)
                 }
-                isCrossfadeComplete = true
             }
         }
 
-        val finalBitmap = loadedBitmap
-        if (finalBitmap == null || !isCrossfadeComplete) {
-            if (syncBackdrop != null) {
-                Image(
-                    bitmap = syncBackdrop,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
+        val currentLoaded = loadedState
+        if (currentLoaded == null || currentLoaded.keepBackdropForFade) {
+            val backdropModifier = if (currentLoaded != null) {
+                Modifier
+                    .fillMaxSize()
+                    .drawWithContent {
+                        if (revealAlpha.value < 1f) drawContent()
+                    }
             } else {
-                FallbackGradient(fallbackGradientStart, fallbackGradientEnd, icon)
+                Modifier.fillMaxSize()
+            }
+            Box(modifier = backdropModifier) {
+                if (syncBackdrop != null) {
+                    Image(
+                        bitmap = syncBackdrop,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    EmptyCoverFallback()
+                }
             }
         }
 
-        if (finalBitmap != null) {
+        if (currentLoaded != null) {
             Image(
-                bitmap = finalBitmap,
+                bitmap = currentLoaded.bitmap,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = revealAlpha.value }
+                    .graphicsLayer {
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                        alpha = revealAlpha.value
+                    }
             )
         }
     }
 }
 
+/**
+ * Circular vector artist avatar backed by `ic_artist`.
+ */
+@Composable
+fun ArtistAvatarImage(
+    modifier: Modifier = Modifier,
+) {
+    Image(
+        painter = painterResource(R.drawable.ic_artist),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = modifier.clip(CircleShape),
+    )
+}
+
 // ═══ Sub-components ═══
 @Composable
-private fun FallbackGradient(
-    startColor: Long,
-    endColor: Long,
-    icon: ImageVector
-) {
-    val brush = remember(startColor, endColor) {
-        Brush.linearGradient(
-            listOf(Color(startColor), Color(endColor))
-        )
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(brush),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = Color.White.copy(alpha = 0.85f),
-            modifier = Modifier.fillMaxSize(0.5f)
-        )
-    }
+private fun EmptyCoverFallback() {
+    Image(
+        painter = painterResource(R.drawable.ic_cover_empty),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize(),
+    )
 }

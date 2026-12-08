@@ -10,7 +10,6 @@
     <string name="action_save">Lưu</string>
     <string name="action_create">Tạo</string>
     <string name="action_clear">Xóa</string>
-    <string name="action_play">Phát</string>
     <string name="action_play_all">Phát tất cả</string>
     <string name="action_shuffle">Trộn bài</string>
     <string name="action_shuffle_short">Trộn</string>
@@ -24,40 +23,23 @@
     <string name="various_artists">Nhiều nghệ sĩ</string>
     <string name="unknown_genre">Thể loại không xác định</string>
     <string name="favorites_playlist_name">Bài hát yêu thích</string>
+    <string name="history_playlist_name">Lịch sử nghe</string>
     <string name="badge_system">Hệ thống</string>
     <string name="queue_source_default">Mặc định</string>
 
-    <!-- Navigation -->
-    <string name="nav_home">Trang chủ</string>
-    <string name="nav_library">Thư viện nhạc</string>
-
-    <!-- Home Screen -->
-    <string name="home_greeting_morning">Chào buổi sáng</string>
-    <string name="home_greeting_afternoon">Chào buổi chiều</string>
-    <string name="home_greeting_evening">Chào buổi tối</string>
-    <string name="home_menu_options">Tùy chọn</string>
+    <!-- Library Options & Queue Source -->
     <string name="home_rescan">Quét lại thư viện</string>
     <string name="home_settings">Cài đặt</string>
     <string name="home_scanning">Đang quét thư viện nhạc trên máy…</string>
-    <string name="home_recent_albums">Album nghe gần đây</string>
-    <string name="home_recent_songs">Bài hát nghe gần đây</string>
-    <string name="home_recent_artists">Nghệ sĩ nghe gần đây</string>
     <string name="home_recent_source">Nghe gần đây</string>
-    <string name="home_empty_title">Chưa có thống kê</string>
-    <string name="home_empty_albums">Chưa có lịch sử phát album</string>
-    <string name="home_empty_songs">Chưa có lịch sử phát bài hát</string>
-    <string name="home_empty_artists">Chưa có lịch sử phát nghệ sĩ</string>
 
     <!-- MiniPlayer -->
-    <string name="mini_no_song">Chưa phát bài nào</string>
-    <string name="mini_subtitle">PlayDepth Music</string>
     <string name="cd_play">Phát</string>
     <string name="cd_pause">Tạm dừng</string>
     <string name="cd_previous">Bài trước</string>
     <string name="cd_next">Bài tiếp theo</string>
 
     <!-- Library Screen -->
-    <string name="library_title">Thư viện</string>
     <string name="library_toggle_layout">Chuyển chế độ hiển thị</string>
     <string name="library_search_hint">Tìm trong tất cả thư viện…</string>
     <string name="tab_songs_count">Bài hát (%1$d)</string>
@@ -87,6 +69,20 @@
     <string name="common_sort_name_za">Tên (Z-A)</string>
     <string name="common_sort_count_desc">Nhiều bài hát nhất</string>
     <string name="common_sort_default">Mặc định</string>
+    <string name="sort_playlists_header">Sắp xếp danh sách phát theo</string>
+    <string name="sort_option_title_za">Tên bài hát (Z-A)</string>
+    <string name="sort_option_album">Album</string>
+    <string name="sort_option_year">Năm phát hành</string>
+    <string name="sort_option_year_desc">Mới nhất trước</string>
+    <string name="sort_option_year_asc">Cũ nhất trước</string>
+    <string name="sort_option_file_name_az">Tên tệp (A-Z)</string>
+    <string name="sort_option_file_size">Kích thước tệp</string>
+    <string name="sort_option_date_modified">Ngày sửa đổi</string>
+    <string name="sort_option_playlist_order">Thứ tự danh sách phát</string>
+    <string name="sort_option_date_created">Mới tạo gần đây</string>
+    <string name="common_sort_count_asc">Ít bài hát nhất</string>
+    <string name="common_sort_album_count_desc">Nhiều album nhất</string>
+    <string name="common_sort_path_az">Đường dẫn (A-Z)</string>
     <string name="playlist_create_new">Tạo danh sách phát mới</string>
     <string name="playlist_rename_title">Đổi tên danh sách</string>
     <string name="empty_no_songs">Không có bài hát nào</string>
@@ -95,6 +91,8 @@
     <string name="empty_no_genres">Không có thể loại nào</string>
     <string name="empty_no_years">Không có thông tin năm</string>
     <string name="empty_no_folders">Chưa tìm thấy thư mục nhạc</string>
+    <string name="empty_no_playlists">Không tìm thấy danh sách phát</string>
+    <string name="empty_no_files_or_folders">Không tìm thấy bài hát hoặc thư mục nào</string>
     <string name="storage_root_label">Thiết bị lưu trữ</string>
     <string name="storage_internal_name">Bộ nhớ trong</string>
     <string name="storage_sdcard_name">Thẻ nhớ</string>
@@ -111,7 +109,6 @@
     <string name="cd_remove_from_queue">Xóa khỏi danh sách chờ</string>
     <string name="cd_drag_reorder">Kéo để thay đổi vị trí</string>
     <string name="queue_playing_from">Đang phát từ</string>
-    <string name="search_empty_hint">Thử từ khóa khác hoặc kiểm tra tab Album / Nghệ sĩ</string>
 
     <!-- Notifications & Service -->
     <string name="notif_channel_scan_name">Quét thư viện nhạc</string>
@@ -130,10 +127,15 @@
     <string name="year_title_format">Năm %1$d</string>
     <string name="year_unknown">Năm không xác định</string>
     <string name="playlist_fav_desc">Danh sách bài hát yêu thích tự động</string>
+    <string name="playlist_history_desc">Danh sách lịch sử nghe tự động</string>
     <string name="playlist_custom_desc">Danh sách phát tùy chỉnh</string>
     <string name="playlist_delete_title">Xóa danh sách phát?</string>
     <string name="playlist_delete_msg">Bạn có chắc muốn xóa "%1$s"? Các bài hát trên thiết bị vẫn được giữ nguyên.</string>
     <string name="playlist_removed_song_toast">Đã xóa bài hát khỏi danh sách</string>
+    <string name="history_clear_title">Xóa lịch sử nghe?</string>
+    <string name="history_clear_msg">Bạn có chắc muốn xóa toàn bộ lịch sử nghe? Các bài hát trên thiết bị vẫn được giữ nguyên.</string>
+    <string name="history_cleared_toast">Đã xóa lịch sử nghe</string>
+    <string name="history_removed_song_toast">Đã xóa bài hát khỏi lịch sử nghe</string>
 
     <!-- Song Actions & Dialogs -->
     <string name="song_action_play_now">Phát ngay</string>
@@ -144,6 +146,7 @@
     <string name="song_action_fav_remove">Bỏ khỏi bài hát yêu thích</string>
     <string name="song_action_share">Chia sẻ bài hát</string>
     <string name="song_action_remove_playlist">Xóa khỏi danh sách phát này</string>
+    <string name="song_action_remove_history">Xóa khỏi lịch sử nghe</string>
     <string name="song_action_go_album">Đi tới Album</string>
     <string name="song_action_go_artist">Đi tới Nghệ sĩ</string>
     <string name="song_action_info">Thông tin chi tiết</string>
@@ -183,7 +186,7 @@
     <string name="settings_title">Cài đặt</string>
     <string name="settings_about_title">Giới thiệu</string>
     <string name="settings_version_text">Phiên bản v%1$s (%2$d)</string>
-    <string name="about_app_tagline">Trình phát nhạc nhẹ và cao cấp cho Android.</string>
+    <string name="about_app_tagline">Trình phát nhạc nhẹ và hiện đại cho Android.</string>
     <string name="about_driver_section_title">Bộ điều khiển</string>
     <string name="about_licenses_section_title">Giấy phép</string>
     <string name="about_open_source_title">Giấy phép mã nguồn mở</string>
@@ -199,7 +202,20 @@
     <string name="about_link_telegram_subtitle">t.me/playdepth</string>
     <string name="about_brand_logo_cd">Quan. Works</string>
     <string name="about_copyright_format">© %1$d</string>
+    <string name="about_update_section_title">Cập nhật</string>
+    <string name="about_check_update_title">Kiểm tra cập nhật</string>
+    <string name="about_check_update_current_version">Phiên bản hiện tại: v%1$s</string>
+    <string name="about_check_update_checking">Đang kiểm tra cập nhật…</string>
+    <string name="about_check_update_up_to_date">PlayDepth đang ở phiên bản mới nhất</string>
+    <string name="about_check_update_error">Không thể kiểm tra cập nhật</string>
+    <string name="about_check_update_available">Có bản cập nhật mới: v%1$s</string>
+    <string name="update_dialog_title">Có bản cập nhật mới (v%1$s)</string>
+    <string name="update_dialog_default_changelog">Đã có phiên bản PlayDepth mới sẵn sàng để tải xuống.</string>
+    <string name="update_dialog_download">Tải cập nhật</string>
+    <string name="update_dialog_skip">Bỏ qua bản này</string>
+    <string name="update_dialog_browser_error">Không tìm thấy ứng dụng trình duyệt để mở liên kết tải xuống.</string>
     <string name="settings_theme_title">Chế độ giao diện</string>
+    <string name="settings_language_title">Ngôn ngữ ứng dụng</string>
     <string name="settings_theme_system">Hệ thống</string>
     <string name="settings_theme_light">Sáng</string>
     <string name="settings_theme_dark">Tối</string>
@@ -208,6 +224,16 @@
     <string name="settings_color_default">Mặc định</string>
     <string name="settings_song_color_title">Đổi màu giao diện theo bài hát</string>
     <string name="settings_song_color_desc">Trích xuất màu sắc nổi bật từ ảnh bìa album theo hệ thống Material You</string>
+    <string name="settings_app_wallpaper_title">Hình nền ứng dụng</string>
+    <string name="settings_app_wallpaper_preview_text">Đây là ví dụ về văn bản</string>
+    <string name="settings_app_wallpaper_empty_hint">Chưa chọn ảnh nền</string>
+    <string name="settings_app_wallpaper_transparency_title">Độ trong suốt ảnh nền</string>
+    <string name="settings_app_wallpaper_pick">Chọn ảnh nền</string>
+    <string name="settings_app_wallpaper_change">Đổi ảnh</string>
+    <string name="settings_app_wallpaper_remove">Xóa ảnh</string>
+    <string name="toast_app_wallpaper_updated">Đã cập nhật hình nền ứng dụng</string>
+    <string name="toast_app_wallpaper_removed">Đã xóa hình nền ứng dụng</string>
+    <string name="toast_app_wallpaper_error">Không thể tải ảnh đã chọn</string>
     <string name="settings_short_filter_title">Lọc tệp âm thanh ngắn</string>
     <string name="settings_filter_0s">0s</string>
     <string name="settings_filter_10s">&lt; 10s</string>
@@ -217,9 +243,6 @@
     <string name="settings_sleep_timer_title">Hẹn giờ tắt nhạc</string>
     <string name="settings_timer_track_end">Hết bài</string>
     <string name="cd_sleep_timer">Hẹn giờ tắt nhạc</string>
-    <string name="sleep_timer_dialog_subtitle">Chọn giờ tự động tắt nhạc</string>
-    <string name="sleep_timer_switch_keyboard">Chuyển sang nhập số</string>
-    <string name="sleep_timer_switch_clock">Chuyển sang mặt đồng hồ</string>
     <string name="sleep_timer_stop_at_minutes">Tắt sau %1$d phút (%2$s)</string>
     <string name="sleep_timer_stop_at_hours">Tắt sau %1$d giờ (%2$s)</string>
     <string name="sleep_timer_stop_at_hours_minutes">Tắt sau %1$d giờ %2$d phút (%3$s)</string>
@@ -329,14 +352,30 @@
     <string name="settings_lyrics_align_center">Giữa</string>
     <string name="settings_lyrics_autoscroll_title">Tự động cuộn theo nhạc</string>
     <string name="settings_lyrics_autoscroll_desc">Giữ cố định câu đang hát trong khung hiển thị khi phát lời động</string>
+    <string name="settings_lyrics_auto_open_landscape_title">Tự động mở lời ở màn hình ngang</string>
+    <string name="settings_lyrics_auto_open_landscape_desc">Tự động mở khung lời bài hát trên giao diện phát nhạc ngang khi tìm thấy lời</string>
     <string name="lyrics_empty_title">Chưa có lời bài hát</string>
+    <string name="lyrics_instrumental_title">Bản nhạc không lời (Instrumental)</string>
+    <string name="lyrics_instrumental_subtitle">Bản thu âm này không có phần lời hát</string>
     <string name="lyrics_grant_files_action">Cấp quyền truy cập tệp</string>
     <string name="lyrics_sync_action">Đồng bộ</string>
-    <string name="settings_clear_history_title">Xóa lịch sử nghe nhạc</string>
-    <string name="settings_clear_history_desc">Đặt lại danh sách nghe gần đây trên Trang chủ</string>
-    <string name="dialog_clear_history_title">Xóa lịch sử nghe nhạc?</string>
-    <string name="dialog_clear_history_msg">Danh sách bài hát, album và nghệ sĩ nghe gần đây sẽ được đặt về trống.</string>
-    <string name="toast_history_cleared">Đã xóa lịch sử nghe nhạc</string>
+    <string name="lyrics_reload_action">Tải lại lời bài hát</string>
+    <string name="lyrics_delay_action">Chỉnh độ trễ lời</string>
+    <string name="settings_lyrics_online_section_title">Lời bài hát trực tuyến (Beta)</string>
+    <string name="settings_lyrics_auto_download_title">Tự động tải lời bài hát trực tuyến</string>
+    <string name="settings_lyrics_auto_download_desc">Tự động tìm lời từ các nguồn đang bật khi thiếu bản cục bộ và lưu cache để nghe offline</string>
+    <string name="settings_lyrics_providers_title">Nguồn cung cấp lời bài hát</string>
+    <string name="settings_lyrics_providers_desc_none">Chưa bật nguồn nào • Bấm để cấu hình</string>
+    <string name="settings_lyrics_providers_desc_active">Đang bật: %1$s</string>
+    <string name="settings_lyrics_providers_screen_title">Nguồn cung cấp lời bài hát</string>
+    <string name="settings_lyrics_providers_info">Các nguồn đang bật sẽ được truy vấn theo thứ tự từ trên xuống dưới cho đến khi tìm thấy lời.</string>
+    <string name="settings_lyrics_providers_move_up">Di chuyển lên</string>
+    <string name="settings_lyrics_providers_move_down">Di chuyển xuống</string>
+    <string name="settings_lyrics_wifi_only_title">Chỉ tải qua Wi-Fi</string>
+    <string name="settings_lyrics_wifi_only_desc">Chỉ tự động tìm kiếm trực tuyến khi kết nối mạng Wi-Fi</string>
+    <string name="settings_lyrics_clear_cache_title">Xóa bộ nhớ đệm lời bài hát</string>
+    <string name="settings_lyrics_clear_cache_desc">Dung lượng hiện tại: %1$s • Bao gồm lời đã lưu offline</string>
+    <string name="toast_lyrics_cache_cleared">Đã xóa bộ nhớ đệm lời bài hát</string>
 
     <!-- Diagnostics & Debug Logs -->
     <string name="settings_logs_title">Nhật ký &amp; Gỡ lỗi</string>
@@ -368,14 +407,18 @@
     <string name="settings_cat_debug_title">Gỡ lỗi</string>
     <string name="settings_cat_backup_title">Sao lưu và khôi phục</string>
     <string name="settings_backup_section_title">Sao lưu &amp; khôi phục dữ liệu</string>
-    <string name="settings_backup_info">Bao gồm các tùy chọn cài đặt, danh sách phát tự tạo, bài hát yêu thích và lịch sử nghe nhạc.</string>
+    <string name="settings_backup_info">Bao gồm cài đặt ứng dụng, máy chủ và mật khẩu WebDAV, hình nền, danh sách phát tự tạo, bài hát yêu thích và lịch sử nghe nhạc.</string>
     <string name="settings_backup_create_title">Tạo bản sao lưu</string>
-    <string name="settings_backup_create_desc">Lưu toàn bộ cài đặt, danh sách phát, yêu thích và lịch sử ra tệp .json</string>
+    <string name="settings_backup_create_desc">Lưu tệp sao lưu gồm toàn bộ cài đặt, tài khoản WebDAV, hình nền, danh sách phát, yêu thích và lịch sử</string>
     <string name="settings_backup_restore_title">Khôi phục từ bản sao lưu</string>
-    <string name="settings_backup_restore_desc">Nhập lại cài đặt, danh sách phát, yêu thích và lịch sử từ tệp sao lưu</string>
+    <string name="settings_backup_restore_desc">Nhập lại từ bản sao lưu hoặc tệp .json cũ</string>
     <string name="toast_backup_saved">Đã lưu tệp sao lưu thành công</string>
     <string name="toast_backup_restored">Đã khôi phục dữ liệu (%1$s, %2$s)</string>
+    <string name="toast_backup_restored_with_webdav">Đã khôi phục dữ liệu (%1$s, %2$s, %3$s)</string>
     <string name="toast_backup_error">Lỗi sao lưu / khôi phục: %1$s</string>
+    <string name="toast_backup_error_empty">Tệp sao lưu trống</string>
+    <string name="toast_backup_error_invalid">Tệp sao lưu không hợp lệ hoặc không được hỗ trợ</string>
+    <string name="toast_backup_error_corrupt">Tệp sao lưu bị hỏng hoặc không thể đọc</string>
     <string name="settings_amoled_title">Chế độ AMOLED</string>
     <string name="settings_amoled_desc">Đổi nền và giao diện sang đen sâu và trắng thuần khiết ở cả chế độ tối và sáng</string>
     <string name="settings_now_playing_style_title">Kiểu giao diện phát nhạc</string>
@@ -398,18 +441,18 @@
     <string name="settings_now_playing_seekbar_slider_desc">Thanh trượt thẳng tiêu chuẩn của Material 3 Expressive</string>
     <string name="settings_now_playing_seekbar_wavy">Wavy Seekbar</string>
     <string name="settings_now_playing_seekbar_wavy_desc">Thanh thời lượng gợn sóng động Material 3 Expressive khi đang phát nhạc</string>
+    <string name="settings_now_playing_badges_title">Nhãn thông tin bài hát</string>
+    <string name="settings_now_playing_badges_desc">Hiển thị nhãn định dạng âm thanh, tốc độ mẫu và trạng thái Hi-Res / USB DAC trên màn hình đang phát</string>
     <string name="settings_lyrics_delay_section_title">Độ trễ lời bài hát (ms)</string>
     <string name="settings_lyrics_delay_normal_title">Chế độ phát thường (Loa / Có dây)</string>
     <string name="settings_lyrics_delay_bt_title">Chế độ phát Bluetooth</string>
     <string name="settings_lyrics_delay_bp_title">Chế độ phát Bit-Perfect (USB DAC)</string>
     <string name="settings_lyrics_delay_reset">Đặt lại</string>
+    <string name="settings_folders_title">Thư mục</string>
     <string name="settings_excluded_folders_title">Loại trừ thư mục tải vào thư viện</string>
     <string name="settings_excluded_folders_desc_none">Chưa loại trừ thư mục nào • Bấm để chọn thư mục bỏ qua khi quét nhạc</string>
     <string name="settings_excluded_folders_add">Thêm thư mục loại trừ</string>
     <string name="settings_excluded_folders_empty">Chưa có thư mục nào trong danh sách loại trừ</string>
-    <string name="settings_enhanced_access_title">Truy cập nâng cao (DSD / .lrc / .nomedia)</string>
-    <string name="settings_enhanced_access_desc_on">Đã bật — đang hỗ trợ quét trực tiếp tệp DSD, lời bài hát .lrc và thư mục .nomedia.</string>
-    <string name="settings_enhanced_access_desc_off">Không bắt buộc — đang dùng Scoped Storage &amp; chọn thư mục SAF. Bật để quét trực tiếp DSD, .lrc và .nomedia.</string>
     <string name="settings_custom_scan_folders_title">Thư mục quét bổ sung</string>
     <string name="settings_custom_scan_folders_desc_none">Quét thêm thư mục bộ nhớ hoặc thư mục ngoài qua SAF</string>
     <string name="settings_custom_scan_folders_add">Thêm thư mục cần quét</string>
@@ -423,7 +466,7 @@
     <string name="welcome_perm_storage_title">Quyền truy cập nhạc &amp; âm thanh</string>
     <string name="welcome_perm_storage_desc_legacy">Cho phép ứng dụng truy cập bộ nhớ thiết bị để quét và phát thư viện nhạc của bạn.</string>
     <string name="welcome_perm_storage_desc_audio">Cho phép PlayDepth đọc tệp nhạc và âm thanh trên thiết bị của bạn.</string>
-    <string name="welcome_perm_enhanced_title">Truy cập nâng cao (DSD / .lrc / .nomedia)</string>
+    <string name="welcome_perm_enhanced_title">Truy cập nâng cao</string>
     <string name="welcome_perm_enhanced_desc">Không bắt buộc. Giúp PlayDepth quét trực tiếp tệp DSD, lời bài hát .lrc và thư mục .nomedia mà không cần chọn thủ công từng thư mục.</string>
     <string name="welcome_perm_notification_title">Quyền truy cập thông báo</string>
     <string name="welcome_perm_notification_desc">Hiển thị trình điều khiển phát nhạc và thông báo tiến trình quét thư viện nhạc.</string>
@@ -453,6 +496,9 @@
     </plurals>
     <plurals name="favorite_count">
         <item quantity="other">%1$d bài yêu thích</item>
+    </plurals>
+    <plurals name="webdav_account_count">
+        <item quantity="other">%1$d máy chủ WebDAV</item>
     </plurals>
     <plurals name="album_card_subtitle">
         <item quantity="other">%1$s • %2$d bài</item>
@@ -490,4 +536,59 @@
     <plurals name="settings_rescan_progress">
         <item quantity="other">Đang quét %1$d / %2$d bài…</item>
     </plurals>
+
+    <!-- Bộ nhớ đám mây (WebDAV) -->
+    <string name="files_section_on_device">Trên thiết bị này</string>
+    <string name="webdav_title">Bộ nhớ đám mây (Beta)</string>
+    <string name="webdav_settings_desc_none">Chưa có máy chủ • Chạm để thêm</string>
+    <plurals name="webdav_settings_desc_count">
+        <item quantity="other">Đã cấu hình %1$d máy chủ • Chạm để quản lý</item>
+    </plurals>
+    <string name="webdav_add_server">Thêm máy chủ</string>
+    <string name="webdav_edit_server">Chỉnh sửa máy chủ</string>
+    <string name="webdav_empty_title">Chưa có máy chủ</string>
+    <string name="webdav_empty_desc">Hỗ trợ Cloud và NAS có phương thức kết nối bằng WebDAV</string>
+    <string name="webdav_manage_action">Quản lý</string>
+    <string name="webdav_field_alias">Tên gợi nhớ</string>
+    <string name="webdav_field_url">URL máy chủ (http:// hoặc https://)</string>
+    <string name="webdav_field_base_path">Thư mục gốc mặc định</string>
+    <string name="webdav_field_username">Tên đăng nhập</string>
+    <string name="webdav_field_password">Mật khẩu</string>
+    <string name="webdav_field_self_signed_ssl">Cho phép chứng chỉ SSL tự ký</string>
+    <string name="webdav_field_self_signed_ssl_desc">Khuyên dùng cho NAS nội bộ sử dụng HTTPS tự ký</string>
+    <string name="webdav_field_timeout">Thời gian chờ (Timeout)</string>
+    <string name="webdav_test_connection">Kiểm tra kết nối</string>
+    <string name="webdav_test_success">Kết nối thành công (%1$d ms)</string>
+    <string name="webdav_saved_toast">Đã lưu máy chủ</string>
+    <string name="webdav_delete_title">Xóa máy chủ</string>
+    <string name="webdav_delete_confirm">Xóa \"%1$s\" và các bài hát đã đồng bộ khỏi thư viện?</string>
+    <string name="webdav_choose_folders">Chọn thư mục quét</string>
+    <string name="webdav_pick_folders_title">Chọn thư mục • %1$s</string>
+    <string name="webdav_sync_now">Đồng bộ ngay</string>
+    <string name="webdav_syncing">Đang đồng bộ…</string>
+    <string name="webdav_scan_folders_none">Chưa chọn thư mục quét vào thư viện</string>
+    <plurals name="webdav_scan_folders_count">
+        <item quantity="other">Đã chọn %1$d thư mục quét vào thư viện</item>
+    </plurals>
+    <string name="webdav_scan_this_folder">Quét thư mục này vào thư viện</string>
+    <string name="webdav_scan_included">Trong thư viện</string>
+    <string name="webdav_scan_folder_added">Đã thêm thư mục vào danh sách quét thư viện</string>
+    <string name="webdav_scan_folder_removed">Đã bỏ thư mục khỏi danh sách quét thư viện</string>
+    <string name="webdav_empty_folder">Không có tệp nhạc hoặc thư mục con</string>
+    <string name="webdav_retry">Thử lại</string>
+    <string name="webdav_err_unauthorized">Xác thực thất bại (401/403). Kiểm tra lại tên đăng nhập hoặc mật khẩu.</string>
+    <string name="webdav_err_not_found">Không tìm thấy đường dẫn (404). Kiểm tra lại URL hoặc thư mục gốc.</string>
+    <string name="webdav_err_ssl">Lỗi xác thực chứng chỉ SSL. Hãy bật tùy chọn SSL tự ký nếu dùng NAS nội bộ.</string>
+    <string name="webdav_err_timeout">Quá thời gian kết nối (Timeout). Kiểm tra mạng hoặc tăng thời gian chờ.</string>
+    <string name="webdav_err_method_not_allowed">Máy chủ không hỗ trợ phương thức PROPFIND (405).</string>
+    <string name="webdav_err_invalid_url">URL máy chủ không hợp lệ. Phải bắt đầu bằng http:// hoặc https://.</string>
+    <string name="webdav_err_network">Lỗi mạng. Không thể kết nối tới máy chủ.</string>
+    <string name="webdav_offline_cache_title">Bộ nhớ đệm ngoại tuyến</string>
+    <string name="webdav_offline_cache_size">Dung lượng nhạc đã lưu đệm: %1$s</string>
+    <string name="webdav_offline_cache_auto_note">Bài hát phát từ WebDAV sẽ tự động lưu đệm vào máy để phát lại nhanh hơn.</string>
+    <string name="webdav_offline_cache_auto_clean_title">Tự động dọn bộ nhớ đệm</string>
+    <string name="webdav_offline_cache_auto_clean_desc">Tự động xóa các bài hát lưu đệm cũ nhất khi vượt quá giới hạn</string>
+    <string name="webdav_offline_cache_limit_title">Giới hạn bộ nhớ đệm</string>
+    <string name="webdav_offline_cleared">Đã xóa bộ nhớ đệm ngoại tuyến</string>
+    <string name="action_edit">Sửa</string>
 </resources>

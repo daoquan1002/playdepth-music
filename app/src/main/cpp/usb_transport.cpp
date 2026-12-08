@@ -26,8 +26,6 @@
 #include <cstring>
 #include <poll.h>
 #include <sys/ioctl.h>
-#include <sys/mman.h>
-#include <unistd.h>
 
 namespace {
 
@@ -71,18 +69,15 @@ bool UsbTransport::attach(int fd, const std::string& devicePath, uint16_t uacVer
 #ifdef USBDEVFS_GET_SPEED
     const int speed = ioctlRetryEintr(fd, USBDEVFS_GET_SPEED, nullptr);
     if (speed > 0) {
-        usbSpeed_ = speed;
-        isHighSpeed_ = (speed >= USB_SPEED_HIGH);
+        isHighSpeed_.store(speed >= USB_SPEED_HIGH, std::memory_order_release);
         speedFromKernel_ = true;
     } else {
         speedFromKernel_ = false;
-        isHighSpeed_ = (uacVersionHint >= UAC2_SPEED_HINT_THRESHOLD);
-        usbSpeed_ = isHighSpeed_ ? USB_SPEED_HIGH : USB_SPEED_FULL;
+        isHighSpeed_.store(uacVersionHint >= UAC2_SPEED_HINT_THRESHOLD, std::memory_order_release);
     }
 #else
     speedFromKernel_ = false;
-    isHighSpeed_ = (uacVersionHint >= UAC2_SPEED_HINT_THRESHOLD);
-    usbSpeed_ = isHighSpeed_ ? USB_SPEED_HIGH : USB_SPEED_FULL;
+    isHighSpeed_.store(uacVersionHint >= UAC2_SPEED_HINT_THRESHOLD, std::memory_order_release);
 #endif
 
     return true;
@@ -90,8 +85,7 @@ bool UsbTransport::attach(int fd, const std::string& devicePath, uint16_t uacVer
 
 void UsbTransport::applyUacSpeedFallbackHint(uint16_t uacVersionHint) {
     if (speedFromKernel_ || fd_.load(std::memory_order_acquire) < 0) return;
-    isHighSpeed_ = (uacVersionHint >= UAC2_SPEED_HINT_THRESHOLD);
-    usbSpeed_ = isHighSpeed_ ? USB_SPEED_HIGH : USB_SPEED_FULL;
+    isHighSpeed_.store(uacVersionHint >= UAC2_SPEED_HINT_THRESHOLD, std::memory_order_release);
 }
 
 void UsbTransport::detach() {
@@ -102,8 +96,7 @@ void UsbTransport::detach() {
     freeIsoPool();
     fd_.store(-1, std::memory_order_release);
     devicePath_.clear();
-    usbSpeed_ = 0;
-    isHighSpeed_ = false;
+    isHighSpeed_.store(false, std::memory_order_release);
     speedFromKernel_ = false;
 }
 
@@ -288,9 +281,6 @@ bool UsbTransport::allocateIsoPool(const UsbIsoPoolConfig& config) {
         const size_t idx = static_cast<size_t>(i);
         outUrbHeaders_[idx].assign(urbHeaderBytes, 0);
         outUrbPayloads_[idx].assign(urbPayloadBytes, 0);
-        // Best-effort pin URB headers and DMA payloads in RAM so memory pressure never pages them out
-        mlock(outUrbHeaders_[idx].data(), outUrbHeaders_[idx].size());
-        mlock(outUrbPayloads_[idx].data(), outUrbPayloads_[idx].size());
 
         auto* urb = reinterpret_cast<struct usbdevfs_urb*>(outUrbHeaders_[idx].data());
         urb->type = USBDEVFS_URB_TYPE_ISO;
@@ -320,8 +310,6 @@ bool UsbTransport::allocateIsoPool(const UsbIsoPoolConfig& config) {
             const size_t idx = static_cast<size_t>(i);
             fbUrbHeaders_[idx].assign(fbHeaderBytes, 0);
             fbUrbPayloads_[idx].assign(fbPayloadBytes, 0);
-            mlock(fbUrbHeaders_[idx].data(), fbUrbHeaders_[idx].size());
-            mlock(fbUrbPayloads_[idx].data(), fbUrbPayloads_[idx].size());
 
             auto* fbUrb = reinterpret_cast<struct usbdevfs_urb*>(fbUrbHeaders_[idx].data());
             fbUrb->type = USBDEVFS_URB_TYPE_ISO;
@@ -339,18 +327,6 @@ bool UsbTransport::allocateIsoPool(const UsbIsoPoolConfig& config) {
 }
 
 void UsbTransport::freeIsoPool() {
-    for (auto& buf : outUrbHeaders_) {
-        if (!buf.empty()) munlock(buf.data(), buf.size());
-    }
-    for (auto& buf : outUrbPayloads_) {
-        if (!buf.empty()) munlock(buf.data(), buf.size());
-    }
-    for (auto& buf : fbUrbHeaders_) {
-        if (!buf.empty()) munlock(buf.data(), buf.size());
-    }
-    for (auto& buf : fbUrbPayloads_) {
-        if (!buf.empty()) munlock(buf.data(), buf.size());
-    }
     outUrbHeaders_.clear();
     outUrbPayloads_.clear();
     fbUrbHeaders_.clear();

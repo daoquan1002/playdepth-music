@@ -13,10 +13,27 @@
 package com.quandot.musicplayer.ui.screens
 
 // External SDK / Jetpack / third-party libraries
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -26,11 +43,32 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,17 +79,25 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.withContext
 
 // Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.data.ArtResolutionBucket
 import com.quandot.musicplayer.ui.MusicViewModel
 import com.quandot.musicplayer.ui.components.AlbumArtImage
+import com.quandot.musicplayer.ui.components.CircleBackButton
+import com.quandot.musicplayer.ui.components.CircleIconButton
+import com.quandot.musicplayer.ui.components.FastDropdownMenu
+import com.quandot.musicplayer.ui.components.FastDropdownMenuItem
 import com.quandot.musicplayer.ui.components.LibraryFastScroller
+import com.quandot.musicplayer.ui.components.LocalFastScrollingState
 import com.quandot.musicplayer.ui.components.QueueEqualizerIndicator
 import com.quandot.musicplayer.ui.components.SongActionBottomSheet
+import com.quandot.musicplayer.ui.components.rememberIsFastScrolling
+import com.quandot.musicplayer.util.AppDispatchers
 import com.quandot.musicplayer.util.isUnknownAlbumName
 import com.quandot.musicplayer.util.isUnknownArtistName
 import com.quandot.musicplayer.util.localizedAlbumName
@@ -62,17 +108,37 @@ import com.quandot.musicplayer.model.Album
 import com.quandot.musicplayer.model.AlbumSortOption
 import com.quandot.musicplayer.model.NATURAL_TEXT_COMPARATOR
 import com.quandot.musicplayer.model.Song
+import com.quandot.musicplayer.ui.theme.AppWallpaperSurface
 import com.quandot.musicplayer.ui.theme.LocalBottomContentPadding
+import com.quandot.musicplayer.ui.theme.LocalScreenVisible
+import com.quandot.musicplayer.ui.theme.collectWhenActive
 import com.quandot.musicplayer.ui.theme.paneContentPadding
 import com.quandot.musicplayer.ui.theme.paneHorizontalInsets
 import com.quandot.musicplayer.ui.theme.paneTopHorizontalInsets
 import com.quandot.musicplayer.ui.theme.paneTopInsets
 import com.quandot.musicplayer.ui.theme.rememberAdaptiveLayoutInfo
 
-// ═══ Constants ═══
-private const val LANDSCAPE_HEADER_WEIGHT_COMPACT = 0.42f
-private const val LANDSCAPE_LIST_WEIGHT_COMPACT = 0.58f
-private const val NO_TRACK_NUMBER_LABEL = "-"
+// ═══ Constants & Processed State ═══
+private const val ALBUM_SYNC_FILTER_THRESHOLD = 250
+private const val ALBUM_ASYNC_SORT_THRESHOLD = 200
+
+private val ALBUM_SORT_MENU_SHAPE = RoundedCornerShape(20.dp)
+private val ALBUM_ARTIST_CHIP_SHAPE = RoundedCornerShape(8.dp)
+private val ALBUM_BUTTON_PILL_SHAPE = RoundedCornerShape(22.dp)
+
+@Immutable
+private data class AlbumFilterMeta(
+    val songs: List<Song> = emptyList(),
+    val availableSortOptions: List<AlbumSortOption> = listOf(
+        AlbumSortOption.TITLE_AZ,
+        AlbumSortOption.TITLE_ZA,
+        AlbumSortOption.DATE_ADDED,
+        AlbumSortOption.DURATION,
+    ),
+    val defaultSortOption: AlbumSortOption = AlbumSortOption.TITLE_AZ,
+    val totalDurationMs: Long = 0L,
+    val isResolved: Boolean = false,
+)
 
 // ═══ Album Detail Screen ═══
 /**
@@ -85,109 +151,137 @@ fun AlbumDetailScreen(
     album: Album,
     viewModel: MusicViewModel,
     onBackClick: () -> Unit,
+    modifier: Modifier = Modifier,
     onArtistClick: ((String) -> Unit)? = null,
-    modifier: Modifier = Modifier
 ) {
-    val allSongs by viewModel.allSongs.collectAsStateWithLifecycle()
-    val currentSong by viewModel.currentSong.collectAsStateWithLifecycle()
-    val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
+    val isScreenVisible = LocalScreenVisible.current
+    val allSongs by viewModel.allSongs.collectWhenActive(isScreenVisible)
+    val currentSong by viewModel.currentSong.collectWhenActive(isScreenVisible)
+    val isPlaying by viewModel.isPlaying.collectWhenActive(isScreenVisible)
 
     var showSortMenu by remember { mutableStateOf(false) }
     var selectedSongForAction by remember { mutableStateOf<Song?>(null) }
+    var userSortOption by rememberSaveable(album.id) { mutableStateOf<AlbumSortOption?>(null) }
 
-    val albumSongs = remember(allSongs, album) {
-        if (isUnknownAlbumName(album.title)) {
-            allSongs.filter { isUnknownAlbumName(it.album) || it.albumId == album.id }
+    val syncFilterMeta = remember(allSongs, album) {
+        if (allSongs.size <= ALBUM_SYNC_FILTER_THRESHOLD) buildAlbumFilterMeta(allSongs, album) else null
+    }
+    val asyncFilterMeta by produceState(
+        initialValue = AlbumFilterMeta(),
+        allSongs,
+        album,
+        syncFilterMeta,
+    ) {
+        if (syncFilterMeta == null) {
+            value = withContext(AppDispatchers.backgroundWorker) {
+                buildAlbumFilterMeta(allSongs, album)
+            }
+        }
+    }
+    val albumMeta = syncFilterMeta ?: asyncFilterMeta
+    val availableSortOptions = albumMeta.availableSortOptions
+    val defaultSortOption = albumMeta.defaultSortOption
+    val sortOption = userSortOption?.takeIf { it in availableSortOptions } ?: defaultSortOption
+
+    val syncSortedSongs = remember(albumMeta.songs, sortOption) {
+        if (albumMeta.songs.size < ALBUM_ASYNC_SORT_THRESHOLD) {
+            sortAlbumSongs(albumMeta.songs, sortOption)
         } else {
-            allSongs.filter { it.albumId == album.id }
+            null
         }
     }
-    val hasAnyTrackNumber = remember(albumSongs) {
-        albumSongs.any { it.trackNumber > 0 }
-    }
-    var sortOption by remember(album.id, hasAnyTrackNumber) {
-        mutableStateOf(if (hasAnyTrackNumber) AlbumSortOption.TRACK_NUMBER else AlbumSortOption.TITLE_AZ)
-    }
-
-    val sortedSongs = remember(albumSongs, sortOption) {
-        when (sortOption) {
-            AlbumSortOption.TRACK_NUMBER -> albumSongs.sortedWith(
-                compareBy<Song> { if (it.trackNumber > 0) 0 else 1 }
-                    .thenBy { if (it.discNumber > 0) it.discNumber else 0 }
-                    .thenBy { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }
-                    .thenBy(NATURAL_TEXT_COMPARATOR) { it.title }
-            )
-            AlbumSortOption.TITLE_AZ -> albumSongs.sortedWith(compareBy(NATURAL_TEXT_COMPARATOR) { it.title })
-            AlbumSortOption.DURATION -> albumSongs.sortedByDescending { it.duration }
-            AlbumSortOption.ARTIST -> albumSongs.sortedWith(compareBy(NATURAL_TEXT_COMPARATOR) { it.artist })
+    val asyncSortedSongs by produceState(
+        initialValue = emptyList(),
+        albumMeta.songs,
+        sortOption,
+        syncSortedSongs,
+    ) {
+        if (syncSortedSongs == null) {
+            value = withContext(AppDispatchers.backgroundWorker) {
+                sortAlbumSongs(albumMeta.songs, sortOption)
+            }
         }
     }
+    val sortedSongs = syncSortedSongs ?: asyncSortedSongs
 
-    val totalDurationMs = remember(albumSongs) { albumSongs.sumOf { it.duration } }
-    val formattedTotalDuration = localizedTotalDuration(totalDurationMs)
+    val formattedTotalDuration = localizedTotalDuration(albumMeta.totalDurationMs)
+    val displaySongCount = if (albumMeta.isResolved) sortedSongs.size else album.songCount
 
     val listState = rememberLazyListState()
+    val isFastScrolling = rememberIsFastScrolling(listState)
     val layout = rememberAdaptiveLayoutInfo()
     val bottomPadding = LocalBottomContentPadding.current
+    val moreDesc = stringResource(R.string.action_more)
+    val currentSongId = currentSong?.id
 
     val albumSortControl: @Composable (Boolean) -> Unit = { iconOnly ->
         Box {
             if (iconOnly) {
-                IconButton(onClick = { showSortMenu = true }) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.Sort,
-                        contentDescription = stringResource(R.string.action_sort),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else {
-                Surface(
+                CircleIconButton(
                     onClick = { showSortMenu = true },
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer
+                    icon = Icons.AutoMirrored.Filled.Sort,
+                    contentDescription = stringResource(R.string.action_sort),
+                    contentColor = if (sortOption != defaultSortOption) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            } else {
+                NoRippleSurface(
+                    onClick = { showSortMenu = true },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.height(40.dp),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(
                             Icons.AutoMirrored.Filled.Sort,
                             contentDescription = stringResource(R.string.action_sort),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                            tint = if (sortOption != defaultSortOption) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(18.dp),
                         )
                         Text(
                             text = sortOption.localizedLabel(),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
             }
 
-            DropdownMenu(
+            FastDropdownMenu(
                 expanded = showSortMenu,
-                onDismissRequest = { showSortMenu = false }
+                onDismissRequest = { showSortMenu = false },
+                shape = ALBUM_SORT_MENU_SHAPE,
             ) {
                 Text(
                     stringResource(R.string.sort_by_header),
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.primary,
                 )
-                AlbumSortOption.entries.forEach { option ->
-                    DropdownMenuItem(
+                availableSortOptions.forEach { option ->
+                    FastDropdownMenuItem(
                         text = {
                             Text(
                                 option.localizedLabel(),
                                 fontWeight = if (sortOption == option) FontWeight.Bold else FontWeight.Normal,
-                                color = if (sortOption == option) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                color = if (sortOption == option) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             )
                         },
                         onClick = {
-                            sortOption = option
+                            userSortOption = option
                             showSortMenu = false
                         },
                         leadingIcon = {
@@ -196,12 +290,12 @@ fun AlbumDetailScreen(
                                     Icons.Default.Check,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(18.dp),
                                 )
                             } else {
                                 Spacer(modifier = Modifier.size(18.dp))
                             }
-                        }
+                        },
                     )
                 }
             }
@@ -209,6 +303,8 @@ fun AlbumDetailScreen(
     }
 
     val albumCenteredHero: @Composable (Boolean, Boolean) -> Unit = { isLandscapePane, isTablet ->
+        val colorScheme = MaterialTheme.colorScheme
+        val typography = MaterialTheme.typography
         val artSize = when {
             isTablet && layout.isCompactHeight -> 208.dp
             isTablet -> 244.dp
@@ -217,15 +313,15 @@ fun AlbumDetailScreen(
             layout.isCompactHeight -> 188.dp
             else -> 232.dp
         }
-        val artCorner = when {
-            isTablet -> 22.dp
-            isLandscapePane -> 16.dp
-            else -> 18.dp
+        val artShape = when {
+            isTablet -> ALBUM_HERO_SHAPE_TABLET
+            isLandscapePane -> ALBUM_HERO_SHAPE_LANDSCAPE
+            else -> ALBUM_HERO_SHAPE_PHONE
         }
         val yearSongsText = if (album.year > 0) {
-            pluralStringResource(R.plurals.album_year_songs, sortedSongs.size, album.year, sortedSongs.size)
+            pluralStringResource(R.plurals.album_year_songs, displaySongCount, album.year, displaySongCount)
         } else {
-            pluralStringResource(R.plurals.song_count, sortedSongs.size, sortedSongs.size)
+            pluralStringResource(R.plurals.song_count, displaySongCount, displaySongCount)
         }
         val metaSummary = if (formattedTotalDuration.isNotBlank()) {
             "$yearSongsText • $formattedTotalDuration"
@@ -238,23 +334,22 @@ fun AlbumDetailScreen(
                 .fillMaxWidth()
                 .padding(
                     top = if (isLandscapePane) 4.dp else 8.dp,
-                    bottom = if (isLandscapePane) 8.dp else 16.dp
+                    bottom = if (isLandscapePane) 8.dp else 16.dp,
                 ),
-            horizontalAlignment = Alignment.CenterHorizontally
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Surface(
-                modifier = Modifier.size(artSize),
-                shape = RoundedCornerShape(artCorner),
-                shadowElevation = 0.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f)),
-                color = MaterialTheme.colorScheme.surfaceContainerLow
+            Box(
+                modifier = Modifier
+                    .size(artSize)
+                    .background(colorScheme.surfaceContainerLow, artShape)
+                    .border(1.dp, colorScheme.outlineVariant.copy(alpha = 0.24f), artShape),
             ) {
                 AlbumArtImage(
                     album = album,
                     icon = Icons.Default.Album,
-                    bucket = ArtResolutionBucket.HIGH_RES,
-                    shape = RoundedCornerShape(artCorner),
-                    modifier = Modifier.fillMaxSize()
+                    bucket = ArtResolutionBucket.CARD,
+                    shape = artShape,
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
 
@@ -263,16 +358,16 @@ fun AlbumDetailScreen(
             Text(
                 text = localizedAlbumName(album.title),
                 style = when {
-                    isTablet -> MaterialTheme.typography.headlineMedium
-                    isLandscapePane -> MaterialTheme.typography.titleLarge
-                    else -> MaterialTheme.typography.headlineSmall
+                    isTablet -> typography.headlineMedium
+                    isLandscapePane -> typography.titleLarge
+                    else -> typography.headlineSmall
                 },
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = colorScheme.onSurface,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = if (isLandscapePane) 4.dp else 12.dp)
+                    .padding(horizontal = if (isLandscapePane) 4.dp else 12.dp),
             )
 
             Spacer(modifier = Modifier.height(if (isLandscapePane) 2.dp else 4.dp))
@@ -283,23 +378,23 @@ fun AlbumDetailScreen(
             Box(
                 modifier = Modifier
                     .padding(horizontal = if (isLandscapePane) 4.dp else 12.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(ALBUM_ARTIST_CHIP_SHAPE)
                     .then(
                         if (canOpenArtist) {
-                            Modifier.clickable { onArtistClick?.invoke(album.artist) }
+                            Modifier.noRippleClickable { onArtistClick?.invoke(album.artist) }
                         } else {
                             Modifier
-                        }
+                        },
                     )
                     .padding(horizontal = 10.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center
+                contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = localizedArtistName(album.artist),
-                    style = if (isTablet) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge,
+                    style = if (isTablet) typography.titleMedium else typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                    textAlign = TextAlign.Center
+                    color = colorScheme.primary,
+                    textAlign = TextAlign.Center,
                 )
             }
 
@@ -307,14 +402,14 @@ fun AlbumDetailScreen(
 
             Text(
                 text = metaSummary,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = if (isLandscapePane) 4.dp else 12.dp)
+                    .padding(horizontal = if (isLandscapePane) 4.dp else 12.dp),
             )
 
             Spacer(modifier = Modifier.height(if (isLandscapePane) 12.dp else 18.dp))
@@ -329,9 +424,9 @@ fun AlbumDetailScreen(
                 },
                 horizontalArrangement = Arrangement.spacedBy(
                     space = if (isLandscapePane) 8.dp else 12.dp,
-                    alignment = Alignment.CenterHorizontally
+                    alignment = Alignment.CenterHorizontally,
                 ),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Button(
                     onClick = {
@@ -340,28 +435,28 @@ fun AlbumDetailScreen(
                         }
                     },
                     enabled = sortedSongs.isNotEmpty(),
-                    shape = RoundedCornerShape(22.dp),
+                    shape = ALBUM_BUTTON_PILL_SHAPE,
                     contentPadding = PaddingValues(
                         horizontal = if (isLandscapePane) 12.dp else 18.dp,
-                        vertical = if (isLandscapePane) 8.dp else 10.dp
+                        vertical = if (isLandscapePane) 8.dp else 10.dp,
                     ),
                     modifier = if (isTablet) {
                         Modifier.widthIn(min = 152.dp).height(44.dp)
                     } else {
                         Modifier.weight(1f).height(if (isLandscapePane) 40.dp else 44.dp)
-                    }
+                    },
                 ) {
                     Icon(
                         Icons.Default.PlayArrow,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = stringResource(R.string.action_play_all),
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
 
@@ -372,339 +467,255 @@ fun AlbumDetailScreen(
                         }
                     },
                     enabled = sortedSongs.isNotEmpty(),
-                    shape = RoundedCornerShape(22.dp),
+                    shape = ALBUM_BUTTON_PILL_SHAPE,
                     contentPadding = PaddingValues(
                         horizontal = if (isLandscapePane) 12.dp else 18.dp,
-                        vertical = if (isLandscapePane) 8.dp else 10.dp
+                        vertical = if (isLandscapePane) 8.dp else 10.dp,
                     ),
                     modifier = if (isTablet) {
                         Modifier.widthIn(min = 152.dp).height(44.dp)
                     } else {
                         Modifier.weight(1f).height(if (isLandscapePane) 40.dp else 44.dp)
-                    }
+                    },
                 ) {
                     Icon(
                         Icons.Default.Shuffle,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = stringResource(
-                            if (isLandscapePane) R.string.action_shuffle_short else R.string.action_shuffle
+                            if (isLandscapePane) R.string.action_shuffle_short else R.string.action_shuffle,
                         ),
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
+    }
+
+    val onPlayTrack = remember(viewModel, sortedSongs, album.title) {
+        { song: Song -> viewModel.playSong(song, sortedSongs, sourceName = album.title) }
+    }
+    val onShowMoreAction = remember {
+        { song: Song -> selectedSongForAction = song }
     }
 
     val songListItems: LazyListScope.(Boolean) -> Unit = { constrainWidth ->
         items(
             items = sortedSongs,
             key = { song -> if (constrainWidth) "tablet_album_${song.id}" else song.id },
-            contentType = { "album_song_item" }
+            contentType = { "album_song_item" },
         ) { song ->
-            val isCurrent = currentSong?.id == song.id
-
-            Row(
-                modifier = Modifier
-                    .then(
-                        if (constrainWidth) Modifier.widthIn(max = layout.maxListContentWidth)
-                        else Modifier
-                    )
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                        else Color.Transparent
-                    )
-                    .clickable {
-                        viewModel.playSong(song, sortedSongs, sourceName = album.title)
-                    }
-                    .padding(vertical = 9.dp, horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(
-                            if (isCurrent) MaterialTheme.colorScheme.primaryContainer
-                            else Color.Transparent
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (isCurrent) {
-                        QueueEqualizerIndicator(
-                            isPlaying = isPlaying,
-                            barColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    } else {
-                        val trackText = if (song.trackNumber > 0) "${song.trackNumber}" else NO_TRACK_NUMBER_LABEL
-                        Text(
-                            text = trackText,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = song.title,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = localizedArtistName(song.artist),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                Text(
-                    text = song.formattedDuration,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                IconButton(
-                    onClick = { selectedSongForAction = song },
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        Icons.Default.MoreVert,
-                        contentDescription = stringResource(R.string.action_more),
-                        tint = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
+            val isCurrent = currentSongId == song.id
+            AlbumSongRow(
+                song = song,
+                isCurrent = isCurrent,
+                isCurrentPlaying = isCurrent && isPlaying,
+                moreDesc = moreDesc,
+                constrainWidth = constrainWidth,
+                maxListContentWidth = layout.maxListContentWidth,
+                onSongClick = onPlayTrack,
+                onMoreClick = onShowMoreAction,
+            )
         }
     }
 
-    if (layout.isTabletOrExpanded) {
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            modifier = modifier.fillMaxSize()
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(paneTopInsets())
+    CompositionLocalProvider(LocalFastScrollingState provides isFastScrolling) {
+        if (layout.useDetailSplitPane) {
+            val layoutDir = LocalLayoutDirection.current
+            val horizontalSafePadding = paneHorizontalInsets().asPaddingValues()
+            val leftSafeStart = horizontalSafePadding.calculateStartPadding(layoutDir)
+            val rightSafeEnd = horizontalSafePadding.calculateEndPadding(layoutDir)
+            AppWallpaperSurface(
+                modifier = modifier.fillMaxSize(),
             ) {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = paneContentPadding(
-                        baseHorizontal = layout.horizontalPadding,
-                        top = 10.dp,
-                        bottom = bottomPadding
-                    ),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    item(key = "album_tablet_header", contentType = "album_header") {
-                        Column(
-                            modifier = Modifier
-                                .widthIn(max = layout.maxListContentWidth)
-                                .fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Surface(
-                                    onClick = onBackClick,
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainer,
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            Icons.AutoMirrored.Filled.ArrowBack,
-                                            contentDescription = stringResource(R.string.action_back),
-                                            tint = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-
-                                albumSortControl(false)
-                            }
-
-                            albumCenteredHero(false, true)
-
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                modifier = Modifier.padding(bottom = 6.dp)
-                            )
-                        }
-                    }
-
-                    songListItems(true)
-                }
-
-                LibraryFastScroller(
-                    listState = listState,
-                    bottomPadding = bottomPadding,
-                    modifier = Modifier.align(Alignment.TopEnd),
-                    getBubbleText = null
-                )
-            }
-        }
-    } else if (layout.useDetailSplitPane) {
-        val layoutDir = LocalLayoutDirection.current
-        val rightSafeEnd = paneHorizontalInsets().asPaddingValues().calculateEndPadding(layoutDir)
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            modifier = modifier.fillMaxSize()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(paneTopInsets())
-            ) {
-                Column(
+                Row(
                     modifier = Modifier
-                        .weight(LANDSCAPE_HEADER_WEIGHT_COMPACT)
-                        .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
-                        .padding(
-                            start = layout.horizontalPadding,
-                            end = layout.horizontalPadding,
-                            top = 4.dp,
-                            bottom = bottomPadding
-                        ),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .fillMaxSize()
+                        .windowInsetsPadding(paneTopInsets()),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier
+                            .weight(ALBUM_HEADER_WEIGHT_COMPACT)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(
+                                start = leftSafeStart + layout.horizontalPadding,
+                                end = layout.horizontalPadding,
+                                top = if (layout.isTabletOrExpanded) 10.dp else 4.dp,
+                                bottom = bottomPadding,
+                            ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        IconButton(onClick = onBackClick) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.action_back)
-                            )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircleBackButton(onClick = onBackClick)
+                            albumSortControl(!layout.isTabletOrExpanded)
                         }
-                        albumSortControl(true)
+                        albumCenteredHero(true, layout.isTabletOrExpanded)
                     }
-                    albumCenteredHero(true, false)
+
+                    Box(
+                        modifier = Modifier
+                            .weight(ALBUM_LIST_WEIGHT_COMPACT)
+                            .fillMaxHeight(),
+                    ) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = 12.dp,
+                                end = rightSafeEnd + layout.horizontalPadding,
+                                top = 8.dp,
+                                bottom = bottomPadding,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            songListItems(layout.isTabletOrExpanded)
+                        }
+
+                        LibraryFastScroller(
+                            listState = listState,
+                            bottomPadding = bottomPadding,
+                            modifier = Modifier.align(Alignment.TopEnd),
+                            getBubbleText = null,
+                        )
+                    }
                 }
-
-                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f))
-
+            }
+        } else if (layout.isTabletOrExpanded) {
+            AppWallpaperSurface(
+                modifier = modifier.fillMaxSize(),
+            ) {
                 Box(
                     modifier = Modifier
-                        .weight(LANDSCAPE_LIST_WEIGHT_COMPACT)
-                        .fillMaxHeight()
+                        .fillMaxSize()
+                        .windowInsetsPadding(paneTopInsets()),
                 ) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            start = 12.dp,
-                            end = rightSafeEnd + layout.horizontalPadding,
-                            top = 8.dp,
-                            bottom = bottomPadding
+                        contentPadding = paneContentPadding(
+                            baseHorizontal = layout.horizontalPadding,
+                            top = 10.dp,
+                            bottom = bottomPadding,
                         ),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        songListItems(false)
+                        item(key = "album_tablet_header", contentType = "album_header") {
+                            Column(
+                                modifier = Modifier
+                                    .widthIn(max = layout.maxListContentWidth)
+                                    .fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    CircleBackButton(onClick = onBackClick)
+                                    albumSortControl(false)
+                                }
+
+                                albumCenteredHero(false, true)
+
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                    modifier = Modifier.padding(bottom = 6.dp),
+                                )
+                            }
+                        }
+
+                        songListItems(true)
                     }
 
                     LibraryFastScroller(
                         listState = listState,
                         bottomPadding = bottomPadding,
                         modifier = Modifier.align(Alignment.TopEnd),
-                        getBubbleText = null
+                        getBubbleText = null,
                     )
                 }
             }
-        }
-    } else {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = { },
-                    navigationIcon = {
-                        IconButton(onClick = onBackClick) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.action_back)
-                            )
-                        }
+        } else {
+            AppWallpaperSurface(modifier = modifier.fillMaxSize()) {
+                Scaffold(
+                    topBar = {
+                        TopAppBar(
+                            title = { },
+                            navigationIcon = {
+                                CircleBackButton(
+                                    onClick = onBackClick,
+                                    modifier = Modifier.padding(start = 12.dp),
+                                )
+                            },
+                            actions = {
+                                Box(modifier = Modifier.padding(end = 12.dp)) {
+                                    albumSortControl(false)
+                                }
+                            },
+                            windowInsets = paneTopHorizontalInsets(),
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = Color.Transparent,
+                                scrolledContainerColor = Color.Transparent,
+                            ),
+                        )
                     },
-                    actions = {
-                        Box(modifier = Modifier.padding(end = 12.dp)) {
-                            albumSortControl(false)
-                        }
-                    },
-                    windowInsets = paneTopHorizontalInsets(),
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    )
-                )
-            },
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            containerColor = MaterialTheme.colorScheme.surface,
-            modifier = modifier.fillMaxSize()
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                LazyColumn(
-                    state = listState,
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    containerColor = Color.Transparent,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = paneContentPadding(
-                        baseHorizontal = layout.horizontalPadding,
-                        top = 4.dp,
-                        bottom = bottomPadding
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    item(key = "album_phone_hero", contentType = "album_header") { albumCenteredHero(false, false) }
-                    item(key = "album_phone_divider", contentType = "album_divider") {
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                            modifier = Modifier.padding(bottom = 6.dp)
+                ) { innerPadding ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                    ) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = paneContentPadding(
+                                baseHorizontal = layout.horizontalPadding,
+                                top = 4.dp,
+                                bottom = bottomPadding,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            item(key = "album_phone_hero", contentType = "album_header") {
+                                albumCenteredHero(false, false)
+                            }
+                            item(key = "album_phone_divider", contentType = "album_divider") {
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                    modifier = Modifier.padding(bottom = 6.dp),
+                                )
+                            }
+                            songListItems(false)
+                        }
+
+                        LibraryFastScroller(
+                            listState = listState,
+                            bottomPadding = bottomPadding,
+                            modifier = Modifier.align(Alignment.TopEnd),
+                            getBubbleText = null,
                         )
                     }
-                    songListItems(false)
                 }
-
-                LibraryFastScroller(
-                    listState = listState,
-                    bottomPadding = bottomPadding,
-                    modifier = Modifier.align(Alignment.TopEnd),
-                    getBubbleText = null
-                )
             }
         }
     }
 
-    if (selectedSongForAction != null) {
+    selectedSongForAction?.let { actionSong ->
         SongActionBottomSheet(
-            song = selectedSongForAction!!,
+            song = actionSong,
             viewModel = viewModel,
             onDismissRequest = { selectedSongForAction = null },
             onNavigateToArtist = onArtistClick?.let { cb ->
@@ -712,7 +723,187 @@ fun AlbumDetailScreen(
                     selectedSongForAction = null
                     cb(artistName)
                 }
-            }
+            },
         )
     }
+}
+
+// ═══ Sub-components ═══
+
+@Composable
+private fun AlbumSongRow(
+    song: Song,
+    isCurrent: Boolean,
+    isCurrentPlaying: Boolean,
+    moreDesc: String,
+    constrainWidth: Boolean,
+    maxListContentWidth: Dp,
+    onSongClick: (Song) -> Unit,
+    onMoreClick: (Song) -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val onClickItem = remember(song.id, onSongClick) { { onSongClick(song) } }
+    val onMoreItem = remember(song.id, onMoreClick) { { onMoreClick(song) } }
+
+    Row(
+        modifier = Modifier
+            .then(
+                if (constrainWidth) Modifier.widthIn(max = maxListContentWidth)
+                else Modifier,
+            )
+            .fillMaxWidth()
+            .then(
+                if (isCurrent) {
+                    Modifier.background(colorScheme.primary.copy(alpha = 0.12f), ALBUM_SONG_ROW_SHAPE)
+                } else {
+                    Modifier
+                },
+            )
+            .noRippleClickable(onClick = onClickItem)
+            .padding(vertical = 9.dp, horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .then(
+                    if (isCurrent) {
+                        Modifier.background(colorScheme.primaryContainer, ALBUM_SONG_THUMB_SHAPE)
+                    } else {
+                        Modifier
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isCurrent) {
+                QueueEqualizerIndicator(
+                    isPlaying = isCurrentPlaying,
+                    barColor = colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(16.dp),
+                )
+            } else {
+                val trackText = if (song.trackNumber > 0) "${song.trackNumber}" else NO_TRACK_NUMBER_LABEL
+                Text(
+                    text = trackText,
+                    style = typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = song.title,
+                style = typography.bodyLarge,
+                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                color = if (isCurrent) colorScheme.primary else colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = localizedArtistName(song.artist),
+                style = typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        SongDurationColumn(
+            song = song,
+            durationStyle = typography.labelMedium,
+            durationColor = if (isCurrent) colorScheme.primary else colorScheme.onSurfaceVariant,
+        )
+
+        IconButton(
+            onClick = onMoreItem,
+            modifier = Modifier.size(36.dp),
+        ) {
+            Icon(
+                Icons.Default.MoreVert,
+                contentDescription = moreDesc,
+                tint = if (isCurrent) colorScheme.primary else colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+// ═══ Private Filter & Sort Helpers ═══
+
+private fun buildAlbumFilterMeta(allSongs: List<Song>, album: Album): AlbumFilterMeta {
+    val isUnknownAlbum = isUnknownAlbumName(album.title)
+    val songs = allSongs.filter { song ->
+        if (isUnknownAlbum) isUnknownAlbumName(song.album) || song.albumId == album.id
+        else song.albumId == album.id
+    }
+    var hasAnyTrackNumber = false
+    var firstArtist: String? = null
+    var hasMultipleArtists = false
+    var totalDurationMs = 0L
+    for (i in songs.indices) {
+        val song = songs[i]
+        if (song.trackNumber > 0) hasAnyTrackNumber = true
+        totalDurationMs += song.duration
+        if (!hasMultipleArtists) {
+            val trimmed = song.artist.trim()
+            if (trimmed.isNotEmpty()) {
+                if (firstArtist == null) {
+                    firstArtist = trimmed
+                } else if (firstArtist != trimmed) {
+                    hasMultipleArtists = true
+                }
+            }
+        }
+    }
+    val defaultSortOption = if (hasAnyTrackNumber) AlbumSortOption.TRACK_NUMBER else AlbumSortOption.TITLE_AZ
+    val availableSortOptions = buildList {
+        if (hasAnyTrackNumber) add(AlbumSortOption.TRACK_NUMBER)
+        add(AlbumSortOption.TITLE_AZ)
+        add(AlbumSortOption.TITLE_ZA)
+        if (hasMultipleArtists) add(AlbumSortOption.ARTIST)
+        add(AlbumSortOption.DATE_ADDED)
+        add(AlbumSortOption.DURATION)
+    }
+    return AlbumFilterMeta(
+        songs = songs,
+        availableSortOptions = availableSortOptions,
+        defaultSortOption = defaultSortOption,
+        totalDurationMs = totalDurationMs,
+        isResolved = true,
+    )
+}
+
+private fun sortAlbumSongs(songs: List<Song>, sortOption: AlbumSortOption): List<Song> = when (sortOption) {
+    AlbumSortOption.TRACK_NUMBER -> songs.sortedWith(
+        compareBy<Song> { if (it.trackNumber > 0) 0 else 1 }
+            .thenBy { if (it.discNumber > 0) it.discNumber else 0 }
+            .thenBy { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }
+            .thenBy(NATURAL_TEXT_COMPARATOR) { it.title },
+    )
+    AlbumSortOption.TITLE_AZ -> songs.sortedWith(compareBy(NATURAL_TEXT_COMPARATOR) { it.title })
+    AlbumSortOption.TITLE_ZA -> songs.sortedWith(
+        compareByDescending<Song, String>(NATURAL_TEXT_COMPARATOR) { it.title },
+    )
+    AlbumSortOption.ARTIST -> songs.sortedWith(
+        compareBy<Song> { if (isUnknownArtistName(it.artist)) 0 else 1 }
+            .thenBy(NATURAL_TEXT_COMPARATOR) { it.artist }
+            .thenBy { if (it.discNumber > 0) it.discNumber else 0 }
+            .thenBy { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }
+            .thenBy(NATURAL_TEXT_COMPARATOR) { it.title },
+    )
+    AlbumSortOption.DATE_ADDED -> songs.sortedWith(
+        compareByDescending<Song> { it.dateAdded }
+            .thenBy(NATURAL_TEXT_COMPARATOR) { it.title },
+    )
+    AlbumSortOption.DURATION -> songs.sortedWith(
+        compareByDescending<Song> { it.duration }
+            .thenBy(NATURAL_TEXT_COMPARATOR) { it.title },
+    )
 }

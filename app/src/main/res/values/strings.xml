@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">PlayDepth</string>
 
     <!-- Common -->
@@ -10,7 +10,6 @@
     <string name="action_save">Save</string>
     <string name="action_create">Create</string>
     <string name="action_clear">Clear</string>
-    <string name="action_play">Play</string>
     <string name="action_play_all">Play all</string>
     <string name="action_shuffle">Shuffle</string>
     <string name="action_shuffle_short">Shuffle</string>
@@ -24,40 +23,23 @@
     <string name="various_artists">Various artists</string>
     <string name="unknown_genre">Unknown genre</string>
     <string name="favorites_playlist_name">Favorite songs</string>
+    <string name="history_playlist_name" tools:ignore="MissingTranslation">Listening history</string>
     <string name="badge_system">System</string>
     <string name="queue_source_default">Default</string>
 
-    <!-- Navigation -->
-    <string name="nav_home">Home</string>
-    <string name="nav_library">Library</string>
-
-    <!-- Home Screen -->
-    <string name="home_greeting_morning">Good morning</string>
-    <string name="home_greeting_afternoon">Good afternoon</string>
-    <string name="home_greeting_evening">Good evening</string>
-    <string name="home_menu_options">Options</string>
+    <!-- Library Options & Queue Source -->
     <string name="home_rescan">Rescan library</string>
     <string name="home_settings">Settings</string>
     <string name="home_scanning">Scanning local music library…</string>
-    <string name="home_recent_albums">Recently played albums</string>
-    <string name="home_recent_songs">Recently played songs</string>
-    <string name="home_recent_artists">Recently played artists</string>
     <string name="home_recent_source">Recently played</string>
-    <string name="home_empty_title">No history yet</string>
-    <string name="home_empty_albums">No album playback history yet</string>
-    <string name="home_empty_songs">No song playback history yet</string>
-    <string name="home_empty_artists">No artist playback history yet</string>
 
     <!-- MiniPlayer -->
-    <string name="mini_no_song">No track playing</string>
-    <string name="mini_subtitle">PlayDepth Music</string>
     <string name="cd_play">Play</string>
     <string name="cd_pause">Pause</string>
     <string name="cd_previous">Previous track</string>
     <string name="cd_next">Next track</string>
 
     <!-- Library Screen -->
-    <string name="library_title">Library</string>
     <string name="library_toggle_layout">Switch layout</string>
     <string name="library_search_hint">Search across library…</string>
     <string name="tab_songs_count">Songs (%1$d)</string>
@@ -87,6 +69,20 @@
     <string name="common_sort_name_za">Name (Z-A)</string>
     <string name="common_sort_count_desc">Most songs</string>
     <string name="common_sort_default">Default</string>
+    <string name="sort_playlists_header">Sort playlists by</string>
+    <string name="sort_option_title_za">Title (Z-A)</string>
+    <string name="sort_option_album">Album</string>
+    <string name="sort_option_year">Release year</string>
+    <string name="sort_option_year_desc">Newest first</string>
+    <string name="sort_option_year_asc">Oldest first</string>
+    <string name="sort_option_file_name_az">File name (A-Z)</string>
+    <string name="sort_option_file_size">File size</string>
+    <string name="sort_option_date_modified">Date modified</string>
+    <string name="sort_option_playlist_order">Playlist order</string>
+    <string name="sort_option_date_created">Recently created</string>
+    <string name="common_sort_count_asc">Fewest songs</string>
+    <string name="common_sort_album_count_desc">Most albums</string>
+    <string name="common_sort_path_az">Path (A-Z)</string>
     <string name="playlist_create_new">Create new playlist</string>
     <string name="playlist_rename_title">Rename playlist</string>
     <string name="empty_no_songs">No songs found</string>
@@ -95,6 +91,8 @@
     <string name="empty_no_genres">No genres found</string>
     <string name="empty_no_years">No year data available</string>
     <string name="empty_no_folders">No music folders found</string>
+    <string name="empty_no_playlists">No playlists found</string>
+    <string name="empty_no_files_or_folders">No songs or folders found</string>
     <string name="storage_root_label">Storage devices</string>
     <string name="storage_internal_name">Internal storage</string>
     <string name="storage_sdcard_name">SD Card</string>
@@ -111,7 +109,6 @@
     <string name="cd_remove_from_queue">Remove from queue</string>
     <string name="cd_drag_reorder">Drag to reorder</string>
     <string name="queue_playing_from">Playing from</string>
-    <string name="search_empty_hint">Try another keyword or check the Albums / Artists tabs</string>
 
     <!-- Notifications & Service -->
     <string name="notif_channel_scan_name">Music library scan</string>
@@ -130,10 +127,15 @@
     <string name="year_title_format">Year %1$d</string>
     <string name="year_unknown">Unknown year</string>
     <string name="playlist_fav_desc">Auto-generated favorite songs playlist</string>
+    <string name="playlist_history_desc" tools:ignore="MissingTranslation">Auto-generated listening history</string>
     <string name="playlist_custom_desc">Custom playlist</string>
     <string name="playlist_delete_title">Delete playlist?</string>
     <string name="playlist_delete_msg">Are you sure you want to delete "%1$s"? Songs on your device will not be deleted.</string>
     <string name="playlist_removed_song_toast">Removed song from playlist</string>
+    <string name="history_clear_title" tools:ignore="MissingTranslation">Clear listening history?</string>
+    <string name="history_clear_msg" tools:ignore="MissingTranslation">Are you sure you want to clear all listening history? Songs on your device will not be deleted.</string>
+    <string name="history_cleared_toast" tools:ignore="MissingTranslation">Listening history cleared</string>
+    <string name="history_removed_song_toast" tools:ignore="MissingTranslation">Removed song from listening history</string>
 
     <!-- Song Actions & Dialogs -->
     <string name="song_action_play_now">Play now</string>
@@ -144,6 +146,7 @@
     <string name="song_action_fav_remove">Remove from favorites</string>
     <string name="song_action_share">Share song</string>
     <string name="song_action_remove_playlist">Remove from this playlist</string>
+    <string name="song_action_remove_history" tools:ignore="MissingTranslation">Remove from listening history</string>
     <string name="song_action_go_album">Go to Album</string>
     <string name="song_action_go_artist">Go to Artist</string>
     <string name="song_action_info">Song details</string>
@@ -183,7 +186,7 @@
     <string name="settings_title">Settings</string>
     <string name="settings_about_title">About</string>
     <string name="settings_version_text">Version v%1$s (%2$d)</string>
-    <string name="about_app_tagline">A lightweight, premium music player for Android.</string>
+    <string name="about_app_tagline">A lightweight, modern music player for Android.</string>
     <string name="about_driver_section_title">Driver</string>
     <string name="about_licenses_section_title">Licenses</string>
     <string name="about_open_source_title">Open-source licenses</string>
@@ -199,7 +202,20 @@
     <string name="about_link_telegram_subtitle">t.me/playdepth</string>
     <string name="about_brand_logo_cd">Quan. Works</string>
     <string name="about_copyright_format">© %1$d</string>
+    <string name="about_update_section_title">Updates</string>
+    <string name="about_check_update_title">Check for updates</string>
+    <string name="about_check_update_current_version">Current version: v%1$s</string>
+    <string name="about_check_update_checking">Checking for updates…</string>
+    <string name="about_check_update_up_to_date">PlayDepth is on the latest version</string>
+    <string name="about_check_update_error">Unable to check for updates</string>
+    <string name="about_check_update_available">Update available: v%1$s</string>
+    <string name="update_dialog_title">Update available (v%1$s)</string>
+    <string name="update_dialog_default_changelog">A new version of PlayDepth is available to download.</string>
+    <string name="update_dialog_download">Download update</string>
+    <string name="update_dialog_skip">Skip this version</string>
+    <string name="update_dialog_browser_error">No browser app found to open the download link.</string>
     <string name="settings_theme_title">Theme mode</string>
+    <string name="settings_language_title">App language</string>
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
@@ -208,6 +224,16 @@
     <string name="settings_color_default">Default</string>
     <string name="settings_song_color_title">Dynamic color from song</string>
     <string name="settings_song_color_desc">Adapt Material You theme colors from the currently playing album art</string>
+    <string name="settings_app_wallpaper_title">App wallpaper</string>
+    <string name="settings_app_wallpaper_preview_text">This is an example of text</string>
+    <string name="settings_app_wallpaper_empty_hint">No image selected</string>
+    <string name="settings_app_wallpaper_transparency_title">Background transparency</string>
+    <string name="settings_app_wallpaper_pick">Upload image</string>
+    <string name="settings_app_wallpaper_change">Change image</string>
+    <string name="settings_app_wallpaper_remove">Remove</string>
+    <string name="toast_app_wallpaper_updated">App wallpaper updated</string>
+    <string name="toast_app_wallpaper_removed">App wallpaper removed</string>
+    <string name="toast_app_wallpaper_error">Could not load selected image</string>
     <string name="settings_short_filter_title">Filter short audio</string>
     <string name="settings_filter_0s">0s</string>
     <string name="settings_filter_10s">&lt; 10s</string>
@@ -217,9 +243,6 @@
     <string name="settings_sleep_timer_title">Sleep timer</string>
     <string name="settings_timer_track_end">Track end</string>
     <string name="cd_sleep_timer">Sleep timer</string>
-    <string name="sleep_timer_dialog_subtitle">Select stop time</string>
-    <string name="sleep_timer_switch_keyboard">Switch to text input</string>
-    <string name="sleep_timer_switch_clock">Switch to clock dial</string>
     <string name="sleep_timer_stop_at_minutes">Stops in %1$d min (%2$s)</string>
     <string name="sleep_timer_stop_at_hours">Stops in %1$d hr (%2$s)</string>
     <string name="sleep_timer_stop_at_hours_minutes">Stops in %1$dh %2$dm (%3$s)</string>
@@ -329,14 +352,30 @@
     <string name="settings_lyrics_align_center">Center</string>
     <string name="settings_lyrics_autoscroll_title">Auto-scroll synced lyrics</string>
     <string name="settings_lyrics_autoscroll_desc">Keep the currently playing lyric line centered automatically</string>
+    <string name="settings_lyrics_auto_open_landscape_title">Auto-open lyrics in landscape</string>
+    <string name="settings_lyrics_auto_open_landscape_desc">Automatically show the lyrics panel in landscape Now Playing when lyrics are found</string>
     <string name="lyrics_empty_title">No lyrics found</string>
+    <string name="lyrics_instrumental_title">Instrumental track</string>
+    <string name="lyrics_instrumental_subtitle">No vocals in this recording</string>
     <string name="lyrics_grant_files_action">Grant file access</string>
     <string name="lyrics_sync_action">Sync</string>
-    <string name="settings_clear_history_title">Clear playback history</string>
-    <string name="settings_clear_history_desc">Reset recently played songs, albums, and artists</string>
-    <string name="dialog_clear_history_title">Clear playback history?</string>
-    <string name="dialog_clear_history_msg">Your recently played tracks, albums, and artists list will be reset.</string>
-    <string name="toast_history_cleared">Playback history cleared</string>
+    <string name="lyrics_reload_action">Reload lyrics</string>
+    <string name="lyrics_delay_action">Adjust sync offset</string>
+    <string name="settings_lyrics_online_section_title">Online lyrics (Beta)</string>
+    <string name="settings_lyrics_auto_download_title">Auto-download online lyrics</string>
+    <string name="settings_lyrics_auto_download_desc">Fetch synced or plain lyrics from enabled providers and cache them offline</string>
+    <string name="settings_lyrics_providers_title">Lyrics providers</string>
+    <string name="settings_lyrics_providers_desc_none">No active providers • Tap to configure</string>
+    <string name="settings_lyrics_providers_desc_active">Active: %1$s</string>
+    <string name="settings_lyrics_providers_screen_title">Lyrics providers</string>
+    <string name="settings_lyrics_providers_info">Enabled providers are queried from top to bottom until lyrics are found.</string>
+    <string name="settings_lyrics_providers_move_up">Move up</string>
+    <string name="settings_lyrics_providers_move_down">Move down</string>
+    <string name="settings_lyrics_wifi_only_title">Download over Wi-Fi only</string>
+    <string name="settings_lyrics_wifi_only_desc">Only query online providers automatically on Wi-Fi or unmetered networks</string>
+    <string name="settings_lyrics_clear_cache_title">Clear lyrics cache</string>
+    <string name="settings_lyrics_clear_cache_desc">Cached size: %1$s • Includes offline lyrics and lookup cache</string>
+    <string name="toast_lyrics_cache_cleared">Lyrics cache cleared</string>
 
     <!-- Diagnostics & Debug Logs -->
     <string name="settings_logs_title">Diagnostics &amp; Debug Logs</string>
@@ -368,14 +407,18 @@
     <string name="settings_cat_debug_title">Debugging</string>
     <string name="settings_cat_backup_title">Backup &amp; restore</string>
     <string name="settings_backup_section_title">Data backup &amp; restore</string>
-    <string name="settings_backup_info">Includes app settings, custom playlists, favorite tracks, and listening history.</string>
+    <string name="settings_backup_info">Includes app settings, WebDAV servers &amp; passwords, custom wallpaper, playlists, favorites, and listening history.</string>
     <string name="settings_backup_create_title">Create backup file</string>
-    <string name="settings_backup_create_desc">Save all settings, playlists, favorites, and history to a .json file</string>
+    <string name="settings_backup_create_desc">Save a backup file containing settings, WebDAV accounts, wallpaper, playlists, favorites, and history</string>
     <string name="settings_backup_restore_title">Restore from backup</string>
-    <string name="settings_backup_restore_desc">Import settings, playlists, favorites, and history from a backup file</string>
+    <string name="settings_backup_restore_desc">Import from a backup file or a legacy .json backup file</string>
     <string name="toast_backup_saved">Backup saved successfully</string>
     <string name="toast_backup_restored">Backup restored (%1$s, %2$s)</string>
+    <string name="toast_backup_restored_with_webdav" tools:ignore="MissingTranslation">Backup restored (%1$s, %2$s, %3$s)</string>
     <string name="toast_backup_error">Backup / restore failed: %1$s</string>
+    <string name="toast_backup_error_empty" tools:ignore="MissingTranslation">The selected backup file is empty</string>
+    <string name="toast_backup_error_invalid" tools:ignore="MissingTranslation">Invalid or unsupported backup file</string>
+    <string name="toast_backup_error_corrupt" tools:ignore="MissingTranslation">Backup file is corrupted or unreadable</string>
     <string name="settings_amoled_title">AMOLED mode</string>
     <string name="settings_amoled_desc">Pure black and pure white contrast across dark and light themes</string>
     <string name="settings_now_playing_style_title">Now Playing style</string>
@@ -398,18 +441,18 @@
     <string name="settings_now_playing_seekbar_slider_desc">Standard Material 3 Expressive straight progress slider</string>
     <string name="settings_now_playing_seekbar_wavy">Wavy Seekbar</string>
     <string name="settings_now_playing_seekbar_wavy_desc">Material 3 Expressive animated wavy progress bar while playing</string>
+    <string name="settings_now_playing_badges_title">Track info badges</string>
+    <string name="settings_now_playing_badges_desc">Display audio format, sample rate, and Hi-Res / USB DAC badges on the Now Playing screen</string>
     <string name="settings_lyrics_delay_section_title">Lyrics sync offset (ms)</string>
     <string name="settings_lyrics_delay_normal_title">Normal playback (Speaker / Wired)</string>
     <string name="settings_lyrics_delay_bt_title">Bluetooth playback</string>
     <string name="settings_lyrics_delay_bp_title">Bit-Perfect (USB DAC)</string>
     <string name="settings_lyrics_delay_reset">Reset</string>
+    <string name="settings_folders_title">Folders</string>
     <string name="settings_excluded_folders_title">Exclude folders from library</string>
     <string name="settings_excluded_folders_desc_none">No excluded folders • Tap to add folders to ignore during library scan</string>
     <string name="settings_excluded_folders_add">Add folder to exclude</string>
     <string name="settings_excluded_folders_empty">No folders excluded yet</string>
-    <string name="settings_enhanced_access_title">Enhanced access (DSD / .lrc / .nomedia)</string>
-    <string name="settings_enhanced_access_desc_on">Enabled — direct scanning of DSD, .lrc lyrics, and .nomedia folders is active.</string>
-    <string name="settings_enhanced_access_desc_off">Optional — using Scoped Storage &amp; folder picker fallback. Enable for direct DSD, .lrc, and .nomedia scanning.</string>
     <string name="settings_custom_scan_folders_title">Additional scan folders</string>
     <string name="settings_custom_scan_folders_desc_none">Include additional internal or external folders via SAF</string>
     <string name="settings_custom_scan_folders_add">Add folder to scan</string>
@@ -423,7 +466,7 @@
     <string name="welcome_perm_storage_title">Music &amp; audio access</string>
     <string name="welcome_perm_storage_desc_legacy">Allow access to device storage to scan and play your local music library.</string>
     <string name="welcome_perm_storage_desc_audio">Allow PlayDepth to read your local music and audio files.</string>
-    <string name="welcome_perm_enhanced_title">Enhanced access (DSD / .lrc / .nomedia)</string>
+    <string name="welcome_perm_enhanced_title">Enhanced access</string>
     <string name="welcome_perm_enhanced_desc">Optional. Lets PlayDepth directly scan DSD files, sidecar .lrc lyrics, and .nomedia folders without picking each folder manually.</string>
     <string name="welcome_perm_notification_title">Notification access</string>
     <string name="welcome_perm_notification_desc">Display media playback controls and music library scan progress.</string>
@@ -458,6 +501,10 @@
     <plurals name="favorite_count">
         <item quantity="one">%1$d favorite</item>
         <item quantity="other">%1$d favorites</item>
+    </plurals>
+    <plurals name="webdav_account_count" tools:ignore="MissingTranslation">
+        <item quantity="one">%1$d WebDAV server</item>
+        <item quantity="other">%1$d WebDAV servers</item>
     </plurals>
     <plurals name="album_card_subtitle">
         <item quantity="one">%1$s • %2$d song</item>
@@ -507,4 +554,61 @@
         <item quantity="one">Scanning %1$d / %2$d song…</item>
         <item quantity="other">Scanning %1$d / %2$d songs…</item>
     </plurals>
+
+    <!-- Cloud Storage (WebDAV) -->
+    <string name="files_section_on_device">On this device</string>
+    <string name="webdav_title">Cloud Storage (Beta)</string>
+    <string name="webdav_settings_desc_none">No servers configured • Tap to add</string>
+    <plurals name="webdav_settings_desc_count">
+        <item quantity="one">%1$d server configured • Tap to manage</item>
+        <item quantity="other">%1$d servers configured • Tap to manage</item>
+    </plurals>
+    <string name="webdav_add_server">Add Server</string>
+    <string name="webdav_edit_server">Edit Server</string>
+    <string name="webdav_empty_title">No Servers</string>
+    <string name="webdav_empty_desc">Supports Cloud and NAS with WebDAV connection</string>
+    <string name="webdav_manage_action">Manage</string>
+    <string name="webdav_field_alias">Alias</string>
+    <string name="webdav_field_url">Server URL (http:// or https://)</string>
+    <string name="webdav_field_base_path">Base Path</string>
+    <string name="webdav_field_username">Username</string>
+    <string name="webdav_field_password">Password</string>
+    <string name="webdav_field_self_signed_ssl">Allow self-signed SSL certificates</string>
+    <string name="webdav_field_self_signed_ssl_desc">Recommended for local NAS with self-signed HTTPS</string>
+    <string name="webdav_field_timeout">Connection Timeout</string>
+    <string name="webdav_test_connection">Test Connection</string>
+    <string name="webdav_test_success">Connected successfully (%1$d ms)</string>
+    <string name="webdav_saved_toast">Server saved</string>
+    <string name="webdav_delete_title">Remove Server</string>
+    <string name="webdav_delete_confirm">Remove \"%1$s\" and its synced tracks from your library?</string>
+    <string name="webdav_choose_folders">Scan Folders</string>
+    <string name="webdav_pick_folders_title">Select Folders • %1$s</string>
+    <string name="webdav_sync_now">Sync Now</string>
+    <string name="webdav_syncing">Syncing…</string>
+    <string name="webdav_scan_folders_none">No folders selected for library sync</string>
+    <plurals name="webdav_scan_folders_count">
+        <item quantity="one">%1$d folder selected for library sync</item>
+        <item quantity="other">%1$d folders selected for library sync</item>
+    </plurals>
+    <string name="webdav_scan_this_folder">Scan folder into library</string>
+    <string name="webdav_scan_included">In Library</string>
+    <string name="webdav_scan_folder_added">Added folder to library scan</string>
+    <string name="webdav_scan_folder_removed">Removed folder from library scan</string>
+    <string name="webdav_empty_folder">No audio files or subfolders here</string>
+    <string name="webdav_retry">Retry</string>
+    <string name="webdav_err_unauthorized">Authentication failed (401/403). Check username and password.</string>
+    <string name="webdav_err_not_found">Path not found (404). Check server URL and base path.</string>
+    <string name="webdav_err_ssl">SSL certificate verification failed. Enable self-signed SSL if using local NAS.</string>
+    <string name="webdav_err_timeout">Connection timed out. Check server address or increase timeout.</string>
+    <string name="webdav_err_method_not_allowed">Server does not support PROPFIND (405).</string>
+    <string name="webdav_err_invalid_url">Invalid server URL. Must start with http:// or https://.</string>
+    <string name="webdav_err_network">Network error. Unable to reach server.</string>
+    <string name="webdav_offline_cache_title">Offline Cache</string>
+    <string name="webdav_offline_cache_size">Cached audio size: %1$s</string>
+    <string name="webdav_offline_cache_auto_note">Tracks streamed from WebDAV are cached automatically for faster replay.</string>
+    <string name="webdav_offline_cache_auto_clean_title">Auto-clean cache</string>
+    <string name="webdav_offline_cache_auto_clean_desc">Automatically remove oldest cached tracks when exceeding the limit</string>
+    <string name="webdav_offline_cache_limit_title">Maximum cache size</string>
+    <string name="webdav_offline_cleared">Offline cache cleared</string>
+    <string name="action_edit">Edit</string>
 </resources>

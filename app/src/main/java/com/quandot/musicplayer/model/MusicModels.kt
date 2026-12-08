@@ -263,24 +263,41 @@ data class Playlist(
 )
 
 // ═══ Sort Options ═══
-enum class AlbumSortOption(val displayName: String) {
-    TRACK_NUMBER("Thứ tự bài hát"),
-    TITLE_AZ("Tên bài hát (A-Z)"),
-    DURATION("Thời lượng"),
-    ARTIST("Tên nghệ sĩ")
+enum class AlbumSortOption {
+    TRACK_NUMBER,
+    TITLE_AZ,
+    TITLE_ZA,
+    ARTIST,
+    DATE_ADDED,
+    DURATION
 }
 
-enum class SongSortOption(val displayName: String) {
-    TITLE_AZ("Tên bài hát (A-Z)"),
-    DATE_ADDED("Mới thêm gần đây"),
-    DURATION("Thời lượng"),
-    ARTIST("Tên nghệ sĩ"),
-    TRACK_NUMBER("Số thứ tự track")
+enum class SongSortOption {
+    PLAYLIST_ORDER,
+    RECENTLY_PLAYED,
+    TRACK_NUMBER,
+    TITLE_AZ,
+    TITLE_ZA,
+    FILE_NAME_AZ,
+    ARTIST,
+    ALBUM,
+    YEAR,
+    DATE_ADDED,
+    DURATION,
+    FILE_SIZE
 }
 
-enum class SortOption(val displayName: String) {
-    TITLE_AZ("Tên bài hát (A-Z)"),
-    DATE_ADDED("Mới thêm gần đây"),
-    DURATION("Thời lượng"),
-    ARTIST("Tên nghệ sĩ")
+enum class SortOption {
+    TITLE_AZ,
+    TITLE_ZA,
+    DATE_ADDED,
+    DURATION,
+    ARTIST,
+    ALBUM,
+    YEAR
+}
+
+fun extractSongFileName(song: Song): String {
+    val raw = song.path.replace('\\', '/').substringAfterLast('/')
+    return raw.ifBlank { song.title }
 }

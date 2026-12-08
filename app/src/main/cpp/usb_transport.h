@@ -77,10 +77,8 @@ public:
     void detach();
 
     bool isAttached() const { return fd_.load(std::memory_order_acquire) >= 0; }
-    int fd() const { return fd_.load(std::memory_order_acquire); }
     const std::string& devicePath() const { return devicePath_; }
-    bool isHighSpeed() const { return isHighSpeed_; }
-    int usbSpeed() const { return usbSpeed_; }
+    bool isHighSpeed() const { return isHighSpeed_.load(std::memory_order_acquire); }
 
     // ─── Interface & Control Transfers ───
     bool getActiveConfiguration(int& outConfigValue, int& outErrno);
@@ -135,8 +133,7 @@ public:
 private:
     std::atomic<int> fd_{-1};
     std::string devicePath_;
-    int usbSpeed_ = 0;
-    bool isHighSpeed_ = true;
+    std::atomic<bool> isHighSpeed_{true};
     bool speedFromKernel_ = false;
     std::vector<int> claimedInterfaces_;
 

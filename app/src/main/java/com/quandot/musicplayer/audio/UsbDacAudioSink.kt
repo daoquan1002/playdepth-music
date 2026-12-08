@@ -179,7 +179,7 @@ class UsbDacAudioSink(
     private var skipSilenceEnabled = false
 
     // Reusable buffers avoid per-buffer GC churn on the ExoPlayer render thread
-    private var scratchCopyBuffer = ByteArray(0)
+    private var directStagingBuffer: ByteBuffer? = null
     private var floatConvertBuffer: ByteBuffer? = null
     private var floatConvertPendingOffset = 0
     private var floatConvertPendingBytes = 0
@@ -632,16 +632,7 @@ class UsbDacAudioSink(
             }
             applyPlaybackThreadHighPerf(false)
             ensureFallbackConfigured()
-            val rate = if (fallbackDsdActive) {
-                fallbackDsdOutputSampleRate
-            } else {
-                lastConfiguredFormat?.sampleRate ?: 0
-            }
-            if (rate > HAL_HIRES_SAMPLE_RATE_THRESHOLD_HZ) {
-                UsbDacManager.setHalHiResPerfHint(true, Process.myTid(), rate)
-            } else {
-                UsbDacManager.setHalHiResPerfHint(false)
-            }
+            UsbDacManager.setHalHiResPerfHint(false)
             fallbackSink.play()
         }
     }
@@ -698,7 +689,7 @@ class UsbDacAudioSink(
         }
 
         val nativeDisconnected = UsbDacNative.isLibraryLoaded && UsbDacNative.nativeIsDeviceDisconnected()
-        if (nativeDisconnected || !UsbDacManager.isDirectReady() || UsbDacNative.nativeGetActiveSampleRate() <= 0) {
+        if (nativeDisconnected || !UsbDacManager.isDirectReady(checkNativeDisconnect = false) || UsbDacNative.nativeGetActiveSampleRate() <= 0) {
             val wasPlaying = playing
             val isHotUnplug = nativeDisconnected || UsbDacManager.state.value.directEnabled
             if (nativeDisconnected) {
@@ -946,13 +937,20 @@ class UsbDacAudioSink(
                 activeNativeEncoding
             )
         } else {
-            if (scratchCopyBuffer.size < remaining) {
-                scratchCopyBuffer = ByteArray(remaining)
+            val existing = directStagingBuffer
+            val staging = if (existing != null && existing.capacity() >= remaining) {
+                existing.clear()
+                existing
+            } else {
+                ByteBuffer.allocateDirect(remaining).order(ByteOrder.LITTLE_ENDIAN).also {
+                    directStagingBuffer = it
+                }
             }
             val pos = buffer.position()
-            buffer.get(scratchCopyBuffer, 0, remaining)
+            staging.put(buffer)
+            staging.flip()
             buffer.position(pos)
-            UsbDacNative.nativeWritePcmArray(scratchCopyBuffer, 0, remaining, activeNativeEncoding)
+            UsbDacNative.nativeWritePcm(staging, 0, remaining, activeNativeEncoding)
         }
 
         if (written > 0) {
@@ -1308,7 +1306,7 @@ class UsbDacAudioSink(
         resetSourceAudioFormat()
         clearFallbackDsdState(releaseDecimator = true)
         fallbackConfigured = false
-        scratchCopyBuffer = ByteArray(0)
+        directStagingBuffer = null
         floatConvertBuffer = null
         fallbackSink.release()
     }
@@ -1461,25 +1459,12 @@ class UsbDacAudioSink(
                 source.sourceBitsPerSample in 1..16 -> UsbDacNative.ENCODING_PCM_16BIT to 16
                 source.sourceBitsPerSample in 17..24 -> UsbDacNative.ENCODING_PCM_24BIT to 24
                 source.sourceBitsPerSample >= 32 -> UsbDacNative.ENCODING_PCM_32BIT to 32
-                else -> selectDacIntegerTargetForLossy()
+                else -> UsbDacNative.ENCODING_PCM_FLOAT to 32
             }
         }
-        return selectDacIntegerTargetForLossy()
-    }
-
-    private fun selectDacIntegerTargetForLossy(): Pair<Int, Int> {
-        val depths = UsbDacManager.state.value.supportedBitDepths.ifEmpty {
-            if (UsbDacNative.isLibraryLoaded) {
-                UsbDacNative.nativeGetSupportedBitDepths().toList()
-            } else {
-                emptyList()
-            }
-        }
-        return if (depths.any { it >= 24 }) {
-            UsbDacNative.ENCODING_PCM_24BIT to 24
-        } else {
-            UsbDacNative.ENCODING_PCM_16BIT to 16
-        }
+        // Pass lossy float32 (MP3/AAC/Opus/Vorbis) directly into the 64-bit native DSP pipeline so
+        // 16/24-bit DACs receive TPDF dither without premature integer truncation or hard-clipping.
+        return UsbDacNative.ENCODING_PCM_FLOAT to 32
     }
 
     private fun bytesPerSampleForNativeEncoding(nativeEncoding: Int): Int = when (nativeEncoding) {
@@ -1621,6 +1606,7 @@ class UsbDacAudioSink(
         }
 
         val activeDspFlags = UsbDacNative.nativeGetActiveDspFlags()
+        UsbDacManager.refreshPerformanceHintSession(Process.myTid())
         PDLog.i(
             PDLog.USB_DAC,
             "SINK_GEN_REANCHOR",

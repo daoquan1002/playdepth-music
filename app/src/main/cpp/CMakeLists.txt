@@ -33,7 +33,6 @@ target_compile_options(playdepth_usbdac PRIVATE
     -ffunction-sections
     -fdata-sections
     $<$<NOT:$<CONFIG:Debug>>:-DNDEBUG>
-    $<$<NOT:$<CONFIG:Debug>>:-g0>
     $<$<NOT:$<CONFIG:Debug>>:-fomit-frame-pointer>
     $<$<NOT:$<CONFIG:Debug>>:-fno-unwind-tables>
     $<$<NOT:$<CONFIG:Debug>>:-fno-asynchronous-unwind-tables>
@@ -41,7 +40,8 @@ target_compile_options(playdepth_usbdac PRIVATE
 )
 
 # Hot real-time ISO, clock sync, DSP, and JNI audio-buffer translation units:
-# -O3 + vectorization + FMA contraction (IEEE-754 safe; integer Bit-Perfect/DoP/DSD paths are untouched).
+# -O3 + vectorization + FMA contraction in Release (IEEE-754 safe; integer Bit-Perfect/DoP/DSD paths are untouched);
+# -Og in Debug to keep native debugging accurate without audio underruns.
 set_source_files_properties(
     audio_dsp_pipeline.cpp
     clock_sync.cpp
@@ -49,14 +49,14 @@ set_source_files_properties(
     usb_audio_driver.cpp
     usb_audio_jni.cpp
     PROPERTIES
-    COMPILE_OPTIONS "-O3;-fno-math-errno;-fno-trapping-math;-ffp-contract=fast;-ftree-vectorize"
+    COMPILE_OPTIONS "$<$<CONFIG:Debug>:-Og>;$<$<NOT:$<CONFIG:Debug>>:-O3>;$<$<NOT:$<CONFIG:Debug>>:-fno-math-errno>;$<$<NOT:$<CONFIG:Debug>>:-fno-trapping-math>;$<$<NOT:$<CONFIG:Debug>>:-ffp-contract=fast>;$<$<NOT:$<CONFIG:Debug>>:-ftree-vectorize>"
 )
 
 # Cold descriptor parsing unit: optimize for compact I-cache footprint on low-end CPUs.
 set_source_files_properties(
     uac_descriptor.cpp
     PROPERTIES
-    COMPILE_OPTIONS "-O2"
+    COMPILE_OPTIONS "$<$<NOT:$<CONFIG:Debug>>:-O2>"
 )
 
 if(ANDROID_ABI STREQUAL "arm64-v8a")
@@ -71,15 +71,17 @@ target_link_options(playdepth_usbdac PRIVATE
     -Wl,--gc-sections
     -Wl,--exclude-libs,ALL
     -Wl,--hash-style=gnu
+    -Wl,-z,max-page-size=16384
     $<$<NOT:$<CONFIG:Debug>>:-flto=full>
     $<$<NOT:$<CONFIG:Debug>>:-Wl,--icf=safe>
     $<$<NOT:$<CONFIG:Debug>>:-Wl,-O2>
-    $<$<NOT:$<CONFIG:Debug>>:-Wl,-s>
 )
 
 find_library(log-lib log)
+find_library(android-lib android)
 
 target_link_libraries(
     playdepth_usbdac
     ${log-lib}
+    ${android-lib}
 )

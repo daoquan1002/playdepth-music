@@ -23,6 +23,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.ParserException
 import androidx.media3.common.util.ParsableByteArray
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorInput
 import androidx.media3.extractor.ExtractorOutput
@@ -82,8 +83,8 @@ class AiffExtractor : Extractor {
 
     private val headerBuf = ByteArray(IFF_HEADER_BYTES)
     private val chunkHdrBuf = ByteArray(CHUNK_HEADER_BYTES)
-    private val readBuffer = ByteArray(TARGET_READ_BYTES)
-    private val expandedBuffer = ByteArray(TARGET_READ_BYTES * 2)
+    private var readBuffer = ByteArray(0)
+    private var expandedBuffer = ByteArray(0)
     private val parsableData = ParsableByteArray()
     private var pendingBytes = 0
 
@@ -225,7 +226,8 @@ class AiffExtractor : Extractor {
     }
 
     override fun release() {
-        // Stateless with respect to OS handles; owned by ExtractorInput lifecycle
+        readBuffer = ByteArray(0)
+        expandedBuffer = ByteArray(0)
     }
 
     // ═══ Chunk & Sample Processing ═══
@@ -286,17 +288,21 @@ class AiffExtractor : Extractor {
         effectiveDataSize = totalFrames * blockAlign
         dataEndPosition = dataStartPosition + effectiveDataSize
         streamDurationUs = if (totalFrames > 0L && sampleRate > 0) {
-            (totalFrames * C.MICROS_PER_SECOND) / sampleRate
+            Util.scaleLargeTimestamp(totalFrames, C.MICROS_PER_SECOND, sampleRate.toLong())
         } else {
             C.TIME_UNSET
         }
+        readBuffer = ByteArray(TARGET_READ_BYTES)
+        expandedBuffer = if (isSigned8BitTo16) ByteArray(TARGET_READ_BYTES * 2) else ByteArray(0)
     }
 
     private fun emitFormatAndSeekMap() {
         val output = extractorOutput ?: return
         val track = trackOutput ?: return
         val outputBytesPerSample = if (isSigned8BitTo16) 2 else inputBytesPerSample
-        val bitrate = sampleRate * channels * sampleSize
+        val bitrate = (sampleRate.toLong() * channels.toLong() * sampleSize.toLong())
+            .coerceAtMost(Int.MAX_VALUE.toLong())
+            .toInt()
 
         val formatBuilder = Format.Builder()
             .setSampleMimeType(MimeTypes.AUDIO_RAW)
@@ -350,7 +356,7 @@ class AiffExtractor : Extractor {
         }
 
         val completeInputBytes = completeFrames * blockAlign
-        val sampleTimeUs = (currentFrameIndex * C.MICROS_PER_SECOND) / sampleRate
+        val sampleTimeUs = Util.scaleLargeTimestamp(currentFrameIndex, C.MICROS_PER_SECOND, sampleRate.toLong())
         currentFrameIndex += completeFrames
 
         if (isSigned8BitTo16) {
@@ -442,10 +448,10 @@ class AiffExtractor : Extractor {
                 return SeekMap.SeekPoints(SeekPoint(0L, dataStartPosition))
             }
             val clampedTimeUs = timeUs.coerceIn(0L, if (streamDurationUs != C.TIME_UNSET) streamDurationUs else 0L)
-            val targetFrame = ((clampedTimeUs * sampleRate) / C.MICROS_PER_SECOND)
+            val targetFrame = Util.scaleLargeTimestamp(clampedTimeUs, sampleRate.toLong(), C.MICROS_PER_SECOND)
                 .coerceIn(0L, maxOf(0L, totalFrames - 1L))
             val bytePos = dataStartPosition + (targetFrame * blockAlign)
-            val actualTimeUs = (targetFrame * C.MICROS_PER_SECOND) / sampleRate
+            val actualTimeUs = Util.scaleLargeTimestamp(targetFrame, C.MICROS_PER_SECOND, sampleRate.toLong())
             return SeekMap.SeekPoints(SeekPoint(actualTimeUs, bytePos))
         }
     }

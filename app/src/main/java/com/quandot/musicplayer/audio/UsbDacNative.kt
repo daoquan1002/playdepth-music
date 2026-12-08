@@ -17,6 +17,7 @@ import java.nio.ByteBuffer
 
 // Internal modules
 import com.quandot.musicplayer.debug.PDLog
+import com.quandot.musicplayer.debug.PerfTrace
 
 // ═══ Constants ═══
 private const val NATIVE_LIBRARY_NAME = "playdepth_usbdac"
@@ -80,7 +81,9 @@ object UsbDacNative {
 
     init {
         try {
-            System.loadLibrary(NATIVE_LIBRARY_NAME)
+            PerfTrace.section("PD:JNI:LoadLibrary") {
+                System.loadLibrary(NATIVE_LIBRARY_NAME)
+            }
             isLibraryLoaded = true
         } catch (t: Throwable) {
             isLibraryLoaded = false

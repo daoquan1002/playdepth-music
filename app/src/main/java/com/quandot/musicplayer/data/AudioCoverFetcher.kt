@@ -24,7 +24,11 @@ import coil.fetch.FetchResult
 import coil.fetch.Fetcher
 import coil.request.Options
 import coil.size.pxOrElse
+// Internal modules
 import com.quandot.musicplayer.data.scanner.isSupportedAudioName
+
+// Domain models & theme tokens (last)
+import com.quandot.musicplayer.model.isWebDavUri
 
 // ═══ Constants ═══
 private const val DEFAULT_REQUEST_SIZE_PX = 224
@@ -38,12 +42,6 @@ class AudioCoverFetcher(
     private val options: Options,
     private val artManager: AlbumArtManager
 ) : Fetcher {
-
-    companion object {
-        fun clearNegativeCache(context: Context? = null) {
-            context?.let { AlbumArtManager.getInstance(it).clearAll() }
-        }
-    }
 
     override suspend fun fetch(): FetchResult? {
         val targetW = options.size.width.pxOrElse { DEFAULT_REQUEST_SIZE_PX }
@@ -70,13 +68,14 @@ class AudioCoverFetcher(
         override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
             val scheme = data.scheme
             val raw = data.toString()
-            val isAudioCoverTarget = when (scheme) {
-                ContentResolver.SCHEME_CONTENT -> {
+            val isAudioCoverTarget = when {
+                isWebDavUri(data) -> true
+                scheme == ContentResolver.SCHEME_CONTENT -> {
                     raw.contains("albumart", ignoreCase = true) ||
                         raw.contains("/audio/", ignoreCase = true) ||
                         isSupportedAudioName(data.lastPathSegment)
                 }
-                ContentResolver.SCHEME_FILE -> isSupportedAudioName(data.path)
+                scheme == ContentResolver.SCHEME_FILE -> isSupportedAudioName(data.path)
                 else -> false
             }
             return if (isAudioCoverTarget) {

@@ -25,6 +25,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Process
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 // Internal modules
@@ -43,17 +44,32 @@ private const val WRITER_JOIN_TIMEOUT_MS = 350L
 class SilentAudioKeepAlive(context: Context) {
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val controlExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "SilentKeepAliveCtrl").apply { isDaemon = true }
+    }
+    private val desiredActive = AtomicBoolean(false)
+    private val released = AtomicBoolean(false)
     private val streamRunning = AtomicBoolean(false)
     private var silentTrack: AudioTrack? = null
     private var writerThread: Thread? = null
 
     /**
-     * Starts or stops the sub-audible `MODE_STREAM` speaker heartbeat idempotently.
+     * Starts or stops the sub-audible `MODE_STREAM` speaker heartbeat idempotently off the caller thread.
      */
-    @Synchronized
     fun setActive(active: Boolean) {
-        if (!active) {
-            release()
+        if (released.get()) return
+        desiredActive.set(active)
+        runCatching {
+            controlExecutor.execute {
+                applyDesiredState()
+            }
+        }
+    }
+
+    @Synchronized
+    private fun applyDesiredState() {
+        if (released.get() || !desiredActive.get()) {
+            releaseLocked()
             return
         }
         val existing = silentTrack
@@ -66,7 +82,8 @@ class SilentAudioKeepAlive(context: Context) {
             return
         }
 
-        release()
+        releaseLocked()
+        if (released.get() || !desiredActive.get()) return
         try {
             val chunkSamples = SAMPLE_RATE_HZ / CHUNK_DURATION_DIVISOR
             val chunkBytes = chunkSamples * BYTES_PER_MONO_16BIT_FRAME
@@ -112,6 +129,13 @@ class SilentAudioKeepAlive(context: Context) {
                         -1
                     }
                     if (written < 0) break
+                    if (written == 0) {
+                        try {
+                            Thread.sleep(20L)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                    }
                 }
             }, "SilentKeepAliveAudio").apply {
                 isDaemon = true
@@ -126,15 +150,26 @@ class SilentAudioKeepAlive(context: Context) {
             )
         } catch (t: Throwable) {
             PDLog.w(PDLog.PLAYBACK, "KEEPALIVE_START_ERR", "err=${t.message}", t)
-            release()
+            releaseLocked()
         }
     }
 
     /**
      * Stops the writer thread and releases any active silent keep-alive track cleanly.
      */
-    @Synchronized
     fun release() {
+        desiredActive.set(false)
+        released.set(true)
+        runCatching {
+            controlExecutor.execute {
+                releaseLocked()
+            }
+        }
+        controlExecutor.shutdown()
+    }
+
+    @Synchronized
+    private fun releaseLocked() {
         val track = silentTrack
         val thread = writerThread
         streamRunning.set(false)

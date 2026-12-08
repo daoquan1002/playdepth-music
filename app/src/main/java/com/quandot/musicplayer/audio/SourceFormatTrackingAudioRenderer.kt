@@ -46,6 +46,7 @@ class SourceFormatTrackingAudioRenderer(
 ) : Renderer {
 
     private var originalStream: SampleStream? = null
+    private val reinject = ReinjectState()
 
     override fun getName(): String = delegate.name
 
@@ -74,12 +75,13 @@ class SourceFormatTrackingAudioRenderer(
     ) {
         originalStream = stream
         if (formats.isNotEmpty()) {
+            reinject.lastFormat = formats[0]
             onInputFormatRead(formats[0])
         }
         delegate.enable(
             configuration,
             formats,
-            InterceptingSampleStream(stream, onInputFormatRead),
+            InterceptingSampleStream(stream, onInputFormatRead, reinject),
             positionUs,
             joining,
             mayRenderStartOfStream,
@@ -106,7 +108,7 @@ class SourceFormatTrackingAudioRenderer(
         // C.RESULT_FORMAT_READ from the new stream right before reconfiguring AudioSink.
         delegate.replaceStream(
             formats,
-            InterceptingSampleStream(stream, onInputFormatRead),
+            InterceptingSampleStream(stream, onInputFormatRead, reinject),
             startPositionUs,
             offsetUs,
             mediaPeriodId
@@ -133,6 +135,10 @@ class SourceFormatTrackingAudioRenderer(
     }
 
     override fun resetPosition(positionUs: Long) {
+        if (reinitDecoderOnNextSeek) {
+            reinitDecoderOnNextSeek = false
+            reinject.pending = true
+        }
         delegate.resetPosition(positionUs)
     }
 
@@ -162,6 +168,7 @@ class SourceFormatTrackingAudioRenderer(
 
     override fun disable() {
         originalStream = null
+        reinject.pending = false
         delegate.disable()
     }
 
@@ -179,10 +186,23 @@ class SourceFormatTrackingAudioRenderer(
         delegate.handleMessage(messageType, message)
     }
 
+    private class ReinjectState {
+        @Volatile var pending = false
+        @Volatile var lastFormat: Format? = null
+    }
+
+    companion object {
+        /** Set before an Opus seek to 0:00; consumed in [resetPosition] on the playback thread. */
+        @Volatile
+        @JvmField
+        var reinitDecoderOnNextSeek = false
+    }
+
     // ═══ SampleStream Format Interceptor ═══
     private class InterceptingSampleStream(
         private val delegate: SampleStream,
-        private val onFormatRead: (Format) -> Unit
+        private val onFormatRead: (Format) -> Unit,
+        private val state: ReinjectState
     ) : SampleStream {
 
         override fun isReady(): Boolean = delegate.isReady()
@@ -196,9 +216,15 @@ class SourceFormatTrackingAudioRenderer(
             buffer: DecoderInputBuffer,
             readFlags: Int
         ): Int {
+            val last = state.lastFormat
+            if (state.pending && last != null) {
+                state.pending = false
+                formatHolder.format = last
+                return C.RESULT_FORMAT_READ
+            }
             val result = delegate.readData(formatHolder, buffer, readFlags)
             if (result == C.RESULT_FORMAT_READ) {
-                formatHolder.format?.let(onFormatRead)
+                formatHolder.format?.let { state.lastFormat = it; onFormatRead(it) }
             }
             return result
         }

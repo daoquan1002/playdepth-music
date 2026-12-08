@@ -12,22 +12,16 @@
  */
 package com.quandot.musicplayer.ui.components
 
+// External SDK / Jetpack / third-party libraries
 import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
-import android.view.View
-import android.view.ViewParent
-import android.view.Window
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -40,43 +34,41 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.content.FileProvider
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
 import java.util.Locale
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+// Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.data.ArtResolutionBucket
 import com.quandot.musicplayer.data.AudioSpecsHelper
 import com.quandot.musicplayer.ui.MusicViewModel
+import com.quandot.musicplayer.util.AppDispatchers
 import com.quandot.musicplayer.util.isUnknownArtistName
 import com.quandot.musicplayer.util.localizedAlbumName
 import com.quandot.musicplayer.util.localizedArtistName
 import com.quandot.musicplayer.util.localizedGenreName
-import com.quandot.musicplayer.util.localizedPlaylistName
 
+// Domain models & theme tokens (last)
 import com.quandot.musicplayer.model.Song
+import com.quandot.musicplayer.model.isWebDav
 import com.quandot.musicplayer.ui.theme.rememberAdaptiveLayoutInfo
 
 // ═══ Constants ═══
 private const val FAVORITE_ACCENT_HEX = 0xFFE91E63L
 private const val BYTES_PER_MIB = 1024.0 * 1024.0
-private const val LUMINANCE_THRESHOLD = 0.5f
+private val SHEET_SHAPE_TABLET = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+private val SHEET_SHAPE_PHONE = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+private val SHEET_ART_SHAPE = RoundedCornerShape(10.dp)
+private val DIALOG_SHAPE = RoundedCornerShape(28.dp)
 
 // ═══ Action Bottom Sheet ═══
 /**
@@ -92,11 +84,13 @@ fun SongActionBottomSheet(
     onNavigateToAlbum: ((Long) -> Unit)? = null,
     onNavigateToArtist: ((String) -> Unit)? = null,
     onRemoveFromPlaylist: (() -> Unit)? = null,
+    removeFromPlaylistLabel: String? = null,
     showPlayNow: Boolean = true,
     showPlayNext: Boolean = true,
     showAddToQueue: Boolean = true
 ) {
     val context = LocalContext.current
+    val isWebDavTrack = song.isWebDav()
     val favoriteSongIds by viewModel.favoriteSongIds.collectAsStateWithLifecycle()
     val isFavorite = favoriteSongIds.contains(song.id)
 
@@ -105,6 +99,11 @@ fun SongActionBottomSheet(
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var isDeleting by remember { mutableStateOf(false) }
     var pendingDeleteSong by remember { mutableStateOf<Song?>(null) }
+
+    val layout = rememberAdaptiveLayoutInfo()
+    val colorScheme = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val sheetController = rememberAppModalSheetController(onDismissRequest)
 
     val deletePermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
@@ -119,23 +118,16 @@ fun SongActionBottomSheet(
             Toast.makeText(context, context.getString(R.string.toast_delete_cancelled), Toast.LENGTH_SHORT).show()
         }
         showDeleteConfirmDialog = false
-        onDismissRequest()
+        sheetController.dismiss()
     }
 
-    val layout = rememberAdaptiveLayoutInfo()
-
-    ModalBottomSheet(
+    AppModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        controller = sheetController,
         sheetMaxWidth = if (layout.isTabletOrExpanded) 560.dp else BottomSheetDefaults.SheetMaxWidth,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(
-            topStart = if (layout.isTabletOrExpanded) 28.dp else 24.dp,
-            topEnd = if (layout.isTabletOrExpanded) 28.dp else 24.dp
-        )
-    ) {
-        SyncDialogSystemBars()
-
+        containerColor = colorScheme.surfaceContainerHigh,
+        shape = if (layout.isTabletOrExpanded) SHEET_SHAPE_TABLET else SHEET_SHAPE_PHONE,
+    ) { navBottomPadding ->
         val actionEntries = buildList {
             if (showPlayNow) {
                 add(
@@ -144,7 +136,7 @@ fun SongActionBottomSheet(
                         title = stringResource(R.string.song_action_play_now),
                         onClick = {
                             viewModel.playSong(song)
-                            onDismissRequest()
+                            sheetController.dismiss()
                         }
                     )
                 )
@@ -157,7 +149,7 @@ fun SongActionBottomSheet(
                         onClick = {
                             viewModel.playNext(song)
                             Toast.makeText(context, context.getString(R.string.toast_added_play_next), Toast.LENGTH_SHORT).show()
-                            onDismissRequest()
+                            sheetController.dismiss()
                         }
                     )
                 )
@@ -170,7 +162,7 @@ fun SongActionBottomSheet(
                         onClick = {
                             viewModel.addToQueue(song)
                             Toast.makeText(context, context.getString(R.string.toast_added_queue), Toast.LENGTH_SHORT).show()
-                            onDismissRequest()
+                            sheetController.dismiss()
                         }
                     )
                 )
@@ -185,13 +177,13 @@ fun SongActionBottomSheet(
             add(
                 SheetActionEntry(
                     icon = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                    iconTint = if (isFavorite) Color(FAVORITE_ACCENT_HEX) else MaterialTheme.colorScheme.onSurface,
+                    iconTint = if (isFavorite) Color(FAVORITE_ACCENT_HEX) else colorScheme.onSurface,
                     title = stringResource(if (isFavorite) R.string.song_action_fav_remove else R.string.song_action_fav_add),
                     onClick = {
                         viewModel.toggleLikeSong(song)
                         val msg = context.getString(if (isFavorite) R.string.toast_fav_removed else R.string.toast_fav_added)
                         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                        onDismissRequest()
+                        sheetController.dismiss()
                     }
                 )
             )
@@ -240,7 +232,7 @@ fun SongActionBottomSheet(
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
-                        onDismissRequest()
+                        sheetController.dismiss()
                     }
                 )
             )
@@ -248,12 +240,12 @@ fun SongActionBottomSheet(
                 add(
                     SheetActionEntry(
                         icon = Icons.Default.DeleteOutline,
-                        iconTint = MaterialTheme.colorScheme.error,
-                        title = stringResource(R.string.song_action_remove_playlist),
-                        textColor = MaterialTheme.colorScheme.error,
+                        iconTint = colorScheme.error,
+                        title = removeFromPlaylistLabel ?: stringResource(R.string.song_action_remove_playlist),
+                        textColor = colorScheme.error,
                         onClick = {
                             onRemoveFromPlaylist()
-                            onDismissRequest()
+                            sheetController.dismiss()
                         }
                     )
                 )
@@ -264,8 +256,7 @@ fun SongActionBottomSheet(
                         icon = Icons.Default.Album,
                         title = stringResource(R.string.song_action_go_album),
                         onClick = {
-                            onNavigateToAlbum(song.albumId)
-                            onDismissRequest()
+                            sheetController.dismiss { onNavigateToAlbum(song.albumId) }
                         }
                     )
                 )
@@ -276,8 +267,7 @@ fun SongActionBottomSheet(
                         icon = Icons.Default.Person,
                         title = stringResource(R.string.song_action_go_artist),
                         onClick = {
-                            onNavigateToArtist(song.artist)
-                            onDismissRequest()
+                            sheetController.dismiss { onNavigateToArtist(song.artist) }
                         }
                     )
                 )
@@ -289,24 +279,29 @@ fun SongActionBottomSheet(
                     onClick = { showSongInfoDialog = true }
                 )
             )
-            add(
-                SheetActionEntry(
-                    icon = Icons.Default.DeleteForever,
-                    iconTint = MaterialTheme.colorScheme.error,
-                    title = stringResource(R.string.song_action_delete_device),
-                    textColor = MaterialTheme.colorScheme.error,
-                    onClick = { showDeleteConfirmDialog = true }
+            if (!isWebDavTrack) {
+                add(
+                    SheetActionEntry(
+                        icon = Icons.Default.DeleteForever,
+                        iconTint = colorScheme.error,
+                        title = stringResource(R.string.song_action_delete_device),
+                        textColor = colorScheme.error,
+                        onClick = { showDeleteConfirmDialog = true }
+                    )
                 )
-            )
+            }
         }
 
+        val scrollState = rememberScrollState()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(bottom = 16.dp)
+                .sheetScrollDismissGuard(
+                    canScrollBackward = { scrollState.value > 0 },
+                    isScrollInProgress = { scrollState.isScrollInProgress }
+                )
+                .verticalScroll(scrollState)
+                .padding(bottom = 16.dp + navBottomPadding)
         ) {
             Row(
                 modifier = Modifier
@@ -319,22 +314,22 @@ fun SongActionBottomSheet(
                     song = song,
                     icon = Icons.Default.MusicNote,
                     bucket = ArtResolutionBucket.THUMBNAIL,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = SHEET_ART_SHAPE,
                     modifier = Modifier.size(52.dp)
                 )
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = song.title,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "${localizedArtistName(song.artist)} • ${localizedAlbumName(song.album)}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = typography.bodyMedium,
+                        color = colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -342,7 +337,7 @@ fun SongActionBottomSheet(
             }
 
             HorizontalDivider(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                color = colorScheme.surfaceVariant.copy(alpha = 0.5f),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
             )
 
@@ -362,8 +357,8 @@ fun SongActionBottomSheet(
                                 SongActionItem(
                                     icon = entry.icon,
                                     title = entry.title,
-                                    iconTint = entry.iconTint ?: MaterialTheme.colorScheme.onSurface,
-                                    textColor = entry.textColor ?: MaterialTheme.colorScheme.onSurface,
+                                    iconTint = entry.iconTint ?: colorScheme.onSurface,
+                                    textColor = entry.textColor ?: colorScheme.onSurface,
                                     compact = true,
                                     onClick = entry.onClick,
                                     modifier = Modifier.weight(1f)
@@ -380,8 +375,8 @@ fun SongActionBottomSheet(
                     SongActionItem(
                         icon = entry.icon,
                         title = entry.title,
-                        iconTint = entry.iconTint ?: MaterialTheme.colorScheme.onSurface,
-                        textColor = entry.textColor ?: MaterialTheme.colorScheme.onSurface,
+                        iconTint = entry.iconTint ?: colorScheme.onSurface,
+                        textColor = entry.textColor ?: colorScheme.onSurface,
                         onClick = entry.onClick
                     )
                 }
@@ -394,8 +389,10 @@ fun SongActionBottomSheet(
             onDismissRequest = {
                 showDeleteConfirmDialog = false
             },
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = RoundedCornerShape(28.dp),
+            modifier = Modifier.appDialogWidth(),
+            properties = APP_DIALOG_PROPERTIES,
+            containerColor = colorScheme.surfaceContainerHigh,
+            shape = DIALOG_SHAPE,
             title = {
                 SyncDialogSystemBars()
                 Text(stringResource(R.string.dialog_delete_song_title), fontWeight = FontWeight.Bold)
@@ -408,11 +405,10 @@ fun SongActionBottomSheet(
                     enabled = !isDeleting,
                     onClick = {
                         if (isDeleting) return@TextButton
-                        val targetSong = song
                         isDeleting = true
-                        pendingDeleteSong = targetSong
+                        pendingDeleteSong = song
                         viewModel.deleteSongFromDevice(
-                            song = targetSong,
+                            song = song,
                             onNeedPermission = { intentSender ->
                                 val launched = runCatching {
                                     deletePermissionLauncher.launch(
@@ -436,12 +432,12 @@ fun SongActionBottomSheet(
                                 showDeleteConfirmDialog = false
                                 val msg = context.getString(if (success) R.string.toast_deleted_song else R.string.toast_delete_failed)
                                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                onDismissRequest()
+                                sheetController.dismiss()
                             }
                         )
                     }
                 ) {
-                    Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_delete), color = colorScheme.error, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -461,7 +457,7 @@ fun SongActionBottomSheet(
             viewModel = viewModel,
             onDismiss = {
                 showAddToPlaylistDialog = false
-                onDismissRequest()
+                sheetController.dismiss()
             }
         )
     }
@@ -471,189 +467,13 @@ fun SongActionBottomSheet(
             song = song,
             onDismiss = {
                 showSongInfoDialog = false
-                onDismissRequest()
+                sheetController.dismiss()
             }
         )
     }
 }
 
 // ═══ Dialogs ═══
-/**
- * Playlist picker dialog allowing the user to append [song] to an existing or newly created playlist.
- */
-@Composable
-fun AddToPlaylistDialog(
-    song: Song,
-    viewModel: MusicViewModel,
-    onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
-    var showCreateDialog by remember { mutableStateOf(false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(28.dp),
-        title = {
-            SyncDialogSystemBars()
-            Text(
-                stringResource(R.string.dialog_add_playlist_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                val layout = rememberAdaptiveLayoutInfo()
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = if (layout.isShortLandscape) 140.dp else 280.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(
-                        items = playlists,
-                        key = { it.id },
-                        contentType = { "playlist_picker_item" }
-                    ) { pl ->
-                        Surface(
-                            onClick = {
-                                viewModel.addSongToPlaylist(pl.id, song.id)
-                                val displayPlaylistName = if (pl.isSystem) {
-                                    context.getString(R.string.favorites_playlist_name)
-                                } else pl.name
-                                Toast.makeText(
-                                    context,
-                                    context.getString(R.string.toast_added_to_playlist, displayPlaylistName),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                onDismiss()
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 11.dp, horizontal = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (pl.isSystem) Icons.Default.Favorite else Icons.AutoMirrored.Filled.QueueMusic,
-                                    contentDescription = null,
-                                    tint = if (pl.isSystem) Color(FAVORITE_ACCENT_HEX) else MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = localizedPlaylistName(pl.name, pl.isSystem),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text(
-                                    text = pluralStringResource(R.plurals.song_count, pl.songCount, pl.songCount),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = { showCreateDialog = true }) {
-                Text("+ ${stringResource(R.string.playlist_create_new)}")
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_close))
-            }
-        }
-    )
-
-    if (showCreateDialog) {
-        CreatePlaylistDialog(
-            viewModel = viewModel,
-            onDismiss = { showCreateDialog = false },
-            onCreated = { newId ->
-                viewModel.addSongToPlaylist(newId, song.id)
-                Toast.makeText(context, context.getString(R.string.toast_added_to_new_playlist), Toast.LENGTH_SHORT).show()
-                showCreateDialog = false
-                onDismiss()
-            }
-        )
-    }
-}
-
-/**
- * Dialog for creating a new user playlist.
- */
-@Composable
-fun CreatePlaylistDialog(
-    viewModel: MusicViewModel,
-    onDismiss: () -> Unit,
-    onCreated: ((Long) -> Unit)? = null
-) {
-    var name by remember { mutableStateOf("") }
-    var isCreating by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(28.dp),
-        title = {
-            SyncDialogSystemBars()
-            Text(
-                stringResource(R.string.dialog_create_playlist_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(stringResource(R.string.dialog_playlist_name_label)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val trimmed = name.trim()
-                    if (trimmed.isNotEmpty() && !isCreating) {
-                        isCreating = true
-                        viewModel.createPlaylist(trimmed) { id ->
-                            Toast.makeText(context, context.getString(R.string.toast_created_playlist, trimmed), Toast.LENGTH_SHORT).show()
-                            onCreated?.invoke(id)
-                        }
-                        if (onCreated == null) onDismiss()
-                    }
-                },
-                enabled = name.isNotBlank() && !isCreating
-            ) {
-                Text(stringResource(R.string.action_create))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        }
-    )
-}
 
 /**
  * Technical track metadata dialog displaying tags, decoded audio specs, file size, and disk path.
@@ -668,7 +488,7 @@ fun SongInfoDialog(
     var fileSizeFormatted by remember(song.id) { mutableStateOf("") }
 
     LaunchedEffect(song.id, song.contentUri, song.path) {
-        val (specs, formattedSize) = withContext(Dispatchers.IO) {
+        val (specs, formattedSize) = withContext(AppDispatchers.backgroundWorker) {
             val resolvedSpecs = AudioSpecsHelper.getAudioSpecs(context, song)
             val file = File(song.path)
             val sizeBytes = when {
@@ -691,15 +511,20 @@ fun SongInfoDialog(
         fileSizeFormatted = formattedSize
     }
 
+    val colorScheme = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(28.dp),
+        modifier = Modifier.appDialogWidth(),
+        properties = APP_DIALOG_PROPERTIES,
+        containerColor = colorScheme.surfaceContainerHigh,
+        shape = DIALOG_SHAPE,
         title = {
             SyncDialogSystemBars()
             Text(
                 stringResource(R.string.dialog_song_info_title),
-                style = MaterialTheme.typography.titleLarge,
+                style = typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
         },
@@ -737,109 +562,4 @@ fun SongInfoDialog(
             }
         }
     )
-}
-
-// ═══ Private Helpers ═══
-private tailrec fun findDialogWindow(parent: ViewParent?): Window? {
-    if (parent == null) return null
-    if (parent is DialogWindowProvider) return parent.window
-    return findDialogWindow(parent.parent)
-}
-
-/**
- * Aligns status and navigation bar icon contrast inside modal windows with the in-app theme
- * so manual dark-mode overrides never inherit light-theme dark icons from the host activity.
- */
-@Composable
-internal fun SyncDialogSystemBars() {
-    val view = LocalView.current
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    val navSurfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    val isDarkTheme = (surfaceColor.red * 0.2126f + surfaceColor.green * 0.7152f + surfaceColor.blue * 0.0722f) < LUMINANCE_THRESHOLD
-
-    LaunchedEffect(view, isDarkTheme, navSurfaceColor) {
-        val dialogWindow = findDialogWindow(view.parent) ?: return@LaunchedEffect
-        fun applyAppearance(targetWindow: Window, targetView: View) {
-            val controller = WindowCompat.getInsetsController(targetWindow, targetView)
-            controller.isAppearanceLightStatusBars = !isDarkTheme
-            controller.isAppearanceLightNavigationBars = !isDarkTheme
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                targetWindow.isNavigationBarContrastEnforced = false
-            }
-            @Suppress("DEPRECATION")
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                targetWindow.navigationBarColor = navSurfaceColor.toArgb()
-            }
-        }
-        applyAppearance(dialogWindow, view)
-        view.post {
-            findDialogWindow(view.parent)?.let { w -> applyAppearance(w, view) }
-        }
-    }
-}
-
-private data class SheetActionEntry(
-    val icon: ImageVector,
-    val title: String,
-    val iconTint: Color? = null,
-    val textColor: Color? = null,
-    val onClick: () -> Unit
-)
-
-@Composable
-private fun SongActionItem(
-    icon: ImageVector,
-    title: String,
-    iconTint: Color = MaterialTheme.colorScheme.onSurface,
-    textColor: Color = MaterialTheme.colorScheme.onSurface,
-    compact: Boolean = false,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(if (compact) 12.dp else 0.dp))
-            .clickable(onClick = onClick)
-            .padding(
-                horizontal = if (compact) 14.dp else 20.dp,
-                vertical = if (compact) 11.dp else 13.dp
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = iconTint,
-            modifier = Modifier.size(if (compact) 20.dp else 22.dp)
-        )
-        Text(
-            text = title,
-            style = if (compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge,
-            color = textColor,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun InfoRow(label: String, value: String) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.Bold
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
 }

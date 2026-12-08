@@ -19,7 +19,6 @@
 
 // ═══ Includes ═══
 #include <atomic>
-#include <cstddef>
 #include <cstdint>
 
 // ═══ Types & State ═══
@@ -48,7 +47,6 @@ struct ClockSyncConfig {
     uint8_t feedbackInterval = 1;   // UAC 2.0/3.0 Feedback IN bInterval
     uint8_t feedbackRefresh = 0;    // UAC 1.0 Feedback IN bRefresh (2^bRefresh ms)
     int packetsPerFeedbackUrb = 1;  // ISO IN packet descriptors per reaped Feedback URB
-    uint16_t feedbackMaxPacketSize = 0;
     uint16_t uacVersion = 0x0200u;
 };
 
@@ -71,14 +69,12 @@ public:
     void configure(const ClockSyncConfig& config);
     void reset();
     void clear();
-    void resetAfterDiscard();
     void resetAccumulatorOnly();
 
     double packetsPerSecond() const { return packetsPerSecond_; }
     double nominalSamplesPerPacket() const { return nominalSamplesPerPacket_; }
     double currentSamplesPerPacket() const { return currentSamplesPerPacket_; }
     int computeWarmUpPackets(int warmUpMs) const;
-    bool isFeedbackEnabled() const { return fbEnabled_; }
 
     // ─── Real-Time Audio Thread API (Zero Locks, Zero Allocations) ───
     int nextPacketFrameCount(int maxFrames);
@@ -88,7 +84,6 @@ public:
     bool isFeedbackTimedOut(int64_t nowMs, int inFlightCount) const;
     bool onFeedbackTimeout(int64_t nowMs, bool expectCancelCompletion = true);
     bool onFeedbackSubmitError(int64_t nowMs, int errCode);
-    bool isWatchdogFallbackActive() const { return fbWatchdogActive_; }
 
     /**
      * Processes a reaped Feedback IN packet. Sets `outFirstLock` on initial crystal lock,

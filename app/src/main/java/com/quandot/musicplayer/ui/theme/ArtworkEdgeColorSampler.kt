@@ -12,7 +12,6 @@
 package com.quandot.musicplayer.ui.theme
 
 import android.graphics.Bitmap
-import android.os.Build
 import androidx.compose.runtime.Immutable
 import kotlin.math.max
 import kotlin.math.pow
@@ -39,15 +38,21 @@ object ArtworkEdgeColorSampler {
     private const val MIN_EDGE_STRIP_PX = 3
     private const val MIN_OPAQUE_ALPHA = 180
     private const val INLIER_KEEP_FRACTION = 0.78f
+    private const val EMPTY_COVER_START_COLOR = 0xFF232733L
+    private const val EMPTY_COVER_END_COLOR = 0xFF151821L
+
+    private val SRGB_TO_LINEAR_LUT = FloatArray(256) { byte ->
+        val v = byte / 255f
+        if (v <= 0.04045f) v / 12.92f else ((v + 0.055f) / 1.055f).toDouble().pow(2.4).toFloat()
+    }
 
     /**
-     * Synthesizes an exact 4-edge [ArtworkEdgePalette] matching `FallbackGradient`'s diagonal
-     * `Brush.linearGradient(startColor -> endColor)` (top-left to bottom-right) so songs without
-     * embedded artwork blend seamlessly into the Modern ambient background as well.
+     * Synthesizes a 4-edge [ArtworkEdgePalette] matching `ic_cover_empty`'s outer slate backdrop
+     * (`#232733 -> #151821`) so tracks without cover art dissolve seamlessly into Modern mode.
      */
-    fun fromFallbackGradient(startColorLong: Long, endColorLong: Long): ArtworkEdgePalette {
-        val startArgb = startColorLong.toInt()
-        val endArgb = endColorLong.toInt()
+    fun fromEmptyCover(): ArtworkEdgePalette {
+        val startArgb = EMPTY_COVER_START_COLOR.toInt()
+        val endArgb = EMPTY_COVER_END_COLOR.toInt()
         val sLin = floatArrayOf(
             srgbByteToLinear((startArgb ushr 16) and 0xFF),
             srgbByteToLinear((startArgb ushr 8) and 0xFF),
@@ -90,9 +95,7 @@ object ArtworkEdgeColorSampler {
         var softwareCopy: Bitmap? = null
         var scaled: Bitmap? = null
         return try {
-            val readable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                bitmap.config == Bitmap.Config.HARDWARE
-            ) {
+            val readable = if (bitmap.config == Bitmap.Config.HARDWARE) {
                 bitmap.copy(Bitmap.Config.ARGB_8888, false)?.also { softwareCopy = it } ?: return null
             } else {
                 bitmap
@@ -243,9 +246,10 @@ object ArtworkEdgeColorSampler {
     ): FloatArray? {
         if (count == 0) return null
 
-        val medR = medianOf(rBuf, count)
-        val medG = medianOf(gBuf, count)
-        val medB = medianOf(bBuf, count)
+        val scratch = FloatArray(count)
+        val medR = medianOf(rBuf, scratch, count)
+        val medG = medianOf(gBuf, scratch, count)
+        val medB = medianOf(bBuf, scratch, count)
 
         val dists = FloatArray(count)
         for (i in 0 until count) {
@@ -255,10 +259,10 @@ object ArtworkEdgeColorSampler {
             dists[i] = 0.299f * dr * dr + 0.587f * dg * dg + 0.114f * db * db
         }
 
-        val sortedDists = dists.copyOf()
-        sortedDists.sort()
+        System.arraycopy(dists, 0, scratch, 0, count)
+        scratch.sort()
         val thresholdIdx = ((count - 1) * INLIER_KEEP_FRACTION).toInt().coerceIn(0, count - 1)
-        val maxInlierDist = sortedDists[thresholdIdx]
+        val maxInlierDist = scratch[thresholdIdx]
 
         var rSum = 0.0
         var gSum = 0.0
@@ -283,11 +287,11 @@ object ArtworkEdgeColorSampler {
         )
     }
 
-    private fun medianOf(values: FloatArray, count: Int): Float {
-        val copy = values.copyOf(count)
-        copy.sort()
+    private fun medianOf(values: FloatArray, scratch: FloatArray, count: Int): Float {
+        System.arraycopy(values, 0, scratch, 0, count)
+        scratch.sort()
         val mid = count / 2
-        return if (count % 2 == 1) copy[mid] else (copy[mid - 1] + copy[mid]) * 0.5f
+        return if (count % 2 == 1) scratch[mid] else (scratch[mid - 1] + scratch[mid]) * 0.5f
     }
 
     private fun blendLinear(a: FloatArray, b: FloatArray, fraction: Float): FloatArray {
@@ -299,10 +303,8 @@ object ArtworkEdgeColorSampler {
         )
     }
 
-    private fun srgbByteToLinear(channelByte: Int): Float {
-        val v = channelByte / 255f
-        return if (v <= 0.04045f) v / 12.92f else ((v + 0.055f) / 1.055f).toDouble().pow(2.4).toFloat()
-    }
+    private fun srgbByteToLinear(channelByte: Int): Float =
+        SRGB_TO_LINEAR_LUT[channelByte and 0xFF]
 
     private fun linearToSrgbByte(linear: Float): Int {
         val clamped = linear.coerceIn(0f, 1f)

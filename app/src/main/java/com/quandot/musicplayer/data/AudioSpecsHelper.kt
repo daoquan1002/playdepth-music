@@ -32,12 +32,37 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.round
 
+// Internal modules
+import com.quandot.musicplayer.data.scanner.AudioMetadataParser
+import com.quandot.musicplayer.data.scanner.computeSyntheticAlbumId
+import com.quandot.musicplayer.data.scanner.extractExtensionLower
+import com.quandot.musicplayer.data.webdav.HttpRangeByteSource
+import com.quandot.musicplayer.data.webdav.WebDavAccountRepository
+import com.quandot.musicplayer.data.webdav.WebDavHttpClientFactory
+import com.quandot.musicplayer.data.webdav.WebDavUrlUtils
+import com.quandot.musicplayer.debug.PerfTrace
+import com.quandot.musicplayer.util.isUnknownAlbumName
+
 // Domain models & theme tokens (last)
 import com.quandot.musicplayer.model.Song
+import com.quandot.musicplayer.model.isWebDav
+import com.quandot.musicplayer.model.isWebDavPath
+import com.quandot.musicplayer.model.isWebDavUri
 
 // ═══ Constants ═══
 private const val HI_RES_MIN_BIT_DEPTH = 24
+private const val HI_RES_MAX_STANDARD_HZ = 48_000
 private const val HI_RES_MAX_STANDARD_KHZ = 48.0
+private const val HQ_STANDARD_BIT_DEPTH = 16
+private const val HQ_CD_SAMPLE_RATE_HZ = 44_100
+private const val HQ_DAT_SAMPLE_RATE_HZ = 48_000
+private const val HQ_CD_SAMPLE_RATE_KHZ = 44.1
+private const val HQ_DAT_SAMPLE_RATE_KHZ = 48.0
+private const val ALBUM_QUALITY_STATE_DSD = 1
+private const val ALBUM_QUALITY_STATE_HI_RES = 2
+private const val ALBUM_QUALITY_STATE_HQ = 3
+private const val ALBUM_QUALITY_STATE_INELIGIBLE = -1
+private const val UNKNOWN_ALBUM_FALLBACK_NAME = "Album không xác định"
 private const val FLAC_STREAMINFO_BYTES = 38
 private const val ID3_HEADER_SIZE = 10
 private const val MAX_ID3_SKIP_BYTES = 16 * 1024 * 1024L
@@ -89,6 +114,12 @@ data class SourceAudioFormat(
     val isSourceFloat: Boolean = false
 )
 
+enum class SongQualityBadge(val label: String) {
+    DSD("DSD"),
+    HI_RES("HR"),
+    HQ("HQ"),
+}
+
 data class ExoAudioFormatSnapshot(
     val songId: Long,
     val mimeType: String?,
@@ -129,15 +160,43 @@ object AudioSpecsHelper {
     private val BIT_DEPTH_REGEX = Regex("(\\d+)[\\s-]*bit", RegexOption.IGNORE_CASE)
     private val SAMPLE_RATE_KHZ_REGEX = Regex("([\\d.,]+)\\s*kHz")
     private const val MAX_SPECS_CACHE_ENTRIES = 512
-    private val specsCache = ConcurrentHashMap<Long, String>()
-    private val exactSpecsIds = ConcurrentHashMap.newKeySet<Long>()
-    private val sourceFormatCache = ConcurrentHashMap<String, SourceAudioFormat>()
+
+    private val LOSSY_EXTS = setOf("mp3", "aac", "ogg", "oga", "opus", "wma", "eac3", "ec3", "ac3", "m4b", "amr", "3gp")
+    private val LOSSY_CODECS = setOf("MP3", "AAC", "OGG", "OPUS", "WMA", "EAC3", "AC3")
+    private val CONTAINER_LOSSLESS_EXTS = setOf("flac", "alac", "ape", "wv")
+    private val CONTAINER_LOSSLESS_CODECS = setOf("FLAC", "ALAC", "APE", "WV")
+    private val PCM_CONTAINER_EXTS = setOf("wav", "aiff", "aif", "aifc")
+    private val PCM_CONTAINER_CODECS = setOf("WAV", "AIFF")
+    private val LOSSLESS_CODEC_NAMES = setOf("FLAC", "WAV", "ALAC", "APE", "WV", "PCM", "AIFF")
+    private val WEBDAV_LOSSLESS_CODECS = setOf("FLAC", "WAV", "AIFF", "ALAC", "APE", "WV", "DSD", "DSF", "DFF")
+
+    private val specsCacheLock = Any()
+    private val extractionStripes = Array(32) { Any() }
+    private val exactSpecsIds = HashSet<Long>()
+    private val specsCache = object : LinkedHashMap<Long, String>(MAX_SPECS_CACHE_ENTRIES + 1, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, String>?): Boolean {
+            if (size > MAX_SPECS_CACHE_ENTRIES) {
+                eldest?.key?.let { exactSpecsIds.remove(it) }
+                return true
+            }
+            return false
+        }
+    }
+    private val sourceFormatCacheLock = Any()
+    private val sourceFormatCache = object : LinkedHashMap<String, SourceAudioFormat>(MAX_SPECS_CACHE_ENTRIES + 1, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, SourceAudioFormat>?): Boolean =
+            size > MAX_SPECS_CACHE_ENTRIES
+    }
 
     // ═══ Public API ═══
     fun clearCache() {
-        specsCache.clear()
-        exactSpecsIds.clear()
-        sourceFormatCache.clear()
+        synchronized(specsCacheLock) {
+            specsCache.clear()
+            exactSpecsIds.clear()
+        }
+        synchronized(sourceFormatCacheLock) {
+            sourceFormatCache.clear()
+        }
     }
 
     /**
@@ -147,7 +206,7 @@ object AudioSpecsHelper {
         val cleanPath = path?.trim().orEmpty()
         val cacheKey = cleanPath.ifBlank { uri?.toString().orEmpty() }
         if (cacheKey.isEmpty()) return null
-        return sourceFormatCache[cacheKey]
+        return synchronized(sourceFormatCacheLock) { sourceFormatCache[cacheKey] }
     }
 
     /**
@@ -180,18 +239,16 @@ object AudioSpecsHelper {
         if (ext == "dsf" || ext == "dff" || codecUpper.startsWith("DSD")) {
             return SourceAudioFormat(sourceBitsPerSample = 1, isSourceLossless = true, isSourceFloat = false) to true
         }
-        if (ext in setOf("mp3", "aac", "ogg", "oga", "opus", "wma", "eac3", "ec3", "ac3", "m4b", "amr", "3gp") ||
-            codecUpper in setOf("MP3", "AAC", "OGG", "OPUS", "WMA", "EAC3", "AC3")
-        ) {
+        if (ext in LOSSY_EXTS || codecUpper in LOSSY_CODECS) {
             return SourceAudioFormat(sourceBitsPerSample = 0, isSourceLossless = false, isSourceFloat = false) to true
         }
-        if (ext in setOf("flac", "alac", "ape", "wv") || codecUpper in setOf("FLAC", "ALAC", "APE", "WV")) {
+        if (ext in CONTAINER_LOSSLESS_EXTS || codecUpper in CONTAINER_LOSSLESS_CODECS) {
             if (validBits > 0) {
                 return SourceAudioFormat(sourceBitsPerSample = validBits, isSourceLossless = true, isSourceFloat = false) to true
             }
             return SourceAudioFormat(sourceBitsPerSample = 0, isSourceLossless = true, isSourceFloat = false) to false
         }
-        if (ext in setOf("wav", "aiff", "aif", "aifc") || codecUpper in setOf("WAV", "AIFF")) {
+        if (ext in PCM_CONTAINER_EXTS || codecUpper in PCM_CONTAINER_CODECS) {
             // WAV/AIFF can contain IEEE-754 float32; seed persisted bit depth immediately and verify async
             return SourceAudioFormat(sourceBitsPerSample = validBits, isSourceLossless = true, isSourceFloat = false) to false
         }
@@ -221,22 +278,21 @@ object AudioSpecsHelper {
         val cleanPath = path?.trim().orEmpty()
         val cacheKey = cleanPath.ifBlank { uri?.toString().orEmpty() }
         if (cacheKey.isNotEmpty()) {
-            sourceFormatCache[cacheKey]?.let { return it }
+            synchronized(sourceFormatCacheLock) { sourceFormatCache[cacheKey] }?.let { return it }
         }
 
         val resolved = extractSourceAudioFormat(context, uri, cleanPath, mimeHint)
         if (cacheKey.isNotEmpty()) {
-            if (sourceFormatCache.size >= MAX_SPECS_CACHE_ENTRIES) {
-                sourceFormatCache.clear()
+            synchronized(sourceFormatCacheLock) {
+                sourceFormatCache[cacheKey] = resolved
             }
-            sourceFormatCache[cacheKey] = resolved
         }
         return resolved
     }
 
-    fun getCachedSpecs(songId: Long): String? = specsCache[songId]
+    fun getCachedSpecs(songId: Long): String? = synchronized(specsCacheLock) { specsCache[songId] }
 
-    fun hasExactCachedSpecs(songId: Long): Boolean = exactSpecsIds.contains(songId)
+    fun hasExactCachedSpecs(songId: Long): Boolean = synchronized(specsCacheLock) { exactSpecsIds.contains(songId) }
 
     /**
      * Returns true when specs indicate DSD or PCM exceeding standard Red Book / 48 kHz limits
@@ -263,11 +319,130 @@ object AudioSpecsHelper {
     }
 
     /**
+     * Classifies [song] into a compact quality badge (`DSD` for 1-bit DSD streams, `HR` for
+     * lossless/PCM tracks >= 24-bit or > 48 kHz, and `HQ` for lossless 16-bit/44.1 kHz or 48 kHz).
+     */
+    fun resolveSongQualityBadge(song: Song): SongQualityBadge? = resolveSongQualityBadge(
+        codec = song.codec,
+        sampleRate = song.sampleRate,
+        bitDepth = song.bitDepth,
+        path = song.path,
+        cachedSpecs = getCachedSpecs(song.id),
+    )
+
+    internal fun resolveSongQualityBadge(
+        codec: String,
+        sampleRate: Int,
+        bitDepth: Int,
+        path: String,
+        cachedSpecs: String? = null,
+    ): SongQualityBadge? {
+        val codecUpper = codec.trim().uppercase(Locale.ROOT)
+        val extLower = extractExtensionLower(path)
+        if (codecUpper.startsWith("DSD") || codecUpper == "DSF" || codecUpper == "DFF" ||
+            extLower == "dsf" || extLower == "dff"
+        ) {
+            return SongQualityBadge.DSD
+        }
+
+        if (!cachedSpecs.isNullOrBlank()) {
+            if (cachedSpecs.contains("DSD", ignoreCase = true)) return SongQualityBadge.DSD
+            if (isHiRes(cachedSpecs)) return SongQualityBadge.HI_RES
+        }
+
+        val isLossy = codecUpper in LOSSY_CODECS || extLower in LOSSY_EXTS
+        val hasHiResBitDepth = !isLossy && bitDepth >= HI_RES_MIN_BIT_DEPTH
+        val hasHiResSampleRate = sampleRate > HI_RES_MAX_STANDARD_HZ
+        if (hasHiResBitDepth || hasHiResSampleRate) return SongQualityBadge.HI_RES
+
+        val isConfirmedLossless = !isLossy && (
+            codecUpper in LOSSLESS_CODEC_NAMES ||
+                extLower in CONTAINER_LOSSLESS_EXTS ||
+                extLower in PCM_CONTAINER_EXTS ||
+                cachedSpecs?.substringBefore('•')?.trim()?.uppercase(Locale.ROOT) in LOSSLESS_CODEC_NAMES
+            )
+        if (!isConfirmedLossless) return null
+
+        val isHqMetadata = bitDepth == HQ_STANDARD_BIT_DEPTH &&
+            (sampleRate == HQ_CD_SAMPLE_RATE_HZ || sampleRate == HQ_DAT_SAMPLE_RATE_HZ)
+        val cachedBits = cachedSpecs?.let { BIT_DEPTH_REGEX.find(it)?.groupValues?.get(1)?.toIntOrNull() }
+        val cachedKhz = cachedSpecs?.let {
+            SAMPLE_RATE_KHZ_REGEX.find(it)?.groupValues?.get(1)?.replace(',', '.')?.toDoubleOrNull()
+        }
+        val isHqCachedSpecs = cachedBits == HQ_STANDARD_BIT_DEPTH &&
+            (cachedKhz == HQ_CD_SAMPLE_RATE_KHZ || cachedKhz == HQ_DAT_SAMPLE_RATE_KHZ)
+        return if (isHqMetadata || isHqCachedSpecs) SongQualityBadge.HQ else null
+    }
+
+    /**
+     * Resolves an album-level quality badge for every album whose tracks **all** share the exact
+     * same [SongQualityBadge] (`DSD`, `HR`, or `HQ`). Mixed or partial-standard albums are omitted.
+     */
+    fun resolveUniformAlbumQualityBadges(
+        songs: List<Song>,
+        targetAlbumIds: Set<Long>? = null,
+    ): Map<Long, SongQualityBadge> {
+        if (songs.isEmpty()) return emptyMap()
+        val unknownAlbumId = computeSyntheticAlbumId(UNKNOWN_ALBUM_FALLBACK_NAME, "")
+        val states = HashMap<Long, Int>()
+        for (i in songs.indices) {
+            val song = songs[i]
+            val albumKey = if (isUnknownAlbumName(song.album)) unknownAlbumId else song.albumId
+            if (targetAlbumIds != null && albumKey !in targetAlbumIds) continue
+            accumulateAlbumQualityState(states, albumKey, resolveSongQualityBadge(song))
+        }
+        return finalizeAlbumQualityBadges(states)
+    }
+
+    internal fun resolveUniformAlbumQualityBadgesFromEntries(
+        entries: Iterable<Pair<Long, SongQualityBadge?>>,
+    ): Map<Long, SongQualityBadge> {
+        val states = HashMap<Long, Int>()
+        for ((albumId, badge) in entries) {
+            accumulateAlbumQualityState(states, albumId, badge)
+        }
+        return finalizeAlbumQualityBadges(states)
+    }
+
+    private fun accumulateAlbumQualityState(
+        states: MutableMap<Long, Int>,
+        albumId: Long,
+        badge: SongQualityBadge?,
+    ) {
+        val currentState = states[albumId] ?: 0
+        if (currentState == ALBUM_QUALITY_STATE_INELIGIBLE) return
+        val songState = when (badge) {
+            SongQualityBadge.DSD -> ALBUM_QUALITY_STATE_DSD
+            SongQualityBadge.HI_RES -> ALBUM_QUALITY_STATE_HI_RES
+            SongQualityBadge.HQ -> ALBUM_QUALITY_STATE_HQ
+            null -> ALBUM_QUALITY_STATE_INELIGIBLE
+        }
+        states[albumId] = when {
+            songState == ALBUM_QUALITY_STATE_INELIGIBLE -> ALBUM_QUALITY_STATE_INELIGIBLE
+            currentState == 0 || currentState == songState -> songState
+            else -> ALBUM_QUALITY_STATE_INELIGIBLE
+        }
+    }
+
+    private fun finalizeAlbumQualityBadges(states: Map<Long, Int>): Map<Long, SongQualityBadge> {
+        if (states.isEmpty()) return emptyMap()
+        val result = HashMap<Long, SongQualityBadge>()
+        for ((albumId, state) in states) {
+            when (state) {
+                ALBUM_QUALITY_STATE_DSD -> result[albumId] = SongQualityBadge.DSD
+                ALBUM_QUALITY_STATE_HI_RES -> result[albumId] = SongQualityBadge.HI_RES
+                ALBUM_QUALITY_STATE_HQ -> result[albumId] = SongQualityBadge.HQ
+            }
+        }
+        return result
+    }
+
+    /**
      * Infers instant non-fabricated placeholder specs from cached entries or file extension on
      * frame 0 without fabricating bit-depth or sample-rate numbers before extraction finishes.
      */
     fun getFastFallbackSpecs(song: Song): String {
-        specsCache[song.id]?.let { return it }
+        synchronized(specsCacheLock) { specsCache[song.id] }?.let { return it }
 
         formatPersistedSongSpecs(song)?.let { persisted ->
             return persisted
@@ -280,6 +455,17 @@ object AudioSpecsHelper {
         return when (ext) {
             "FLAC", "WAV", "AIFF", "AIF", "AIFC", "MP3", "AAC", "M4A", "OPUS", "OGG", "ALAC", "APE", "WV", "WMA", "DSF", "DFF" -> ext
             else -> ext.ifBlank { "AUDIO" }
+        }
+    }
+
+    private fun hasCompletePersistedSpecs(song: Song): Boolean {
+        if (song.sampleRate <= 0) return false
+        val codec = song.codec.trim().uppercase(Locale.ROOT)
+        if (codec.isBlank()) return false
+        return when {
+            codec.startsWith("DSD") || codec == "DSF" || codec == "DFF" -> true
+            codec in LOSSLESS_CODEC_NAMES -> song.bitDepth in MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH
+            else -> song.bitrate > 0
         }
     }
 
@@ -318,44 +504,36 @@ object AudioSpecsHelper {
         context: Context,
         song: Song,
         exoFormat: ExoAudioFormatSnapshot? = null
-    ): String {
-        if (exactSpecsIds.contains(song.id)) {
-            specsCache[song.id]?.let { return it }
+    ): String = PerfTrace.section("PD:Data:AudioSpecs") {
+        synchronized(specsCacheLock) {
+            if (exactSpecsIds.contains(song.id)) {
+                specsCache[song.id]?.let { return@section it }
+            }
         }
 
-        val result = extractSpecs(context, song, exoFormat)
-        if (result.specs.isNotBlank()) {
-            if (specsCache.size >= MAX_SPECS_CACHE_ENTRIES) {
-                specsCache.clear()
-                exactSpecsIds.clear()
+        val stripeLock = extractionStripes[song.id.toInt() and 31]
+        synchronized(stripeLock) {
+            synchronized(specsCacheLock) {
+                if (exactSpecsIds.contains(song.id)) {
+                    specsCache[song.id]?.let { return@section it }
+                }
             }
-            if (result.confirmedExact) {
-                specsCache[song.id] = result.specs
-                exactSpecsIds.add(song.id)
-            } else if (!exactSpecsIds.contains(song.id)) {
-                specsCache[song.id] = result.specs
+
+            val result = extractSpecs(context, song, exoFormat)
+            if (result.specs.isNotBlank()) {
+                synchronized(specsCacheLock) {
+                    if (result.confirmedExact) {
+                        specsCache[song.id] = result.specs
+                        exactSpecsIds.add(song.id)
+                    } else if (!exactSpecsIds.contains(song.id)) {
+                        specsCache[song.id] = result.specs
+                    }
+                }
+                return@section result.specs
             }
-            return result.specs
+
+            synchronized(specsCacheLock) { specsCache[song.id] } ?: getFastFallbackSpecs(song)
         }
-
-        return specsCache[song.id] ?: getFastFallbackSpecs(song)
-    }
-
-    /**
-     * Builds display specs directly from an active ExoPlayer `Format` snapshot without Binder IPC.
-     */
-    fun buildSpecsFromExoFormat(song: Song, exoFormat: ExoAudioFormatSnapshot): String? {
-        if (exoFormat.sampleRate <= 0) return null
-        if (!isMimeCompatibleWithPath(exoFormat.mimeType, song.path)) return null
-        val (bitDepth, isFloat) = decodeExoPcmEncoding(exoFormat.pcmEncoding)
-        return formatSpecs(
-            mime = exoFormat.mimeType.orEmpty(),
-            sampleRate = exoFormat.sampleRate,
-            bitDepth = bitDepth,
-            bitrate = exoFormat.bitrate.coerceAtLeast(0),
-            path = song.path,
-            isFloat = isFloat
-        )
     }
 
     // ═══ Container & Header Parsers ═══
@@ -364,7 +542,22 @@ object AudioSpecsHelper {
         song: Song,
         exoFormat: ExoAudioFormatSnapshot?
     ): SpecsExtractionResult {
+        if (song.isWebDav()) {
+            return extractWebDavSpecs(context, song, exoFormat)
+        }
         val ext = resolveExtension(context, song)
+
+        // Reuse complete persisted scanner specs for non-ambiguous containers before opening disk files
+        if (ext !in PCM_CONTAINER_EXTS &&
+            ext != "m4a" &&
+            ext != "mp4" &&
+            ext != "alac" &&
+            hasCompletePersistedSpecs(song)
+        ) {
+            formatPersistedSongSpecs(song)?.let { persisted ->
+                return SpecsExtractionResult(persisted, confirmedExact = true)
+            }
+        }
 
         // 1. Direct container header read via File or ContentResolver (zero Binder IPC)
         when (ext) {
@@ -394,6 +587,21 @@ object AudioSpecsHelper {
             }
             "dsf", "dff" -> openAudioInputStream(context, song)?.use { stream ->
                 parseDsdHeader(stream)?.let { return SpecsExtractionResult(it, confirmedExact = true) }
+            }
+            "ape" -> openAudioInputStream(context, song)?.use { stream ->
+                parseApeHeaderInfo(stream)?.takeIf { it.sampleRate > 0 }?.let { info ->
+                    return SpecsExtractionResult(
+                        "${info.codec} • ${info.bitDepth}-bit/${formatKhz(info.sampleRate)}",
+                        confirmedExact = true
+                    )
+                }
+            }
+        }
+
+        // 1b. Reuse complete persisted scanner specs from SQLite/Song model with zero I/O or Binder IPC
+        if (hasCompletePersistedSpecs(song)) {
+            formatPersistedSongSpecs(song)?.let { persisted ->
+                return SpecsExtractionResult(persisted, confirmedExact = true)
             }
         }
 
@@ -596,8 +804,7 @@ object AudioSpecsHelper {
     }
 
     private fun isLosslessCodec(codecName: String): Boolean {
-        return codecName.startsWith("DSD") ||
-            codecName in setOf("FLAC", "WAV", "ALAC", "APE", "WV", "PCM", "AIFF")
+        return codecName.startsWith("DSD") || codecName in LOSSLESS_CODEC_NAMES
     }
 
     private fun isMimeCompatibleWithPath(mime: String?, path: String): Boolean {
@@ -647,12 +854,106 @@ object AudioSpecsHelper {
         }
     }
 
+    private fun extractWebDavSpecs(
+        context: Context,
+        song: Song,
+        exoFormat: ExoAudioFormatSnapshot?
+    ): SpecsExtractionResult {
+        formatPersistedSongSpecs(song)?.let { persisted ->
+            if (song.sampleRate > 0 && (song.bitDepth > 0 || !isLosslessCodec(song.codec))) {
+                return SpecsExtractionResult(persisted, confirmedExact = true)
+            }
+        }
+        val validExo = exoFormat?.takeIf { it.songId == song.id && it.sampleRate > 0 }
+        if (validExo != null) {
+            val (exoDepth, exoFloat) = decodeExoPcmEncoding(validExo.pcmEncoding)
+            val resolvedDepth = if (song.bitDepth in MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH) song.bitDepth else exoDepth
+            val resolvedRate = if (song.sampleRate > 0) song.sampleRate else validExo.sampleRate
+            val resolvedBitrate = if (song.bitrate > 0) song.bitrate else validExo.bitrate.coerceAtLeast(0)
+            val formatted = formatSpecs(
+                mime = validExo.mimeType.orEmpty(),
+                sampleRate = resolvedRate,
+                bitDepth = resolvedDepth,
+                bitrate = resolvedBitrate,
+                path = song.path,
+                isFloat = exoFloat
+            )
+            if (formatted.isNotBlank()) {
+                return SpecsExtractionResult(formatted, confirmedExact = true)
+            }
+        }
+        val rawUri = song.contentUri.toString().takeIf { isWebDavPath(it) } ?: song.path
+        val parsed = WebDavUrlUtils.parseWebDavInternalUri(rawUri)
+        if (parsed != null) {
+            val creds = WebDavAccountRepository.getInstance(context).getCredentials(parsed.first)
+            if (creds != null) {
+                val (account, password) = creds
+                val httpUrl = WebDavUrlUtils.buildHttpUrl(account, parsed.second)
+                if (httpUrl.isNotBlank()) {
+                    val factory = WebDavHttpClientFactory.getInstance()
+                    val byteSource = HttpRangeByteSource(
+                        client = factory.getClient(account),
+                        url = httpUrl,
+                        authHeader = factory.buildBasicAuthHeader(account.username, password),
+                        knownSize = song.fileSize
+                    )
+                    val meta = runCatching {
+                        AudioMetadataParser.parseByteSource(byteSource, extractExtensionLower(parsed.second))
+                    }.getOrNull()
+                    if (meta != null && (meta.sampleRate > 0 || meta.bitrate > 0)) {
+                        val enriched = song.copy(
+                            sampleRate = meta.sampleRate,
+                            bitDepth = meta.bitDepth,
+                            bitrate = meta.bitrate,
+                            codec = meta.codec.ifBlank { song.codec }
+                        )
+                        formatPersistedSongSpecs(enriched)?.let { formatted ->
+                            return SpecsExtractionResult(formatted, confirmedExact = true)
+                        }
+                    }
+                }
+            }
+        }
+        return SpecsExtractionResult(getFastFallbackSpecs(song), confirmedExact = false)
+    }
+
     private fun extractSourceAudioFormat(
         context: Context,
         uri: Uri?,
         path: String,
         mimeHint: String?
     ): SourceAudioFormat {
+        if (isWebDavUri(uri) || isWebDavPath(path)) {
+            val rawUri = uri?.toString()?.takeIf { isWebDavPath(it) } ?: path
+            val parsed = WebDavUrlUtils.parseWebDavInternalUri(rawUri)
+            if (parsed != null) {
+                val creds = WebDavAccountRepository.getInstance(context).getCredentials(parsed.first)
+                if (creds != null) {
+                    val (account, password) = creds
+                    val httpUrl = WebDavUrlUtils.buildHttpUrl(account, parsed.second)
+                    if (httpUrl.isNotBlank()) {
+                        val factory = WebDavHttpClientFactory.getInstance()
+                        val byteSource = HttpRangeByteSource(
+                            client = factory.getClient(account),
+                            url = httpUrl,
+                            authHeader = factory.buildBasicAuthHeader(account.username, password)
+                        )
+                        val meta = runCatching {
+                            AudioMetadataParser.parseByteSource(byteSource, extractExtensionLower(parsed.second))
+                        }.getOrNull()
+                        if (meta != null) {
+                            val lossless = meta.codec in WEBDAV_LOSSLESS_CODECS
+                            return SourceAudioFormat(
+                                sourceBitsPerSample = meta.bitDepth,
+                                isSourceLossless = lossless,
+                                isSourceFloat = meta.isFloat
+                            )
+                        }
+                    }
+                }
+            }
+            return inferFastSourceAudioFormat(uri = uri, path = path, mimeHint = mimeHint).first
+        }
         val ext = resolveExtensionFromPathOrUri(context, uri, path, mimeHint)
         return when (ext) {
             "flac" -> {
@@ -773,7 +1074,7 @@ object AudioSpecsHelper {
             val file = File(path)
             if (file.exists() && file.canRead()) {
                 try {
-                    return FileInputStream(file)
+                    return java.io.BufferedInputStream(FileInputStream(file), 8192)
                 } catch (_: Exception) {
                 }
             }
@@ -1243,13 +1544,14 @@ object AudioSpecsHelper {
 
     private fun skipFully(stream: InputStream, bytesToSkip: Long): Boolean {
         var remaining = bytesToSkip
-        val scratch = ByteArray(4096)
+        var scratch: ByteArray? = null
         while (remaining > 0L) {
             val skipped = stream.skip(remaining)
             if (skipped > 0L) {
                 remaining -= skipped
             } else {
-                val read = stream.read(scratch, 0, minOf(remaining, scratch.size.toLong()).toInt())
+                val buf = scratch ?: ByteArray(4096).also { scratch = it }
+                val read = stream.read(buf, 0, minOf(remaining, buf.size.toLong()).toInt())
                 if (read <= 0) return false
                 remaining -= read
             }

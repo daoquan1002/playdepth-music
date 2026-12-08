@@ -1,10 +1,10 @@
 /**
- * SleepTimerDialog — Material 3 clock-face dialog for scheduling playback auto-stop.
+ * SleepTimerDialog — Material 3 24-hour time input dialog for scheduling playback auto-stop.
  *
  * @remarks
- * Defaults to a 24-hour circular analog [TimePicker] dial seeded to either the active scheduled
- * shutoff time or `now + 30 min`, with an instant toggle to compact [TimeInput] on short landscape
- * screens. Computes live countdown previews and wraps cleanly across midnight.
+ * Seeds the 24-hour [TimeInput] fields to either the active scheduled shutoff time or
+ * `now + 30 min`, computes live countdown previews across midnight, and provides quick offset
+ * chips alongside end-of-track stop mode.
  *
  * @see NowPlayingSheet
  * @see MusicViewModel.setSleepTimerUntil
@@ -20,8 +20,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Keyboard
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -33,7 +31,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Calendar
 import java.util.Locale
@@ -41,14 +38,6 @@ import java.util.Locale
 // Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.ui.MusicViewModel
-
-// Domain models & theme tokens
-import com.quandot.musicplayer.ui.theme.rememberAdaptiveLayoutInfo
-
-// ═══ Constants ═══
-private const val DEFAULT_OFFSET_MINUTES = 30
-private const val SLEEP_TIMER_END_OF_TRACK = -1
-private const val COMPACT_CLOCK_HEIGHT_DP = 560
 
 // ═══ Public Dialog ═══
 @OptIn(ExperimentalMaterial3Api::class)
@@ -58,7 +47,6 @@ fun SleepTimerClockDialog(
     onDismissRequest: () -> Unit
 ) {
     val context = LocalContext.current
-    val layout = rememberAdaptiveLayoutInfo()
 
     val sleepTimerMinutes by viewModel.sleepTimerMinutes.collectAsStateWithLifecycle()
     val sleepTimerTargetEpochMs by viewModel.sleepTimerTargetEpochMs.collectAsStateWithLifecycle()
@@ -79,9 +67,6 @@ fun SleepTimerClockDialog(
     var seedHour by remember { mutableIntStateOf(initialCal.get(Calendar.HOUR_OF_DAY)) }
     var seedMinute by remember { mutableIntStateOf(initialCal.get(Calendar.MINUTE)) }
     var dialSeedNonce by remember { mutableIntStateOf(0) }
-    var useKeyboardInput by remember(layout.screenHeightDp) {
-        mutableStateOf(layout.screenHeightDp < COMPACT_CLOCK_HEIGHT_DP)
-    }
 
     val applyQuickOffset: (Int) -> Unit = { addMinutes ->
         val cal = Calendar.getInstance().apply {
@@ -97,7 +82,7 @@ fun SleepTimerClockDialog(
 
     Dialog(
         onDismissRequest = onDismissRequest,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = APP_DIALOG_PROPERTIES
     ) {
         SyncDialogSystemBars()
 
@@ -106,10 +91,7 @@ fun SleepTimerClockDialog(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 4.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
-            modifier = Modifier
-                .widthIn(min = 300.dp, max = 380.dp)
-                .fillMaxWidth(0.92f)
-                .heightIn(max = (layout.screenHeightDp - 40).coerceAtLeast(320).dp)
+            modifier = Modifier.appDialogWidth()
         ) {
             val timePickerState = key(dialSeedNonce) {
                 rememberTimePickerState(
@@ -160,51 +142,24 @@ fun SleepTimerClockDialog(
                     .padding(horizontal = 20.dp, vertical = 18.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Header row with clock / keyboard input switch
+                // Header row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Timer,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Column {
-                            Text(
-                                text = stringResource(R.string.settings_sleep_timer_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = stringResource(R.string.sleep_timer_dialog_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    IconButton(
-                        onClick = { useKeyboardInput = !useKeyboardInput },
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (useKeyboardInput) Icons.Outlined.Schedule else Icons.Outlined.Keyboard,
-                            contentDescription = stringResource(
-                                if (useKeyboardInput) R.string.sleep_timer_switch_clock
-                                else R.string.sleep_timer_switch_keyboard
-                            ),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Outlined.Timer,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_sleep_timer_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
 
                 if (isTimerActive) {
@@ -216,7 +171,7 @@ fun SleepTimerClockDialog(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Material 3 24-hour clock dial or compact keyboard time input
+                // Material 3 24-hour time input
                 val pickerColors = TimePickerDefaults.colors(
                     clockDialColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     selectorColor = MaterialTheme.colorScheme.primary,
@@ -226,18 +181,10 @@ fun SleepTimerClockDialog(
                     timeSelectorSelectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     timeSelectorUnselectedContentColor = MaterialTheme.colorScheme.onSurface
                 )
-                if (useKeyboardInput) {
-                    TimeInput(
-                        state = timePickerState,
-                        colors = pickerColors
-                    )
-                } else {
-                    TimePicker(
-                        state = timePickerState,
-                        colors = pickerColors,
-                        layoutType = TimePickerLayoutType.Vertical
-                    )
-                }
+                TimeInput(
+                    state = timePickerState,
+                    colors = pickerColors
+                )
 
                 Spacer(modifier = Modifier.height(6.dp))
 
@@ -350,112 +297,4 @@ fun SleepTimerClockDialog(
     }
 }
 
-// ═══ Helpers ═══
-@Composable
-private fun SleepTimerActiveBanner(
-    viewModel: MusicViewModel,
-    sleepTimerMinutes: Int
-) {
-    val sleepTimerRemainingSec by viewModel.sleepTimerRemainingSec.collectAsStateWithLifecycle()
-    if (sleepTimerMinutes != SLEEP_TIMER_END_OF_TRACK && sleepTimerRemainingSec <= 0L) return
 
-    Spacer(modifier = Modifier.height(10.dp))
-    val statusText = if (sleepTimerMinutes == SLEEP_TIMER_END_OF_TRACK) {
-        stringResource(R.string.sleep_timer_active_track_end)
-    } else {
-        stringResource(
-            R.string.sleep_timer_active_remaining,
-            formatSleepCountdown(sleepTimerRemainingSec)
-        )
-    }
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Text(
-            text = statusText,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-        )
-    }
-}
-
-@Composable
-private fun QuickTimerChip(
-    label: String,
-    onClick: () -> Unit,
-    highlighted: Boolean = false
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(50),
-        color = if (highlighted) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f)
-        },
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (highlighted) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-            }
-        )
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = if (highlighted) {
-                MaterialTheme.colorScheme.onPrimaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-        )
-    }
-}
-
-private data class ShutoffPreview(
-    val hours: Int,
-    val minutes: Int,
-    val isTomorrow: Boolean
-)
-
-private fun computeShutoffPreview(selectedHour: Int, selectedMinute: Int): ShutoffPreview {
-    val now = Calendar.getInstance()
-    val target = Calendar.getInstance().apply {
-        set(Calendar.HOUR_OF_DAY, selectedHour)
-        set(Calendar.MINUTE, selectedMinute)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-    }
-    var isTomorrow = false
-    if (!target.after(now)) {
-        target.add(Calendar.DAY_OF_YEAR, 1)
-        isTomorrow = true
-    }
-    val totalMinutes = ((target.timeInMillis - now.timeInMillis + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
-    return ShutoffPreview(
-        hours = totalMinutes / 60,
-        minutes = totalMinutes % 60,
-        isTomorrow = isTomorrow
-    )
-}
-
-internal fun formatSleepCountdown(remainingSec: Long): String {
-    val safeSec = remainingSec.coerceAtLeast(0L)
-    val hours = safeSec / 3600L
-    val mins = (safeSec % 3600L) / 60L
-    val secs = safeSec % 60L
-    return if (hours > 0L) {
-        String.format(Locale.US, "%d:%02d:%02d", hours, mins, secs)
-    } else {
-        String.format(Locale.US, "%02d:%02d", mins, secs)
-    }
-}

@@ -37,27 +37,16 @@ private const val MAX_CHUNKS_WALKED = 512
 private const val MAX_ID3_FRAMES_WALKED = 512
 private const val MAX_TEXT_FRAME_BYTES = 4096
 private const val ID3_HEADER_BYTES = 10
-private const val MIN_VALID_YEAR = 1900
-private const val MAX_VALID_YEAR = 2100
-private val YEAR_REGEX = Regex("""\b(19\d{2}|20\d{2}|2100)\b""")
-private val ID3_GENRE_PREFIX_REGEX = Regex("""^\(\d+\)\s*(.+)$""")
 
 // ═══ Models ═══
 data class AiffTrackMetadata(
-    val channels: Int = 0,
     val sampleRate: Int = 0,
     val bitDepth: Int = 0,
     val isFloat: Boolean = false,
-    val isSupportedPcm: Boolean = true,
     val durationMs: Long = 0L,
     val title: String? = null,
     val artist: String? = null,
-    val album: String? = null,
-    val albumArtist: String? = null,
-    val trackNumber: Int = 0,
-    val discNumber: Int = 0,
-    val year: Int = 0,
-    val genre: String? = null
+    val album: String? = null
 )
 
 // ═══ Parser API ═══
@@ -155,11 +144,6 @@ object AiffMetadataHelper {
         var title: String? = null
         var artist: String? = null
         var album: String? = null
-        var albumArtist: String? = null
-        var trackNumber = 0
-        var discNumber = 0
-        var year = 0
-        var genre: String? = null
 
         var offset = IFF_CONTAINER_HEADER_BYTES.toLong()
         var steps = 0
@@ -208,11 +192,6 @@ object AiffMetadataHelper {
                             title = id3Meta.title
                             artist = id3Meta.artist
                             album = id3Meta.album
-                            albumArtist = id3Meta.albumArtist
-                            trackNumber = id3Meta.trackNumber
-                            discNumber = id3Meta.discNumber
-                            year = id3Meta.year
-                            genre = id3Meta.genre
                         }
                     }
                 }
@@ -238,20 +217,13 @@ object AiffMetadataHelper {
         )
 
         return AiffTrackMetadata(
-            channels = channels,
             sampleRate = sampleRate,
             bitDepth = bitDepth,
             isFloat = isFloat,
-            isSupportedPcm = isSupportedPcm,
             durationMs = durationMs,
             title = title,
             artist = artist,
-            album = album,
-            albumArtist = albumArtist,
-            trackNumber = trackNumber,
-            discNumber = discNumber,
-            year = year,
-            genre = genre
+            album = album
         )
     }
 
@@ -279,12 +251,7 @@ object AiffMetadataHelper {
     private data class Id3Fields(
         val title: String? = null,
         val artist: String? = null,
-        val album: String? = null,
-        val albumArtist: String? = null,
-        val trackNumber: Int = 0,
-        val discNumber: Int = 0,
-        val year: Int = 0,
-        val genre: String? = null
+        val album: String? = null
     )
 
     private fun parseId3v2Chunk(
@@ -316,12 +283,6 @@ object AiffMetadataHelper {
         var title: String? = null
         var artist: String? = null
         var album: String? = null
-        var albumArtist: String? = null
-        var trackNumber = 0
-        var discNumber = 0
-        var tdrcYear = 0
-        var tyerYear = 0
-        var genre: String? = null
 
         var steps = 0
         while (offset + 10L <= tagEnd && steps < MAX_ID3_FRAMES_WALKED) {
@@ -339,9 +300,7 @@ object AiffMetadataHelper {
             val contentStart = offset + 10L
             if (frameSize <= 0 || contentStart + frameSize > tagEnd) break
 
-            val isWantedTextFrame = frameId == "TIT2" || frameId == "TPE1" || frameId == "TPE2" ||
-                frameId == "TALB" || frameId == "TRCK" || frameId == "TPOS" ||
-                frameId == "TDRC" || frameId == "TYER" || frameId == "TCON"
+            val isWantedTextFrame = frameId == "TIT2" || frameId == "TPE1" || frameId == "TALB"
 
             if (isWantedTextFrame && frameSize <= MAX_TEXT_FRAME_BYTES) {
                 val payload = readChannelBytes(channel, contentStart, frameSize)
@@ -350,24 +309,7 @@ object AiffMetadataHelper {
                     when (frameId) {
                         "TIT2" -> if (title == null) title = text
                         "TPE1" -> if (artist == null) artist = text
-                        "TPE2" -> if (albumArtist == null) albumArtist = text
                         "TALB" -> if (album == null) album = text
-                        "TRCK" -> if (trackNumber == 0) {
-                            trackNumber = text.substringBefore('/').trim().toIntOrNull() ?: 0
-                        }
-                        "TPOS" -> if (discNumber == 0) {
-                            discNumber = text.substringBefore('/').trim().toIntOrNull() ?: 0
-                        }
-                        "TDRC" -> {
-                            val y = parseFourDigitYear(text)
-                            if (y > 0) tdrcYear = y
-                        }
-                        "TYER" -> if (tyerYear == 0) {
-                            tyerYear = parseFourDigitYear(text)
-                        }
-                        "TCON" -> if (genre == null) {
-                            genre = cleanGenreText(text)
-                        }
                     }
                 }
             }
@@ -376,16 +318,10 @@ object AiffMetadataHelper {
             offset = contentStart + frameSize.toLong()
         }
 
-        val resolvedYear = if (tdrcYear > 0) tdrcYear else tyerYear
         return Id3Fields(
             title = title,
             artist = artist,
-            album = album,
-            albumArtist = albumArtist,
-            trackNumber = trackNumber,
-            discNumber = discNumber,
-            year = resolvedYear,
-            genre = genre
+            album = album
         )
     }
 
@@ -403,18 +339,6 @@ object AiffMetadataHelper {
             .trim('\u0000', ' ')
             .substringBefore('\u0000')
             .trim()
-    }
-
-    private fun cleanGenreText(raw: String): String {
-        val trimmed = raw.trim()
-        val match = ID3_GENRE_PREFIX_REGEX.matchEntire(trimmed)
-        return match?.groupValues?.get(1)?.trim() ?: trimmed
-    }
-
-    private fun parseFourDigitYear(raw: String): Int {
-        val match = YEAR_REGEX.find(raw.trim()) ?: return 0
-        val year = match.groupValues[1].toIntOrNull() ?: return 0
-        return if (year in MIN_VALID_YEAR..MAX_VALID_YEAR) year else 0
     }
 
     private fun readChannelBytes(channel: FileChannel, offset: Long, length: Int): ByteArray? {

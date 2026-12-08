@@ -17,11 +17,25 @@
 #pragma once
 
 #include <android/log.h>
+#include <android/trace.h>
 #include <atomic>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+
+// ═══ Release-Safe Native Perfetto ATrace Scope Guard ═══
+struct PdScopedTrace {
+    bool enabled;
+    explicit PdScopedTrace(const char* name) noexcept : enabled(ATrace_isEnabled()) {
+        if (enabled) ATrace_beginSection(name);
+    }
+    ~PdScopedTrace() noexcept {
+        if (enabled) ATrace_endSection();
+    }
+    PdScopedTrace(const PdScopedTrace&) = delete;
+    PdScopedTrace& operator=(const PdScopedTrace&) = delete;
+};
 
 // ═══ Unified Native Tag Namespace ═══
 #define PD_TAG_NATIVE_AUDIO "PD:NativeAudio"
@@ -79,11 +93,8 @@ inline void emit(
 #define PD_LOGD_SINK(tag, sink, ctx, fmt, ...) ((void)0)
 #endif
 
-// Convenience macros for modules without a ring-buffer sink (e.g., JNI boundary)
+// Convenience macro for modules without a ring-buffer sink (e.g., JNI boundary)
 #define PD_LOGE(tag, fmt, ...) PD_LOGE_SINK(tag, nullptr, nullptr, fmt, ##__VA_ARGS__)
-#define PD_LOGW(tag, fmt, ...) PD_LOGW_SINK(tag, nullptr, nullptr, fmt, ##__VA_ARGS__)
-#define PD_LOGI(tag, fmt, ...) PD_LOGI_SINK(tag, nullptr, nullptr, fmt, ##__VA_ARGS__)
-#define PD_LOGD(tag, fmt, ...) PD_LOGD_SINK(tag, nullptr, nullptr, fmt, ##__VA_ARGS__)
 
 // ═══ Lock-Free RT Telemetry & Non-Blocking Seqlock Event Latch ═══
 struct PdRtEventSnapshot {
@@ -134,9 +145,6 @@ struct PdRtTelemetry {
 
     // Monotonic RT counters (reset on stream open)
     std::atomic<int64_t> outUrbRecoveryCount{0};
-    std::atomic<int64_t> fbTimeoutCount{0};
-    std::atomic<int64_t> fbSubmitErrCount{0};
-    std::atomic<int64_t> dopMarkerResyncCount{0};
 
     // Atomic payload fields (written only by RT ISO thread inside beginWrite/endWrite)
     std::atomic<int64_t> fbLockNominalU6{0};
@@ -169,20 +177,19 @@ struct PdRtTelemetry {
     void resetForNewStream() {
         eventMask.store(0u, std::memory_order_release);
         outUrbRecoveryCount.store(0, std::memory_order_relaxed);
-        fbTimeoutCount.store(0, std::memory_order_relaxed);
-        fbSubmitErrCount.store(0, std::memory_order_relaxed);
-        dopMarkerResyncCount.store(0, std::memory_order_relaxed);
     }
 
     // ─── Non-Blocking RT Writer Helpers (NEVER spin or wait) ───
     uint32_t beginRtWrite() noexcept {
         const uint32_t s = seq.load(std::memory_order_relaxed);
-        seq.store(s + 1u, std::memory_order_release);
+        seq.store(s + 1u, std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_release);
         return s;
     }
 
     void endRtWrite(uint32_t baseSeq, uint32_t eventBit) noexcept {
-        seq.store(baseSeq + 2u, std::memory_order_release);
+        std::atomic_thread_fence(std::memory_order_release);
+        seq.store(baseSeq + 2u, std::memory_order_relaxed);
         eventMask.fetch_or(eventBit, std::memory_order_release);
     }
 

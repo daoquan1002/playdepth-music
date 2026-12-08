@@ -448,8 +448,6 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
         if (bDescType == USB_DESC_DEVICE && bLength >= 12) {
             parsedVendorId = readU16(desc + 8);
             parsedProductId = readU16(desc + 10);
-            info.vendorId = parsedVendorId;
-            info.productId = parsedProductId;
         } else if (bDescType == USB_DESC_CONFIGURATION) {
             flushPending();
             configCount++;
@@ -476,8 +474,6 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
                 if (configCount > 1) {
                     if (!info.streamAltSettings.empty()) break;
                     info = UacDeviceDescriptorInfo{};
-                    info.vendorId = parsedVendorId;
-                    info.productId = parsedProductId;
                     unitParents.clear();
                     clockMultiplierSource.clear();
                     currentIfaceClass = -1;
@@ -500,7 +496,6 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
                     info.uacVersion = UAC_VERSION_3_0;
                     if (fnSubClass != 0) {
                         info.isUac3Badd = true;
-                        info.baddProfile = fnSubClass;
                     }
                 } else if (fnProto == USB_PROTO_UAC2 && info.uacVersion == 0) {
                     info.uacVersion = UAC_VERSION_2_0;
@@ -563,18 +558,14 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
                     if (effUac >= UAC_VERSION_3_0 && bLength >= 10) {
                         UacClockSourceInfo cs;
                         cs.clockId = desc[3];
-                        cs.attributes = desc[4];
                         const uint32_t controls32 = readU32(desc + 5);
                         cs.controls = static_cast<uint8_t>(controls32 & 0xFFu);
-                        cs.assocTerminal = desc[9];
                         cs.isProgrammable = ((controls32 & UAC2_CTRL_MASK) == UAC2_CTRL_RW);
                         info.clockSources.push_back(cs);
                     } else if (bLength >= 8) {
                         UacClockSourceInfo cs;
                         cs.clockId = desc[3];
-                        cs.attributes = desc[4];
                         cs.controls = desc[5];
-                        cs.assocTerminal = desc[6];
                         cs.isProgrammable = ((cs.controls & UAC2_CTRL_MASK) == UAC2_CTRL_RW);
                         info.clockSources.push_back(cs);
                     }
@@ -592,27 +583,21 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
                     clockMultiplierSource[multId] = srcClockId;
                 } else if (subType == AC_INPUT_TERMINAL && bLength >= 8) {
                     UacTerminalInfo it;
-                    it.isInput = true;
                     it.terminalId = desc[3];
                     it.terminalType = readU16(desc + 4);
-                    it.assocTerminal = desc[6];
                     if (effUac >= UAC_VERSION_3_0 && bLength >= 14) {
                         it.clockSourceId = desc[7];
                     } else if (effUac >= UAC_VERSION_2_0 && bLength >= 17) {
                         it.clockSourceId = desc[7];
                         it.channels = desc[8];
-                        it.channelConfig = readU32(desc + 9);
                     } else if (bLength >= 10) {
                         it.channels = desc[7];
-                        it.channelConfig = readU16(desc + 8);
                     }
                     info.inputTerminals.push_back(it);
                 } else if (subType == AC_OUTPUT_TERMINAL && bLength >= 8) {
                     UacTerminalInfo ot;
-                    ot.isInput = false;
                     ot.terminalId = desc[3];
                     ot.terminalType = readU16(desc + 4);
-                    ot.assocTerminal = desc[6];
                     ot.sourceId = desc[7];
                     if (effUac >= UAC_VERSION_2_0 && bLength >= 12) {
                         ot.clockSourceId = desc[8];
@@ -796,7 +781,6 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
         if (info.clockSources.empty()) {
             UacClockSourceInfo baddClock;
             baddClock.clockId = UAC3_BADD_CLOCK_SOURCE_ID;
-            baddClock.attributes = 0x01u; // Internal fixed/programmable clock
             baddClock.controls = 0x03u;
             baddClock.isProgrammable = true;
             info.clockSources.push_back(std::move(baddClock));

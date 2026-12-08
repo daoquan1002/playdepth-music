@@ -47,16 +47,19 @@ import com.quandot.musicplayer.data.MusicDbHelper
 import com.quandot.musicplayer.data.computeSongArtworkKey
 import com.quandot.musicplayer.data.isGenericAlbumOrFolderName
 import com.quandot.musicplayer.debug.PDLog
+import com.quandot.musicplayer.debug.PerfTrace
 
 // Domain models & theme tokens (last)
 import com.quandot.musicplayer.model.Album
 import com.quandot.musicplayer.model.LibraryScanState
 import com.quandot.musicplayer.model.NATURAL_TEXT_COMPARATOR
 import com.quandot.musicplayer.model.Song
+import com.quandot.musicplayer.model.isWebDavPath
 import com.quandot.musicplayer.util.isUnknownAlbumName
 
 // ═══ Constants ═══
 private const val ALBUM_ART_BASE_URI = "content://media/external/audio/albumart"
+private val ALBUM_ART_CONTENT_URI: Uri by lazy { Uri.parse(ALBUM_ART_BASE_URI) }
 private const val METADATA_EXTRACT_CONCURRENCY = 4
 private const val PROGRESS_EMIT_INTERVAL_MS = 120L
 private const val UNKNOWN_TITLE_FALLBACK = "Không tên"
@@ -190,9 +193,11 @@ class HybridLibraryScanner(
      */
     suspend fun scan(
         config: LibraryScanConfig,
+        emitCompleted: Boolean = true,
         onProgress: ((scannedCount: Int, totalCount: Int, currentFolder: String) -> Unit)? = null
     ): ScanDeltaResult = withContext(Dispatchers.IO) {
-        val myToken = activeScanToken.incrementAndGet()
+        PerfTrace.async("PD:Data:HybridScan") {
+            val myToken = activeScanToken.incrementAndGet()
         val startMs = SystemClock.elapsedRealtime()
         _scanState.value = LibraryScanState.Scanning(scannedCount = 0, totalCount = 0, currentFolder = "")
 
@@ -206,8 +211,10 @@ class HybridLibraryScanner(
                 .map(::normalizePathKey)
                 .filter { it.isNotBlank() }
 
-            // 1. Load lightweight fingerprint map from SQLite into RAM
-            val existingFingerprints = db.getSongFingerprints()
+            // 1. Load lightweight fingerprint map from SQLite into RAM (excluding WebDAV tracks)
+            val existingFingerprints = db.getSongFingerprints().filterValues { fp ->
+                !isWebDavPath(fp.path) && !isWebDavPath(fp.contentUriStr)
+            }
             currentCoroutineContext().ensureActive()
 
             // 2. Run Tier 1 (MediaStore) and Tier 2 (Direct File / SAF) discovery concurrently
@@ -252,7 +259,7 @@ class HybridLibraryScanner(
                         durationMs = elapsedMs
                     )
                 }
-                return@withContext ScanDeltaResult(
+                return@async ScanDeltaResult(
                     songs = preservedSongs,
                     albums = preservedAlbums,
                     addedCount = 0,
@@ -446,7 +453,7 @@ class HybridLibraryScanner(
             }
 
             val elapsedMs = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(0L)
-            if (activeScanToken.get() == myToken) {
+            if (emitCompleted && activeScanToken.get() == myToken) {
                 _scanState.value = LibraryScanState.Completed(
                     added = addedCount,
                     updated = updatedCount,
@@ -476,6 +483,7 @@ class HybridLibraryScanner(
                 _scanState.value = LibraryScanState.Idle
             }
             throw t
+        }
         }
     }
 
@@ -655,7 +663,7 @@ class HybridLibraryScanner(
             val albumArt = if ((albumId and SYNTHETIC_ALBUM_ID_FLAG) != 0L) {
                 songList.firstOrNull { it.albumArtUri != null }?.albumArtUri
             } else {
-                ContentUris.withAppendedId(Uri.parse(ALBUM_ART_BASE_URI), albumId)
+                ContentUris.withAppendedId(ALBUM_ART_CONTENT_URI, albumId)
             }
             val gradientIndex = (albumId.hashCode() and 0x7FFFFFFF) % GRADIENT_PAIRS.size
             val (gradStart, gradEnd) = GRADIENT_PAIRS[gradientIndex]
@@ -709,5 +717,26 @@ class HybridLibraryScanner(
                 onProgress?.invoke(scanned, total, folder)
             }
         }
+    }
+
+    internal fun publishExternalScanProgress(scannedCount: Int, totalCount: Int, currentFolder: String) {
+        _scanState.value = LibraryScanState.Scanning(
+            scannedCount = scannedCount,
+            totalCount = totalCount,
+            currentFolder = currentFolder
+        )
+    }
+
+    internal fun publishExternalScanCompleted(added: Int, updated: Int, removed: Int, durationMs: Long) {
+        _scanState.value = LibraryScanState.Completed(
+            added = added,
+            updated = updated,
+            removed = removed,
+            durationMs = durationMs
+        )
+    }
+
+    internal fun resetExternalScanStateToIdle() {
+        _scanState.value = LibraryScanState.Idle
     }
 }

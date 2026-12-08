@@ -2,16 +2,16 @@
  * AdaptiveLayout — Responsive layout metrics, CompositionLocals, and edge-to-edge WindowInsets helpers.
  *
  * @remarks
- * Grid breakpoints subtract the NavigationRail width so multi-column grids size against the
- * actual content pane rather than full window width. `systemSafeInsets` intentionally omits
- * IME insets so opening the soft keyboard does not reflow non-input chrome, while
- * `LocalHasLeftRail` suppresses Start insets on child panes to avoid double-padding beside the rail.
+ * `systemSafeInsets` intentionally omits IME insets so opening the soft keyboard does not reflow
+ * non-input chrome, while `LocalHasLeftRail` suppresses Start insets on child panes when a rail
+ * is present.
  *
  * @see MusicPlayerTheme
  */
 package com.quandot.musicplayer.ui.theme
 
 import android.content.res.Configuration
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -36,11 +36,9 @@ import androidx.compose.ui.unit.dp
 
 // ═══ Constants ═══
 private const val MIN_LOGICAL_DP = 320
-private const val MIN_RAIL_WIDTH_DP = 520
 private const val MIN_DETAIL_SPLIT_WIDTH_DP = 560
 private const val TABLET_SMALLEST_WIDTH_DP = 600
 private const val EXPANDED_WIDTH_DP = 840
-private const val NAVIGATION_RAIL_WIDTH_DP = 80
 private const val SHORT_LANDSCAPE_HEIGHT_DP = 520
 private const val COMPACT_HEIGHT_DP = 750
 private const val DEFAULT_BOTTOM_CONTENT_PADDING_DP = 160
@@ -56,12 +54,10 @@ private const val MAX_LIST_CONTENT_WIDTH_DP = 900
 data class AdaptiveLayoutInfo(
     val screenWidthDp: Int,
     val screenHeightDp: Int,
-    val contentWidthDp: Int,
     val isLandscape: Boolean,
     val isShortLandscape: Boolean,
     val isCompactHeight: Boolean,
     val isTabletOrExpanded: Boolean,
-    val useNavigationRail: Boolean,
     val useDetailSplitPane: Boolean,
     val coverGridColumns: Int,
     val compactCardColumns: Int,
@@ -71,7 +67,7 @@ data class AdaptiveLayoutInfo(
 
 /**
  * Total bottom clearance (in Dp) required by scrollable lists and fast scrollers to remain
- * unobstructed above the MiniPlayer (+ bottom NavigationBar in portrait) and system navigation bar.
+ * unobstructed above the MiniPlayer and system navigation bar.
  */
 val LocalBottomContentPadding = compositionLocalOf { DEFAULT_BOTTOM_CONTENT_PADDING_DP.dp }
 
@@ -102,34 +98,30 @@ fun rememberAdaptiveLayoutInfo(): AdaptiveLayoutInfo {
     return remember(config.orientation, config.screenWidthDp, config.screenHeightDp) {
         val w = config.screenWidthDp.coerceAtLeast(MIN_LOGICAL_DP)
         val h = config.screenHeightDp.coerceAtLeast(MIN_LOGICAL_DP)
-        val isLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE || w > h
+        val isLandscape = (config.orientation == Configuration.ORIENTATION_LANDSCAPE) || (w > h)
         val smallestWidth = minOf(w, h)
         val isTabletOrExpanded = smallestWidth >= TABLET_SMALLEST_WIDTH_DP || (w >= EXPANDED_WIDTH_DP && h >= 480)
-        val useNavigationRail = (isLandscape && w >= MIN_RAIL_WIDTH_DP) || w >= TABLET_SMALLEST_WIDTH_DP
-        val contentWidth = if (useNavigationRail) (w - NAVIGATION_RAIL_WIDTH_DP).coerceAtLeast(MIN_LOGICAL_DP) else w
-        val useDetailSplitPane = isLandscape && contentWidth >= MIN_DETAIL_SPLIT_WIDTH_DP
+        val useDetailSplitPane = isLandscape && w >= MIN_DETAIL_SPLIT_WIDTH_DP
 
         val coverCols = when {
-            contentWidth >= 960 -> 5
-            contentWidth >= 720 -> 4
-            contentWidth >= 500 -> 3
+            w >= 960 -> 5
+            w >= 720 -> 4
+            w >= 500 -> 3
             else -> 2
         }
         val compactCols = when {
-            contentWidth >= 780 -> 4
-            contentWidth >= 500 -> 3
+            w >= 780 -> 4
+            w >= 500 -> 3
             else -> 2
         }
 
         AdaptiveLayoutInfo(
             screenWidthDp = w,
             screenHeightDp = h,
-            contentWidthDp = contentWidth,
             isLandscape = isLandscape,
             isShortLandscape = isLandscape && h < SHORT_LANDSCAPE_HEIGHT_DP,
             isCompactHeight = h < COMPACT_HEIGHT_DP,
             isTabletOrExpanded = isTabletOrExpanded,
-            useNavigationRail = useNavigationRail,
             useDetailSplitPane = useDetailSplitPane,
             coverGridColumns = coverCols,
             compactCardColumns = compactCols,
@@ -144,9 +136,10 @@ fun rememberAdaptiveLayoutInfo(): AdaptiveLayoutInfo {
  * Full-bleed safe insets combining system bars (status/navigation/caption) and display cutouts
  * without IME keyboard inflation.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun systemSafeInsets(): WindowInsets {
-    return WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    return WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
 }
 
 @Composable
