@@ -22,20 +22,22 @@
 - **Adaptive Material 3 UI:** Built 100% in Jetpack Compose for phones and tablets, featuring both **Classic** and **Modern** edge-to-edge Now Playing styles.
 - **Built-in Diagnostics:** Real-time USB DAC telemetry sheet and a ring-buffered debug logger with shareable diagnostic reports for troubleshooting hardware compatibility.
 
----
-
 ## Screenshots
 
 | ![](https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/1.jpg) | ![](https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/2.jpg) |
 | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 
-## | ![](https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/3.jpg)
+![](https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/3.jpg)
 
 ## Requirements
 
 Android 8.0+ (support both `arm64-v8a` and `armeabi-v7a`)
 
----
+## Tested devices
+
+- Phone: POCO M4 Pro 5G, Redmi Note 3 Pro, vivo Y21
+
+- USB DAC: FIIO KA11, FIIO KA3
 
 ## Building from Source
 
@@ -45,13 +47,9 @@ Android 8.0+ (support both `arm64-v8a` and `armeabi-v7a`)
 - **Android SDK** with API 35 (Android Studio or command-line tools)
 - **Android NDK** `29.0.14206865` and **CMake** `3.22.1`
 
----
-
 ## Notice
 
 Follow me on [Telegram channel](https://t.me/playdepth) for more infomations.
-
----
 
 ## License
 
