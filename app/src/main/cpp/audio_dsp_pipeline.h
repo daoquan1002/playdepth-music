@@ -240,6 +240,7 @@ public:
     void setHardwareVolumeActive(bool hwVolActive);
     void setSoftwareGainLinear(double linearGain);
     bool isSoftwareVolumeBypassed() const;
+    bool isSoftwareVolumeBlockBypassed() const;
 
     const NegotiatedStreamPlan& plan() const { return plan_; }
     uint32_t activeDspFlags() const;
@@ -304,7 +305,6 @@ private:
     );
 
     void quantizeAndPackWire(const double* srcInterleaved, size_t frames, uint8_t* dstWire);
-    bool isSoftwareVolumeBlockBypassed() const;
     void applySoftwareVolumeRamp(double* interleavedSamples, size_t frames, size_t channels);
 
     StreamNegotiationRequest request_{};

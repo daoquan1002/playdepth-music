@@ -56,15 +56,15 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
 // Internal modules
-import com.quandot.musicplayer.debug.PDLog
-import com.quandot.musicplayer.ui.screens.SettingsRedirectReason
-import com.quandot.musicplayer.ui.screens.WelcomeScreen
-import com.quandot.musicplayer.util.LocaleUtils
-import com.quandot.musicplayer.util.PermissionHelper
-import com.quandot.musicplayer.util.StoragePermissionStep
+import com.quandot.musicplayer.core.common.PDLog
+import com.quandot.musicplayer.feature.onboarding.ui.components.SettingsRedirectReason
+import com.quandot.musicplayer.feature.onboarding.ui.WelcomeScreen
+import com.quandot.musicplayer.core.common.LocaleUtils
+import com.quandot.musicplayer.core.common.PermissionHelper
+import com.quandot.musicplayer.core.common.StoragePermissionStep
 
 // Domain models & theme tokens (last)
-import com.quandot.musicplayer.ui.theme.MusicPlayerTheme
+import com.quandot.musicplayer.core.designsystem.theme.MusicPlayerTheme
 
 // ═══ Constants ═══
 private const val PREFS_NAME = "music_playback_prefs"
@@ -172,7 +172,7 @@ class OnboardingActivity : ComponentActivity() {
             }
             var pendingSettingsReason by remember { mutableStateOf<SettingsRedirectReason?>(null) }
 
-            fun refreshPermissions(): com.quandot.musicplayer.util.WelcomePermissionState {
+            fun refreshPermissions(): com.quandot.musicplayer.core.common.WelcomePermissionState {
                 val latest = PermissionHelper.evaluateWelcomePermissions(this@OnboardingActivity)
                 permissionState = latest
                 return latest

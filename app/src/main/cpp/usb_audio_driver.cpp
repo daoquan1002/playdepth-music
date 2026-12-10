@@ -36,6 +36,7 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <limits>
@@ -84,11 +85,12 @@ constexpr int64_t JITTER_THRESHOLD_MS = 16;            // Sub-stall wake jitter 
 constexpr int64_t STALL_LOG_COOLDOWN_MS = 2000;
 constexpr int64_t UNDERRUN_LOG_COOLDOWN_MS = 2000;
 constexpr int64_t PRODUCER_WORK_FRESHNESS_MS = 250;
-constexpr int MAX_PACKETS_PER_URB_STACK = (USB_PACKETS_PER_URB_HS_MAX > USB_PACKETS_PER_URB_FS)
-    ? USB_PACKETS_PER_URB_HS_MAX
-    : USB_PACKETS_PER_URB_FS;
+constexpr int MAX_PACKETS_PER_URB_STACK = std::max(USB_PACKETS_PER_URB_HS_MAX, USB_PACKETS_PER_URB_FS);
 constexpr int MEDIATEK_MUSB_MAX_INFLIGHT_HS_PACKETS = 216; // Stay safely under 224 MUSB QMU TX descriptor limit
 constexpr int64_t OUT_URB_RETRY_BACKOFF_MS = 4;          // Retry cadence for transiently failed ISO OUT URB slots
+constexpr int64_t ADPF_UI_BURST_FLOOR_HS_NS = 2400000LL; // Gentle 2.4 ms hint during brief UI interaction bursts
+constexpr int64_t ADPF_UI_BURST_FLOOR_FS_NS = 6000000LL; // Under 10 ms FS target to avoid PowerHAL overshoot
+constexpr int64_t ADPF_UI_BURST_MAX_MS = 500LL;
 constexpr size_t MAX_NATIVE_LOGS = 200;
 
 constexpr uint8_t USB_REQ_TYPE_CLASS_IFACE_OUT = 0x21u;
@@ -98,6 +100,8 @@ constexpr uint8_t USB_REQ_TYPE_CLASS_EP_OUT = 0x22u;
 constexpr uint8_t UAC_REQ_SET_CUR = 0x01u;
 constexpr uint8_t UAC2_REQ_GET_CUR = 0x01u;
 constexpr uint8_t UAC2_REQ_RANGE = 0x02u;
+constexpr uint8_t UAC3_REQ_HIGH_CAPABILITY_DESCRIPTOR = 0x06u;
+constexpr uint8_t UAC3_DESC_TYPE_CS_CLUSTER = 0x26u;
 constexpr uint8_t UAC1_REQ_GET_CUR = 0x81u;
 constexpr uint8_t UAC1_REQ_GET_MIN = 0x82u;
 constexpr uint8_t UAC1_REQ_GET_MAX = 0x83u;
@@ -183,7 +187,7 @@ const BigCoreTopology& detectBigCoreTopology() {
         CPU_ZERO(&t.allMask);
 
         const long nConf = sysconf(_SC_NPROCESSORS_CONF);
-        const int maxCpus = static_cast<int>(std::clamp<long>(nConf > 0 ? nConf : 8L, 1L, 64L));
+        const auto maxCpus = static_cast<int>(std::clamp<long>(nConf > 0 ? nConf : 8L, 1L, 64L));
         std::vector<long> scores(static_cast<size_t>(maxCpus), -1L);
         long minScore = std::numeric_limits<long>::max();
         long maxScore = -1L;
@@ -191,10 +195,14 @@ const BigCoreTopology& detectBigCoreTopology() {
         auto readSysfsLong = [](const char* path) -> long {
             FILE* f = std::fopen(path, "r");
             if (!f) return -1L;
-            long val = -1L;
-            const int scanned = std::fscanf(f, "%ld", &val);
+            char buf[32]{};
+            const bool readOk = (std::fgets(buf, sizeof(buf), f) != nullptr);
             std::fclose(f);
-            return (scanned == 1 && val > 0L) ? val : -1L;
+            if (!readOk) return -1L;
+            errno = 0;
+            char* endPtr = nullptr;
+            const long val = std::strtol(buf, &endPtr, 10);
+            return (errno == 0 && endPtr != buf && val > 0L) ? val : -1L;
         };
 
         for (int cpu = 0; cpu < maxCpus; ++cpu) {
@@ -291,7 +299,7 @@ void applyPcmMicroFade(
         for (int c = 0; c < channels; ++c) {
             uint8_t* p = framePtr + static_cast<size_t>(c) * static_cast<size_t>(subslot);
             if (subslot == 2) {
-                const int16_t v = static_cast<int16_t>(
+                const auto v = static_cast<int16_t>(
                     static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8)
                 );
                 const int32_t scaled = std::clamp<int32_t>(
@@ -312,18 +320,18 @@ void applyPcmMicroFade(
                     -8388608,
                     8388607
                 );
-                const uint32_t u = static_cast<uint32_t>(scaled);
+                const auto u = static_cast<uint32_t>(scaled);
                 p[0] = static_cast<uint8_t>(u & 0xFFu);
                 p[1] = static_cast<uint8_t>((u >> 8) & 0xFFu);
                 p[2] = static_cast<uint8_t>((u >> 16) & 0xFFu);
             } else if (subslot == 4) {
-                const int32_t v = static_cast<int32_t>(readLeU32(p));
+                const auto v = static_cast<int32_t>(readLeU32(p));
                 const int64_t scaled = std::clamp<int64_t>(
                     static_cast<int64_t>(std::llround(static_cast<double>(v) * gain)),
                     -2147483648LL,
                     2147483647LL
                 );
-                const uint32_t u = static_cast<uint32_t>(static_cast<int32_t>(scaled));
+                const auto u = static_cast<uint32_t>(static_cast<int32_t>(scaled));
                 p[0] = static_cast<uint8_t>(u & 0xFFu);
                 p[1] = static_cast<uint8_t>((u >> 8) & 0xFFu);
                 p[2] = static_cast<uint8_t>((u >> 16) & 0xFFu);
@@ -392,7 +400,7 @@ bool writeFeatureUnitChannels(
             usleep(FEATURE_UNIT_CMD_DELAY_US);
         }
         const int ch = channels[idx];
-        const uint16_t wValue = static_cast<uint16_t>(controlSelector | (ch & 0xFF));
+        const auto wValue = static_cast<uint16_t>(controlSelector | (ch & 0xFF));
         int errCh = 0;
         int ret = transport.controlTransfer(
             USB_REQ_TYPE_CLASS_IFACE_OUT, UAC_REQ_SET_CUR, wValue, wIndex, payload, payloadLen, 200, errCh
@@ -495,7 +503,10 @@ void fillFormatSilence(
 // ═══ Device Lifecycle ═══
 UsbAudioDriver::~UsbAudioDriver() {
     detachDevice();
-    unmuteStop_.store(true, std::memory_order_release);
+    {
+        std::lock_guard<std::mutex> lk(unmuteMutex_);
+        unmuteStop_.store(true, std::memory_order_release);
+    }
     unmuteCv_.notify_all();
     if (unmuteThread_.joinable()) {
         unmuteThread_.join();
@@ -568,6 +579,10 @@ bool UsbAudioDriver::attachDevice(
         usleep(FEATURE_UNIT_CMD_DELAY_US);
     }
 
+    if (descInfo_.uacVersion >= UAC_VERSION_3_0 && !descInfo_.isUac3Badd) {
+        queryUac3ClusterChannels();
+    }
+
     if (descInfo_.uacVersion >= UAC_VERSION_2_0) {
         queryAllUac2ClockSampleRates();
     } else {
@@ -628,17 +643,15 @@ void UsbAudioDriver::detachDeviceLocked() {
     const bool wasDsdActive =
         streamOpen_.load(std::memory_order_acquire) && isDsdWireMode(activePlan_.outputMode);
     const bool shouldUnmuteForOsHandback =
-        (wasDsdActive || hardwareMutedForTransition_) &&
-        !explicitMuted_ &&
-        lastNormalizedVolume_ > 0.001f &&
+        (wasDsdActive || hardwareMutedForTransition_ || hardwareMutedOnDevice_) &&
         wasAttached &&
         !deviceDisconnected_.load(std::memory_order_acquire);
 
     closeStreamLocked(false);
 
     if (shouldUnmuteForOsHandback && transport_.isAttached()) {
-        // AudioStreaming interface is now safely at alt=0 (silent); clear DSD teardown mute
-        // before handing the USB DAC back to Android Audio HAL / snd-usb-audio.
+        // AudioStreaming interface is now safely at alt=0 (silent); clear any driver-asserted
+        // hardware mute before handing the USB DAC back to Android Audio HAL / snd-usb-audio.
         if (setHardwareMuteDirectLocked(false)) {
             usleep(FEATURE_UNIT_CMD_DELAY_US);
         }
@@ -665,6 +678,7 @@ void UsbAudioDriver::detachDeviceLocked() {
     deviceDisconnected_.store(false, std::memory_order_release);
     softwareMuted_.store(false, std::memory_order_release);
     hardwareMutedForTransition_ = false;
+    hardwareMutedOnDevice_ = false;
     pendingPostStartVolumeSync_ = false;
     streamStartElapsedMs_ = 0;
     pausedAtElapsedMs_ = 0;
@@ -720,7 +734,7 @@ std::vector<int> UsbAudioDriver::queryUac2SampleRatesForClock(int clockId, bool 
     if (clockId < 0 || descInfo_.controlInterface < 0) return rates;
 
     uint8_t buf[512]{};
-    const uint16_t wIndex = static_cast<uint16_t>(
+    const auto wIndex = static_cast<uint16_t>(
         (clockId << 8) | (descInfo_.controlInterface & 0xFF)
     );
     int ctrlErr = 0;
@@ -814,6 +828,60 @@ void UsbAudioDriver::queryAllUac2ClockSampleRates() {
     finalizeUacCapabilities(descInfo_);
 }
 
+void UsbAudioDriver::queryUac3ClusterChannels() {
+    if (descInfo_.controlInterface < 0 || !transport_.isAttached()) return;
+
+    std::vector<int> clusterIds;
+    auto collectId = [&clusterIds](int id) {
+        if (id > 0 && std::find(clusterIds.begin(), clusterIds.end(), id) == clusterIds.end()) {
+            clusterIds.push_back(id);
+        }
+    };
+    for (const auto& alt : descInfo_.streamAltSettings) {
+        collectId(alt.clusterDescrId);
+    }
+    for (const auto& it : descInfo_.inputTerminals) {
+        collectId(it.clusterDescrId);
+    }
+    if (clusterIds.empty()) return;
+
+    const auto wIndex = static_cast<uint16_t>(descInfo_.controlInterface & 0xFF);
+    for (int clusterId : clusterIds) {
+        uint8_t buf[7]{};
+        int ctrlErr = 0;
+        // UAC 3.0 High Capability Cluster Descriptor header: wLength(2), bDescriptorType=0x26(1),
+        // bDescriptorSubtype(1), wDescriptorID(2), bNrChannels(1).
+        const int ret = transport_.controlTransfer(
+            USB_REQ_TYPE_CLASS_IFACE_IN,
+            UAC3_REQ_HIGH_CAPABILITY_DESCRIPTOR,
+            static_cast<uint16_t>(clusterId),
+            wIndex,
+            buf,
+            static_cast<uint16_t>(sizeof(buf)),
+            500,
+            ctrlErr
+        );
+        if (ret >= 7 && buf[2] == UAC3_DESC_TYPE_CS_CLUSTER) {
+            const auto nrChannels = static_cast<int>(buf[6]);
+            if (nrChannels >= 1 && nrChannels <= 32) {
+                for (auto& it : descInfo_.inputTerminals) {
+                    if (it.clusterDescrId == clusterId) {
+                        it.channels = nrChannels;
+                    }
+                }
+                for (auto& alt : descInfo_.streamAltSettings) {
+                    if (alt.clusterDescrId == clusterId) {
+                        alt.channels = nrChannels;
+                    }
+                }
+                DRV_LOGD("UAC3_CLUSTER | id=%d ch=%d", clusterId, nrChannels);
+            }
+        } else {
+            DRV_LOGD("UAC3_CLUSTER_SKIP | id=%d ret=%d errno=%d", clusterId, ret, ctrlErr);
+        }
+    }
+}
+
 bool UsbAudioDriver::selectClockSelectorPin(int selectorId, int targetClockId) {
     if (descInfo_.uacVersion < UAC_VERSION_2_0 ||
         selectorId < 0 ||
@@ -847,7 +915,7 @@ bool UsbAudioDriver::selectClockSelectorPin(int selectorId, int targetClockId) {
     }
     if (pinIndex1Based == 0) return true;
 
-    const uint16_t wIndex = static_cast<uint16_t>(
+    const auto wIndex = static_cast<uint16_t>(
         (selectorId << 8) | (descInfo_.controlInterface & 0xFF)
     );
     int ctrlErr = 0;
@@ -878,7 +946,7 @@ bool UsbAudioDriver::setSampleRateUac2(int clockId, int sampleRate) {
         static_cast<uint8_t>((sampleRate >> 16) & 0xFF),
         static_cast<uint8_t>((sampleRate >> 24) & 0xFF)
     };
-    const uint16_t wIndex = static_cast<uint16_t>(
+    const auto wIndex = static_cast<uint16_t>(
         (clockId << 8) | (descInfo_.controlInterface & 0xFF)
     );
     int ctrlErr = 0;
@@ -1092,6 +1160,9 @@ bool UsbAudioDriver::openStreamLocked(
 
     // Reuse active hardware interface & clock when wire parameters match (avoids relay pop on track transitions)
     if (streamOpen_.load(std::memory_order_acquire) &&
+        !deviceDisconnected_.load(std::memory_order_acquire) &&
+        transport_.isAttached() &&
+        (running_.load(std::memory_order_acquire) || paused_.load(std::memory_order_acquire)) &&
         ringBuffer_.isAllocated() &&
         activePlan_.wireSampleRate == plan.wireSampleRate &&
         activePlan_.wireChannels == plan.wireChannels &&
@@ -1262,7 +1333,7 @@ bool UsbAudioDriver::openStreamLocked(
         plan.wireSampleRate > 48000 ||
         plan.wireBitDepth >= 24;
     const int targetBufferMs = isHiResOrDsd ? MAX_BUFFER_MS_HIRES : MAX_BUFFER_MS_STANDARD;
-    const size_t targetBufferedBytes = static_cast<size_t>(
+    const auto targetBufferedBytes = static_cast<size_t>(
         (static_cast<int64_t>(plan.wireSampleRate) * targetBufferMs / 1000LL) * static_cast<int64_t>(frameBytes)
     );
     const size_t desiredRingCap = computeRingBufferCapacityBytes(targetBufferedBytes + frameBytes * 16u);
@@ -1311,14 +1382,14 @@ bool UsbAudioDriver::openStreamLocked(
                 2,
                 maxPkts
             );
-            numOutUrbs = USB_MAX_ISO_URBS; // 16 * 3 ms = 48 ms (standard) or 16 * 4 ms = 64 ms (Hi-Res/DSD)
+            numOutUrbs = USB_BASE_ISO_URBS; // 16 * 3 ms = 48 ms (standard) or 16 * 4 ms = 64 ms (Hi-Res/DSD)
         } else {
             packetsPerUrb = std::clamp(
                 static_cast<int>(std::llround((4.0 / 1000.0) * pps)),
                 2,
                 USB_PACKETS_PER_URB_HS_MAX
             );
-            numOutUrbs = USB_MAX_ISO_URBS; // 16 URBs * ~4 ms = ~64 ms in-flight on xHCI/DWC3
+            numOutUrbs = USB_BASE_ISO_URBS; // 16 URBs * ~4 ms = ~64 ms fixed baseline
         }
     } else {
         packetsPerUrb = std::clamp(
@@ -1328,11 +1399,13 @@ bool UsbAudioDriver::openStreamLocked(
         );
         numOutUrbs = USB_DEFAULT_ISO_URBS; // 10 URBs * ~10 ms = ~100 ms in-flight on Full-Speed
     }
+    const int poolOutUrbs = numOutUrbs;
+    baseOutUrbs_.store(numOutUrbs, std::memory_order_release);
 
     const size_t safetyPacketBytes = static_cast<size_t>(
         std::ceil(clockSync_.nominalSamplesPerPacket()) + 4.0
     ) * frameBytes;
-    const size_t epMaxPacket = static_cast<size_t>(plan.selectedAlt.maxPacketSize);
+    const auto epMaxPacket = static_cast<size_t>(plan.selectedAlt.maxPacketSize);
     const size_t allocPacketBytes = std::max(epMaxPacket, safetyPacketBytes);
     const size_t maxPacketBytes = (epMaxPacket >= frameBytes) ? epMaxPacket : allocPacketBytes;
     const uint16_t maxFbPacketBytes = (plan.selectedAlt.feedbackUsageType == 1u)
@@ -1342,7 +1415,7 @@ bool UsbAudioDriver::openStreamLocked(
     UsbIsoPoolConfig poolCfg;
     poolCfg.outEndpoint = plan.selectedAlt.outEndpoint;
     poolCfg.feedbackEndpoint = plan.selectedAlt.feedbackEndpoint;
-    poolCfg.numOutUrbs = numOutUrbs;
+    poolCfg.numOutUrbs = poolOutUrbs;
     poolCfg.packetsPerOutUrb = packetsPerUrb;
     poolCfg.maxOutPacketBytes = maxPacketBytes;
     poolCfg.allocOutPacketBytes = allocPacketBytes;
@@ -1365,7 +1438,7 @@ bool UsbAudioDriver::openStreamLocked(
 
     const int64_t exactLatencyUs = (pps > 0.0)
         ? static_cast<int64_t>(std::llround(
-            (static_cast<double>(transport_.numOutUrbs()) *
+            (static_cast<double>(numOutUrbs) *
              static_cast<double>(transport_.packetsPerOutUrb()) / pps) * 1e6))
         : (transport_.isHighSpeed() ? 24000LL : 80000LL);
     pipelineLatencyUs_.store(std::max<int64_t>(1000LL, exactLatencyUs), std::memory_order_release);
@@ -1436,7 +1509,7 @@ bool UsbAudioDriver::openStreamLocked(
     const int logFbPkts = transport_.packetsPerFeedbackUrb();
     const int logOutUrbs = transport_.numOutUrbs();
     const int logOutPkts = transport_.packetsPerOutUrb();
-    const long long logLatUs = static_cast<long long>(pipelineLatencyUs_.load(std::memory_order_relaxed));
+    const auto logLatUs = static_cast<long long>(pipelineLatencyUs_.load(std::memory_order_relaxed));
     const size_t logRingMb = ringBuffer_.capacity() / (1024u * 1024u);
 
     const int64_t openedGen = streamGeneration_.fetch_add(1, std::memory_order_acq_rel) + 1;
@@ -1624,7 +1697,7 @@ int UsbAudioDriver::writeAudio(const uint8_t* inputData, int inputBytes, AudioIn
     size_t remainingFree = std::min(ringBuffer_.freeBytes(), maxBuf - availBytes);
     if (remainingFree == 0) return 0;
 
-    const size_t totalInput = static_cast<size_t>(inputBytes);
+    const auto totalInput = static_cast<size_t>(inputBytes);
     size_t totalConsumed = 0;
     const int64_t workStartNs = monotonicNowNs();
 
@@ -1683,14 +1756,14 @@ int UsbAudioDriver::writeFloatRestoredToWire32(
         plan.outputMode != OutputTransportMode::PCM_BIT_PERFECT ||
         plan.wireSubslotSize != 4 ||
         plan.wireChannels <= 0 ||
-        !dspPipeline_.isSoftwareVolumeBypassed() ||
+        !dspPipeline_.isSoftwareVolumeBlockBypassed() ||
         (targetEncoding != AudioInputEncoding::PCM_16BIT &&
          targetEncoding != AudioInputEncoding::PCM_24BIT &&
          targetEncoding != AudioInputEncoding::PCM_32BIT)) {
         return -1;
     }
 
-    const size_t ch = static_cast<size_t>(plan.wireChannels);
+    const auto ch = static_cast<size_t>(plan.wireChannels);
     const size_t frameBytes = ch * 4u; // Input float32 and output 32-bit wire slot are both 4 bytes/sample
     const size_t availInFrames = static_cast<size_t>(inputBytes) / frameBytes;
     if (availInFrames == 0) return 0;
@@ -2069,14 +2142,14 @@ void UsbAudioDriver::queryVolumeRange() {
         probeChannels.push_back(0);
     }
 
-    const uint16_t wIndex = static_cast<uint16_t>(
+    const auto wIndex = static_cast<uint16_t>(
         (descInfo_.featureUnitId << 8) | (descInfo_.controlInterface & 0xFF)
     );
 
     if (descInfo_.uacVersion >= UAC_VERSION_2_0) {
         uint8_t buf[128]{};
         for (int ch : probeChannels) {
-            const uint16_t wValue = static_cast<uint16_t>(FU_VOLUME_CONTROL | (ch & 0xFF));
+            const auto wValue = static_cast<uint16_t>(FU_VOLUME_CONTROL | (ch & 0xFF));
             int ctrlErr = 0;
             const int ret = transport_.controlTransfer(
                 USB_REQ_TYPE_CLASS_IFACE_IN,
@@ -2117,11 +2190,7 @@ void UsbAudioDriver::queryVolumeRange() {
                     volumeResDb256_ = aggRes;
                     const bool hwVol = (volumeMaxDb256_ > volumeMinDb256_);
                     volumeMasterChannel_ = (ch == 0);
-                    descInfo_.hasHardwareVolume = hwVol;
                     descInfo_.volumeMasterChannel = volumeMasterChannel_;
-                    descInfo_.volumeMinDb256 = volumeMinDb256_;
-                    descInfo_.volumeMaxDb256 = volumeMaxDb256_;
-                    descInfo_.volumeResDb256 = volumeResDb256_;
                     hasHardwareVolume_.store(hwVol, std::memory_order_release);
                     dspPipeline_.setHardwareVolumeActive(hwVol);
 
@@ -2130,7 +2199,7 @@ void UsbAudioDriver::queryVolumeRange() {
                     uint8_t curMute = 0;
                     int muteErr = 0;
                     const int muteProbeCh = (activeFu != nullptr && activeFu->hasMasterMute) ? 0 : ch;
-                    const uint16_t muteVal = static_cast<uint16_t>(FU_MUTE_CONTROL | (muteProbeCh & 0xFF));
+                    const auto muteVal = static_cast<uint16_t>(FU_MUTE_CONTROL | (muteProbeCh & 0xFF));
                     if (transport_.controlTransfer(
                             USB_REQ_TYPE_CLASS_IFACE_IN,
                             getCurRequestCode(descInfo_.uacVersion),
@@ -2159,7 +2228,7 @@ void UsbAudioDriver::queryVolumeRange() {
     } else {
         for (int ch : probeChannels) {
             uint8_t minB[2]{}, maxB[2]{}, resB[2]{};
-            const uint16_t wValue = static_cast<uint16_t>(FU_VOLUME_CONTROL | (ch & 0xFF));
+            const auto wValue = static_cast<uint16_t>(FU_VOLUME_CONTROL | (ch & 0xFF));
             int err1 = 0, err2 = 0, err3 = 0;
             const int r1 = transport_.controlTransfer(
                 USB_REQ_TYPE_CLASS_IFACE_IN, UAC1_REQ_GET_MIN, wValue, wIndex, minB, 2, 500, err1
@@ -2176,18 +2245,14 @@ void UsbAudioDriver::queryVolumeRange() {
                 volumeResDb256_ = (r3 == 2) ? std::max<int>(1, readLeI16(resB)) : 256;
                 const bool hwVol = (volumeMaxDb256_ > volumeMinDb256_);
                 volumeMasterChannel_ = (ch == 0);
-                descInfo_.hasHardwareVolume = hwVol;
                 descInfo_.volumeMasterChannel = volumeMasterChannel_;
-                descInfo_.volumeMinDb256 = volumeMinDb256_;
-                descInfo_.volumeMaxDb256 = volumeMaxDb256_;
-                descInfo_.volumeResDb256 = volumeResDb256_;
                 hasHardwareVolume_.store(hwVol, std::memory_order_release);
                 dspPipeline_.setHardwareVolumeActive(hwVol);
 
                 uint8_t curMute = 0;
                 int muteErr = 0;
                 const int muteProbeCh = (activeFu != nullptr && activeFu->hasMasterMute) ? 0 : ch;
-                const uint16_t muteVal = static_cast<uint16_t>(FU_MUTE_CONTROL | (muteProbeCh & 0xFF));
+                const auto muteVal = static_cast<uint16_t>(FU_MUTE_CONTROL | (muteProbeCh & 0xFF));
                 if (transport_.controlTransfer(
                         USB_REQ_TYPE_CLASS_IFACE_IN,
                         UAC1_REQ_GET_CUR,
@@ -2251,7 +2316,7 @@ bool UsbAudioDriver::setHardwareMuteDirectLocked(bool muted) {
         return false;
     }
 
-    const uint16_t wIndex = static_cast<uint16_t>(
+    const auto wIndex = static_cast<uint16_t>(
         (descInfo_.featureUnitId << 8) | (descInfo_.controlInterface & 0xFF)
     );
     uint8_t muteByte = muted ? 1u : 0u;
@@ -2280,6 +2345,7 @@ bool UsbAudioDriver::setHardwareMuteDirectLocked(bool muted) {
     }
     if (muteOk) {
         lastMutedState_ = muted ? 1 : 0;
+        hardwareMutedOnDevice_ = muted;
     }
     return muteOk;
 }
@@ -2291,7 +2357,7 @@ void UsbAudioDriver::normalizeFeatureUnitChannelBalanceLocked() {
     const UacFeatureUnitInfo* activeFu = findActiveFeatureUnit(descInfo_);
     if (activeFu == nullptr) return;
 
-    const uint16_t wIndex = static_cast<uint16_t>(
+    const auto wIndex = static_cast<uint16_t>(
         (descInfo_.featureUnitId << 8) | (descInfo_.controlInterface & 0xFF)
     );
     const uint8_t getCurReq = getCurRequestCode(descInfo_.uacVersion);
@@ -2304,16 +2370,16 @@ void UsbAudioDriver::normalizeFeatureUnitChannelBalanceLocked() {
         bool anyChannelMuted = false;
         for (int ch : muteChannels) {
             uint8_t curMute = 0;
-            int err = 0;
-            const uint16_t wValue = static_cast<uint16_t>(FU_MUTE_CONTROL | (ch & 0xFF));
+            int mErr = 0;
+            const auto wValue = static_cast<uint16_t>(FU_MUTE_CONTROL | (ch & 0xFF));
             if (transport_.controlTransfer(
-                    USB_REQ_TYPE_CLASS_IFACE_IN, getCurReq, wValue, wIndex, &curMute, 1, 200, err
+                    USB_REQ_TYPE_CLASS_IFACE_IN, getCurReq, wValue, wIndex, &curMute, 1, 200, mErr
                 ) == 1) {
                 if (curMute != 0) {
                     anyChannelMuted = true;
                     break;
                 }
-            } else if (isDisconnectErrno(err)) {
+            } else if (isDisconnectErrno(mErr)) {
                 return;
             }
         }
@@ -2357,7 +2423,7 @@ void UsbAudioDriver::normalizeFeatureUnitChannelBalanceLocked() {
         for (int ch : volChannels) {
             uint8_t cBuf[2]{};
             int cErr = 0;
-            const uint16_t wValue = static_cast<uint16_t>(FU_VOLUME_CONTROL | (ch & 0xFF));
+            const auto wValue = static_cast<uint16_t>(FU_VOLUME_CONTROL | (ch & 0xFF));
             if (transport_.controlTransfer(
                     USB_REQ_TYPE_CLASS_IFACE_IN, getCurReq, wValue, wIndex, cBuf, 2, 200, cErr
                 ) == 2) {
@@ -2409,7 +2475,7 @@ void UsbAudioDriver::normalizeFeatureUnitChannelBalanceLocked() {
                 200,
                 mErr
             ) == 2) {
-            const int masterCurDb256 = static_cast<int>(readLeI16(mBuf));
+            const auto masterCurDb256 = static_cast<int>(readLeI16(mBuf));
             if (std::abs(masterCurDb256 - neutralDb256) > toleranceDb256) {
                 uint8_t neutralBytes[2] = {
                     static_cast<uint8_t>(neutralDb256 & 0xFF),
@@ -2449,14 +2515,14 @@ void UsbAudioDriver::verifyAndRepairFeatureUnitVolumeLocked(
         static_cast<uint8_t>((targetDb256 >> 8) & 0xFF)
     };
     for (int ch : channels) {
-        const uint16_t wValue = static_cast<uint16_t>(FU_VOLUME_CONTROL | (ch & 0xFF));
+        const auto wValue = static_cast<uint16_t>(FU_VOLUME_CONTROL | (ch & 0xFF));
         uint8_t readBuf[2]{};
         int readErr = 0;
         const int r = transport_.controlTransfer(
             USB_REQ_TYPE_CLASS_IFACE_IN, getCurReq, wValue, wIndex, readBuf, 2, 200, readErr
         );
         if (r == 2) {
-            const int actualDb256 = static_cast<int>(readLeI16(readBuf));
+            const auto actualDb256 = static_cast<int>(readLeI16(readBuf));
             if (std::abs(actualDb256 - targetDb256) > toleranceDb256) {
                 DRV_LOGW("FU_VOL_REPAIR | ch=%d got=%d want=%d", ch, actualDb256, targetDb256);
                 usleep(FEATURE_UNIT_CMD_DELAY_US);
@@ -2533,7 +2599,7 @@ void UsbAudioDriver::applyHardwareVolumeLocked(
     const float clamped = std::clamp(normalized01, 0.0f, 1.0f);
     lastNormalizedVolume_ = clamped;
     const bool userMuted = forceMuteOverride ? muteOverrideValue : (explicitMuted_ || clamped <= 0.001f);
-    const bool effectiveMuted = hardwareMutedForTransition_ ? true : userMuted;
+    const bool effectiveMuted = hardwareMutedForTransition_ || userMuted;
 
     if (!hasHardwareVolume_.load(std::memory_order_acquire) ||
         !transport_.isAttached() ||
@@ -2556,14 +2622,28 @@ void UsbAudioDriver::applyHardwareVolumeLocked(
             activeDspFlags_.store(dspPipeline_.activeDspFlags(), std::memory_order_release);
         }
 
-        // If Native DSD / DoP is actively open on a DAC without Hardware Volume and the user
-        // lowers volume below 100% (not muted), seamlessly switch to DSD_TO_PCM so 64-bit software
-        // attenuation takes effect immediately rather than blasting 0 dBFS.
-        if (!effectiveMuted &&
+        // On DACs without Hardware Volume, dynamically toggle between DSD_TO_PCM (software volume)
+        // and Native DSD / DoP (0 dB bit-perfect) as the user crosses the 100% threshold.
+        const bool isDsdSource = hasLastStreamRequest_ &&
+            AudioDspPipeline::isDsdEncoding(lastStreamRequest_.inputEncoding);
+        const bool switchDsdToPcm = !effectiveMuted &&
             clamped < 0.995f &&
             streamOpen_.load(std::memory_order_acquire) &&
             isDsdWireMode(activePlan_.outputMode) &&
-            hasLastStreamRequest_) {
+            isDsdSource;
+        bool restoreDsdFromPcm = false;
+        if (!effectiveMuted &&
+            clamped >= 0.995f &&
+            streamOpen_.load(std::memory_order_acquire) &&
+            activePlan_.outputMode == OutputTransportMode::DSD_TO_PCM &&
+            isDsdSource &&
+            dspOptions_.dsdMode != DsdPlaybackMode::PCM_DECIMATE) {
+            StreamNegotiationRequest probeReq = lastStreamRequest_;
+            probeReq.options = dspOptions_;
+            const NegotiatedStreamPlan probePlan = AudioDspPipeline::negotiate(descInfo_, probeReq);
+            restoreDsdFromPcm = probePlan.valid && isDsdWireMode(probePlan.outputMode);
+        }
+        if (switchDsdToPcm || restoreDsdFromPcm) {
             std::lock_guard<std::mutex> prodLock(producerMutex_);
             openStreamLocked(
                 lastStreamRequest_.inputSampleRate,
@@ -2572,6 +2652,23 @@ void UsbAudioDriver::applyHardwareVolumeLocked(
                 lastStreamRequest_.inputEncoding,
                 lastStreamWarmUpMs_
             );
+            return;
+        }
+
+        // Clear/assert hardware Feature Unit mute even when volume control is software-only
+        // so attach/transition/pause mutes are released once playback begins.
+        if (transport_.isAttached() && descInfo_.featureUnitId >= 0 && descInfo_.controlInterface >= 0) {
+            const UacFeatureUnitInfo* activeFu = findActiveFeatureUnit(descInfo_);
+            const bool hasAnyMute = descInfo_.hasHardwareMute ||
+                (activeFu != nullptr && (activeFu->hasMasterMute || activeFu->hasChannelMute));
+            if (hasAnyMute) {
+                const int desiredMute = effectiveMuted ? 1 : 0;
+                if (lastMutedState_ != desiredMute) {
+                    setHardwareMuteDirectLocked(effectiveMuted);
+                }
+            } else {
+                lastMutedState_ = effectiveMuted ? 1 : 0;
+            }
         }
         return;
     }
@@ -2588,7 +2685,7 @@ void UsbAudioDriver::applyHardwareVolumeLocked(
     const bool hasAnyMute = descInfo_.hasHardwareMute ||
         (activeFu != nullptr && (activeFu->hasMasterMute || activeFu->hasChannelMute));
 
-    const uint16_t wIndex = static_cast<uint16_t>(
+    const auto wIndex = static_cast<uint16_t>(
         (descInfo_.featureUnitId << 8) | (descInfo_.controlInterface & 0xFF)
     );
     const int mutedState = effectiveMuted ? 1 : 0;
@@ -2704,19 +2801,25 @@ void UsbAudioDriver::armDeferredHardwareUnmuteLocked() {
     if (!unmuteThread_.joinable() && !unmuteStop_.load(std::memory_order_acquire)) {
         unmuteThread_ = std::thread(&UsbAudioDriver::unmuteThreadLoop, this);
     }
-    deferredUnmuteReady_.store(false, std::memory_order_release);
-    deferredUnmuteArmedMs_.store(monotonicNowMs(), std::memory_order_release);
-    deferredUnmuteSeq_.fetch_add(1u, std::memory_order_acq_rel);
-    deferredUnmuteArmed_.store(true, std::memory_order_release);
+    {
+        std::lock_guard<std::mutex> lk(unmuteMutex_);
+        deferredUnmuteReady_.store(false, std::memory_order_release);
+        deferredUnmuteArmedMs_.store(monotonicNowMs(), std::memory_order_release);
+        deferredUnmuteSeq_.fetch_add(1u, std::memory_order_acq_rel);
+        deferredUnmuteArmed_.store(true, std::memory_order_release);
+    }
     unmuteCv_.notify_one();
 }
 
 void UsbAudioDriver::disarmDeferredHardwareUnmuteLocked() {
-    if (deferredUnmuteArmed_.exchange(false, std::memory_order_acq_rel)) {
+    bool wasArmed = false;
+    {
+        std::lock_guard<std::mutex> lk(unmuteMutex_);
+        wasArmed = deferredUnmuteArmed_.exchange(false, std::memory_order_acq_rel);
         deferredUnmuteReady_.store(false, std::memory_order_release);
+    }
+    if (wasArmed) {
         unmuteCv_.notify_one();
-    } else {
-        deferredUnmuteReady_.store(false, std::memory_order_release);
     }
 }
 
@@ -2780,16 +2883,22 @@ void UsbAudioDriver::unmuteThreadLoop() {
 
 // ═══ Ring Buffer & Work Telemetry ═══
 int64_t UsbAudioDriver::getLastWorkDurationNs() const {
-    const int64_t isoNs = lastWorkDurationNs_.load(std::memory_order_acquire);
+    int64_t workNs = lastWorkDurationNs_.load(std::memory_order_acquire);
     const int64_t prodNs = lastProducerWorkDurationNs_.load(std::memory_order_relaxed);
-    if (prodNs <= isoNs) {
-        return isoNs;
+    if (prodNs > workNs) {
+        const int64_t prodMs = lastProducerWorkTimeMs_.load(std::memory_order_relaxed);
+        if (prodMs > 0 && (monotonicNowMs() - prodMs) <= PRODUCER_WORK_FRESHNESS_MS) {
+            workNs = prodNs;
+        }
     }
-    const int64_t prodMs = lastProducerWorkTimeMs_.load(std::memory_order_relaxed);
-    if (prodMs > 0 && (monotonicNowMs() - prodMs) <= PRODUCER_WORK_FRESHNESS_MS) {
-        return prodNs;
+    const int64_t burstUntil = adpfBurstUntilMs_.load(std::memory_order_acquire);
+    if (burstUntil > 0 && running_.load(std::memory_order_acquire) && monotonicNowMs() <= burstUntil) {
+        const int64_t burstFloor = transport_.isHighSpeed()
+            ? ADPF_UI_BURST_FLOOR_HS_NS
+            : ADPF_UI_BURST_FLOOR_FS_NS;
+        workNs = std::max<int64_t>(workNs, burstFloor);
     }
-    return isoNs;
+    return workNs;
 }
 
 int UsbAudioDriver::getRingBufferAvailableBytes() const {
@@ -2802,20 +2911,10 @@ int UsbAudioDriver::getRingBufferFreeBytes() const {
 
 // ═══ Real-Time Thread Scheduling & Isochronous Loop ═══
 bool UsbAudioDriver::setCallingThreadHighPerf(bool enabled) {
+    // Allow EAS + ADPF to schedule across all cpuset-permitted cores (never strip CPU0 in
+    // OEM background cpusets where CPU0-1 may be the only available cores).
+    restoreCurrentThreadAllCores();
     if (enabled) {
-        const BigCoreTopology& topo = detectBigCoreTopology();
-        bool pinned = false;
-        // Only pin the decoder/producer thread onto big cores when >= 4 big/prime cores exist
-        // (e.g. 1+3+4 or 4+4 SoCs). On 2+6 SoCs such as MediaTek MT6833, keeping the decoder on
-        // all cores (while still elevating nice) avoids starving UsbDacIsoThread on the 2 big
-        // cores during UI Touch Boost / RenderThread bursts.
-        if (topo.valid && topo.bigCoreCount >= 4) {
-            uint64_t maskBits = 0;
-            int coreCount = 0;
-            pinned = pinCurrentThreadToBigCores(maskBits, coreCount);
-        } else {
-            restoreCurrentThreadAllCores();
-        }
         bool niceApplied = false;
         static constexpr int DECODER_NICE_LEVELS[] = { -19, -16, -10 };
         for (int level : DECODER_NICE_LEVELS) {
@@ -2824,10 +2923,40 @@ bool UsbAudioDriver::setCallingThreadHighPerf(bool enabled) {
                 break;
             }
         }
-        return pinned || niceApplied;
+        return niceApplied;
+    }
+    return true;
+}
+
+void UsbAudioDriver::setInteractive(bool /*interactive*/) {
+    // No mid-stream sched_setaffinity() migration; EAS + ADPF manage core placement.
+}
+
+void UsbAudioDriver::notifyUiInteractionBurst(int /*urbHoldMs*/, int adpfBoostMs) {
+    if (adpfBoostMs <= 0) return;
+    const int64_t clampedBoostMs = std::min<int64_t>(adpfBoostMs, ADPF_UI_BURST_MAX_MS);
+    const int64_t targetAdpf = monotonicNowMs() + clampedBoostMs;
+    int64_t cur = adpfBurstUntilMs_.load(std::memory_order_relaxed);
+    while (targetAdpf > cur &&
+           !adpfBurstUntilMs_.compare_exchange_weak(cur, targetAdpf, std::memory_order_release)) {}
+}
+
+void UsbAudioDriver::applyIsoThreadAffinity(bool gotSchedFifo) {
+    // Only pin to big cores when true SCHED_FIFO is granted; unrooted devices let EAS + ADPF
+    // use all cpuset-allowed cores so OEM background cpusets never starve UsbDacIsoThread.
+    const BigCoreTopology& topo = detectBigCoreTopology();
+    if (gotSchedFifo && topo.valid) {
+        uint64_t maskBits = 0;
+        int coreCount = 0;
+        if (pinCurrentThreadToBigCores(maskBits, coreCount)) {
+            isoBigCoreMask_.store(maskBits, std::memory_order_release);
+            isoBigCoreCount_.store(coreCount, std::memory_order_release);
+            return;
+        }
     }
     restoreCurrentThreadAllCores();
-    return true;
+    isoBigCoreMask_.store(0, std::memory_order_release);
+    isoBigCoreCount_.store(0, std::memory_order_release);
 }
 
 void UsbAudioDriver::promoteRealtimeThreadPriority() {
@@ -2862,23 +2991,7 @@ void UsbAudioDriver::promoteRealtimeThreadPriority() {
         appliedNice_.store(applied, std::memory_order_release);
     }
 
-    // Only pin UsbDacIsoThread onto big cores when we hold SCHED_FIFO or the SoC has >= 4
-    // big/prime cores. On 2+6 / 2+4 SoCs without SCHED_FIFO (e.g. msm8952, mt6833), hard-pinning
-    // to 2 big cores forces CFS contention with UI/RenderThread/ART JIT; leaving all cores
-    // eligible at nice -20 avoids 16-33 ms scheduling queues.
-    const BigCoreTopology& topo = detectBigCoreTopology();
-    if (topo.valid && (gotSchedFifo || topo.bigCoreCount >= 4)) {
-        uint64_t maskBits = 0;
-        int coreCount = 0;
-        if (pinCurrentThreadToBigCores(maskBits, coreCount)) {
-            isoBigCoreMask_.store(maskBits, std::memory_order_release);
-            isoBigCoreCount_.store(coreCount, std::memory_order_release);
-            return;
-        }
-    }
-    restoreCurrentThreadAllCores();
-    isoBigCoreMask_.store(0, std::memory_order_release);
-    isoBigCoreCount_.store(0, std::memory_order_release);
+    applyIsoThreadAffinity(gotSchedFifo);
 }
 
 void UsbAudioDriver::streamingLoop() {
@@ -2894,7 +3007,7 @@ void UsbAudioDriver::streamingLoop() {
     const int sampleRate = activeSampleRate_.load(std::memory_order_acquire);
     const int channels = activeChannels_.load(std::memory_order_acquire);
     const int subslot = activeSubslotSize_.load(std::memory_order_acquire);
-    const OutputTransportMode outMode = static_cast<OutputTransportMode>(
+    const auto outMode = static_cast<OutputTransportMode>(
         activeOutputMode_.load(std::memory_order_acquire)
     );
     const size_t frameBytes = static_cast<size_t>(channels) * static_cast<size_t>(subslot);
@@ -2904,11 +3017,12 @@ void UsbAudioDriver::streamingLoop() {
         return;
     }
 
-    int numOutUrbs = transport_.numOutUrbs();
+    int maxOutUrbs = std::min(transport_.numOutUrbs(), USB_MAX_ISO_URBS);
+    int baseOutUrbs = std::clamp(baseOutUrbs_.load(std::memory_order_acquire), 1, maxOutUrbs);
     const int numFbUrbs = transport_.numFeedbackUrbs();
     int packetsPerUrb = std::min(transport_.packetsPerOutUrb(), MAX_PACKETS_PER_URB_STACK);
     const size_t maxPacketBytes = transport_.maxOutPacketBytes();
-    const int maxPacketFrames = static_cast<int>(maxPacketBytes / frameBytes);
+    const auto maxPacketFrames = static_cast<int>(maxPacketBytes / frameBytes);
     const bool isDsdWire = isDsdWireMode(outMode);
     const bool isDsdFamily = isDsdWire || (outMode == OutputTransportMode::DSD_TO_PCM);
     const bool isHiResPcm = !isDsdFamily && (sampleRate > 48000 || activeBitDepth_.load(std::memory_order_acquire) >= 24);
@@ -2931,11 +3045,12 @@ void UsbAudioDriver::streamingLoop() {
     bool rebufferingAfterUnderrun = false;
 
     uint8_t dopMarkerNext = DOP_MARKER_EVEN;
-    uint32_t packetLengths[MAX_PACKETS_PER_URB_STACK]{};
+    uint32_t outUrbPacketLengths[USB_MAX_ISO_URBS][MAX_PACKETS_PER_URB_STACK]{};
+    bool outUrbPrepared[USB_MAX_ISO_URBS]{};
     int64_t lastUnderrunLogMs = 0;
     uint64_t seenDeferredUnmuteSeq = 0;
     bool dsdAudioObservedForSeq = false;
-    int deferredPostAudioPacketsRem = std::max(1, (numOutUrbs - 1) * packetsPerUrb);
+    int deferredPostAudioPacketsRem = std::max(1, (baseOutUrbs - 1) * packetsPerUrb);
 
     auto writeSilence = [&](uint8_t* dst, size_t bytes) {
         if (!isDsdWire) {
@@ -2946,11 +3061,11 @@ void UsbAudioDriver::streamingLoop() {
         }
     };
 
-    // Pre-fill allocated URB payload buffers cleanly: 0x00 for pure PCM, 0x69 for Native DSD,
-    // and valid DoP 0x05/0xFA + 0x69 silence frames for DoP (never 0x00 DC on DSD/DoP).
+    // Pre-fill all pre-allocated URB payload buffers (including adaptive cushion slots): 0x00 for
+    // pure PCM, 0x69 for Native DSD, and valid DoP 0x05/0xFA + 0x69 silence frames for DoP.
     {
         const size_t cap = transport_.getOutUrbPayloadCapacity();
-        for (int i = 0; i < numOutUrbs; ++i) {
+        for (int i = 0; i < maxOutUrbs; ++i) {
             uint8_t* p = transport_.getOutUrbPayload(i);
             if (p && cap > 0) {
                 if (isDsdWire) {
@@ -2963,191 +3078,196 @@ void UsbAudioDriver::streamingLoop() {
     }
 
     auto fillAndSubmitOutUrb = [&](int urbIdx) -> bool {
+        if (urbIdx < 0 || urbIdx >= USB_MAX_ISO_URBS) return false;
         uint8_t* const payload = transport_.getOutUrbPayload(urbIdx);
         if (!payload) return false;
+        uint32_t* const packetLengths = outUrbPacketLengths[urbIdx];
 
-        const bool isPaused = paused_.load(std::memory_order_acquire);
-        const bool isSwMuted = softwareMuted_.load(std::memory_order_acquire);
-        size_t bufOffset = 0;
+        if (!outUrbPrepared[urbIdx]) {
+            const bool isPaused = paused_.load(std::memory_order_acquire);
+            const bool isSwMuted = softwareMuted_.load(std::memory_order_acquire);
+            size_t bufOffset = 0;
 
-        for (int p = 0; p < packetsPerUrb; ++p) {
-            // Apply any queued producer flush per packet BEFORE evaluating prebufferBytes so
-            // pre-seek ring bytes can never falsely clear prebuffering_ or bleed into wire URBs.
-            if (ringBuffer_.applyPendingFlush()) {
-                prebuffering_.store(true, std::memory_order_release);
-                rebufferingAfterUnderrun = false;
-                dsdAudioObservedForSeq = false;
-                deferredPostAudioPacketsRem = std::max(1, (numOutUrbs - 1) * packetsPerUrb);
-            }
-            if (isDsdWire) {
-                const uint64_t armSeq = deferredUnmuteSeq_.load(std::memory_order_acquire);
-                if (armSeq != seenDeferredUnmuteSeq) {
-                    seenDeferredUnmuteSeq = armSeq;
-                    dsdAudioObservedForSeq = false;
-                    deferredPostAudioPacketsRem = std::max(1, (numOutUrbs - 1) * packetsPerUrb);
-                }
-            }
-            const int packetFrames = clockSync_.nextPacketFrameCount(maxPacketFrames);
-            const size_t packetBytes = static_cast<size_t>(packetFrames) * frameBytes;
-            packetLengths[p] = static_cast<uint32_t>(packetBytes);
-
-            uint8_t* const dst = payload + bufOffset;
-            int warmRem = warmUpPacketsRemaining_.load(std::memory_order_relaxed);
-            while (warmRem > 0 &&
-                   !warmUpPacketsRemaining_.compare_exchange_weak(
-                       warmRem, warmRem - 1, std::memory_order_acq_rel, std::memory_order_relaxed)) {
-            }
-            if (warmRem > 0) {
-                writeSilence(dst, packetBytes);
-            } else if (isPaused) {
-                int fadeOutRem = (!isDsdWire) ? fadeOutFramesRemaining_.load(std::memory_order_acquire) : 0;
-                if (fadeOutRem > 0 && !isSwMuted && !prebuffering_.load(std::memory_order_acquire)) {
-                    const size_t maxFadeBytes = static_cast<size_t>(fadeOutRem) * frameBytes;
-                    const size_t wantBytes = std::min(packetBytes, maxFadeBytes);
-                    const size_t copied = ringBuffer_.readAligned(dst, wantBytes, frameBytes);
-                    if (copied > 0) {
-                        framesWritten_.fetch_add(
-                            static_cast<int64_t>(copied / frameBytes),
-                            std::memory_order_relaxed
-                        );
-                        const int fadeTot = fadeOutFramesTotal_.load(std::memory_order_relaxed);
-                        applyPcmMicroFade(dst, copied, channels, subslot, fadeTot, fadeOutRem, true);
-                        fadeOutFramesRemaining_.store(fadeOutRem, std::memory_order_relaxed);
-                        if (copied < packetBytes) {
-                            writeSilence(dst + copied, packetBytes - copied);
-                            if (copied < wantBytes) {
-                                fadeOutFramesRemaining_.store(0, std::memory_order_relaxed);
-                            }
-                        }
-                    } else {
-                        fadeOutFramesRemaining_.store(0, std::memory_order_relaxed);
-                        writeSilence(dst, packetBytes);
-                    }
-                } else {
-                    if (fadeOutRem > 0) {
-                        fadeOutFramesRemaining_.store(0, std::memory_order_relaxed);
-                    }
-                    writeSilence(dst, packetBytes);
-                }
-            } else if (fadeOutForFlush_.load(std::memory_order_acquire)) {
-                int fadeOutRem = (!isDsdWire) ? fadeOutFramesRemaining_.load(std::memory_order_acquire) : 0;
-                if (fadeOutRem > 0 && !isSwMuted && !prebuffering_.load(std::memory_order_acquire)) {
-                    const size_t maxFadeBytes = static_cast<size_t>(fadeOutRem) * frameBytes;
-                    const size_t wantBytes = std::min(packetBytes, maxFadeBytes);
-                    const size_t copied = ringBuffer_.readAligned(dst, wantBytes, frameBytes);
-                    if (copied > 0) {
-                        framesWritten_.fetch_add(
-                            static_cast<int64_t>(copied / frameBytes),
-                            std::memory_order_relaxed
-                        );
-                        const int fadeTot = fadeOutFramesTotal_.load(std::memory_order_relaxed);
-                        applyPcmMicroFade(dst, copied, channels, subslot, fadeTot, fadeOutRem, true);
-                        fadeOutFramesRemaining_.store(fadeOutRem, std::memory_order_relaxed);
-                        if (copied < packetBytes) {
-                            writeSilence(dst + copied, packetBytes - copied);
-                            if (copied < wantBytes) {
-                                fadeOutFramesRemaining_.store(0, std::memory_order_relaxed);
-                            }
-                        }
-                    } else {
-                        fadeOutFramesRemaining_.store(0, std::memory_order_relaxed);
-                        writeSilence(dst, packetBytes);
-                    }
-                } else {
-                    if (fadeOutRem > 0) {
-                        fadeOutFramesRemaining_.store(0, std::memory_order_relaxed);
-                    }
-                    writeSilence(dst, packetBytes);
-                }
-            } else {
-                bool isPrebufferingNow = prebuffering_.load(std::memory_order_acquire);
-                if (isPrebufferingNow) {
+            for (int p = 0; p < packetsPerUrb; ++p) {
+                // Apply any queued producer flush per packet BEFORE evaluating prebufferBytes so
+                // pre-seek ring bytes can never falsely clear prebuffering_ or bleed into wire URBs.
+                if (ringBuffer_.applyPendingFlush()) {
+                    prebuffering_.store(true, std::memory_order_release);
                     rebufferingAfterUnderrun = false;
-                    const size_t avail = ringBuffer_.availableBytesConsumer();
-                    if (avail >= prebufferBytes || endOfStream_.load(std::memory_order_acquire)) {
-                        prebuffering_.store(false, std::memory_order_release);
-                        isPrebufferingNow = false;
-                    }
-                } else if (rebufferingAfterUnderrun) {
-                    const size_t avail = ringBuffer_.availableBytesConsumer();
-                    if (avail >= rebufferBytes || endOfStream_.load(std::memory_order_acquire)) {
-                        rebufferingAfterUnderrun = false;
+                    dsdAudioObservedForSeq = false;
+                    deferredPostAudioPacketsRem = std::max(1, (baseOutUrbs - 1) * packetsPerUrb);
+                }
+                if (isDsdWire) {
+                    const uint64_t armSeq = deferredUnmuteSeq_.load(std::memory_order_acquire);
+                    if (armSeq != seenDeferredUnmuteSeq) {
+                        seenDeferredUnmuteSeq = armSeq;
+                        dsdAudioObservedForSeq = false;
+                        deferredPostAudioPacketsRem = std::max(1, (baseOutUrbs - 1) * packetsPerUrb);
                     }
                 }
+                const int packetFrames = clockSync_.nextPacketFrameCount(maxPacketFrames);
+                const size_t packetBytes = static_cast<size_t>(packetFrames) * frameBytes;
+                packetLengths[p] = static_cast<uint32_t>(packetBytes);
 
-                size_t copied = 0;
-                if (!isPrebufferingNow && !rebufferingAfterUnderrun) {
-                    copied = ringBuffer_.readAligned(dst, packetBytes, frameBytes);
-                    if (copied > 0) {
-                        framesWritten_.fetch_add(
-                            static_cast<int64_t>(copied / frameBytes),
-                            std::memory_order_relaxed
-                        );
-                    }
+                uint8_t* const dst = payload + bufOffset;
+                int warmRem = warmUpPacketsRemaining_.load(std::memory_order_relaxed);
+                while (warmRem > 0 &&
+                       !warmUpPacketsRemaining_.compare_exchange_weak(
+                           warmRem, warmRem - 1, std::memory_order_acq_rel, std::memory_order_relaxed)) {
                 }
-
-                if (isSwMuted) {
-                    // Software-muted path (no HW volume): advance ringBuffer/framesWritten normally
-                    // while emitting format-accurate silence (0x69 / DoP / 0x00) on the USB wire.
+                if (warmRem > 0) {
                     writeSilence(dst, packetBytes);
+                } else if (isPaused) {
+                    int fadeOutRem = (!isDsdWire) ? fadeOutFramesRemaining_.load(std::memory_order_acquire) : 0;
+                    if (fadeOutRem > 0 && !isSwMuted && !prebuffering_.load(std::memory_order_acquire)) {
+                        const size_t maxFadeBytes = static_cast<size_t>(fadeOutRem) * frameBytes;
+                        const size_t wantBytes = std::min(packetBytes, maxFadeBytes);
+                        const size_t copied = ringBuffer_.readAligned(dst, wantBytes, frameBytes);
+                        if (copied > 0) {
+                            framesWritten_.fetch_add(
+                                static_cast<int64_t>(copied / frameBytes),
+                                std::memory_order_relaxed
+                            );
+                            const int fadeTot = fadeOutFramesTotal_.load(std::memory_order_relaxed);
+                            applyPcmMicroFade(dst, copied, channels, subslot, fadeTot, fadeOutRem, true);
+                            fadeOutFramesRemaining_.store(fadeOutRem, std::memory_order_relaxed);
+                            if (copied < packetBytes) {
+                                writeSilence(dst + copied, packetBytes - copied);
+                                if (copied < wantBytes) {
+                                    fadeOutFramesRemaining_.store(0, std::memory_order_relaxed);
+                                }
+                            }
+                        } else {
+                            fadeOutFramesRemaining_.store(0, std::memory_order_relaxed);
+                            writeSilence(dst, packetBytes);
+                        }
+                    } else {
+                        if (fadeOutRem > 0) {
+                            fadeOutFramesRemaining_.store(0, std::memory_order_relaxed);
+                        }
+                        writeSilence(dst, packetBytes);
+                    }
+                } else if (fadeOutForFlush_.load(std::memory_order_acquire)) {
+                    int fadeOutRem = (!isDsdWire) ? fadeOutFramesRemaining_.load(std::memory_order_acquire) : 0;
+                    if (fadeOutRem > 0 && !isSwMuted && !prebuffering_.load(std::memory_order_acquire)) {
+                        const size_t maxFadeBytes = static_cast<size_t>(fadeOutRem) * frameBytes;
+                        const size_t wantBytes = std::min(packetBytes, maxFadeBytes);
+                        const size_t copied = ringBuffer_.readAligned(dst, wantBytes, frameBytes);
+                        if (copied > 0) {
+                            framesWritten_.fetch_add(
+                                static_cast<int64_t>(copied / frameBytes),
+                                std::memory_order_relaxed
+                            );
+                            const int fadeTot = fadeOutFramesTotal_.load(std::memory_order_relaxed);
+                            applyPcmMicroFade(dst, copied, channels, subslot, fadeTot, fadeOutRem, true);
+                            fadeOutFramesRemaining_.store(fadeOutRem, std::memory_order_relaxed);
+                            if (copied < packetBytes) {
+                                writeSilence(dst + copied, packetBytes - copied);
+                                if (copied < wantBytes) {
+                                    fadeOutFramesRemaining_.store(0, std::memory_order_relaxed);
+                                }
+                            }
+                        } else {
+                            fadeOutFramesRemaining_.store(0, std::memory_order_relaxed);
+                            writeSilence(dst, packetBytes);
+                        }
+                    } else {
+                        if (fadeOutRem > 0) {
+                            fadeOutFramesRemaining_.store(0, std::memory_order_relaxed);
+                        }
+                        writeSilence(dst, packetBytes);
+                    }
                 } else {
-                    if (copied > 0 && !isDsdWire) {
-                        int fadeRem = fadeInFramesRemaining_.load(std::memory_order_acquire);
-                        if (fadeRem > 0) {
-                            const int fadeTot = fadeInFramesTotal_.load(std::memory_order_relaxed);
-                            applyPcmMicroFade(dst, copied, channels, subslot, fadeTot, fadeRem, false);
-                            fadeInFramesRemaining_.store(fadeRem, std::memory_order_relaxed);
+                    bool isPrebufferingNow = prebuffering_.load(std::memory_order_acquire);
+                    if (isPrebufferingNow) {
+                        rebufferingAfterUnderrun = false;
+                        const size_t avail = ringBuffer_.availableBytesConsumer();
+                        if (avail >= prebufferBytes || endOfStream_.load(std::memory_order_acquire)) {
+                            prebuffering_.store(false, std::memory_order_release);
+                            isPrebufferingNow = false;
+                        }
+                    } else if (rebufferingAfterUnderrun) {
+                        const size_t avail = ringBuffer_.availableBytesConsumer();
+                        if (avail >= rebufferBytes || endOfStream_.load(std::memory_order_acquire)) {
+                            rebufferingAfterUnderrun = false;
                         }
                     }
 
-                    if (copied > 0 && outMode == OutputTransportMode::DOP && copied >= frameBytes && subslot >= 3) {
-                        // Synchronize DoP 0x05/0xFA marker continuity across silence/underrun -> audio
-                        // transitions so two consecutive identical markers never break DAC DoP lock.
-                        const size_t readFrames = copied / frameBytes;
-                        const size_t markerOff = static_cast<size_t>(subslot - 1);
-                        for (size_t f = 0; f < readFrames; ++f) {
-                            uint8_t* framePtr = dst + f * frameBytes;
-                            const uint8_t expected = dopMarkerNext;
-                            dopMarkerNext = (expected == DOP_MARKER_EVEN) ? DOP_MARKER_ODD : DOP_MARKER_EVEN;
-                            if (framePtr[markerOff] != expected) {
-                                for (int c = 0; c < channels; ++c) {
-                                    framePtr[static_cast<size_t>(c) * static_cast<size_t>(subslot) + markerOff] = expected;
+                    size_t copied = 0;
+                    if (!isPrebufferingNow && !rebufferingAfterUnderrun) {
+                        copied = ringBuffer_.readAligned(dst, packetBytes, frameBytes);
+                        if (copied > 0) {
+                            framesWritten_.fetch_add(
+                                static_cast<int64_t>(copied / frameBytes),
+                                std::memory_order_relaxed
+                            );
+                        }
+                    }
+
+                    if (isSwMuted) {
+                        // Software-muted path (no HW volume): advance ringBuffer/framesWritten normally
+                        // while emitting format-accurate silence (0x69 / DoP / 0x00) on the USB wire.
+                        writeSilence(dst, packetBytes);
+                    } else {
+                        if (copied > 0 && !isDsdWire) {
+                            int fadeRem = fadeInFramesRemaining_.load(std::memory_order_acquire);
+                            if (fadeRem > 0) {
+                                const int fadeTot = fadeInFramesTotal_.load(std::memory_order_relaxed);
+                                applyPcmMicroFade(dst, copied, channels, subslot, fadeTot, fadeRem, false);
+                                fadeInFramesRemaining_.store(fadeRem, std::memory_order_relaxed);
+                            }
+                        }
+
+                        if (copied > 0 && outMode == OutputTransportMode::DOP && copied >= frameBytes && subslot >= 3) {
+                            // Synchronize DoP 0x05/0xFA marker continuity across silence/underrun -> audio
+                            // transitions so two consecutive identical markers never break DAC DoP lock.
+                            const size_t readFrames = copied / frameBytes;
+                            const auto markerOff = static_cast<size_t>(subslot - 1);
+                            for (size_t f = 0; f < readFrames; ++f) {
+                                uint8_t* framePtr = dst + f * frameBytes;
+                                const uint8_t expected = dopMarkerNext;
+                                dopMarkerNext = (expected == DOP_MARKER_EVEN) ? DOP_MARKER_ODD : DOP_MARKER_EVEN;
+                                if (framePtr[markerOff] != expected) {
+                                    for (int c = 0; c < channels; ++c) {
+                                        framePtr[static_cast<size_t>(c) * static_cast<size_t>(subslot) + markerOff] = expected;
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    if (copied < packetBytes) {
-                        if (!isPrebufferingNow && !rebufferingAfterUnderrun && !endOfStream_.load(std::memory_order_acquire)) {
-                            const int64_t totalUnderruns = underrunCount_.fetch_add(1, std::memory_order_relaxed) + 1;
-                            const int64_t nowUms = monotonicNowMs();
-                            if (nowUms - lastUnderrunLogMs >= UNDERRUN_LOG_COOLDOWN_MS) {
-                                lastUnderrunLogMs = nowUms;
-                                rtTelemetry_.recordUnderrunRt(totalUnderruns, copied, packetBytes);
+                        if (copied < packetBytes) {
+                            if (!isPrebufferingNow && !rebufferingAfterUnderrun && !endOfStream_.load(std::memory_order_acquire)) {
+                                const int64_t totalUnderruns = underrunCount_.fetch_add(1, std::memory_order_relaxed) + 1;
+                                const int64_t nowUms = monotonicNowMs();
+                                if (nowUms - lastUnderrunLogMs >= UNDERRUN_LOG_COOLDOWN_MS) {
+                                    lastUnderrunLogMs = nowUms;
+                                    rtTelemetry_.recordUnderrunRt(totalUnderruns, copied, packetBytes);
+                                }
+                                // Engage brief rebuffer cushion after an underrun so background recovery
+                                // doesn't produce fragmented microframe-by-microframe crackling.
+                                if (rebufferBytes > packetBytes) {
+                                    rebufferingAfterUnderrun = true;
+                                }
                             }
-                            // Engage brief rebuffer cushion after an underrun so background recovery
-                            // doesn't produce fragmented microframe-by-microframe crackling.
-                            if (rebufferBytes > packetBytes) {
-                                rebufferingAfterUnderrun = true;
-                            }
+                            writeSilence(dst + copied, packetBytes - copied);
                         }
-                        writeSilence(dst + copied, packetBytes - copied);
-                    }
 
-                    if (isDsdWire &&
-                        deferredUnmuteArmed_.load(std::memory_order_relaxed) &&
-                        !deferredUnmuteReady_.load(std::memory_order_relaxed)) {
-                        if (!dsdAudioObservedForSeq) {
-                            if (!isPrebufferingNow && copied > 0) {
-                                dsdAudioObservedForSeq = true;
+                        if (isDsdWire &&
+                            deferredUnmuteArmed_.load(std::memory_order_relaxed) &&
+                            !deferredUnmuteReady_.load(std::memory_order_relaxed)) {
+                            if (!dsdAudioObservedForSeq) {
+                                if (!isPrebufferingNow && copied > 0) {
+                                    dsdAudioObservedForSeq = true;
+                                }
+                            } else if (--deferredPostAudioPacketsRem <= 0) {
+                                deferredUnmuteReady_.store(true, std::memory_order_release);
                             }
-                        } else if (--deferredPostAudioPacketsRem <= 0) {
-                            deferredUnmuteReady_.store(true, std::memory_order_release);
                         }
                     }
                 }
+                bufOffset += packetBytes;
             }
-            bufOffset += packetBytes;
+            outUrbPrepared[urbIdx] = true;
         }
 
         int submitErr = 0;
@@ -3162,8 +3282,11 @@ void UsbAudioDriver::streamingLoop() {
             } else {
                 rtTelemetry_.recordSubmitErrRt(urbIdx, submitErr);
             }
+            // Keep outUrbPrepared[urbIdx] == true so the retry submits the exact same PCM/DSD
+            // buffer without popping or advancing the stream past unsubmitted audio.
             return false;
         }
+        outUrbPrepared[urbIdx] = false;
         return true;
     };
 
@@ -3216,13 +3339,10 @@ void UsbAudioDriver::streamingLoop() {
         }
     };
 
-    // Prime overlapping Isochronous OUT URB pipeline.
-    // On MediaTek platforms where we optimistically requested a 48-64 ms pipeline (384-512 HS pkts),
-    // dynamically shrink the active subset of the pre-allocated URB pool to legacy MUSB-safe 13x16
-    // (26 ms, 208 <= 224 QMU TX limit) without heap allocation, pool mutation, or RT logging.
+    // Prime fixed Isochronous OUT URB pipeline (16 URBs on xHCI/DWC3, or 13x16 on legacy MUSB).
     uint32_t outSlotInFlightMask = 0u;
     int activeOutUrbs = 0;
-    for (int i = 0; i < numOutUrbs; ++i) {
+    for (int i = 0; i < baseOutUrbs; ++i) {
         if (fillAndSubmitOutUrb(i)) {
             outSlotInFlightMask |= (1u << static_cast<unsigned>(i));
             activeOutUrbs++;
@@ -3233,9 +3353,10 @@ void UsbAudioDriver::streamingLoop() {
                 transport_.isHighSpeed() &&
                 !mtkQmuLimited_.load(std::memory_order_acquire) &&
                 isUrbPoolLimitErrno(primeErr) &&
-                (numOutUrbs * packetsPerUrb > MEDIATEK_MUSB_MAX_INFLIGHT_HS_PACKETS);
+                (baseOutUrbs * packetsPerUrb > MEDIATEK_MUSB_MAX_INFLIGHT_HS_PACKETS);
             if (canFallbackMtk) {
                 transport_.discardAllInFlightUrbs();
+                std::memset(outUrbPrepared, 0, sizeof(outUrbPrepared));
                 mtkQmuLimited_.store(true, std::memory_order_release);
                 const double pps = clockSync_.packetsPerSecond();
                 const int safePkts = std::clamp(
@@ -3245,27 +3366,26 @@ void UsbAudioDriver::streamingLoop() {
                 );
                 const int maxByQmu = std::max(USB_MIN_ISO_URBS, MEDIATEK_MUSB_MAX_INFLIGHT_HS_PACKETS / safePkts);
                 const int safeUrbs = std::clamp(maxByQmu, USB_MIN_ISO_URBS, USB_MEDIATEK_MAX_ISO_URBS);
-                // Reuse the already pre-allocated URB headers & payloads (safeUrbs <= numOutUrbs,
-                // safePkts <= packetsPerUrb) so zero heap allocation or poolConfig_ mutation occurs on RT thread.
-                numOutUrbs = std::min(numOutUrbs, safeUrbs);
+                baseOutUrbs = std::min(baseOutUrbs, safeUrbs);
+                maxOutUrbs = baseOutUrbs;
                 packetsPerUrb = std::min(packetsPerUrb, safePkts);
                 const int64_t newLatUs = (pps > 0.0)
                     ? static_cast<int64_t>(std::llround(
-                        (static_cast<double>(numOutUrbs) * static_cast<double>(packetsPerUrb) / pps) * 1e6))
+                        (static_cast<double>(baseOutUrbs) * static_cast<double>(packetsPerUrb) / pps) * 1e6))
                     : 26000LL;
                 pipelineLatencyUs_.store(std::max<int64_t>(1000LL, newLatUs), std::memory_order_release);
                 const size_t cap = transport_.getOutUrbPayloadCapacity();
                 const uint8_t initByte = (outMode == OutputTransportMode::NATIVE_DSD) ? DSD_SILENCE_BYTE : 0u;
-                for (int u = 0; u < numOutUrbs; ++u) {
+                for (int u = 0; u < baseOutUrbs; ++u) {
                     uint8_t* p = transport_.getOutUrbPayload(u);
                     if (p && cap > 0) std::memset(p, initByte, cap);
                 }
                 submitErrCount_.store(0, std::memory_order_relaxed);
                 lastSubmitErrno_.store(0, std::memory_order_relaxed);
-                rtTelemetry_.recordMtkFallbackRt(primeErr, numOutUrbs, packetsPerUrb, newLatUs);
+                rtTelemetry_.recordMtkFallbackRt(primeErr, baseOutUrbs, packetsPerUrb, newLatUs);
                 outSlotInFlightMask = 0u;
                 activeOutUrbs = 0;
-                for (int r = 0; r < numOutUrbs; ++r) {
+                for (int r = 0; r < baseOutUrbs; ++r) {
                     if (fillAndSubmitOutUrb(r)) {
                         outSlotInFlightMask |= (1u << static_cast<unsigned>(r));
                         activeOutUrbs++;
@@ -3278,11 +3398,22 @@ void UsbAudioDriver::streamingLoop() {
         }
     }
 
-    int64_t lastLoopTickMs = monotonicNowMs();
+    const double loopPps = clockSync_.packetsPerSecond();
+    auto updatePipelineLatencyAtomic = [&](int curOutUrbs) {
+        if (loopPps <= 0.0 || curOutUrbs <= 0) return;
+        const auto latUs = static_cast<int64_t>(std::llround(
+            (static_cast<double>(curOutUrbs) * static_cast<double>(packetsPerUrb) / loopPps) * 1e6
+        ));
+        pipelineLatencyUs_.store(std::max<int64_t>(1000LL, latUs), std::memory_order_release);
+    };
+
+    int64_t lastLoopTickNs = monotonicNowNs();
+    int64_t lastLoopTickMs = lastLoopTickNs / 1000000LL;
     loopStartMs = lastLoopTickMs;
     int64_t lastStallLogMs = 0;
     int64_t nextOutSlotRetryMs = 0;
     int64_t emaWorkNs = 0;
+    int lastPublishedLatencyUrbs = activeOutUrbs;
     bool hasActiveStreamingTick = false;
     fillFeedbackPoolIfReady(lastLoopTickMs);
 
@@ -3294,6 +3425,7 @@ void UsbAudioDriver::streamingLoop() {
         const int64_t workStartNs = monotonicNowNs();
         const int64_t nowMs = workStartNs / 1000000LL;
         const int64_t gapMs = nowMs - lastLoopTickMs;
+        lastLoopTickNs = workStartNs;
         lastLoopTickMs = nowMs;
 
         const bool isPausedNow = paused_.load(std::memory_order_relaxed);
@@ -3393,7 +3525,7 @@ void UsbAudioDriver::streamingLoop() {
                         submitFeedbackSlot(event.urbIndex, nowMs);
                     }
                 } else {
-                    const bool validSlot = (event.urbIndex >= 0 && event.urbIndex < numOutUrbs);
+                    const bool validSlot = (event.urbIndex >= 0 && event.urbIndex < baseOutUrbs);
                     const uint32_t slotBit = validSlot ? (1u << static_cast<unsigned>(event.urbIndex)) : 0u;
                     if (slotBit != 0u && (outSlotInFlightMask & slotBit) != 0u) {
                         outSlotInFlightMask &= ~slotBit;
@@ -3415,13 +3547,12 @@ void UsbAudioDriver::streamingLoop() {
             if (deviceGone) break;
         }
 
-        // Recover any ISO OUT URB slots that previously failed with a transient non-disconnect
-        // submit error so the in-flight pipeline never shrinks permanently down to underruns.
+        // Recover any transiently failed base URB slot using its already-prepared payload.
         if (running_.load(std::memory_order_acquire) &&
             activeOutUrbs > 0 &&
-            activeOutUrbs < numOutUrbs &&
+            activeOutUrbs < baseOutUrbs &&
             nowMs >= nextOutSlotRetryMs) {
-            for (int u = 0; u < numOutUrbs && running_.load(std::memory_order_acquire); ++u) {
+            for (int u = 0; u < baseOutUrbs && running_.load(std::memory_order_acquire); ++u) {
                 const uint32_t slotBit = 1u << static_cast<unsigned>(u);
                 if ((outSlotInFlightMask & slotBit) != 0u) continue;
                 if (fillAndSubmitOutUrb(u)) {
@@ -3435,6 +3566,11 @@ void UsbAudioDriver::streamingLoop() {
             }
         }
 
+        if (activeOutUrbs != lastPublishedLatencyUrbs) {
+            lastPublishedLatencyUrbs = activeOutUrbs;
+            updatePipelineLatencyAtomic(activeOutUrbs);
+        }
+
         // Guard against completely hung Feedback IN pipe while holding locked crystal rate (flywheel)
         if (clockSync_.isFeedbackTimedOut(nowMs, transport_.feedbackInFlightCount())) {
             transport_.discardAllFeedbackUrbs();
@@ -3445,10 +3581,16 @@ void UsbAudioDriver::streamingLoop() {
 
         fillFeedbackPoolIfReady(nowMs);
 
-        // Record actual RT refill cycle duration (ns) for ADPF PowerHAL without locks or allocations
+        // Report real CPU cycle work duration (excluding poll sleep time) with smooth EMA for ADPF.
         if (processedUrb) {
             const int64_t cycleNs = std::max<int64_t>(1000LL, monotonicNowNs() - workStartNs);
-            emaWorkNs = (emaWorkNs == 0) ? cycleNs : ((emaWorkNs * 3LL + cycleNs) / 4LL);
+            if (emaWorkNs == 0) {
+                emaWorkNs = cycleNs;
+            } else if (cycleNs > emaWorkNs) {
+                emaWorkNs = (emaWorkNs + cycleNs) / 2LL;
+            } else {
+                emaWorkNs = (emaWorkNs * 7LL + cycleNs) / 8LL;
+            }
             lastWorkDurationNs_.store(emaWorkNs, std::memory_order_relaxed);
         }
     }
@@ -3466,7 +3608,7 @@ void UsbAudioDriver::streamingLoop() {
 }
 
 // ═══ Diagnostics & Native Logs ═══
-void UsbAudioDriver::nativeLogSinkCallback(char level, const char* tag, const char* msg, void* ctx) {
+[[maybe_unused]] void UsbAudioDriver::nativeLogSinkCallback(char level, const char* tag, const char* msg, void* ctx) {
     if (ctx != nullptr) {
         static_cast<UsbAudioDriver*>(ctx)->appendLogLine(level, tag, msg);
     }
@@ -3595,11 +3737,13 @@ void UsbAudioDriver::appendLogLine(char level, const char* tag, const char* msg)
         nativeLogRing_.pop_front();
     }
     nativeLogRing_.emplace_back(line);
+    hasQueuedNativeLogs_.store(true, std::memory_order_release);
 }
 
 std::vector<std::string> UsbAudioDriver::drainNativeLogs() {
     flushRtEventsToLogs();
     std::lock_guard<std::mutex> lock(logMutex_);
+    hasQueuedNativeLogs_.store(false, std::memory_order_release);
     std::vector<std::string> out;
     out.reserve(nativeLogRing_.size());
     while (!nativeLogRing_.empty()) {

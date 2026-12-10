@@ -510,7 +510,7 @@ bool ClockSyncEngine::onFeedbackPacketReceived(
                 : std::clamp<int64_t>(feedbackPeriodMs_, 1, FEEDBACK_POSTLOCK_DT_MAX_MS));
         lastFeedbackUpdateMs_ = nowMs;
 
-        const double dt = static_cast<double>(dtMs);
+        const auto dt = static_cast<double>(dtMs);
         const double alpha = std::clamp(
             dt / (FEEDBACK_POSTLOCK_TAU_MS + dt),
             FEEDBACK_POSTLOCK_ALPHA_MIN,
@@ -616,7 +616,7 @@ bool ClockSyncEngine::decodeFeedbackSamples(
     const uint32_t outShift = (outInterval > 0)
         ? std::min<uint32_t>(static_cast<uint32_t>(outInterval - 1u), MAX_INTERVAL_SHIFT)
         : 0u;
-    const double intervalMult = static_cast<double>(1u << outShift);
+    const auto intervalMult = static_cast<double>(1u << outShift);
 
     if (actualLength == 4u) {
         // UAC 2.0 / 3.0 standard 16.16 unsigned fixed-point samples per microframe/frame

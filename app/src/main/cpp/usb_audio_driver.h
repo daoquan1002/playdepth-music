@@ -122,9 +122,13 @@ public:
     int getRingBufferAvailableBytes() const;
     int getRingBufferFreeBytes() const;
 
-    // ─── Diagnostics & Thread Affinity ───
+    // ─── Diagnostics, Affinity & Adaptive Power Hints ───
     static bool setCallingThreadHighPerf(bool enabled);
-    bool hasPendingRtEvents() const { return rtTelemetry_.hasPendingEvents(); }
+    void setInteractive(bool interactive);
+    void notifyUiInteractionBurst(int urbHoldMs, int adpfBoostMs);
+    bool hasPendingLogs() const {
+        return rtTelemetry_.hasPendingEvents() || hasQueuedNativeLogs_.load(std::memory_order_acquire);
+    }
     std::vector<std::string> drainNativeLogs();
     std::string getDiagnosticsSummary() const;
 
@@ -138,11 +142,12 @@ private:
     );
     void detachDeviceLocked();
     void closeStreamLocked(bool preserveTransitionMute = false);
-    static void nativeLogSinkCallback(char level, const char* tag, const char* msg, void* ctx);
+    [[maybe_unused]] static void nativeLogSinkCallback(char level, const char* tag, const char* msg, void* ctx);
     void appendLogLine(char level, const char* tag, const char* msg);
     void flushRtEventsToLogs();
 
     std::vector<int> queryUac2SampleRatesForClock(int clockId, bool isProgrammable);
+    void queryUac3ClusterChannels();
     void queryAllUac2ClockSampleRates();
     void queryVolumeRange();
     bool setSampleRateUac2(int clockId, int sampleRate);
@@ -169,6 +174,7 @@ private:
     void unmuteThreadLoop();
 
     void promoteRealtimeThreadPriority();
+    void applyIsoThreadAffinity(bool gotSchedFifo);
     void streamingLoop();
 
     // ─── Subsystems ───
@@ -189,6 +195,7 @@ private:
     float lastNormalizedVolume_ = 1.0f;
     bool explicitMuted_ = false;
     bool hardwareMutedForTransition_ = false;
+    bool hardwareMutedOnDevice_ = false;
     bool pendingPostStartVolumeSync_ = false;
     int64_t streamStartElapsedMs_ = 0;
     int64_t pausedAtElapsedMs_ = 0;
@@ -243,6 +250,8 @@ private:
     std::atomic<int> fadeOutFramesRemaining_{0};
     std::atomic<bool> fadeOutForFlush_{false};
     std::atomic<bool> mtkQmuLimited_{false};
+    std::atomic<int> baseOutUrbs_{USB_BASE_ISO_URBS};
+    std::atomic<int64_t> adpfBurstUntilMs_{0};
     std::atomic<bool> prebuffering_{true};
     std::atomic<bool> accumulatorResetRequested_{false};
     std::atomic<size_t> maxBufferedBytes_{512 * 1024};
@@ -266,4 +275,5 @@ private:
     std::mutex unmuteMutex_;
     std::condition_variable unmuteCv_;
     std::deque<std::string> nativeLogRing_;
+    std::atomic<bool> hasQueuedNativeLogs_{false};
 };

@@ -1,2 +1,0 @@
-# Legacy manual wildcard rules removed.
-# Real Baseline & Startup Profiles are generated into app/src/release/generated/baselineProfiles/.

@@ -29,8 +29,8 @@ android {
         applicationId = "com.quandot.playdepth.music"
         minSdk = 26
         targetSdk = 36
-        versionCode = 118
-        versionName = "1.3.0-stable"
+        versionCode = 119
+        versionName = "1.3.1-stable"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

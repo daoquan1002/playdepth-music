@@ -24,13 +24,13 @@ import coil.memory.MemoryCache
 import kotlinx.coroutines.Dispatchers
 
 // Internal modules
-import com.quandot.musicplayer.data.AlbumArtManager
-import com.quandot.musicplayer.data.AudioCoverFetcher
-import com.quandot.musicplayer.data.AudioSpecsHelper
-import com.quandot.musicplayer.data.lyrics.LyricsRepository
-import com.quandot.musicplayer.data.webdav.WebDavLibraryScanner
-import com.quandot.musicplayer.debug.AppLogManager
-import com.quandot.musicplayer.debug.PerfTrace
+import com.quandot.musicplayer.core.artwork.AlbumArtManager
+import com.quandot.musicplayer.core.artwork.AudioCoverFetcher
+import com.quandot.musicplayer.core.audio.AudioSpecsHelper
+import com.quandot.musicplayer.core.database.lyrics.LyricsRepository
+import com.quandot.musicplayer.core.network.webdav.WebDavLibraryScanner
+import com.quandot.musicplayer.core.common.AppLogManager
+import com.quandot.musicplayer.core.common.PerfTrace
 
 // ═══ Constants ═══
 private const val COIL_MEMORY_CACHE_MAX_SIZE_PERCENT = 0.04

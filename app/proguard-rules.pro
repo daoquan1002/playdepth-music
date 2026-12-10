@@ -8,7 +8,7 @@
 
 # Keep JNI USB DAC native driver class name & native method signatures intact
 # while allowing R8 to inline constants and optimize non-native helpers
--keep,includedescriptorclasses class com.quandot.musicplayer.audio.UsbDacNative {
+-keep,includedescriptorclasses class com.quandot.musicplayer.core.audio.UsbDacNative {
     native <methods>;
 }
 
@@ -19,11 +19,11 @@
 }
 
 # Keep persisted, backup-serialized, and saved-state enum classes & constant names under -repackageclasses ''
--keep enum com.quandot.musicplayer.model.** { *; }
--keep enum com.quandot.musicplayer.ui.screens.FileBrowserSortMode { *; }
--keep enum com.quandot.musicplayer.ui.screens.SettingsSubPage { *; }
--keep enum com.quandot.musicplayer.data.lyrics.CachedLyricFormat { *; }
--keep enum com.quandot.musicplayer.data.lyrics.CacheRecordStatus { *; }
+-keep enum com.quandot.musicplayer.core.model.** { *; }
+-keep enum com.quandot.musicplayer.feature.library.domain.FileBrowserSortMode { *; }
+-keep enum com.quandot.musicplayer.feature.settings.ui.SettingsSubPage { *; }
+-keep enum com.quandot.musicplayer.core.network.lyrics.CachedLyricFormat { *; }
+-keep enum com.quandot.musicplayer.core.database.lyrics.CacheRecordStatus { *; }
 
 # Suppress harmless warnings for optional platform classes referenced by libraries
 -dontwarn org.checkerframework.**

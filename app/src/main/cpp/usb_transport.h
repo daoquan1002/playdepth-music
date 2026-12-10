@@ -27,7 +27,8 @@
 constexpr int USB_MIN_ISO_URBS = 4;
 constexpr int USB_DEFAULT_ISO_URBS = 10;      // 10 * 10 ms = 100 ms on Full-Speed UAC 1.0
 constexpr int USB_MEDIATEK_MAX_ISO_URBS = 13; // Safe fallback: 13 * 16 = 208 HS packets (26 ms) <= 224 legacy MUSB QMU limit
-constexpr int USB_MAX_ISO_URBS = 16;          // 16 * 24..32 = 48..64 ms on xHCI/DWC3 and modern MTK mtu3/xHCI
+constexpr int USB_BASE_ISO_URBS = 16;         // Fixed 16 * 24..32 = 48..64 ms on xHCI/DWC3 and modern MTK mtu3/xHCI
+constexpr int USB_MAX_ISO_URBS = USB_BASE_ISO_URBS; // Fixed ceiling (no runtime URB expansion past 512 microframes)
 constexpr int USB_PACKETS_PER_URB_HS = 16;    // 16 * 125 us = 2 ms per URB (legacy MediaTek MUSB-safe)
 constexpr int USB_PACKETS_PER_URB_HS_MED = 24; // 24 * 125 us = 3 ms per URB (16 * 24 = 48 ms)
 constexpr int USB_PACKETS_PER_URB_HS_MAX = 32; // 32 * 125 us = 4 ms per URB (16 * 32 = 64 ms)

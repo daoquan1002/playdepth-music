@@ -110,7 +110,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* /* reserved */) {
     }
     jclass strCls = env->FindClass("java/lang/String");
     if (strCls) {
-        gStringClass = static_cast<jclass>(env->NewGlobalRef(strCls));
+        gStringClass = reinterpret_cast<jclass>(env->NewGlobalRef(strCls));
         env->DeleteLocalRef(strCls);
     }
     return JNI_VERSION_1_6;
@@ -128,7 +128,7 @@ JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* vm, void* /* reserved */) {
 
 // ─── Device Lifecycle & UAC Capability Queries ───
 JNIEXPORT jboolean JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeAttach(
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeAttach(
         JNIEnv* env, jobject /* thiz */, jint fd, jstring devicePath, jbyteArray rawDescriptors) {
     PdScopedTrace trace("PD:JNI:NativeAttach");
     if (fd < 0 || !rawDescriptors) {
@@ -168,24 +168,24 @@ Java_com_quandot_musicplayer_audio_UsbDacNative_nativeAttach(
 }
 
 JNIEXPORT void JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeDetach(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeDetach(JNIEnv* /* env */, jobject /* thiz */) {
     PdScopedTrace trace("PD:JNI:NativeDetach");
     gDriver.detachDevice();
 }
 
 JNIEXPORT jint JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetUacVersion(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetUacVersion(JNIEnv* /* env */, jobject /* thiz */) {
     return static_cast<jint>(gDriver.getDescriptorInfo().uacVersion);
 }
 
 JNIEXPORT jintArray JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetSupportedSampleRates(JNIEnv* env, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetSupportedSampleRates(JNIEnv* env, jobject /* thiz */) {
     const auto info = gDriver.getDescriptorInfo();
     return makeIntArray(env, info.supportedSampleRates.data(), info.supportedSampleRates.size());
 }
 
 JNIEXPORT jintArray JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetSupportedBitDepths(JNIEnv* env, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetSupportedBitDepths(JNIEnv* env, jobject /* thiz */) {
     const auto info = gDriver.getDescriptorInfo();
     std::vector<int> depths;
     for (const auto& alt : info.streamAltSettings) {
@@ -198,28 +198,28 @@ Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetSupportedBitDepths(JNIE
 }
 
 JNIEXPORT jint JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetMaxSupportedChannels(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetMaxSupportedChannels(JNIEnv* /* env */, jobject /* thiz */) {
     return static_cast<jint>(gDriver.getDescriptorInfo().maxSupportedChannels);
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeSupportsNativeDsd(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeSupportsNativeDsd(JNIEnv* /* env */, jobject /* thiz */) {
     return gDriver.getDescriptorInfo().supportsNativeDsd ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeSupportsDop(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeSupportsDop(JNIEnv* /* env */, jobject /* thiz */) {
     return gDriver.getDescriptorInfo().supportsDop ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jint JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetMaxDsdRate(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetMaxDsdRate(JNIEnv* /* env */, jobject /* thiz */) {
     return static_cast<jint>(gDriver.getDescriptorInfo().maxDsdRate);
 }
 
 // ─── Stream Configuration & Audio I/O ───
 JNIEXPORT jboolean JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeOpenStream(
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeOpenStream(
         JNIEnv* /* env */,
         jobject /* thiz */,
         jint sampleRate,
@@ -245,13 +245,13 @@ Java_com_quandot_musicplayer_audio_UsbDacNative_nativeOpenStream(
 }
 
 JNIEXPORT void JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeCloseStream(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeCloseStream(JNIEnv* /* env */, jobject /* thiz */) {
     PdScopedTrace trace("PD:JNI:NativeCloseStream");
     gDriver.closeStream();
 }
 
 JNIEXPORT jint JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeWritePcm(
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeWritePcm(
         JNIEnv* env, jobject /* thiz */, jobject directBuffer, jint offset, jint size, jint encoding) {
     if (!directBuffer || offset < 0 || size <= 0 || !isValidInputEncoding(encoding)) return 0;
     const jlong capacity = env->GetDirectBufferCapacity(directBuffer);
@@ -268,7 +268,7 @@ Java_com_quandot_musicplayer_audio_UsbDacNative_nativeWritePcm(
 }
 
 JNIEXPORT jint JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeWriteFloatRestoredPcm(
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeWriteFloatRestoredPcm(
         JNIEnv* env, jobject /* thiz */, jobject directBuffer, jint offset, jint size, jint targetEncoding) {
     if (!directBuffer || offset < 0 || size <= 0 || !isValidInputEncoding(targetEncoding)) return -1;
     const jlong capacity = env->GetDirectBufferCapacity(directBuffer);
@@ -285,7 +285,7 @@ Java_com_quandot_musicplayer_audio_UsbDacNative_nativeWriteFloatRestoredPcm(
 }
 
 JNIEXPORT jint JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeWritePcmArray(
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeWritePcmArray(
         JNIEnv* env, jobject /* thiz */, jbyteArray byteArray, jint offset, jint size, jint encoding) {
     if (!byteArray || offset < 0 || size <= 0 || !isValidInputEncoding(encoding)) return 0;
     const jsize arrLen = env->GetArrayLength(byteArray);
@@ -304,7 +304,7 @@ Java_com_quandot_musicplayer_audio_UsbDacNative_nativeWritePcmArray(
 }
 
 JNIEXPORT jint JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeConvertFloatToPcm(
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeConvertFloatToPcm(
         JNIEnv* env,
         jobject /* thiz */,
         jobject srcDirectBuffer,
@@ -334,7 +334,7 @@ Java_com_quandot_musicplayer_audio_UsbDacNative_nativeConvertFloatToPcm(
 
     const uint8_t* src = srcBase + srcOffset;
     uint8_t* dst = dstBase;
-    const size_t n = static_cast<size_t>(sampleCount);
+    const auto n = static_cast<size_t>(sampleCount);
 
     // Exact power-of-two scaling (32768 / 8388608 / 2147483648) with zero dithering preserves
     // 16-bit and 24-bit integer FLAC/ALAC samples bit-exactly through FFmpeg's float32 output.
@@ -362,7 +362,7 @@ Java_com_quandot_musicplayer_audio_UsbDacNative_nativeConvertFloatToPcm(
                 -8388608,
                 8388607
             );
-            const uint32_t u = static_cast<uint32_t>(s24);
+            const auto u = static_cast<uint32_t>(s24);
             dst[0] = static_cast<uint8_t>(u & 0xFFu);
             dst[1] = static_cast<uint8_t>((u >> 8) & 0xFFu);
             dst[2] = static_cast<uint8_t>((u >> 16) & 0xFFu);
@@ -378,7 +378,7 @@ Java_com_quandot_musicplayer_audio_UsbDacNative_nativeConvertFloatToPcm(
                 -2147483648LL,
                 2147483647LL
             );
-            const uint32_t u = static_cast<uint32_t>(static_cast<int32_t>(s64));
+            const auto u = static_cast<uint32_t>(static_cast<int32_t>(s64));
             dst[0] = static_cast<uint8_t>(u & 0xFFu);
             dst[1] = static_cast<uint8_t>((u >> 8) & 0xFFu);
             dst[2] = static_cast<uint8_t>((u >> 16) & 0xFFu);
@@ -390,117 +390,117 @@ Java_com_quandot_musicplayer_audio_UsbDacNative_nativeConvertFloatToPcm(
 }
 
 JNIEXPORT void JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeFlush(JNIEnv* /* env */, jobject /* thiz */, jint warmUpMs) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeFlush(JNIEnv* /* env */, jobject /* thiz */, jint warmUpMs) {
     gDriver.flush(static_cast<int>(warmUpMs));
 }
 
 JNIEXPORT void JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeSetWarmUpMs(JNIEnv* /* env */, jobject /* thiz */, jint warmUpMs) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeSetWarmUpMs(JNIEnv* /* env */, jobject /* thiz */, jint warmUpMs) {
     gDriver.setWarmUpMs(static_cast<int>(warmUpMs));
 }
 
 JNIEXPORT void JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeSetPaused(JNIEnv* /* env */, jobject /* thiz */, jboolean paused) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeSetPaused(JNIEnv* /* env */, jobject /* thiz */, jboolean paused) {
     gDriver.setPaused(paused == JNI_TRUE);
 }
 
 JNIEXPORT void JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeSetEndOfStream(JNIEnv* /* env */, jobject /* thiz */, jboolean eos) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeSetEndOfStream(JNIEnv* /* env */, jobject /* thiz */, jboolean eos) {
     gDriver.setEndOfStream(eos == JNI_TRUE);
 }
 
 // ─── DSD & Fallback DSP Configuration ───
 JNIEXPORT void JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeSetDsdMode(JNIEnv* /* env */, jobject /* thiz */, jint dsdMode) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeSetDsdMode(JNIEnv* /* env */, jobject /* thiz */, jint dsdMode) {
     gDriver.setDsdMode(sanitizeDsdMode(dsdMode));
 }
 
 JNIEXPORT void JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeSetDsdGainCompensationDb(
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeSetDsdGainCompensationDb(
         JNIEnv* /* env */, jobject /* thiz */, jfloat gainDb) {
     gDriver.setDsdGainCompensationDb(static_cast<float>(gainDb));
 }
 
 JNIEXPORT void JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeSetDitherEnabled(
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeSetDitherEnabled(
         JNIEnv* /* env */, jobject /* thiz */, jboolean enabled) {
     gDriver.setDitherEnabled(enabled == JNI_TRUE);
 }
 
 JNIEXPORT void JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeSetResamplerQuality(
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeSetResamplerQuality(
         JNIEnv* /* env */, jobject /* thiz */, jint quality) {
     gDriver.setResamplerQuality(sanitizeResamplerQuality(quality));
 }
 
 // ─── Hardware & 64-bit Software Volume Control ───
 JNIEXPORT void JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeSetVolume(
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeSetVolume(
         JNIEnv* /* env */, jobject /* thiz */, jfloat normalized01) {
     gDriver.setVolume(static_cast<float>(normalized01));
 }
 
 JNIEXPORT void JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeSetMuted(
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeSetMuted(
         JNIEnv* /* env */, jobject /* thiz */, jboolean muted) {
     gDriver.setMuted(muted == JNI_TRUE);
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeHasHardwareVolume(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeHasHardwareVolume(JNIEnv* /* env */, jobject /* thiz */) {
     return gDriver.hasHardwareVolume() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jintArray JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetHardwareVolumeRangeDb256(JNIEnv* env, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetHardwareVolumeRangeDb256(JNIEnv* env, jobject /* thiz */) {
     int range[3]{0, 0, 256};
     gDriver.getHardwareVolumeRangeDb256(range[0], range[1], range[2]);
     return makeIntArray(env, range, 3);
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeIsSoftwareVolumeBypassed(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeIsSoftwareVolumeBypassed(JNIEnv* /* env */, jobject /* thiz */) {
     return gDriver.isSoftwareVolumeBypassed() ? JNI_TRUE : JNI_FALSE;
 }
 
 // ─── Active Format, Clock Sync & Diagnostics Telemetry ───
 JNIEXPORT jint JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetActiveSampleRate(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetActiveSampleRate(JNIEnv* /* env */, jobject /* thiz */) {
     return static_cast<jint>(gDriver.getActiveSampleRate());
 }
 
 JNIEXPORT jint JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetActiveBitDepth(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetActiveBitDepth(JNIEnv* /* env */, jobject /* thiz */) {
     return static_cast<jint>(gDriver.getActiveBitDepth());
 }
 
 JNIEXPORT jint JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetActiveSubslotSize(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetActiveSubslotSize(JNIEnv* /* env */, jobject /* thiz */) {
     return static_cast<jint>(gDriver.getActiveSubslotSize());
 }
 
 JNIEXPORT jint JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetActiveChannels(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetActiveChannels(JNIEnv* /* env */, jobject /* thiz */) {
     return static_cast<jint>(gDriver.getActiveChannels());
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeIsHighSpeed(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeIsHighSpeed(JNIEnv* /* env */, jobject /* thiz */) {
     return gDriver.isHighSpeed() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeIsDeviceDisconnected(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeIsDeviceDisconnected(JNIEnv* /* env */, jobject /* thiz */) {
     return gDriver.isDeviceDisconnected() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeIsWarmingUp(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeIsWarmingUp(JNIEnv* /* env */, jobject /* thiz */) {
     return gDriver.isWarmingUp() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeSetPlaybackThreadHighPerf(
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeSetPlaybackThreadHighPerf(
     JNIEnv* /* env */,
     jobject /* thiz */,
     jboolean enabled
@@ -508,98 +508,117 @@ Java_com_quandot_musicplayer_audio_UsbDacNative_nativeSetPlaybackThreadHighPerf(
     return UsbAudioDriver::setCallingThreadHighPerf(enabled == JNI_TRUE) ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT void JNICALL
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeSetScreenInteractive(
+    JNIEnv* /* env */,
+    jobject /* thiz */,
+    jboolean interactive
+) {
+    gDriver.setInteractive(interactive == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeNotifyUiInteractionBurst(
+    JNIEnv* /* env */,
+    jobject /* thiz */,
+    jint urbHoldMs,
+    jint adpfBoostMs
+) {
+    gDriver.notifyUiInteractionBurst(static_cast<int>(urbHoldMs), static_cast<int>(adpfBoostMs));
+}
+
 JNIEXPORT jlong JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetPipelineLatencyUs(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetPipelineLatencyUs(JNIEnv* /* env */, jobject /* thiz */) {
     return static_cast<jlong>(gDriver.getPipelineLatencyUs());
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetLastWorkDurationNs(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetLastWorkDurationNs(JNIEnv* /* env */, jobject /* thiz */) {
     return static_cast<jlong>(gDriver.getLastWorkDurationNs());
 }
 
 JNIEXPORT jint JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetActiveOutputMode(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetActiveOutputMode(JNIEnv* /* env */, jobject /* thiz */) {
     return static_cast<jint>(gDriver.getActiveOutputMode());
 }
 
 JNIEXPORT jint JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetActiveDspFlags(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetActiveDspFlags(JNIEnv* /* env */, jobject /* thiz */) {
     return static_cast<jint>(gDriver.getActiveDspFlags());
 }
 
 JNIEXPORT jint JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetClockSyncMode(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetClockSyncMode(JNIEnv* /* env */, jobject /* thiz */) {
     return static_cast<jint>(gDriver.getClockSyncMode());
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeIsFeedbackLocked(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeIsFeedbackLocked(JNIEnv* /* env */, jobject /* thiz */) {
     return gDriver.isFeedbackLocked() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jint JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetClockDriftPpmX10(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetClockDriftPpmX10(JNIEnv* /* env */, jobject /* thiz */) {
     return static_cast<jint>(gDriver.getClockDriftPpmX10());
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetFramesWritten(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetFramesWritten(JNIEnv* /* env */, jobject /* thiz */) {
     return static_cast<jlong>(gDriver.getFramesWritten());
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetStreamGeneration(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetStreamGeneration(JNIEnv* /* env */, jobject /* thiz */) {
     return static_cast<jlong>(gDriver.getStreamGeneration());
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetUnderrunCount(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetUnderrunCount(JNIEnv* /* env */, jobject /* thiz */) {
     return static_cast<jlong>(gDriver.getUnderrunCount());
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetStallCount(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetStallCount(JNIEnv* /* env */, jobject /* thiz */) {
     return static_cast<jlong>(gDriver.getStallCount());
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetMaxStallMs(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetMaxStallMs(JNIEnv* /* env */, jobject /* thiz */) {
     return static_cast<jlong>(gDriver.getMaxStallMs());
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetJitterCount(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetJitterCount(JNIEnv* /* env */, jobject /* thiz */) {
     return static_cast<jlong>(gDriver.getJitterCount());
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetMaxUrbGapMs(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetMaxUrbGapMs(JNIEnv* /* env */, jobject /* thiz */) {
     return static_cast<jlong>(gDriver.getMaxUrbGapMs());
 }
 
 JNIEXPORT jint JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetStreamingTid(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetStreamingTid(JNIEnv* /* env */, jobject /* thiz */) {
     return static_cast<jint>(gDriver.getStreamingTid());
 }
 
 JNIEXPORT jint JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetRingBufferFreeBytes(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetRingBufferFreeBytes(JNIEnv* /* env */, jobject /* thiz */) {
     return static_cast<jint>(gDriver.getRingBufferFreeBytes());
 }
 
 JNIEXPORT jint JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetRingBufferAvailableBytes(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetRingBufferAvailableBytes(JNIEnv* /* env */, jobject /* thiz */) {
     return static_cast<jint>(gDriver.getRingBufferAvailableBytes());
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeHasPendingLogs(JNIEnv* /* env */, jobject /* thiz */) {
-    return gDriver.hasPendingRtEvents() ? JNI_TRUE : JNI_FALSE;
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeHasPendingLogs(JNIEnv* /* env */, jobject /* thiz */) {
+    return gDriver.hasPendingLogs() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jobjectArray JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeDrainLogs(JNIEnv* env, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeDrainLogs(JNIEnv* env, jobject /* thiz */) {
     const auto logs = gDriver.drainNativeLogs();
     jclass localStrCls = nullptr;
     jclass strCls = gStringClass;
@@ -626,14 +645,14 @@ Java_com_quandot_musicplayer_audio_UsbDacNative_nativeDrainLogs(JNIEnv* env, job
 }
 
 JNIEXPORT jstring JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeGetDiagnosticsSummary(JNIEnv* env, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetDiagnosticsSummary(JNIEnv* env, jobject /* thiz */) {
     const std::string summary = gDriver.getDiagnosticsSummary();
     return env->NewStringUTF(summary.c_str());
 }
 
 // ─── Fallback DSD-to-PCM C++ FIR Bridge ───
 JNIEXPORT jboolean JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeFallbackDsdConfigure(
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeFallbackDsdConfigure(
         JNIEnv* /* env */,
         jobject /* thiz */,
         jint dsdBitRate,
@@ -671,7 +690,7 @@ Java_com_quandot_musicplayer_audio_UsbDacNative_nativeFallbackDsdConfigure(
     gFallbackDsd.outputFloat = (outputFloat == JNI_TRUE);
     gFallbackDsd.channelMatrix.configure(gFallbackDsd.inputChannels, gFallbackDsd.outputChannels);
 
-    const size_t dsdBytesPerOutFrame = static_cast<size_t>(
+    const auto dsdBytesPerOutFrame = static_cast<size_t>(
         std::max(1, gFallbackDsd.decimator.dsdBytesPerOutputFramePerChannel())
     );
     const size_t maxUnitBytes = std::max<size_t>(4u, dsdBytesPerOutFrame) *
@@ -680,7 +699,7 @@ Java_com_quandot_musicplayer_audio_UsbDacNative_nativeFallbackDsdConfigure(
     gFallbackDsd.rawScratch.assign(FALLBACK_DSD_MAX_RAW_BYTES, 0x69u);
     gFallbackDsd.u8Scratch.assign(FALLBACK_DSD_MAX_RAW_BYTES, 0x69u);
 
-    const size_t maxCh = static_cast<size_t>(std::max(gFallbackDsd.inputChannels, gFallbackDsd.outputChannels));
+    const auto maxCh = static_cast<size_t>(std::max(gFallbackDsd.inputChannels, gFallbackDsd.outputChannels));
     gFallbackDsd.pcmBufA.assign(FALLBACK_DSD_MAX_OUT_FRAMES * maxCh, 0.0);
     gFallbackDsd.pcmBufB.assign(FALLBACK_DSD_MAX_OUT_FRAMES * maxCh, 0.0);
     gFallbackDsd.active = true;
@@ -688,14 +707,14 @@ Java_com_quandot_musicplayer_audio_UsbDacNative_nativeFallbackDsdConfigure(
 }
 
 JNIEXPORT void JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeFallbackDsdReset(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeFallbackDsdReset(JNIEnv* /* env */, jobject /* thiz */) {
     std::lock_guard<std::mutex> lock(gFallbackDsd.mutex);
     gFallbackDsd.residualCount = 0;
     gFallbackDsd.decimator.reset();
 }
 
 JNIEXPORT void JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeFallbackDsdRelease(JNIEnv* /* env */, jobject /* thiz */) {
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeFallbackDsdRelease(JNIEnv* /* env */, jobject /* thiz */) {
     std::lock_guard<std::mutex> lock(gFallbackDsd.mutex);
     gFallbackDsd.active = false;
     gFallbackDsd.residualCount = 0;
@@ -707,7 +726,7 @@ Java_com_quandot_musicplayer_audio_UsbDacNative_nativeFallbackDsdRelease(JNIEnv*
 }
 
 JNIEXPORT jlong JNICALL
-Java_com_quandot_musicplayer_audio_UsbDacNative_nativeFallbackDsdDecimate(
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeFallbackDsdDecimate(
         JNIEnv* env,
         jobject /* thiz */,
         jobject srcBuffer,
@@ -739,9 +758,9 @@ Java_com_quandot_musicplayer_audio_UsbDacNative_nativeFallbackDsdDecimate(
     if (!gFallbackDsd.active) return 0;
 
     const uint8_t* srcPtr = srcBase + srcOffset;
-    const size_t availSrc = static_cast<size_t>(srcBytes);
-    const size_t inCh = static_cast<size_t>(gFallbackDsd.inputChannels);
-    const size_t outCh = static_cast<size_t>(gFallbackDsd.outputChannels);
+    const auto availSrc = static_cast<size_t>(srcBytes);
+    const auto inCh = static_cast<size_t>(gFallbackDsd.inputChannels);
+    const auto outCh = static_cast<size_t>(gFallbackDsd.outputChannels);
     const size_t outSampleBytes = gFallbackDsd.outputFloat ? 4u : 2u;
     const size_t outFrameBytes = outCh * outSampleBytes;
     const size_t maxDstFrames = std::min(
@@ -750,13 +769,21 @@ Java_com_quandot_musicplayer_audio_UsbDacNative_nativeFallbackDsdDecimate(
     );
     if (maxDstFrames == 0) return 0;
 
-    const size_t dsdBytesPerOutFrame = static_cast<size_t>(
+    const auto dsdBytesPerOutFrame = static_cast<size_t>(
         std::max(1, gFallbackDsd.decimator.dsdBytesPerOutputFramePerChannel())
     );
-    const size_t unitBytes = (enc == AudioInputEncoding::DSD_U8)
-        ? (dsdBytesPerOutFrame * inCh)
-        : (((dsdBytesPerOutFrame + 3u) / 4u) * 4u * inCh);
+    const size_t u8BytesPerUnitPerCh = (enc == AudioInputEncoding::DSD_U8)
+        ? dsdBytesPerOutFrame
+        : (((dsdBytesPerOutFrame + 3u) / 4u) * 4u);
+    const size_t unitBytes = u8BytesPerUnitPerCh * inCh;
     if (unitBytes == 0 || unitBytes > gFallbackDsd.rawScratch.size()) return 0;
+
+    // A 32-bit grouped DSD_U32_* unit yields up to 4 PCM output frames; refuse partial emission
+    // so input bytes are never consumed faster than the destination buffer can hold.
+    const size_t outFramesPerUnit = (enc == AudioInputEncoding::DSD_U8)
+        ? 1u
+        : std::max<size_t>(1u, u8BytesPerUnitPerCh / dsdBytesPerOutFrame);
+    if (maxDstFrames < outFramesPerUnit) return 0;
 
     const size_t totalAvail = gFallbackDsd.residualCount + availSrc;
     if (totalAvail < unitBytes) {
@@ -769,10 +796,8 @@ Java_com_quandot_musicplayer_audio_UsbDacNative_nativeFallbackDsdDecimate(
     }
 
     const size_t maxUnitsByRaw = gFallbackDsd.rawScratch.size() / unitBytes;
-    const size_t maxUnitsByDst = (enc == AudioInputEncoding::DSD_U8)
-        ? maxDstFrames
-        : (maxDstFrames / std::max<size_t>(1u, (((dsdBytesPerOutFrame + 3u) / 4u) * 4u) / dsdBytesPerOutFrame));
-    const size_t unitsToProcess = std::min({ totalAvail / unitBytes, maxUnitsByRaw, std::max<size_t>(1u, maxUnitsByDst) });
+    const size_t maxUnitsByDst = maxDstFrames / outFramesPerUnit;
+    const size_t unitsToProcess = std::min({ totalAvail / unitBytes, maxUnitsByRaw, maxUnitsByDst });
     const size_t bytesToProcess = unitsToProcess * unitBytes;
     if (bytesToProcess == 0 || bytesToProcess > gFallbackDsd.rawScratch.size()) return 0;
 

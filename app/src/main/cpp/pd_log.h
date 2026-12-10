@@ -250,6 +250,45 @@ struct PdRtTelemetry {
         endRtWrite(s, EVENT_DISCONNECT);
     }
 
+    static constexpr int MAX_SEQLOCK_ATTEMPTS = 64;
+
+    static void cpuPauseHint() noexcept {
+#if defined(__aarch64__) || defined(__arm__)
+        __asm__ __volatile__("yield" ::: "memory");
+#elif defined(__x86_64__) || defined(__i386__)
+        __asm__ __volatile__("pause" ::: "memory");
+#endif
+    }
+
+    void readFields(PdRtEventSnapshot& out) const noexcept {
+        out.fbLockNominalU6 = fbLockNominalU6.load(std::memory_order_relaxed);
+        out.fbLockActualU6 = fbLockActualU6.load(std::memory_order_relaxed);
+        out.fbLockDriftPpmX10 = fbLockDriftPpmX10.load(std::memory_order_relaxed);
+
+        out.watchdogReason = watchdogReason.load(std::memory_order_relaxed);
+        out.watchdogCodeA = watchdogCodeA.load(std::memory_order_relaxed);
+        out.watchdogCodeB = watchdogCodeB.load(std::memory_order_relaxed);
+        out.watchdogLen = watchdogLen.load(std::memory_order_relaxed);
+
+        out.disconnectSource = disconnectSource.load(std::memory_order_relaxed);
+        out.disconnectErrno = disconnectErrno.load(std::memory_order_relaxed);
+
+        out.lastStallGapMs = lastStallGapMs.load(std::memory_order_relaxed);
+        out.lastStallRingAvail = lastStallRingAvail.load(std::memory_order_relaxed);
+
+        out.submitErrUrb = submitErrUrb.load(std::memory_order_relaxed);
+        out.submitErrCode = submitErrCode.load(std::memory_order_relaxed);
+
+        out.lastUnderrunTotal = lastUnderrunTotal.load(std::memory_order_relaxed);
+        out.lastUnderrunCopied = lastUnderrunCopied.load(std::memory_order_relaxed);
+        out.lastUnderrunExpected = lastUnderrunExpected.load(std::memory_order_relaxed);
+
+        out.mtkFallbackErrno = mtkFallbackErrno.load(std::memory_order_relaxed);
+        out.mtkFallbackUrbs = mtkFallbackUrbs.load(std::memory_order_relaxed);
+        out.mtkFallbackPkts = mtkFallbackPkts.load(std::memory_order_relaxed);
+        out.mtkFallbackLatUs = mtkFallbackLatUs.load(std::memory_order_relaxed);
+    }
+
     // ─── Off-RT Lock-Free Seqlock Reader ───
     bool hasPendingEvents() const noexcept {
         return eventMask.load(std::memory_order_acquire) != 0u;
@@ -259,43 +298,27 @@ struct PdRtTelemetry {
         const uint32_t mask = eventMask.exchange(0u, std::memory_order_acq_rel);
         if (mask == 0u) return 0u;
 
-        // Bounded retry on torn reads; falls back to best-effort snapshot if RT is continuously bursting.
-        for (int attempt = 0; attempt < 8; ++attempt) {
+        // Bounded retry on torn reads; guarantees snapshot population even if RT is continuously bursting.
+        bool populated = false;
+        for (int attempt = 0; attempt < MAX_SEQLOCK_ATTEMPTS; ++attempt) {
             const uint32_t seq1 = seq.load(std::memory_order_acquire);
-            if ((seq1 & 1u) != 0u) continue;
+            if ((seq1 & 1u) != 0u) {
+                cpuPauseHint();
+                continue;
+            }
 
-            out.fbLockNominalU6 = fbLockNominalU6.load(std::memory_order_relaxed);
-            out.fbLockActualU6 = fbLockActualU6.load(std::memory_order_relaxed);
-            out.fbLockDriftPpmX10 = fbLockDriftPpmX10.load(std::memory_order_relaxed);
-
-            out.watchdogReason = watchdogReason.load(std::memory_order_relaxed);
-            out.watchdogCodeA = watchdogCodeA.load(std::memory_order_relaxed);
-            out.watchdogCodeB = watchdogCodeB.load(std::memory_order_relaxed);
-            out.watchdogLen = watchdogLen.load(std::memory_order_relaxed);
-
-            out.disconnectSource = disconnectSource.load(std::memory_order_relaxed);
-            out.disconnectErrno = disconnectErrno.load(std::memory_order_relaxed);
-
-            out.lastStallGapMs = lastStallGapMs.load(std::memory_order_relaxed);
-            out.lastStallRingAvail = lastStallRingAvail.load(std::memory_order_relaxed);
-
-            out.submitErrUrb = submitErrUrb.load(std::memory_order_relaxed);
-            out.submitErrCode = submitErrCode.load(std::memory_order_relaxed);
-
-            out.lastUnderrunTotal = lastUnderrunTotal.load(std::memory_order_relaxed);
-            out.lastUnderrunCopied = lastUnderrunCopied.load(std::memory_order_relaxed);
-            out.lastUnderrunExpected = lastUnderrunExpected.load(std::memory_order_relaxed);
-
-            out.mtkFallbackErrno = mtkFallbackErrno.load(std::memory_order_relaxed);
-            out.mtkFallbackUrbs = mtkFallbackUrbs.load(std::memory_order_relaxed);
-            out.mtkFallbackPkts = mtkFallbackPkts.load(std::memory_order_relaxed);
-            out.mtkFallbackLatUs = mtkFallbackLatUs.load(std::memory_order_relaxed);
+            readFields(out);
+            populated = true;
 
             std::atomic_thread_fence(std::memory_order_acquire);
             const uint32_t seq2 = seq.load(std::memory_order_acquire);
             if (seq1 == seq2) {
-                break;
+                return mask;
             }
+            cpuPauseHint();
+        }
+        if (!populated) {
+            readFields(out);
         }
         return mask;
     }

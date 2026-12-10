@@ -39,14 +39,6 @@ Android 8.0+ (support both `arm64-v8a` and `armeabi-v7a`)
 
 - USB DAC: FIIO KA11, FIIO KA3
 
-## Building from Source
-
-### Prerequisites
-
-- **JDK 17**
-- **Android SDK** with API 35 (Android Studio or command-line tools)
-- **Android NDK** `29.0.14206865` and **CMake** `3.22.1`
-
 ## Notice
 
 Follow me on [Telegram channel](https://t.me/playdepth) for more infomations.

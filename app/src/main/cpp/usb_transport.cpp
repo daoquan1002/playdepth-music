@@ -33,7 +33,7 @@ namespace {
 constexpr uintptr_t FEEDBACK_URB_TAG_BASE = 0x10000u;
 constexpr int DEFAULT_CONTROL_TIMEOUT_MS = 1000;
 constexpr int DISCARD_DRAIN_POLL_TIMEOUT_MS = 4;
-constexpr int DISCARD_DRAIN_MAX_ROUNDS = 4;
+constexpr int DISCARD_DRAIN_MAX_ROUNDS = 6;
 constexpr int MAX_REAP_DRAIN_ITERATIONS = 96;
 constexpr uint16_t UAC2_SPEED_HINT_THRESHOLD = 0x0200u;
 constexpr uint8_t USB_REQ_TYPE_STD_DEV_IN = 0x80u;
@@ -150,7 +150,7 @@ bool UsbTransport::claimInterface(int iface, int& outErrno) {
     disconnectCmd.data = nullptr;
     (void)ioctlRetryEintr(fd, USBDEVFS_IOCTL, &disconnectCmd);
 
-    unsigned int ifno = static_cast<unsigned int>(iface);
+    auto ifno = static_cast<unsigned int>(iface);
     if (ioctlRetryEintr(fd, USBDEVFS_CLAIMINTERFACE, &ifno) == 0) {
         claimedInterfaces_.push_back(iface);
         return true;
@@ -163,7 +163,7 @@ bool UsbTransport::claimInterface(int iface, int& outErrno) {
 void UsbTransport::releaseInterface(int iface) {
     const int fd = fd_.load(std::memory_order_acquire);
     if (fd >= 0 && iface >= 0) {
-        unsigned int ifno = static_cast<unsigned int>(iface);
+        auto ifno = static_cast<unsigned int>(iface);
         (void)ioctlRetryEintr(fd, USBDEVFS_RELEASEINTERFACE, &ifno);
 
         // Re-attach kernel snd-usb-audio so Android Audio HAL can immediately reclaim the DAC
@@ -278,7 +278,7 @@ bool UsbTransport::allocateIsoPool(const UsbIsoPoolConfig& config) {
     outUrbPayloads_.resize(static_cast<size_t>(sanitized.numOutUrbs));
 
     for (int i = 0; i < sanitized.numOutUrbs; ++i) {
-        const size_t idx = static_cast<size_t>(i);
+        const auto idx = static_cast<size_t>(i);
         outUrbHeaders_[idx].assign(urbHeaderBytes, 0);
         outUrbPayloads_[idx].assign(urbPayloadBytes, 0);
 
@@ -307,7 +307,7 @@ bool UsbTransport::allocateIsoPool(const UsbIsoPoolConfig& config) {
         fbUrbPayloads_.resize(static_cast<size_t>(sanitized.numFeedbackUrbs));
 
         for (int i = 0; i < sanitized.numFeedbackUrbs; ++i) {
-            const size_t idx = static_cast<size_t>(i);
+            const auto idx = static_cast<size_t>(i);
             fbUrbHeaders_[idx].assign(fbHeaderBytes, 0);
             fbUrbPayloads_[idx].assign(fbPayloadBytes, 0);
 
@@ -364,7 +364,7 @@ bool UsbTransport::submitOutUrb(int urbIndex, const uint32_t* packetLengths, int
         return false;
     }
 
-    const size_t idx = static_cast<size_t>(urbIndex);
+    const auto idx = static_cast<size_t>(urbIndex);
     const size_t payloadCap = outUrbPayloads_[idx].size();
     auto* urb = reinterpret_cast<struct usbdevfs_urb*>(outUrbHeaders_[idx].data());
 
@@ -389,7 +389,7 @@ bool UsbTransport::submitOutUrb(int urbIndex, const uint32_t* packetLengths, int
 
     urb->buffer_length = static_cast<int>(totalBytes);
 
-    if (ioctl(fd, USBDEVFS_SUBMITURB, urb) != 0) {
+    if (ioctlRetryEintr(fd, USBDEVFS_SUBMITURB, urb) != 0) {
         outErrno = errno;
         return false;
     }
@@ -419,7 +419,7 @@ bool UsbTransport::submitFeedbackUrb(int fbIndex, int& outErrno) {
         return false;
     }
 
-    const size_t idx = static_cast<size_t>(fbIndex);
+    const auto idx = static_cast<size_t>(fbIndex);
     auto& payload = fbUrbPayloads_[idx];
     std::memset(payload.data(), 0, payload.size());
 
@@ -436,7 +436,7 @@ bool UsbTransport::submitFeedbackUrb(int fbIndex, int& outErrno) {
         fbUrb->iso_frame_desc[p].status = 0;
     }
 
-    if (ioctl(fd, USBDEVFS_SUBMITURB, fbUrb) != 0) {
+    if (ioctlRetryEintr(fd, USBDEVFS_SUBMITURB, fbUrb) != 0) {
         outErrno = errno;
         return false;
     }
@@ -458,7 +458,7 @@ bool UsbTransport::discardFeedbackUrb(int fbIndex) {
     }
 
     auto* fbUrb = reinterpret_cast<struct usbdevfs_urb*>(fbUrbHeaders_[static_cast<size_t>(fbIndex)].data());
-    if (ioctl(fd, USBDEVFS_DISCARDURB, fbUrb) != 0) {
+    if (ioctlRetryEintr(fd, USBDEVFS_DISCARDURB, fbUrb) != 0) {
         const int err = errno;
         if (isDisconnectErrno(err)) {
             fbSlotInFlight_[fbIndex] = false;
@@ -495,7 +495,7 @@ void UsbTransport::discardAllInFlightUrbs() {
         auto& hdr = outUrbHeaders_[i];
         if (hdr.empty()) continue;
         auto* urb = reinterpret_cast<struct usbdevfs_urb*>(hdr.data());
-        if (ioctl(fd, USBDEVFS_DISCARDURB, urb) == 0) {
+        if (ioctlRetryEintr(fd, USBDEVFS_DISCARDURB, urb) == 0) {
             anyDiscarded = true;
         } else if (isDisconnectErrno(errno)) {
             disconnected = true;
@@ -509,7 +509,7 @@ void UsbTransport::discardAllInFlightUrbs() {
             auto& hdr = fbUrbHeaders_[i];
             if (hdr.empty()) continue;
             auto* fbUrb = reinterpret_cast<struct usbdevfs_urb*>(hdr.data());
-            if (ioctl(fd, USBDEVFS_DISCARDURB, fbUrb) == 0) {
+            if (ioctlRetryEintr(fd, USBDEVFS_DISCARDURB, fbUrb) == 0) {
                 anyDiscarded = true;
             } else if (isDisconnectErrno(errno)) {
                 disconnected = true;
@@ -524,7 +524,7 @@ void UsbTransport::discardAllInFlightUrbs() {
         bool reapedAny = false;
         while (drainIterations < MAX_REAP_DRAIN_ITERATIONS) {
             struct usbdevfs_urb* reaped = nullptr;
-            if (ioctl(fd, USBDEVFS_REAPURBNDELAY, &reaped) != 0) {
+            if (ioctlRetryEintr(fd, USBDEVFS_REAPURBNDELAY, &reaped) != 0) {
                 const int err = errno;
                 if (isDisconnectErrno(err)) {
                     disconnected = true;
@@ -534,16 +534,26 @@ void UsbTransport::discardAllInFlightUrbs() {
             if (reaped == nullptr) break;
             reapedAny = true;
             drainIterations++;
-            const uintptr_t tag = reinterpret_cast<uintptr_t>(reaped->usercontext);
+            const auto tag = reinterpret_cast<uintptr_t>(reaped->usercontext);
             if (tag >= FEEDBACK_URB_TAG_BASE) {
-                const int fbIdx = static_cast<int>(tag - FEEDBACK_URB_TAG_BASE);
-                if (fbIdx >= 0 && fbIdx < USB_MAX_FEEDBACK_URBS && fbSlotInFlight_[fbIdx]) {
+                const auto fbIdx = static_cast<int>(tag - FEEDBACK_URB_TAG_BASE);
+                const bool ptrMatches =
+                    fbIdx >= 0 &&
+                    fbIdx < USB_MAX_FEEDBACK_URBS &&
+                    static_cast<size_t>(fbIdx) < fbUrbHeaders_.size() &&
+                    reinterpret_cast<const void*>(reaped) == fbUrbHeaders_[static_cast<size_t>(fbIdx)].data();
+                if (ptrMatches && fbSlotInFlight_[fbIdx]) {
                     fbSlotInFlight_[fbIdx] = false;
                     if (fbInFlightCount_ > 0) fbInFlightCount_--;
                 }
             } else {
-                const int outIdx = static_cast<int>(tag);
-                if (outIdx >= 0 && outIdx < USB_MAX_ISO_URBS && outSlotInFlight_[outIdx]) {
+                const auto outIdx = static_cast<int>(tag);
+                const bool ptrMatches =
+                    outIdx >= 0 &&
+                    outIdx < USB_MAX_ISO_URBS &&
+                    static_cast<size_t>(outIdx) < outUrbHeaders_.size() &&
+                    reinterpret_cast<const void*>(reaped) == outUrbHeaders_[static_cast<size_t>(outIdx)].data();
+                if (ptrMatches && outSlotInFlight_[outIdx]) {
                     outSlotInFlight_[outIdx] = false;
                     if (outInFlightCount_ > 0) outInFlightCount_--;
                 }
@@ -558,11 +568,13 @@ void UsbTransport::discardAllInFlightUrbs() {
         struct pollfd pfd{};
         pfd.fd = fd;
         pfd.events = POLLOUT | POLLIN;
-        const int pollRet = poll(&pfd, 1, DISCARD_DRAIN_POLL_TIMEOUT_MS);
-        if (pollRet <= 0 || (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+        int pollRet = -1;
+        do {
+            pollRet = poll(&pfd, 1, DISCARD_DRAIN_POLL_TIMEOUT_MS);
+        } while (pollRet < 0 && errno == EINTR);
+        if (pollRet < 0 || (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
             break;
         }
-        anyDiscarded = false;
     }
 
     std::memset(outSlotInFlight_, 0, sizeof(outSlotInFlight_));
@@ -613,27 +625,33 @@ int UsbTransport::reapUrbNonBlocking(UsbReapedUrb& outEvent, int& outErrno) {
     }
 
     outEvent.status = reaped->status;
-    const uintptr_t tag = reinterpret_cast<uintptr_t>(reaped->usercontext);
+    const auto tag = reinterpret_cast<uintptr_t>(reaped->usercontext);
     if (tag >= FEEDBACK_URB_TAG_BASE) {
-        const int fbIdx = static_cast<int>(tag - FEEDBACK_URB_TAG_BASE);
-        if (fbIdx >= 0 && fbIdx < USB_MAX_FEEDBACK_URBS && fbSlotInFlight_[fbIdx]) {
+        const auto fbIdx = static_cast<int>(tag - FEEDBACK_URB_TAG_BASE);
+        const bool validFbSlot =
+            fbIdx >= 0 &&
+            fbIdx < USB_MAX_FEEDBACK_URBS &&
+            static_cast<size_t>(fbIdx) < fbUrbHeaders_.size() &&
+            reinterpret_cast<const void*>(reaped) == fbUrbHeaders_[static_cast<size_t>(fbIdx)].data();
+        if (validFbSlot && fbSlotInFlight_[fbIdx]) {
             fbSlotInFlight_[fbIdx] = false;
             if (fbInFlightCount_ > 0) fbInFlightCount_--;
         }
         outEvent.isFeedback = true;
-        outEvent.urbIndex = fbIdx;
+        outEvent.urbIndex = validFbSlot ? fbIdx : -1;
 
         // Scan ISO IN packet descriptors from newest to oldest to pick the freshest valid 3/4-byte
         // feedback payload while ignoring interleaved ZLPs (actual_length == 0).
         const int pktCount = std::min(reaped->number_of_packets, poolConfig_.packetsPerFeedbackUrb);
-        const bool validSlot = (fbIdx >= 0 && static_cast<size_t>(fbIdx) < fbUrbPayloads_.size());
-        const uint8_t* baseBuf = validSlot ? fbUrbPayloads_[static_cast<size_t>(fbIdx)].data() : nullptr;
-        const size_t stride = static_cast<size_t>(std::max(1, poolConfig_.feedbackPacketBytes));
+        const bool validPayloadSlot = validFbSlot && static_cast<size_t>(fbIdx) < fbUrbPayloads_.size();
+        const uint8_t* baseBuf = validPayloadSlot ? fbUrbPayloads_[static_cast<size_t>(fbIdx)].data() : nullptr;
+        const auto stride = static_cast<size_t>(std::max(1, poolConfig_.feedbackPacketBytes));
 
         bool foundPayload = false;
         int firstErrStatus = 0;
         for (int p = pktCount - 1; p >= 0; --p) {
-            const int st = reaped->iso_frame_desc[p].status;
+            int st = 0;
+            std::memcpy(&st, &reaped->iso_frame_desc[p].status, sizeof(st));
             const uint32_t len = reaped->iso_frame_desc[p].actual_length;
             if (st == 0 && (len == 4u || len == 3u) && baseBuf != nullptr) {
                 outEvent.packet0Status = 0;
@@ -652,15 +670,20 @@ int UsbTransport::reapUrbNonBlocking(UsbReapedUrb& outEvent, int& outErrno) {
             outEvent.feedbackData = baseBuf;
         }
     } else {
-        const int outIdx = static_cast<int>(tag);
-        if (outIdx >= 0 && outIdx < USB_MAX_ISO_URBS && outSlotInFlight_[outIdx]) {
+        const auto outIdx = static_cast<int>(tag);
+        const bool validOutSlot =
+            outIdx >= 0 &&
+            outIdx < USB_MAX_ISO_URBS &&
+            static_cast<size_t>(outIdx) < outUrbHeaders_.size() &&
+            reinterpret_cast<const void*>(reaped) == outUrbHeaders_[static_cast<size_t>(outIdx)].data();
+        if (validOutSlot && outSlotInFlight_[outIdx]) {
             outSlotInFlight_[outIdx] = false;
             if (outInFlightCount_ > 0) outInFlightCount_--;
         }
         outEvent.isFeedback = false;
-        outEvent.urbIndex = outIdx;
+        outEvent.urbIndex = validOutSlot ? outIdx : -1;
         if (reaped->number_of_packets > 0) {
-            outEvent.packet0Status = reaped->iso_frame_desc[0].status;
+            std::memcpy(&outEvent.packet0Status, &reaped->iso_frame_desc[0].status, sizeof(outEvent.packet0Status));
             outEvent.packet0ActualLength = reaped->iso_frame_desc[0].actual_length;
         }
     }

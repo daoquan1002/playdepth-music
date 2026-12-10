@@ -142,7 +142,7 @@ int effectiveInputBitDepth(AudioInputEncoding encoding) {
     switch (encoding) {
         case AudioInputEncoding::PCM_16BIT: return 16;
         case AudioInputEncoding::PCM_24BIT: return 24;
-        case AudioInputEncoding::PCM_32BIT: return 32;
+        case AudioInputEncoding::PCM_32BIT:
         case AudioInputEncoding::PCM_FLOAT: return 32;
         case AudioInputEncoding::DSD_U8:
         case AudioInputEncoding::DSD_U32_BE:
@@ -178,7 +178,7 @@ bool altFitsBandwidth(
 
     const double nominalFrames = static_cast<double>(wireSampleRate) / pps;
     const double margin = (requireAsyncMargin && alt.syncType == UacSyncType::ASYNCHRONOUS) ? 1.02 : 1.0;
-    const size_t requiredFrames = static_cast<size_t>(std::ceil(nominalFrames * margin));
+    const auto requiredFrames = static_cast<size_t>(std::ceil(nominalFrames * margin));
     const size_t frameBytes = static_cast<size_t>(alt.channels) * static_cast<size_t>(alt.subslotSize);
     return static_cast<size_t>(alt.maxPacketSize) >= (requiredFrames * frameBytes);
 }
@@ -286,7 +286,7 @@ uint32_t readLeU32(const uint8_t* p) {
 }
 
 void writeMsbAlignedSample(uint8_t* dst, int32_t s32, int subslotSize) {
-    const uint32_t u = static_cast<uint32_t>(s32);
+    const auto u = static_cast<uint32_t>(s32);
     if (subslotSize == 4) {
         dst[0] = static_cast<uint8_t>(u & 0xFFu);
         dst[1] = static_cast<uint8_t>((u >> 8) & 0xFFu);
@@ -312,7 +312,7 @@ void decodePcmBlockToDouble(
         case AudioInputEncoding::PCM_16BIT: {
             constexpr double invScale = 1.0 / 32768.0;
             for (size_t i = 0; i < totalSamples; ++i) {
-                const int16_t v = static_cast<int16_t>(
+                const auto v = static_cast<int16_t>(
                     static_cast<uint16_t>(src[i * 2]) |
                     (static_cast<uint16_t>(src[i * 2 + 1]) << 8)
                 );
@@ -334,7 +334,7 @@ void decodePcmBlockToDouble(
         case AudioInputEncoding::PCM_32BIT: {
             constexpr double invScale = 1.0 / 2147483648.0;
             for (size_t i = 0; i < totalSamples; ++i) {
-                const int32_t v = static_cast<int32_t>(readLeU32(src + i * 4));
+                const auto v = static_cast<int32_t>(readLeU32(src + i * 4));
                 dst[i] = static_cast<double>(v) * invScale;
             }
             break;
@@ -371,7 +371,7 @@ size_t unpackDsdToU8(
     outSrcBytesConsumed = 0;
     if (!src || !dstU8 || channels <= 0 || maxDstU8Frames == 0 || frameMultiple == 0) return 0;
 
-    const size_t ch = static_cast<size_t>(channels);
+    const auto ch = static_cast<size_t>(channels);
     if (encoding == AudioInputEncoding::DSD_U8) {
         const size_t availFrames = srcBytes / ch;
         size_t frames = std::min(availFrames, maxDstU8Frames);
@@ -521,7 +521,7 @@ bool PolyphaseResampler64::configure(int inputRate, int outputRate, int channels
         }
     }
 
-    const size_t histFrames = static_cast<size_t>(tapsPerPhase_ - 1);
+    const auto histFrames = static_cast<size_t>(tapsPerPhase_ - 1);
     history_.assign(histFrames * static_cast<size_t>(channels_), 0.0);
     workBuf_.assign((histFrames + MAX_RESAMPLER_CHUNK_FRAMES) * static_cast<size_t>(channels_), 0.0);
     active_ = true;
@@ -541,7 +541,7 @@ size_t PolyphaseResampler64::maxOutputFramesForInput(size_t inputFrames) const {
 size_t PolyphaseResampler64::maxInputFramesForOutput(size_t maxOutputFrames) const {
     if (!active_) return maxOutputFrames;
     if (maxOutputFrames <= 4u) return 0;
-    const double usableOut = static_cast<double>(maxOutputFrames - 4u);
+    const auto usableOut = static_cast<double>(maxOutputFrames - 4u);
     return static_cast<size_t>(std::floor(usableOut / ratio_));
 }
 
@@ -555,15 +555,15 @@ size_t PolyphaseResampler64::process(
         return 0;
     }
 
-    const size_t ch = static_cast<size_t>(channels_);
+    const auto ch = static_cast<size_t>(channels_);
     if (!active_) {
         const size_t copyFrames = std::min(inFrames, maxOutFrames);
         std::memcpy(outInterleaved, inInterleaved, copyFrames * ch * sizeof(double));
         return copyFrames;
     }
 
-    const size_t histFrames = static_cast<size_t>(tapsPerPhase_ - 1);
-    const size_t taps = static_cast<size_t>(tapsPerPhase_);
+    const auto histFrames = static_cast<size_t>(tapsPerPhase_ - 1);
+    const auto taps = static_cast<size_t>(tapsPerPhase_);
     const size_t maxChunk = (workBuf_.size() / ch) - histFrames;
     if (maxChunk == 0) return 0;
 
@@ -584,7 +584,7 @@ size_t PolyphaseResampler64::process(
         if (phaseAccum_ < 0.0) {
             phaseAccum_ = 0.0;
         }
-        const double chunkLimit = static_cast<double>(chunk);
+        const auto chunkLimit = static_cast<double>(chunk);
         while (phaseAccum_ < chunkLimit && outProduced < maxOutFrames) {
             const int idx = std::clamp(static_cast<int>(std::floor(phaseAccum_)), 0, static_cast<int>(chunk) - 1);
             const double frac = std::clamp(phaseAccum_ - static_cast<double>(idx), 0.0, 1.0 - 1e-12);
@@ -716,7 +716,7 @@ bool DsdToPcmDecimator::configure(int dsdBitRate, int targetPcmRate, int channel
                 // MSB-first chronological order: bit 7 is earliest sample in the byte
                 const bool bitHigh = ((val >> (7 - bit)) & 0x01) != 0;
                 const double sample = bitHigh ? 1.0 : -1.0;
-                acc += sample * stage1Coeffs[static_cast<size_t>(byteIdx * 8 + bit)];
+                acc += sample * stage1Coeffs[static_cast<size_t>(byteIdx) * 8u + static_cast<size_t>(bit)];
             }
             lutRow[static_cast<size_t>(val)] = acc;
         }
@@ -748,7 +748,7 @@ bool DsdToPcmDecimator::configure(int dsdBitRate, int targetPcmRate, int channel
         for (int d = 1; d <= half; d += 2) {
             st.oddCoeffs.push_back(fullCoeffs[static_cast<size_t>(half - d)]);
         }
-        const size_t histFrames = static_cast<size_t>(taps - 1);
+        const auto histFrames = static_cast<size_t>(taps - 1);
         st.history.assign(histFrames * static_cast<size_t>(channels_), 0.0);
         st.workBuf.assign((histFrames + MAX_DECIMATOR_CHUNK_FRAMES) * static_cast<size_t>(channels_), 0.0);
         st.emitPhase = false;
@@ -768,7 +768,7 @@ bool DsdToPcmDecimator::configure(int dsdBitRate, int targetPcmRate, int channel
         for (int d = 1; d <= half; ++d) {
             postFilterSymmetricCoeffs_.push_back(postCoeffs[static_cast<size_t>(half - d)]);
         }
-        const size_t postHistFrames = static_cast<size_t>(postTaps - 1);
+        const auto postHistFrames = static_cast<size_t>(postTaps - 1);
         postFilterHistory_.assign(postHistFrames * static_cast<size_t>(channels_), 0.0);
         postFilterWorkBuf_.assign((postHistFrames + MAX_DECIMATOR_CHUNK_FRAMES) * static_cast<size_t>(channels_), 0.0);
         postFilterStageBuf_.assign(MAX_DECIMATOR_CHUNK_FRAMES * static_cast<size_t>(channels_), 0.0);
@@ -801,8 +801,8 @@ size_t DsdToPcmDecimator::processDsdU8(
         return 0;
     }
 
-    const size_t ch = static_cast<size_t>(channels_);
-    const size_t stepBytes = static_cast<size_t>(stage1BytesPerStep_);
+    const auto ch = static_cast<size_t>(channels_);
+    const auto stepBytes = static_cast<size_t>(stage1BytesPerStep_);
     const int lutBytes = stage1LutBytes_;
     const double* const lutData = stage1Lut_.data();
     const size_t totalSteps = dsdByteFrames / stepBytes;
@@ -883,7 +883,7 @@ size_t DsdToPcmDecimator::processDsdU8(
 
             for (size_t s = 0; s < halfBandStages_.size(); ++s) {
                 HalfBandStage& st = halfBandStages_[s];
-                const size_t taps = static_cast<size_t>(st.taps);
+                const auto taps = static_cast<size_t>(st.taps);
                 const size_t histFrames = taps - 1u;
                 const size_t half = taps / 2u;
                 const size_t oddCount = st.oddCoeffs.size();
@@ -963,7 +963,7 @@ size_t DsdToPcmDecimator::processDsdU8(
         }
 
         if (hasPostFilter_ && curFrames > 0) {
-            const size_t postTaps = static_cast<size_t>(postFilterTaps_);
+            const auto postTaps = static_cast<size_t>(postFilterTaps_);
             const size_t postHistFrames = postTaps - 1u;
             const size_t postHalf = postTaps / 2u;
             const size_t symCount = postFilterSymmetricCoeffs_.size();
@@ -1035,8 +1035,8 @@ void ChannelMatrixProcessor::configure(int inputChannels, int outputChannels) {
 void ChannelMatrixProcessor::process(const double* inInterleaved, double* outInterleaved, size_t frames) const {
     if (!inInterleaved || !outInterleaved || frames == 0) return;
 
-    const size_t inCh = static_cast<size_t>(inputChannels_);
-    const size_t outCh = static_cast<size_t>(outputChannels_);
+    const auto inCh = static_cast<size_t>(inputChannels_);
+    const auto outCh = static_cast<size_t>(outputChannels_);
 
     if (inCh == outCh) {
         if (inInterleaved != outInterleaved) {
@@ -1167,10 +1167,10 @@ int AudioDspPipeline::inputBytesPerSampleOrBlock(AudioInputEncoding encoding) {
     switch (encoding) {
         case AudioInputEncoding::PCM_16BIT: return 2;
         case AudioInputEncoding::PCM_24BIT: return 3;
-        case AudioInputEncoding::PCM_32BIT: return 4;
+        case AudioInputEncoding::PCM_32BIT:
         case AudioInputEncoding::PCM_FLOAT: return 4;
         case AudioInputEncoding::DSD_U8: return 1;
-        case AudioInputEncoding::DSD_U32_BE: return 4;
+        case AudioInputEncoding::DSD_U32_BE:
         case AudioInputEncoding::DSD_U32_LE: return 4;
     }
     return 2;
@@ -1610,7 +1610,7 @@ bool AudioDspPipeline::configure(const StreamNegotiationRequest& request, const 
         dsdUnpackScratch_.clear();
         resampler_.configure(plan.wireSampleRate, plan.wireSampleRate, plan.wireChannels, request.options.resamplerQuality);
 
-        const size_t maxChannels = static_cast<size_t>(std::max(request.inputChannels, plan.wireChannels));
+        const auto maxChannels = static_cast<size_t>(std::max(request.inputChannels, plan.wireChannels));
         const size_t stageCapacitySamples = MAX_DSP_BLOCK_FRAMES * maxChannels;
         stageBufA_.assign(stageCapacitySamples, 0.0);
         stageBufB_.assign(stageCapacitySamples, 0.0);
@@ -1618,6 +1618,9 @@ bool AudioDspPipeline::configure(const StreamNegotiationRequest& request, const 
         const size_t wireFrameBytes = static_cast<size_t>(plan.wireChannels) * static_cast<size_t>(plan.wireSubslotSize);
         const size_t requiredWireBytes = std::max<size_t>(MAX_WIRE_SCRATCH_BYTES, MAX_DSP_BLOCK_FRAMES * wireFrameBytes);
         wireOutScratch_.assign(requiredWireBytes, 0u);
+        currentSoftwareGain_ = hwVolumeActive_.load(std::memory_order_acquire)
+            ? 1.0
+            : softwareGainLinear_.load(std::memory_order_acquire);
         configured_ = true;
         return true;
     }
@@ -1653,7 +1656,7 @@ bool AudioDspPipeline::configure(const StreamNegotiationRequest& request, const 
     }
 
     // Pre-allocate all working scratch buffers so processToWire() executes with zero allocations
-    const size_t maxChannels = static_cast<size_t>(std::max(request.inputChannels, plan.wireChannels));
+    const auto maxChannels = static_cast<size_t>(std::max(request.inputChannels, plan.wireChannels));
     const size_t maxResampledFrames = std::max<size_t>(
         MAX_DSP_BLOCK_FRAMES,
         resampler_.maxOutputFramesForInput(MAX_DSP_BLOCK_FRAMES)
@@ -1832,9 +1835,9 @@ size_t AudioDspPipeline::processPcmFastPath(
     size_t& outInputBytesConsumed,
     const uint8_t*& outWireData
 ) {
-    const size_t ch = static_cast<size_t>(plan_.wireChannels);
-    const size_t inBytesPerSample = static_cast<size_t>(inputBytesPerSampleOrBlock(request_.inputEncoding));
-    const size_t outSubslot = static_cast<size_t>(plan_.wireSubslotSize);
+    const auto ch = static_cast<size_t>(plan_.wireChannels);
+    const auto inBytesPerSample = static_cast<size_t>(inputBytesPerSampleOrBlock(request_.inputEncoding));
+    const auto outSubslot = static_cast<size_t>(plan_.wireSubslotSize);
     const size_t inFrameBytes = inBytesPerSample * ch;
     const size_t outFrameBytes = outSubslot * ch;
 
@@ -1901,9 +1904,9 @@ size_t AudioDspPipeline::processPcmDspPath(
     size_t& outInputBytesConsumed,
     const uint8_t*& outWireData
 ) {
-    const size_t inCh = static_cast<size_t>(request_.inputChannels);
-    const size_t outCh = static_cast<size_t>(plan_.wireChannels);
-    const size_t inBytesPerSample = static_cast<size_t>(inputBytesPerSampleOrBlock(request_.inputEncoding));
+    const auto inCh = static_cast<size_t>(request_.inputChannels);
+    const auto outCh = static_cast<size_t>(plan_.wireChannels);
+    const auto inBytesPerSample = static_cast<size_t>(inputBytesPerSampleOrBlock(request_.inputEncoding));
     const size_t inFrameBytes = inBytesPerSample * inCh;
     const size_t outFrameBytes = static_cast<size_t>(plan_.wireSubslotSize) * outCh;
 
@@ -1940,9 +1943,9 @@ size_t AudioDspPipeline::processPcmDspPath(
                 const double clamped = std::isfinite(f)
                     ? std::clamp(static_cast<double>(f), -1.0, 1.0)
                     : 0.0;
-                const int64_t rounded = static_cast<int64_t>(std::llround(clamped * scale32));
-                const int32_t s32 = static_cast<int32_t>(std::clamp(rounded, min32, max32));
-                const uint32_t u = static_cast<uint32_t>(s32);
+                const auto rounded = static_cast<int64_t>(std::llround(clamped * scale32));
+                const auto s32 = static_cast<int32_t>(std::clamp(rounded, min32, max32));
+                const auto u = static_cast<uint32_t>(s32);
                 dst[0] = static_cast<uint8_t>(u & 0xFFu);
                 dst[1] = static_cast<uint8_t>((u >> 8) & 0xFFu);
                 dst[2] = static_cast<uint8_t>((u >> 16) & 0xFFu);
@@ -1953,15 +1956,15 @@ size_t AudioDspPipeline::processPcmDspPath(
             const double scale = std::ldexp(1.0, bitDepth - 1);
             const int64_t minInt = -(1LL << (bitDepth - 1));
             const int64_t maxInt = (1LL << (bitDepth - 1)) - 1LL;
-            const unsigned int msbShift = static_cast<unsigned int>(32 - bitDepth);
+            const auto msbShift = static_cast<unsigned int>(32 - bitDepth);
             for (size_t i = 0; i < totalSamples; ++i) {
                 float f = 0.0f;
                 std::memcpy(&f, inputData + i * 4u, sizeof(float));
                 const double clamped = std::isfinite(f)
                     ? std::clamp(static_cast<double>(f), -1.0, 1.0)
                     : 0.0;
-                const int64_t rounded = static_cast<int64_t>(std::llround(clamped * scale));
-                const int32_t s32 = static_cast<int32_t>(
+                const auto rounded = static_cast<int64_t>(std::llround(clamped * scale));
+                const auto s32 = static_cast<int32_t>(
                     static_cast<uint32_t>(static_cast<int32_t>(std::clamp(rounded, minInt, maxInt))) << msbShift
                 );
                 writeMsbAlignedSample(dst, s32, subslot);
@@ -1985,13 +1988,12 @@ size_t AudioDspPipeline::processPcmDspPath(
     decodePcmBlockToDouble(inputData, request_.inputEncoding, inFrames * inCh, stageBufA_.data());
 
     // 2. ITU-R BS.775-3 channel matrix / downmix (if inputChannels != wireChannels)
-    const double* activeBuf = stageBufA_.data();
-    double* altBuf = stageBufB_.data();
+    double* activeBuf = stageBufA_.data();
     size_t activeFrames = inFrames;
 
     if (channelMatrix_.isActive()) {
-        channelMatrix_.process(activeBuf, altBuf, activeFrames);
-        std::swap(activeBuf, const_cast<const double*&>(altBuf));
+        channelMatrix_.process(activeBuf, stageBufB_.data(), activeFrames);
+        activeBuf = stageBufB_.data();
     }
 
     // 3. 64-bit polyphase Kaiser-sinc resampler (if inputSampleRate != wireSampleRate)
@@ -2002,11 +2004,10 @@ size_t AudioDspPipeline::processPcmDspPath(
     }
 
     // 4. 64-bit software volume with smooth 12 ms per-frame slew (hard-bypassed at 0 dB or HW volume)
-    double* mutableOut = (activeBuf == stageBufA_.data()) ? stageBufA_.data() : stageBufB_.data();
-    applySoftwareVolumeRamp(mutableOut, activeFrames, outCh);
+    applySoftwareVolumeRamp(activeBuf, activeFrames, outCh);
 
     // 5. Quantize with optional TPDF dither and pack into Little-Endian MSB-aligned wire slots
-    quantizeAndPackWire(mutableOut, activeFrames, wireOutScratch_.data());
+    quantizeAndPackWire(activeBuf, activeFrames, wireOutScratch_.data());
 
     outInputBytesConsumed = inFrames * inFrameBytes;
     outWireData = wireOutScratch_.data();
@@ -2020,8 +2021,8 @@ size_t AudioDspPipeline::processDopPath(
     size_t& outInputBytesConsumed,
     const uint8_t*& outWireData
 ) {
-    const size_t ch = static_cast<size_t>(plan_.wireChannels);
-    const size_t outSubslot = static_cast<size_t>(plan_.wireSubslotSize);
+    const auto ch = static_cast<size_t>(plan_.wireChannels);
+    const auto outSubslot = static_cast<size_t>(plan_.wireSubslotSize);
     const size_t outFrameBytes = outSubslot * ch;
     const size_t maxOutFrames = std::min(maxWireBytes, wireOutScratch_.size()) / outFrameBytes;
     if (maxOutFrames == 0) return 0;
@@ -2093,8 +2094,8 @@ size_t AudioDspPipeline::processNativeDsdPath(
     size_t& outInputBytesConsumed,
     const uint8_t*& outWireData
 ) {
-    const size_t ch = static_cast<size_t>(plan_.wireChannels);
-    const size_t outSubslot = static_cast<size_t>(plan_.wireSubslotSize);
+    const auto ch = static_cast<size_t>(plan_.wireChannels);
+    const auto outSubslot = static_cast<size_t>(plan_.wireSubslotSize);
     const size_t outFrameBytes = outSubslot * ch;
     const UacDsdFormat targetFmt = plan_.selectedAlt.dsdFormat;
 
@@ -2214,8 +2215,8 @@ size_t AudioDspPipeline::processDsdToPcmPath(
     size_t& outInputBytesConsumed,
     const uint8_t*& outWireData
 ) {
-    const size_t inCh = static_cast<size_t>(request_.inputChannels);
-    const size_t outCh = static_cast<size_t>(plan_.wireChannels);
+    const auto inCh = static_cast<size_t>(request_.inputChannels);
+    const auto outCh = static_cast<size_t>(plan_.wireChannels);
     const size_t outFrameBytes = static_cast<size_t>(plan_.wireSubslotSize) * outCh;
     const size_t maxWireOutFrames = std::min(maxWireBytes, wireOutScratch_.size()) / outFrameBytes;
     const size_t maxStageOutFrames = stageBufB_.size() / outCh;
@@ -2233,7 +2234,7 @@ size_t AudioDspPipeline::processDsdToPcmPath(
     });
     if (maxDecimOutFrames == 0) return 0;
 
-    const size_t dsdBytesPerOutFrame = static_cast<size_t>(std::max(1, dsdDecimator_.dsdBytesPerOutputFramePerChannel()));
+    const auto dsdBytesPerOutFrame = static_cast<size_t>(std::max(1, dsdDecimator_.dsdBytesPerOutputFramePerChannel()));
 
     size_t consumed = 0;
     size_t u8Frames = 0;
@@ -2311,7 +2312,7 @@ void AudioDspPipeline::quantizeAndPackWire(const double* srcInterleaved, size_t 
     const double scale = std::ldexp(1.0, bitDepth - 1);
     const int64_t minInt = -(1LL << (bitDepth - 1));
     const int64_t maxInt = (1LL << (bitDepth - 1)) - 1LL;
-    const unsigned int msbShift = static_cast<unsigned int>(32 - bitDepth);
+    const auto msbShift = static_cast<unsigned int>(32 - bitDepth);
 
     const double* __restrict__ src = srcInterleaved;
     uint8_t* __restrict__ dst = dstWire;
@@ -2335,7 +2336,7 @@ void AudioDspPipeline::quantizeAndPackWire(const double* srcInterleaved, size_t 
                 scaled += dither_.nextTriangular();
             }
 
-            const int64_t rounded = static_cast<int64_t>(std::llround(scaled));
+            const auto rounded = static_cast<int64_t>(std::llround(scaled));
             const int64_t clamped = std::clamp(rounded, minInt, maxInt);
             const uint32_t u = static_cast<uint32_t>(static_cast<int32_t>(clamped)) << msbShift;
             if constexpr (kSubslot == 4) {
@@ -2347,7 +2348,7 @@ void AudioDspPipeline::quantizeAndPackWire(const double* srcInterleaved, size_t 
                 out[2] = static_cast<uint8_t>((u >> 24) & 0xFFu);
                 out += 3;
             } else {
-                const uint16_t u16 = static_cast<uint16_t>(u >> 16);
+                const auto u16 = static_cast<uint16_t>(u >> 16);
                 std::memcpy(out, &u16, sizeof(uint16_t));
                 out += 2;
             }

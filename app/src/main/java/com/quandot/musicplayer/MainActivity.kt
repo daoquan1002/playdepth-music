@@ -16,6 +16,7 @@ package com.quandot.musicplayer
 
 // External SDK / Jetpack / third-party libraries
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -38,7 +39,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -55,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.LayoutDirection
@@ -68,26 +72,26 @@ import android.graphics.Typeface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.milliseconds
 
 // Internal modules
-import com.quandot.musicplayer.audio.UsbDacManager
-import com.quandot.musicplayer.data.AlbumArtManager
-import com.quandot.musicplayer.debug.AppLogManager
-import com.quandot.musicplayer.debug.PDLog
-import com.quandot.musicplayer.ui.MusicViewModel
-import com.quandot.musicplayer.ui.UpdateViewModel
-import com.quandot.musicplayer.ui.components.LocalAlbumArtCacheVersion
-import com.quandot.musicplayer.ui.components.LocalAlbumArtManager
-import com.quandot.musicplayer.ui.components.UpdateAvailableDialog
-import com.quandot.musicplayer.ui.screens.MainScreen
-import com.quandot.musicplayer.util.LocaleUtils
-import com.quandot.musicplayer.util.PermissionHelper
+import com.quandot.musicplayer.core.audio.UsbDacManager
+import com.quandot.musicplayer.core.artwork.AlbumArtManager
+import com.quandot.musicplayer.core.common.PDLog
+import com.quandot.musicplayer.core.audio.MusicViewModel
+import com.quandot.musicplayer.core.common.UpdateViewModel
+import com.quandot.musicplayer.core.designsystem.components.LocalAlbumArtCacheVersion
+import com.quandot.musicplayer.core.designsystem.components.LocalAlbumArtManager
+import com.quandot.musicplayer.core.designsystem.components.UpdateAvailableDialog
+import com.quandot.musicplayer.navigation.MainScreen
+import com.quandot.musicplayer.core.common.LocaleUtils
+import com.quandot.musicplayer.core.common.PermissionHelper
 
 // Domain models & theme tokens (last)
-import com.quandot.musicplayer.ui.theme.LocalAppWallpaperState
-import com.quandot.musicplayer.ui.theme.LocalIsUiForeground
-import com.quandot.musicplayer.ui.theme.MusicPlayerTheme
-import com.quandot.musicplayer.ui.theme.collectWhenActive
+import com.quandot.musicplayer.core.designsystem.theme.LocalAppWallpaperState
+import com.quandot.musicplayer.core.designsystem.theme.LocalIsUiForeground
+import com.quandot.musicplayer.core.designsystem.theme.MusicPlayerTheme
+import com.quandot.musicplayer.core.designsystem.theme.collectWhenActive
 
 // ═══ Constants ═══
 private const val LUMINANCE_THRESHOLD = 0.5f
@@ -97,7 +101,7 @@ class MainActivity : ComponentActivity() {
     private var musicViewModelRef: MusicViewModel? = null
     private var configRevision by mutableIntStateOf(0)
     private var latestConfig by mutableStateOf<Configuration?>(null)
-    private val isUiForegroundState = mutableStateOf(true)
+    private val isUiForegroundState = mutableStateOf(value = true)
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -113,12 +117,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(
                 android.graphics.Color.TRANSPARENT,
-                android.graphics.Color.TRANSPARENT
+                android.graphics.Color.TRANSPARENT,
             ),
             navigationBarStyle = SystemBarStyle.auto(
                 android.graphics.Color.TRANSPARENT,
-                android.graphics.Color.TRANSPARENT
-            )
+                android.graphics.Color.TRANSPARENT,
+            ),
         )
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -136,7 +140,7 @@ class MainActivity : ComponentActivity() {
         window.setBackgroundDrawable(null)
 
         // Work around Android launcher re-launch bug: finish duplicate launcher instance if task already has a root
-        if (!isTaskRoot && intent.hasCategory(Intent.CATEGORY_LAUNCHER) && intent.action == Intent.ACTION_MAIN) {
+        if (!isTaskRoot && intent.hasCategory(Intent.CATEGORY_LAUNCHER) && (intent.action == Intent.ACTION_MAIN)) {
             finish()
             return
         }
@@ -147,7 +151,7 @@ class MainActivity : ComponentActivity() {
         if (!PermissionHelper.canEnterMainActivity(this)) {
             PDLog.i(PDLog.UI, "MAIN_REDIRECT_WELCOME", "reason=onboarding_or_perm_missing")
             val welcomeIntent = Intent(this, OnboardingActivity::class.java).apply {
-                if (intent?.action == Intent.ACTION_VIEW && intent.data != null) {
+                if ((intent?.action == Intent.ACTION_VIEW) && (intent.data != null)) {
                     putExtra(OnboardingActivity.EXTRA_PENDING_AUDIO_URI, intent.data.toString())
                     putExtra(OnboardingActivity.EXTRA_PENDING_AUDIO_TYPE, intent.type)
                     clipData = intent.clipData
@@ -169,15 +173,26 @@ class MainActivity : ComponentActivity() {
 
         // Registered before setContent so every Compose PredictiveBackHandler sits above it;
         // at root level, Back moves the task to background like Home instead of destroying MainActivity.
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                moveTaskToBack(true)
-            }
-        })
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(enabled = true) {
+                override fun handleOnBackPressed() {
+                    moveTaskToBack(true)
+                }
+            },
+        )
 
         setContent {
             AppWarmup()
             val musicViewModel: MusicViewModel = viewModel()
+            val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+            var prevImeVisible by remember { mutableStateOf(imeVisible) }
+            LaunchedEffect(imeVisible) {
+                if (imeVisible && !prevImeVisible) {
+                    UsbDacManager.notifyUiInteractionBurst()
+                }
+                prevImeVisible = imeVisible
+            }
             val allSongs by musicViewModel.allSongs.collectAsStateWithLifecycle()
             val isScanning by musicViewModel.isScanning.collectAsStateWithLifecycle()
             ReportDrawnWhen { allSongs.isNotEmpty() || !isScanning }
@@ -255,7 +270,7 @@ class MainActivity : ComponentActivity() {
             val permissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestMultiplePermissions()
             ) { results ->
-                PDLog.i(PDLog.UI, "PERM_RESULTS", "granted=${results.count { it.value }}/${results.size}")
+                PDLog.i(PDLog.UI, "PERM_RESULTS", "granted=${results.count { (_, granted) -> granted }}/${results.size}")
                 val audioGranted = results[coreAudioPermission] == true ||
                     ContextCompat.checkSelfPermission(baseContext, coreAudioPermission) == PackageManager.PERMISSION_GRANTED
                 if (audioGranted) {
@@ -344,9 +359,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         UsbDacManager.onActivityPaused()
+        UsbDacManager.notifyUiInteractionBurst()
         super.onPause()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) {
+            UsbDacManager.notifyUiInteractionBurst()
+        }
+    }
+
+    @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (UsbDacManager.isDirectReady()) {
             when (event.keyCode) {
@@ -468,7 +492,7 @@ private fun isColorDark(color: Color): Boolean =
 @Composable
 private fun AppWarmup() {
     LaunchedEffect(Unit) {
-        delay(400)
+        delay(400.milliseconds)
         withContext(Dispatchers.Default) {
             runCatching {
                 Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)

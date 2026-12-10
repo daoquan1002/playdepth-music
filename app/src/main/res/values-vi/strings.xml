@@ -376,6 +376,8 @@
     <string name="settings_lyrics_clear_cache_title">Xóa bộ nhớ đệm lời bài hát</string>
     <string name="settings_lyrics_clear_cache_desc">Dung lượng hiện tại: %1$s • Bao gồm lời đã lưu offline</string>
     <string name="toast_lyrics_cache_cleared">Đã xóa bộ nhớ đệm lời bài hát</string>
+    <string name="lyrics_attribution_provider">Lời bài hát từ %1$s</string>
+    <string name="lyrics_attribution_submitter">Đóng góp bởi %1$s</string>
 
     <!-- Diagnostics & Debug Logs -->
     <string name="settings_logs_title">Nhật ký &amp; Gỡ lỗi</string>

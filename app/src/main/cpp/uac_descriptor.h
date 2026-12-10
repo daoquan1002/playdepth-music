@@ -27,8 +27,8 @@ constexpr uint16_t UAC_VERSION_3_0 = 0x0300u;
 enum class UacSyncType : uint8_t {
     NONE = 0,
     ASYNCHRONOUS = 1,
-    ADAPTIVE = 2,
-    SYNCHRONOUS = 3
+    ADAPTIVE [[maybe_unused]] = 2,
+    SYNCHRONOUS [[maybe_unused]] = 3
 };
 
 enum class UacDsdFormat : uint8_t {
@@ -43,6 +43,7 @@ struct UacTerminalInfo {
     uint16_t terminalType = 0;
     int sourceId = -1;
     int clockSourceId = -1;
+    int clusterDescrId = 0;          // UAC 3.0 wClusterDescrID (0 = unset)
     int channels = 2;
 };
 
@@ -79,6 +80,7 @@ struct UacStreamAltSetting {
     int alternateSetting = 0;
     int terminalLink = -1;
     int clockEntityId = -1;            // Clock Source/Selector/Multiplier resolved from terminalLink
+    int clusterDescrId = 0;            // UAC 3.0 wClusterDescrID (resolved via High Capability descriptor)
     int channels = 2;
     int subslotSize = 2;        // Bytes per sample slot on USB wire (2, 3, 4)
     int bitResolution = 16;     // Valid sample bits (16, 24, 32)
@@ -109,12 +111,8 @@ struct UacDeviceDescriptorInfo {
     int clockSourceId = -1;            // Primary playback clock source entity (UAC 2.0/3.0)
     int clockSelectorId = -1;
     int featureUnitId = -1;            // Playback path Feature Unit (wired to playback Output Terminal)
-    bool hasHardwareVolume = false;
     bool hasHardwareMute = false;
     bool volumeMasterChannel = true;
-    int volumeMinDb256 = 0;
-    int volumeMaxDb256 = 0;
-    int volumeResDb256 = 256;
     int maxSupportedChannels = 2;
     bool supportsNativeDsd = false;
     bool supportsDop = false;

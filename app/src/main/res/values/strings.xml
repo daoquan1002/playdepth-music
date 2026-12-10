@@ -310,6 +310,7 @@
     <string name="usb_stats_hw_vol_sw_fallback">Unavailable (64-bit SW fallback)</string>
     <string name="usb_stats_dsp_none_bypass">None (Pure Bypass)</string>
     <string name="usb_stats_muted_suffix">Muted</string>
+    <string name="usb_dac_hud_direct" translatable="false">USB DAC Direct</string>
     <string name="usb_stats_refresh">Refresh</string>
     <string name="settings_usb_dsp_section_title">DSD &amp; fallback DSP</string>
     <string name="settings_usb_dsd_mode_title">DSD playback priority</string>
@@ -376,6 +377,8 @@
     <string name="settings_lyrics_clear_cache_title">Clear lyrics cache</string>
     <string name="settings_lyrics_clear_cache_desc">Cached size: %1$s • Includes offline lyrics and lookup cache</string>
     <string name="toast_lyrics_cache_cleared">Lyrics cache cleared</string>
+    <string name="lyrics_attribution_provider" tools:ignore="MissingTranslation">Lyrics from %1$s</string>
+    <string name="lyrics_attribution_submitter" tools:ignore="MissingTranslation">Curated by %1$s</string>
 
     <!-- Diagnostics & Debug Logs -->
     <string name="settings_logs_title">Diagnostics &amp; Debug Logs</string>

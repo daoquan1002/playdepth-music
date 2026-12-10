@@ -141,7 +141,6 @@ bool isKnownDsdU32LeDevice(uint16_t vendorId, uint16_t productId) {
         case 0x25C6u: // ExaDevices
             return productId == 0x0002u;
         case 0x2AB6u: // T+A Elektroakustik
-            return true;
         case 0x0451u: // TI / Burr-Brown U32_LE DSD bridge
             return true;
         default:
@@ -180,7 +179,7 @@ bool altFitsWireBandwidth(
         : 0u;
     const double pps = static_cast<double>(intervalsPerSec) / static_cast<double>(1u << shift);
     if (pps <= 0.0) return true;
-    const size_t requiredFrames = static_cast<size_t>(std::ceil(static_cast<double>(wireSampleRate) / pps));
+    const auto requiredFrames = static_cast<size_t>(std::ceil(static_cast<double>(wireSampleRate) / pps));
     const size_t frameBytes = static_cast<size_t>(alt.channels) * static_cast<size_t>(alt.subslotSize);
     return static_cast<size_t>(alt.maxPacketSize) >= (requiredFrames * frameBytes);
 }
@@ -347,8 +346,8 @@ void parseFeatureUnit(
     recordUnitParents(unitParents, fu.unitId, { fu.sourceId });
 
     if (uacVersion >= UAC_VERSION_2_0) {
-        // UAC 2.0: 1-byte iFeature trailer; UAC 3.0: 2-byte wFeatureDescrStr trailer
-        const size_t trailerBytes = (uacVersion >= UAC_VERSION_3_0) ? 2u : 1u;
+        // UAC 2.0 ends with a 1-byte iFeature index; UAC 3.0 Feature Units omit string trailers (bLength = 5 + 4*(ch+1))
+        const size_t trailerBytes = (uacVersion >= UAC_VERSION_3_0) ? 0u : 1u;
         if (bLength >= 5u + 4u + trailerBytes) {
             const size_t ctrlBytes = static_cast<size_t>(bLength) - 5u - trailerBytes;
             const size_t numEntries = ctrlBytes / 4u;
@@ -585,8 +584,9 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
                     UacTerminalInfo it;
                     it.terminalId = desc[3];
                     it.terminalType = readU16(desc + 4);
-                    if (effUac >= UAC_VERSION_3_0 && bLength >= 14) {
+                    if (effUac >= UAC_VERSION_3_0 && bLength >= 10) {
                         it.clockSourceId = desc[7];
+                        it.clusterDescrId = static_cast<int>(readU16(desc + 8));
                     } else if (effUac >= UAC_VERSION_2_0 && bLength >= 17) {
                         it.clockSourceId = desc[7];
                         it.channels = desc[8];
@@ -623,8 +623,9 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
             } else if (currentIfaceSubClass == USB_SUBCLASS_AUDIOSTREAMING && hasPendingStream) {
                 if (subType == AS_GENERAL) {
                     if (effUac >= UAC_VERSION_3_0 && bLength >= 16) {
-                        // UAC 3.0 Spec Table 4-49: bmFormats(10..13), bSubslotSize(14), bBitResolution(15)
+                        // UAC 3.0 Spec Table 4-49: wClusterDescrID(8..9), bmFormats(10..13), bSubslotSize(14), bBitResolution(15)
                         pendingStream.terminalLink = desc[3];
+                        pendingStream.clusterDescrId = static_cast<int>(readU16(desc + 8));
                         pendingStream.formatType = 1;
                         pendingStream.bmFormats = readU32(desc + 10);
                         if (desc[14] >= 1u && desc[14] <= 4u) {
@@ -701,7 +702,7 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
             const uint8_t epAddr = desc[2];
             const uint8_t bmAttr = desc[3];
             const uint16_t rawMaxPacket = readU16(desc + 4);
-            const uint16_t maxPacket = static_cast<uint16_t>(
+            const auto maxPacket = static_cast<uint16_t>(
                 (rawMaxPacket & 0x07FFu) * (1u + ((rawMaxPacket >> 11) & 0x03u))
             );
             const uint8_t interval = (desc[6] == 0) ? 1u : desc[6];
@@ -830,11 +831,14 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
         info.clockMultipliers.push_back(mult);
     }
 
-    // Link stream alt-settings back to their Input Terminal for channel counts and per-stream clock entity
+    // Link stream alt-settings back to their Input Terminal for channel counts, UAC 3.0 cluster ID, and clock entity
     for (auto& alt : info.streamAltSettings) {
         if (alt.terminalLink >= 0) {
             for (const auto& it : info.inputTerminals) {
                 if (it.terminalId == alt.terminalLink) {
+                    if (alt.clusterDescrId <= 0 && it.clusterDescrId > 0) {
+                        alt.clusterDescrId = it.clusterDescrId;
+                    }
                     if (alt.channels <= 0 && it.channels > 0) {
                         alt.channels = it.channels;
                     }
@@ -917,7 +921,6 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
 
     if (selectedFu != nullptr) {
         info.featureUnitId = selectedFu->unitId;
-        info.hasHardwareVolume = selectedFu->hasMasterVolume || selectedFu->hasChannelVolume;
         info.hasHardwareMute = selectedFu->hasMasterMute || selectedFu->hasChannelMute;
         info.volumeMasterChannel = selectedFu->hasMasterVolume || !selectedFu->hasChannelVolume;
     }
