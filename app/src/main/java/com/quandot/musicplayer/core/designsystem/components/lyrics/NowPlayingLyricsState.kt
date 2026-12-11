@@ -82,11 +82,11 @@ internal fun resolveActiveLyricState(
     var singleActive = -1
     var multiActive: LinkedHashSet<Int>? = null
     for (i in anchor downTo 0) {
-        val line = lines[i]
-        if (positionMs - line.startMs > 60_000L) break
-        if (line.text.isBlank()) continue
-        val isLineActive = if (line.endMs > line.startMs) {
-            positionMs <= line.endMs && (positionMs >= line.startMs || anchorPosMs >= line.startMs)
+        val (startMs, endMs, text) = lines[i]
+        if ((positionMs - startMs) > 60_000L) break
+        if (text.isBlank()) continue
+        val isLineActive = if (endMs > startMs) {
+            (positionMs <= endMs) && ((positionMs >= startMs) || (anchorPosMs >= startMs))
         } else {
             i == anchor
         }
@@ -101,15 +101,15 @@ internal fun resolveActiveLyricState(
         }
     }
 
-    if (multiActive != null) {
-        return ActiveLyricState(highlightIndex = singleActive, anchorIndex = anchor, activeIndices = multiActive)
+    multiActive?.let {
+        return ActiveLyricState(highlightIndex = singleActive, anchorIndex = anchor, activeIndices = it)
     }
     if (singleActive >= 0) {
         return ActiveLyricState(highlightIndex = singleActive, anchorIndex = anchor, activeIndices = setOf(singleActive))
     }
 
     val heldIndex = resolveHeldLineIndex(lines, anchor, positionMs)
-    if (heldIndex < 0 || hasBlankBreakBetween(blankTimestampsMs, lines[heldIndex].startMs, positionMs)) {
+    if ((heldIndex < 0) || hasBlankBreakBetween(blankTimestampsMs, lines[heldIndex].startMs, positionMs)) {
         return ActiveLyricState(highlightIndex = -1, anchorIndex = anchor, activeIndices = emptySet())
     }
     return ActiveLyricState(
@@ -119,6 +119,7 @@ internal fun resolveActiveLyricState(
     )
 }
 
+@Suppress("DestructuringDeclarationWithTooManyEntries")
 private fun resolveHeldLineIndex(
     lines: List<LyricLine>,
     anchor: Int,
@@ -131,12 +132,12 @@ private fun resolveHeldLineIndex(
     var bestIndex = anchor
     var bestEndMs = anchorLine.endMs
     for (i in (anchor - 1) downTo 0) {
-        val candidate = lines[i]
-        if (positionMs - candidate.startMs > 60_000L) break
-        if (candidate.text.isBlank()) break
-        if (!candidate.isBackgroundVocal && candidate.endMs >= bestEndMs) {
+        val (cStartMs, cEndMs, cText, _, _, cIsBg) = lines[i]
+        if ((positionMs - cStartMs) > 60_000L) break
+        if (cText.isBlank()) break
+        if (!cIsBg && (cEndMs >= bestEndMs)) {
             bestIndex = i
-            bestEndMs = candidate.endMs
+            bestEndMs = cEndMs
         }
     }
     return bestIndex
@@ -160,5 +161,5 @@ private fun hasBlankBreakBetween(
             high = mid - 1
         }
     }
-    return candidate >= 0 && blankTimestampsMs[candidate] > afterStartMs
+    return (candidate >= 0) && (blankTimestampsMs[candidate] > afterStartMs)
 }

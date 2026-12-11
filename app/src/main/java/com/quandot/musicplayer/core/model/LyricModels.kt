@@ -7,8 +7,7 @@
  * disk cache, or LRCLIB API). Annotated `@Immutable` so Strong Skipping Mode avoids redundant
  * recompositions across lyric lists.
  *
- * @see com.quandot.musicplayer.data.lyrics.LyricsRepository
- * @see com.quandot.musicplayer.ui.components.NowPlayingLyricsPanel
+ * @see com.quandot.musicplayer.core.designsystem.components.lyrics.NowPlayingLyricsPanel
  */
 package com.quandot.musicplayer.core.model
 
@@ -38,14 +37,14 @@ data class LyricMetadata(
     val providerName: String? = null,
     val providerUrl: String? = null,
     val submitterName: String? = null,
-    val submitterUrl: String? = null
+    val submitterUrl: String? = null,
 )
 
 @Immutable
 data class LyricWord(
     val startMs: Long,
     val endMs: Long,
-    val text: String
+    val text: String,
 )
 
 @Immutable
@@ -57,7 +56,7 @@ data class LyricLine(
     val agent: String? = null,
     val isBackgroundVocal: Boolean = false,
     val translation: String? = null,
-    val romanization: String? = null
+    val romanization: String? = null,
 )
 
 @Immutable
@@ -79,13 +78,13 @@ data class LyricDocument(
             if (lines.size > 1) {
                 val firstStart = lines.first().startMs
                 val firstEnd = lines.first().endMs
-                val allIdenticalTimings = lines.all { it.startMs == firstStart && it.endMs == firstEnd }
+                val allIdenticalTimings = lines.all { (startMs, endMs) -> (startMs == firstStart) && (endMs == firstEnd) }
                 if (allIdenticalTimings) return false
-                if (!isWordSynced && lines.all { it.startMs == firstStart }) return false
-            } else if (!isWordSynced && lines.first().startMs == 0L) {
+                if (!isWordSynced && lines.all { (startMs) -> startMs == firstStart }) return false
+            } else if (!isWordSynced && (lines.first().startMs == 0L)) {
                 return false
             }
-            return lines.any { it.startMs > 0L || it.endMs > 0L }
+            return lines.any { (startMs, endMs) -> (startMs > 0L) || (endMs > 0L) }
         }
 
     /**
@@ -95,14 +94,14 @@ data class LyricDocument(
     fun normalizedStatic(): LyricDocument {
         if (isInstrumental || isSynced) return this
         val staticLines = lines.map { line ->
-            if (line.startMs == 0L && line.endMs == 0L && line.words.isEmpty()) line
+            if ((line.startMs == 0L) && (line.endMs == 0L) && line.words.isEmpty()) line
             else line.copy(startMs = 0L, endMs = 0L, words = emptyList())
         }
         return copy(
             lines = staticLines,
             isWordSynced = false,
             clearHighlightOnGaps = false,
-            blankTimestampsMs = emptyList()
+            blankTimestampsMs = emptyList(),
         )
     }
 }
@@ -125,7 +124,7 @@ data class LyricsProviderConfig(
     val baseUrl: String,
     val enabled: Boolean = true,
     val isDefault: Boolean = false,
-    val authHeader: String? = null
+    val authHeader: String? = null,
 ) {
     companion object {
         const val DEFAULT_LRCLIB_ID = "default_lrclib"
@@ -142,7 +141,7 @@ data class LyricsProviderConfig(
             type = LyricsProviderType.LRCLIB_API,
             baseUrl = DEFAULT_LRCLIB_URL,
             enabled = enabled,
-            isDefault = true
+            isDefault = true,
         )
 
         fun defaultLyricsPlus(enabled: Boolean = true): LyricsProviderConfig = LyricsProviderConfig(
@@ -151,12 +150,12 @@ data class LyricsProviderConfig(
             type = LyricsProviderType.LYRICSPLUS,
             baseUrl = DEFAULT_LYRICSPLUS_URL,
             enabled = enabled,
-            isDefault = true
+            isDefault = true,
         )
 
         fun defaultList(): List<LyricsProviderConfig> = listOf(
             defaultLrcLib(enabled = true),
-            defaultLyricsPlus(enabled = true)
+            defaultLyricsPlus(enabled = true),
         )
     }
 }

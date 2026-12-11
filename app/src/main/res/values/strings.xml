@@ -49,6 +49,7 @@
     <string name="tab_years_count">Years (%1$d)</string>
     <string name="tab_folders_count">Folders (%1$d)</string>
     <string name="tab_files">Files</string>
+    <string name="tab_files_count">Files (%1$d)</string>
     <string name="tab_playlists_count">Playlists (%1$d)</string>
     <string name="duration_hours_minutes">%1$d hr %2$d min</string>
     <string name="duration_minutes">%1$d min</string>

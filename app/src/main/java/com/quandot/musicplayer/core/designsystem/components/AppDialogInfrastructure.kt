@@ -94,14 +94,14 @@ internal val APP_DIALOG_PROPERTIES = DialogProperties(usePlatformDefaultWidth = 
  */
 @Composable
 internal fun Modifier.appDialogWidth(): Modifier {
-    val layout = rememberAdaptiveLayoutInfo()
-    val maxHeight = (layout.screenHeightDp - if (layout.isLandscape) 56 else 48)
+    val (screenWidthDp, screenHeightDp, isLandscape) = rememberAdaptiveLayoutInfo()
+    val maxHeight = (screenHeightDp - if (isLandscape) 56 else 48)
         .coerceAtLeast(240)
         .dp
-    return if (layout.isLandscape) {
-        val landscapeWidth = (layout.screenWidthDp * 0.65f)
+    return if (isLandscape) {
+        val landscapeWidth = (screenWidthDp * 0.65f)
             .coerceIn(360f, 560f)
-            .coerceAtMost(layout.screenWidthDp * 0.92f)
+            .coerceAtMost(screenWidthDp * 0.92f)
             .dp
         this
             .width(landscapeWidth)
@@ -124,8 +124,7 @@ private class DialogBarSyncCache {
 
 private tailrec fun findDialogWindow(parent: ViewParent?): Window? {
     if (parent == null) return null
-    if (parent is DialogWindowProvider) return parent.window
-    return findDialogWindow(parent.parent)
+    return if (parent is DialogWindowProvider) parent.window else findDialogWindow(parent.parent)
 }
 
 private fun applyDialogWindowBars(
@@ -173,13 +172,13 @@ private fun applyDialogWindowBars(
 internal fun SyncDialogSystemBars(edgeToEdge: Boolean = false) {
     val view = LocalView.current
     val surfaceColor = MaterialTheme.colorScheme.surface
-    val isDarkTheme = (surfaceColor.red * 0.2126f + surfaceColor.green * 0.7152f + surfaceColor.blue * 0.0722f) < LUMINANCE_THRESHOLD
+    val isDarkTheme = ((surfaceColor.red * 0.2126f) + (surfaceColor.green * 0.7152f) + (surfaceColor.blue * 0.0722f)) < LUMINANCE_THRESHOLD
     val cache = remember(view) { DialogBarSyncCache() }
 
     SideEffect {
         val dialogWindow = findDialogWindow(view.parent)
-        if (dialogWindow != null &&
-            (cache.window !== dialogWindow || cache.isDarkTheme != isDarkTheme || cache.edgeToEdge != edgeToEdge)
+        if ((dialogWindow != null) &&
+            ((cache.window !== dialogWindow) || (cache.isDarkTheme != isDarkTheme) || (cache.edgeToEdge != edgeToEdge))
         ) {
             cache.window = dialogWindow
             cache.isDarkTheme = isDarkTheme
@@ -392,11 +391,11 @@ internal data class SheetActionEntry(
 internal fun SongActionItem(
     icon: ImageVector,
     title: String,
+    modifier: Modifier = Modifier,
     iconTint: Color = MaterialTheme.colorScheme.onSurface,
     textColor: Color = MaterialTheme.colorScheme.onSurface,
     compact: Boolean = false,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val typography = MaterialTheme.typography
     Row(

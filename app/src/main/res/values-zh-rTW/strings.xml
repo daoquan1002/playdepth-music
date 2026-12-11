@@ -49,6 +49,7 @@
     <string name="tab_years_count">年份 (%1$d)</string>
     <string name="tab_folders_count">資料夾 (%1$d)</string>
     <string name="tab_files">檔案</string>
+    <string name="tab_files_count">檔案 (%1$d)</string>
     <string name="tab_playlists_count">播放清單 (%1$d)</string>
     <string name="duration_hours_minutes">%1$d 小時 %2$d 分鐘</string>
     <string name="duration_minutes">%1$d 分鐘</string>

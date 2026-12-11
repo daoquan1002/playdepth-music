@@ -48,6 +48,7 @@
     <string name="tab_years_count">År (%1$d)</string>
     <string name="tab_folders_count">Mapper (%1$d)</string>
     <string name="tab_files">Filer</string>
+    <string name="tab_files_count">Filer (%1$d)</string>
     <string name="tab_playlists_count">Spillelister (%1$d)</string>
     <string name="duration_hours_minutes">%1$d t %2$d min</string>
     <string name="duration_minutes">%1$d min</string>

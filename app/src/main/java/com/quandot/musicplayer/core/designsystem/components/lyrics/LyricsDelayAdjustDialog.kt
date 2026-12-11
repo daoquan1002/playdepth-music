@@ -6,7 +6,7 @@
  * applying live sync delay updates to active lyrics panels.
  *
  * @see NowPlayingLyricsPanel
- * @see AppDialogInfrastructure
+ * @see com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_PROPERTIES
  */
 package com.quandot.musicplayer.core.designsystem.components.lyrics
 

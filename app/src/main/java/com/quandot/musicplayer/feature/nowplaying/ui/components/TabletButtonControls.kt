@@ -5,8 +5,8 @@
  * Renders smooth corner-morphing Play/Pause button shapes ([TabletPlayMorphButton]) and mode pill buttons ([TabletModePillButton])
  * tailored for tablet landscape player control bars.
  *
- * @see NowPlayingTabletComponents
- * @see NowPlayingTabletLayout
+ * @see TabletFloatingControlsRow
+ * @see com.quandot.musicplayer.feature.nowplaying.ui.TabletLandscapeNowPlaying
  */
 package com.quandot.musicplayer.feature.nowplaying.ui.components
 
@@ -191,9 +191,9 @@ internal fun TabletModePillButton(
                 tint = contentColor,
                 modifier = Modifier.size(21.dp),
             )
-            if (label != null) {
+            label?.let { text ->
                 Text(
-                    text = label,
+                    text = text,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = contentColor,

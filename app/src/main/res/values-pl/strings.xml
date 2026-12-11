@@ -48,6 +48,7 @@
     <string name="tab_years_count">Lata (%1$d)</string>
     <string name="tab_folders_count">Foldery (%1$d)</string>
     <string name="tab_files">Pliki</string>
+    <string name="tab_files_count">Pliki (%1$d)</string>
     <string name="tab_playlists_count">Playlisty (%1$d)</string>
     <string name="duration_hours_minutes">%1$d godz. %2$d min</string>
     <string name="duration_minutes">%1$d min</string>

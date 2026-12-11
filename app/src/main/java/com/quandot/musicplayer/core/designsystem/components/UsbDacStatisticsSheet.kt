@@ -5,11 +5,12 @@
  * Provides a single source of truth for hardware capabilities, active signal-path telemetry, and
  * hardware capabilities, active signal-path telemetry, and
  * volume/clock-sync diagnostics shared between the full-screen statistics page in
- * [com.quandot.musicplayer.ui.screens.SettingsScreen]
- * and the interactive modal flyout triggered by tapping the USB DAC status badge in [NowPlayingSheet].
+ * [com.quandot.musicplayer.feature.settings.ui.SettingsScreen]
+ * and the interactive modal flyout triggered by tapping the USB DAC status badge in
+ * [com.quandot.musicplayer.feature.nowplaying.ui.NowPlayingSheet].
  *
- * @see com.quandot.musicplayer.ui.screens.SettingsScreen
- * @see NowPlayingSheet
+ * @see com.quandot.musicplayer.feature.settings.ui.SettingsScreen
+ * @see com.quandot.musicplayer.feature.nowplaying.ui.NowPlayingSheet
  */
 package com.quandot.musicplayer.core.designsystem.components
 
@@ -48,6 +49,7 @@ private val SHEET_SHAPE_TABLET = RoundedCornerShape(topStart = 28.dp, topEnd = 2
 private val SHEET_SHAPE_PHONE = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
 
 // ═══ Modal Flyout Bottom Sheet (Now Playing) ═══
+@Suppress("DestructuringDeclarationWithTooManyEntries")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UsbDacStatisticsBottomSheet(
@@ -59,16 +61,16 @@ fun UsbDacStatisticsBottomSheet(
         onRefresh()
     }
 
-    val layout = rememberAdaptiveLayoutInfo()
+    val (_, screenHeightDp, _, _, _, isTabletOrExpanded) = rememberAdaptiveLayoutInfo()
     val listState = rememberLazyListState()
 
     AppModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        sheetMaxWidth = if (layout.isTabletOrExpanded) 580.dp else BottomSheetDefaults.SheetMaxWidth,
+        sheetMaxWidth = if (isTabletOrExpanded) 580.dp else BottomSheetDefaults.SheetMaxWidth,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = if (layout.isTabletOrExpanded) SHEET_SHAPE_TABLET else SHEET_SHAPE_PHONE,
+        shape = if (isTabletOrExpanded) SHEET_SHAPE_TABLET else SHEET_SHAPE_PHONE,
     ) { navBottomPadding ->
-        val maxListHeight = (layout.screenHeightDp * 0.68f).coerceIn(160f, 640f).dp
+        val maxListHeight = (screenHeightDp * 0.68f).coerceIn(160f, 640f).dp
 
         Row(
             modifier = Modifier
@@ -91,7 +93,7 @@ fun UsbDacStatisticsBottomSheet(
                 icon = Icons.Default.Refresh,
                 contentDescription = stringResource(R.string.usb_stats_refresh),
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
@@ -103,7 +105,7 @@ fun UsbDacStatisticsBottomSheet(
                     canScrollBackward = {
                         (listState.firstVisibleItemIndex > 0) || (listState.firstVisibleItemScrollOffset > 0)
                     },
-                ) { listState.isScrollInProgress }
+                ) { listState.isScrollInProgress },
         ) {
             LazyColumn(
                 state = listState,
@@ -114,13 +116,13 @@ fun UsbDacStatisticsBottomSheet(
                     start = 16.dp,
                     end = 16.dp,
                     top = 4.dp,
-                    bottom = 20.dp + navBottomPadding
+                    bottom = 20.dp + navBottomPadding,
                 ),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 usbDacStatisticsItems(
                     audioOutputState = audioOutputState,
-                    cardColor = sheetCardColor
+                    cardColor = sheetCardColor,
                 )
             }
         }
@@ -130,7 +132,7 @@ fun UsbDacStatisticsBottomSheet(
 // ═══ Shared Statistics Cards (Settings Page + Flyout) ═══
 fun LazyListScope.usbDacStatisticsItems(
     audioOutputState: AudioOutputUiState,
-    cardColor: Color? = null
+    cardColor: Color? = null,
 ) {
     item(key = "usb_stats_hardware", contentType = "usb_stats_card") {
         val noneText = stringResource(R.string.usb_stats_none)
@@ -163,7 +165,7 @@ fun LazyListScope.usbDacStatisticsItems(
             badgeText = statusText,
             badgeContainerColor = badgeContainer,
             badgeContentColor = badgeContent,
-            containerColor = cardColor ?: MaterialTheme.colorScheme.surfaceContainer
+            containerColor = cardColor ?: MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Spacer(modifier = Modifier.height(10.dp))
             val deviceLabel = if (audioOutputState.deviceName.isNotBlank()) {
@@ -176,12 +178,12 @@ fun LazyListScope.usbDacStatisticsItems(
             }
             UsbStatRow(
                 label = stringResource(R.string.usb_stats_label_device),
-                value = deviceLabel
+                value = deviceLabel,
             )
             UsbStatDivider()
             UsbStatRow(
                 label = stringResource(R.string.usb_stats_label_protocol),
-                value = audioOutputState.uacVersionLabel.ifBlank { noneText }
+                value = audioOutputState.uacVersionLabel.ifBlank { noneText },
             )
             UsbStatDivider()
             UsbStatRow(
@@ -189,7 +191,7 @@ fun LazyListScope.usbDacStatisticsItems(
                 value = if (isConnected) {
                     if (audioOutputState.supportsNativeDsd) supportedText else unsupportedText
                 } else noneText,
-                highlight = isConnected && audioOutputState.supportsNativeDsd
+                highlight = isConnected && audioOutputState.supportsNativeDsd,
             )
             UsbStatDivider()
             UsbStatRow(
@@ -197,33 +199,33 @@ fun LazyListScope.usbDacStatisticsItems(
                 value = if (isConnected) {
                     if (audioOutputState.supportsDop) supportedText else unsupportedText
                 } else noneText,
-                highlight = isConnected && audioOutputState.supportsDop
+                highlight = isConnected && audioOutputState.supportsDop,
             )
             UsbStatDivider()
             UsbStatRow(
                 label = stringResource(R.string.usb_stats_label_max_dsd),
                 value = if (isConnected && (audioOutputState.maxDsdRate > 0)) {
                     "DSD${audioOutputState.maxDsdRate}"
-                } else noneText
+                } else noneText,
             )
             UsbStatDivider()
             UsbStatRow(
                 label = stringResource(R.string.usb_stats_label_supported_rates),
                 value = if (audioOutputState.supportedSampleRates.isNotEmpty()) {
                     formatSampleRateList(audioOutputState.supportedSampleRates)
-                } else noneText
+                } else noneText,
             )
             UsbStatDivider()
             UsbStatRow(
                 label = stringResource(R.string.usb_stats_label_supported_bits),
                 value = if (audioOutputState.supportedBitDepths.isNotEmpty()) {
                     audioOutputState.supportedBitDepths.joinToString(", ") { "$it-bit" }
-                } else noneText
+                } else noneText,
             )
             UsbStatDivider()
             UsbStatRow(
                 label = stringResource(R.string.usb_stats_label_max_channels),
-                value = if (isConnected) "${audioOutputState.maxSupportedChannels} ch" else noneText
+                value = if (isConnected) "${audioOutputState.maxSupportedChannels} ch" else noneText,
             )
         }
     }
@@ -250,12 +252,12 @@ fun LazyListScope.usbDacStatisticsItems(
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             },
-            containerColor = cardColor ?: MaterialTheme.colorScheme.surfaceContainer
+            containerColor = cardColor ?: MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Spacer(modifier = Modifier.height(10.dp))
             UsbStatRow(
                 label = stringResource(R.string.usb_stats_label_source_format),
-                value = audioOutputState.sourceSpecs.ifBlank { idleText }
+                value = audioOutputState.sourceSpecs.ifBlank { idleText },
             )
             UsbStatDivider()
             val dacOutputText = if (audioOutputState.isDirectStreaming && audioOutputState.wireFormatLabel.isNotBlank()) {
@@ -267,12 +269,12 @@ fun LazyListScope.usbDacStatisticsItems(
             UsbStatRow(
                 label = stringResource(R.string.usb_stats_label_dac_output),
                 value = dacOutputText,
-                highlight = audioOutputState.isDirectStreaming
+                highlight = audioOutputState.isDirectStreaming,
             )
             UsbStatDivider()
             UsbStatRow(
                 label = stringResource(R.string.usb_stats_label_transport_mode),
-                value = routeBadge
+                value = routeBadge,
             )
             UsbStatDivider()
             val dspStagesText = if (!audioOutputState.isDirectStreaming) {
@@ -298,7 +300,7 @@ fun LazyListScope.usbDacStatisticsItems(
             }
             UsbStatRow(
                 label = stringResource(R.string.usb_stats_label_dsp_stages),
-                value = dspStagesText
+                value = dspStagesText,
             )
         }
     }
@@ -306,13 +308,13 @@ fun LazyListScope.usbDacStatisticsItems(
     item(key = "usb_stats_volume_clock", contentType = "usb_stats_card") {
         val noneText = stringResource(R.string.usb_stats_none)
         val idleText = stringResource(R.string.usb_stats_idle)
-        val isConnected = audioOutputState.dacStatus == UsbDacStatus.READY ||
-            audioOutputState.dacStatus == UsbDacStatus.PAUSED ||
-            audioOutputState.dacStatus == UsbDacStatus.STREAMING
+        val isConnected = (audioOutputState.dacStatus == UsbDacStatus.READY) ||
+            (audioOutputState.dacStatus == UsbDacStatus.PAUSED) ||
+            (audioOutputState.dacStatus == UsbDacStatus.STREAMING)
 
         UsbStatsSectionCard(
             title = stringResource(R.string.usb_stats_section_volume_clock),
-            containerColor = cardColor ?: MaterialTheme.colorScheme.surfaceContainer
+            containerColor = cardColor ?: MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Spacer(modifier = Modifier.height(10.dp))
             val hwVolValue = if (!isConnected) {
@@ -322,7 +324,7 @@ fun LazyListScope.usbDacStatisticsItems(
                     Locale.US,
                     "%.1f..%.1f dB",
                     audioOutputState.hardwareVolumeMinDb256 / 256.0,
-                    audioOutputState.hardwareVolumeMaxDb256 / 256.0
+                    audioOutputState.hardwareVolumeMaxDb256 / 256.0,
                 )
                 stringResource(R.string.usb_stats_hw_vol_supported, rangeStr)
             } else {
@@ -331,7 +333,7 @@ fun LazyListScope.usbDacStatisticsItems(
             UsbStatRow(
                 label = stringResource(R.string.usb_stats_label_hw_volume),
                 value = hwVolValue,
-                highlight = isConnected && audioOutputState.hasHardwareVolume
+                highlight = isConnected && audioOutputState.hasHardwareVolume,
             )
             UsbStatDivider()
             UsbStatRow(
@@ -342,7 +344,7 @@ fun LazyListScope.usbDacStatisticsItems(
                     stringResource(R.string.usb_stats_bypass_active)
                 } else {
                     stringResource(R.string.usb_stats_bypass_inactive)
-                }
+                },
             )
             UsbStatDivider()
             val volLevelText = if (!isConnected) {
@@ -354,12 +356,12 @@ fun LazyListScope.usbDacStatisticsItems(
             }
             UsbStatRow(
                 label = stringResource(R.string.usb_stats_label_volume_level),
-                value = volLevelText
+                value = volLevelText,
             )
             UsbStatDivider()
             UsbStatRow(
                 label = stringResource(R.string.usb_stats_label_clock_sync),
-                value = formatClockSyncLabel(audioOutputState.clockSyncMode, idleText)
+                value = formatClockSyncLabel(audioOutputState.clockSyncMode, idleText),
             )
             UsbStatDivider()
             val fbLockValue = if (!audioOutputState.isDirectStreaming) {
@@ -372,14 +374,14 @@ fun LazyListScope.usbDacStatisticsItems(
             UsbStatRow(
                 label = stringResource(R.string.usb_stats_label_fb_lock),
                 value = fbLockValue,
-                highlight = audioOutputState.isDirectStreaming && audioOutputState.feedbackLocked
+                highlight = audioOutputState.isDirectStreaming && audioOutputState.feedbackLocked,
             )
             UsbStatDivider()
             UsbStatRow(
                 label = stringResource(R.string.usb_stats_label_fb_drift),
                 value = if (audioOutputState.isDirectStreaming) {
                     String.format(Locale.US, "%+.1f ppm", audioOutputState.clockDriftPpmX10 / 10.0)
-                } else idleText
+                } else idleText,
             )
             UsbStatDivider()
             val healthValue = if (audioOutputState.isDirectStreaming) {
@@ -393,7 +395,7 @@ fun LazyListScope.usbDacStatisticsItems(
             }
             UsbStatRow(
                 label = stringResource(R.string.usb_stats_label_rt_health),
-                value = healthValue
+                value = healthValue,
             )
         }
     }

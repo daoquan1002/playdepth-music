@@ -47,7 +47,6 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material.icons.outlined.VerifiedUser
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -95,6 +94,7 @@ import com.quandot.musicplayer.feature.settings.data.OpenSourceLicenses
 
 
 import com.quandot.musicplayer.core.designsystem.components.CircleBackButton
+import com.quandot.musicplayer.core.designsystem.components.ExpressiveLoadingIndicator
 import com.quandot.musicplayer.core.common.AppDispatchers
 
 // Domain models & theme tokens (last)
@@ -748,9 +748,8 @@ private fun AboutUpdateCheckRow(
         }
 
         if (isChecking) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(20.dp),
-                strokeWidth = 2.dp,
+            ExpressiveLoadingIndicator(
+                modifier = Modifier.size(22.dp),
             )
         } else {
             Icon(

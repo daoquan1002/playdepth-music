@@ -47,7 +47,6 @@ import kotlinx.coroutines.launch
 
 // Domain models & theme tokens
 import com.quandot.musicplayer.core.model.LyricLine
-import com.quandot.musicplayer.core.model.LyricWord
 import com.quandot.musicplayer.core.designsystem.theme.LocalIsUiForeground
 import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
 import com.quandot.musicplayer.core.designsystem.theme.M3Motion
@@ -94,11 +93,11 @@ internal fun SyncedLyricRow(
     // Isolate activeStateHolder reads per visible row so only transitioning lines recompose
     val rowStatus by remember(index, activeStateHolder) {
         derivedStateOf {
-            val st = activeStateHolder.value
-            val current = index in st.activeIndices
+            val (highlightIndex, anchorIndex, activeIndices) = activeStateHolder.value
+            val current = index in activeIndices
             val past = !current && when {
-                st.highlightIndex >= 0 -> index < st.highlightIndex
-                st.anchorIndex >= 0 -> index <= st.anchorIndex
+                highlightIndex >= 0 -> index < highlightIndex
+                anchorIndex >= 0 -> index <= anchorIndex
                 else -> false
             }
             (if (current) 1 else 0) or (if (past) 2 else 0)
@@ -222,13 +221,12 @@ private fun WordSyncedLyricText(
     style: TextStyle,
     textAlign: TextAlign,
     primaryContentColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val (displayText, wordRanges) = remember(line.words) {
         val sb = StringBuilder()
         val ranges = ArrayList<WordCharRange>(line.words.size)
-        for (i in 0 until line.words.size) {
-            val w = line.words[i]
+        for (w in line.words) {
             val wordText = if (sb.isEmpty()) w.text.trimStart() else w.text
             if (wordText.isEmpty()) continue
             val start = sb.length
@@ -237,8 +235,7 @@ private fun WordSyncedLyricText(
         }
         val trimmed = sb.toString().trimEnd()
         val clampedRanges = ArrayList<WordCharRange>(ranges.size)
-        for (i in 0 until ranges.size) {
-            val r = ranges[i]
+        for (r in ranges) {
             if (r.startChar < trimmed.length) {
                 val clampedEnd = minOf(r.endChar, trimmed.length)
                 clampedRanges.add(if (clampedEnd == r.endChar) r else r.copy(endChar = clampedEnd))
@@ -255,10 +252,9 @@ private fun WordSyncedLyricText(
         } else {
             var minStart = Long.MAX_VALUE
             var maxEnd = Long.MIN_VALUE
-            for (i in 0 until line.words.size) {
-                val w = line.words[i]
-                if (w.startMs < minStart) minStart = w.startMs
-                if (w.endMs > maxEnd) maxEnd = w.endMs
+            for ((wStartMs, wEndMs) in line.words) {
+                if (wStartMs < minStart) minStart = wStartMs
+                if (wEndMs > maxEnd) maxEnd = wEndMs
             }
             minStart to maxEnd
         }
@@ -274,7 +270,7 @@ private fun WordSyncedLyricText(
         isPlaying,
         isUiForeground,
         animationsEnabled,
-        line
+        line,
     ) {
         if (!isActivePanel || !isUiForeground) {
             livePosMsState.longValue = currentPositionMsFlow.value
@@ -296,7 +292,7 @@ private fun WordSyncedLyricText(
                         val elapsed = (SystemClock.uptimeMillis() - anchorPosRef[1]).coerceIn(0L, INTERPOLATION_CAP_MS)
                         val nextPos = anchorPosRef[0] + elapsed
                         val effectiveNext = nextPos + effectiveAnticipationMs
-                        if (nextPos != livePosMsState.longValue && effectiveNext in windowStart..windowEnd) {
+                        if ((nextPos != livePosMsState.longValue) && (effectiveNext in (windowStart..windowEnd))) {
                             livePosMsState.longValue = nextPos
                         }
                     }
@@ -328,12 +324,12 @@ private fun WordSyncedLyricText(
                 val ltrBrush = Brush.horizontalGradient(
                     colors = listOf(primaryContentColor, dimColor),
                     startX = -halfFeather,
-                    endX = halfFeather
+                    endX = halfFeather,
                 )
                 val rtlBrush = Brush.horizontalGradient(
                     colors = listOf(dimColor, primaryContentColor),
                     startX = -halfFeather,
-                    endX = halfFeather
+                    endX = halfFeather,
                 )
                 onDrawWithContent {
                     drawContent()
@@ -343,8 +339,7 @@ private fun WordSyncedLyricText(
                     val hasOverlappingTimings = layoutCache.hasOverlappingTimings
 
                     if (hasOverlappingTimings) {
-                        for (lineIdx in 0 until visualLines.size) {
-                            val vLine = visualLines[lineIdx]
+                        for (vLine in visualLines) {
                             val topY = vLine.topY
                             val bottomY = if (vLine.isLastLine) size.height else vLine.bottomY
                             val bandHeight = bottomY - topY
@@ -357,15 +352,14 @@ private fun WordSyncedLyricText(
                                     color = color,
                                     topLeft = Offset(0f, topY),
                                     size = Size(size.width, bandHeight),
-                                    blendMode = BlendMode.SrcIn
+                                    blendMode = BlendMode.SrcIn,
                                 )
                                 continue
                             }
 
                             val bandSize = Size(size.width, bandHeight)
                             val brush = if (vLine.isRtl) rtlBrush else ltrBrush
-                            for (sIdx in 0 until segments.size) {
-                                val seg = segments[sIdx]
+                            for (seg in segments) {
                                 val segLeft = minOf(seg.xStart, seg.xEnd)
                                 val segRight = maxOf(seg.xStart, seg.xEnd)
                                 val segWidth = segRight - segLeft
@@ -384,7 +378,7 @@ private fun WordSyncedLyricText(
                                             color = dimColor,
                                             topLeft = Offset(segLeft, topY),
                                             size = Size(segWidth, bandHeight),
-                                            blendMode = BlendMode.SrcIn
+                                            blendMode = BlendMode.SrcIn,
                                         )
                                     }
                                     wordProgress >= 1f -> {
@@ -392,18 +386,18 @@ private fun WordSyncedLyricText(
                                             color = primaryContentColor,
                                             topLeft = Offset(segLeft, topY),
                                             size = Size(segWidth, bandHeight),
-                                            blendMode = BlendMode.SrcIn
+                                            blendMode = BlendMode.SrcIn,
                                         )
                                     }
                                     else -> {
-                                        val frontierX = seg.xStart + (seg.xEnd - seg.xStart) * wordProgress
+                                        val frontierX = seg.xStart + ((seg.xEnd - seg.xStart) * wordProgress)
                                         clipRect(left = segLeft, top = topY, right = segRight, bottom = bottomY) {
                                             translate(left = frontierX) {
                                                 drawRect(
                                                     brush = brush,
                                                     topLeft = Offset(-frontierX, topY),
                                                     size = bandSize,
-                                                    blendMode = BlendMode.SrcIn
+                                                    blendMode = BlendMode.SrcIn,
                                                 )
                                             }
                                         }
@@ -415,8 +409,7 @@ private fun WordSyncedLyricText(
                     }
 
                     var prevLineCompleted = true
-                    for (lineIdx in 0 until visualLines.size) {
-                        val vLine = visualLines[lineIdx]
+                    for (vLine in visualLines) {
                         val topY = vLine.topY
                         val bottomY = if (vLine.isLastLine) size.height else vLine.bottomY
                         val bandHeight = bottomY - topY
@@ -433,8 +426,7 @@ private fun WordSyncedLyricText(
                             anyStartedOnLine = false
                             allCompletedOnLine = false
                         } else if (hasAnyWordOnLine) {
-                            for (sIdx in 0 until segments.size) {
-                                val seg = segments[sIdx]
+                            for (seg in segments) {
                                 val rawWordProgress = ((effectivePosMs - seg.startMs).toFloat() * seg.invDuration).coerceIn(0f, 1f)
                                 val wordProgress = if (seg.isPartial) {
                                     ((rawWordProgress - seg.segFracStart) * seg.invSegFracSpan).coerceIn(0f, 1f)
@@ -451,7 +443,7 @@ private fun WordSyncedLyricText(
                                 } else if (wordProgress < 1f) {
                                     anyStartedOnLine = true
                                     allCompletedOnLine = false
-                                    frontierX = seg.xStart + (seg.xEnd - seg.xStart) * wordProgress
+                                    frontierX = seg.xStart + ((seg.xEnd - seg.xStart) * wordProgress)
                                     break
                                 } else {
                                     anyStartedOnLine = true
@@ -466,7 +458,7 @@ private fun WordSyncedLyricText(
 
                         when {
                             !hasAnyWordOnLine || allCompletedOnLine -> {
-                                val color = if (allCompletedOnLine || effectivePosMs >= line.endMs) {
+                                val color = if (hasAnyWordOnLine || (effectivePosMs >= line.endMs)) {
                                     primaryContentColor
                                 } else {
                                     dimColor
@@ -475,7 +467,7 @@ private fun WordSyncedLyricText(
                                     color = color,
                                     topLeft = bandTopLeft,
                                     size = bandSize,
-                                    blendMode = BlendMode.SrcIn
+                                    blendMode = BlendMode.SrcIn,
                                 )
                             }
                             !anyStartedOnLine -> {
@@ -483,7 +475,7 @@ private fun WordSyncedLyricText(
                                     color = dimColor,
                                     topLeft = bandTopLeft,
                                     size = bandSize,
-                                    blendMode = BlendMode.SrcIn
+                                    blendMode = BlendMode.SrcIn,
                                 )
                             }
                             else -> {
@@ -493,13 +485,13 @@ private fun WordSyncedLyricText(
                                         brush = brush,
                                         topLeft = Offset(-frontierX, topY),
                                         size = bandSize,
-                                        blendMode = BlendMode.SrcIn
+                                        blendMode = BlendMode.SrcIn,
                                     )
                                 }
                             }
                         }
                     }
                 }
-            }
+            },
     )
 }

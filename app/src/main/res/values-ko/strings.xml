@@ -49,6 +49,7 @@
     <string name="tab_years_count">연도 (%1$d)</string>
     <string name="tab_folders_count">폴더 (%1$d)</string>
     <string name="tab_files">파일</string>
+    <string name="tab_files_count">파일 (%1$d)</string>
     <string name="tab_playlists_count">재생목록 (%1$d)</string>
     <string name="duration_hours_minutes">%1$d시간 %2$d분</string>
     <string name="duration_minutes">%1$d분</string>

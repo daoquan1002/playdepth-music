@@ -51,6 +51,7 @@ import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -73,6 +74,7 @@ import com.quandot.musicplayer.core.common.localizedAlbumName
 import com.quandot.musicplayer.core.model.LyricSource
 import com.quandot.musicplayer.core.model.NowPlayingStyle
 import com.quandot.musicplayer.core.model.Song
+import com.quandot.musicplayer.core.model.isWebDav
 import com.quandot.musicplayer.core.designsystem.theme.AppWallpaperBackdrop
 import com.quandot.musicplayer.core.designsystem.theme.ArtworkEdgeColorSampler
 import com.quandot.musicplayer.core.designsystem.theme.LocalAppWallpaperState
@@ -105,6 +107,7 @@ import com.quandot.musicplayer.feature.nowplaying.ui.components.NowPlayingSeekba
 import com.quandot.musicplayer.feature.nowplaying.ui.components.NowPlayingTopBar
 import com.quandot.musicplayer.feature.nowplaying.ui.components.NowPlayingTransportControls
 import com.quandot.musicplayer.feature.nowplaying.ui.components.NowPlayingUtilityButtons
+import com.quandot.musicplayer.feature.nowplaying.ui.components.rememberTopBarVisualBottomInsetPx
 import com.quandot.musicplayer.feature.nowplaying.ui.components.SleepTimerClockDialog
 import com.quandot.musicplayer.feature.nowplaying.ui.components.TabletInlineQueuePanel
 import com.quandot.musicplayer.core.designsystem.components.AMBIENT_LUMINANCE_THRESHOLD
@@ -141,6 +144,7 @@ private data class PortraitCoverBounds(
 )
 
 // ═══ Public Composable ═══
+@Suppress("DestructuringDeclarationWithTooManyEntries")
 @Composable
 fun NowPlayingSheet(
     song: Song,
@@ -163,7 +167,7 @@ fun NowPlayingSheet(
     modifier: Modifier = Modifier,
     onStopAndReset: () -> Unit = {},
     onReorderQueue: (Int, Int) -> Unit = { _, _ -> },
-    onRemoveFromQueue: (Song) -> Unit = {},
+    onRemoveFromQueue: (Song) -> Unit = ::noOpSongAction,
     onDragDismissFractionChanged: (Float) -> Unit = {},
     queueSource: String = "Mặc định",
     audioSpecsFlow: StateFlow<String>? = null,
@@ -175,17 +179,15 @@ fun NowPlayingSheet(
     isSheetOpen: Boolean = isSheetActive,
     isSheetSettled: Boolean = isSheetActive,
 ) {
-    val layout = rememberAdaptiveLayoutInfo()
-    val isTabletMode = layout.isTabletOrExpanded
-    val isCompactHeight = layout.isCompactHeight
+    val (_, _, isLandscape, _, isCompactHeight, isTabletMode) = rememberAdaptiveLayoutInfo()
 
     var showQueueSheet by remember { mutableStateOf(value = false) }
-    var showLyrics by remember { mutableStateOf(false) }
-    var hasOpenedLyrics by remember { mutableStateOf(false) }
-    var hasOpenedQueue by remember { mutableStateOf(false) }
-    var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var showLyrics by remember { mutableStateOf(value = false) }
+    var hasOpenedLyrics by remember { mutableStateOf(value = false) }
+    var hasOpenedQueue by remember { mutableStateOf(value = false) }
+    var showSleepTimerDialog by remember { mutableStateOf(value = false) }
     var actionSheetSong by remember { mutableStateOf<Song?>(null) }
-    var showUsbDacStatsSheet by remember { mutableStateOf(false) }
+    var showUsbDacStatsSheet by remember { mutableStateOf(value = false) }
     val lyricsBackState = rememberPredictiveBackState()
     val queueBackState = rememberPredictiveBackState()
 
@@ -197,7 +199,7 @@ fun NowPlayingSheet(
     var snapBackJob by remember { mutableStateOf<Job?>(null) }
 
     LaunchedEffect(isSheetOpen) {
-        if (isSheetOpen && (liveDragOffsetState.floatValue.isFinite() || dragOffsetY.value > 0f)) {
+        if (isSheetOpen && (liveDragOffsetState.floatValue.isFinite() || (dragOffsetY.value > 0f))) {
             snapBackJob?.cancel()
             snapBackJob = null
             liveDragOffsetState.floatValue = Float.NaN
@@ -241,12 +243,27 @@ fun NowPlayingSheet(
     }
 
     // Consolidate 18 preferences into a single StateFlow snapshot to minimize lifecycle collector churn
-    val playerPrefs = viewModel?.nowPlayingPreferences?.collectWhenActive(isSheetActive)?.value
+    val (
+        nowPlayingStyle,
+        nowPlayingBlendStyle,
+        nowPlayingSeekbarStyle,
+        nowPlayingShowTrackBadges,
+        dynamicColor,
+        songDynamicColor,
+        lyricsFontSize,
+        lyricsAlignment,
+        lyricsAutoScroll,
+        lyricsAutoOpenLandscape,
+        lyricsAutoDownload,
+        lyricsWifiOnly,
+        lyricsProviders,
+        lyricsCacheVersion,
+        lyricsDelayNormalMs,
+        lyricsDelayBluetoothMs,
+        lyricsDelayBitPerfectMs,
+        songLyricsDelays,
+    ) = viewModel?.nowPlayingPreferences?.collectWhenActive(isSheetActive)?.value
         ?: remember { NowPlayingPreferences() }
-    val nowPlayingStyle = playerPrefs.style
-    val nowPlayingBlendStyle = playerPrefs.blendStyle
-    val nowPlayingSeekbarStyle = playerPrefs.seekbarStyle
-    val nowPlayingShowTrackBadges = playerPrefs.showTrackBadges
     val isModernStyle = nowPlayingStyle == NowPlayingStyle.MODERN
     val appContext = LocalContext.current.applicationContext
     val artManager = LocalAlbumArtManager.current ?: remember(appContext) { AlbumArtManager.getInstance(appContext) }
@@ -254,14 +271,6 @@ fun NowPlayingSheet(
     val artCacheVersion = hoistedArtCacheVersion?.value
         ?: artManager.cacheVersion.collectWhenActive(isSheetActive).value
 
-    val lyricsFontSize = playerPrefs.lyricsFontSize
-    val lyricsAlignment = playerPrefs.lyricsAlignment
-    val lyricsAutoScroll = playerPrefs.lyricsAutoScroll
-    val lyricsAutoOpenLandscape = playerPrefs.lyricsAutoOpenLandscape
-    val lyricsAutoDownload = playerPrefs.lyricsAutoDownload
-    val lyricsWifiOnly = playerPrefs.lyricsWifiOnly
-    val lyricsProviders = playerPrefs.lyricsProviders
-    val lyricsCacheVersion = playerPrefs.lyricsCacheVersion
     val lyricsFetchOptions = remember(lyricsAutoDownload, lyricsWifiOnly, lyricsProviders) {
         LyricsFetchOptions(
             autoDownloadOnline = lyricsAutoDownload,
@@ -271,8 +280,8 @@ fun NowPlayingSheet(
         )
     }
 
-    var userOverrodeLandscapeLyrics by remember(song.id, layout.isLandscape, lyricsAutoOpenLandscape, isSheetOpen) {
-        mutableStateOf(false)
+    var userOverrodeLandscapeLyrics by remember(song.id, isLandscape, lyricsAutoOpenLandscape, isSheetOpen) {
+        mutableStateOf(value = false)
     }
 
     // Warm the current track's lyrics cache after sheet open settles, and auto-open lyrics in landscape if enabled and found
@@ -280,12 +289,12 @@ fun NowPlayingSheet(
         isSheetActive,
         isSheetOpen,
         isSheetSettled,
-        layout.isLandscape,
+        isLandscape,
         lyricsAutoOpenLandscape,
         song.id,
         song.path,
         lyricsFetchOptions,
-        lyricsCacheVersion
+        lyricsCacheVersion,
     ) {
         if (!isSheetActive || !isSheetSettled) return@LaunchedEffect
         val repo = LyricsRepository.getInstance(appContext)
@@ -301,8 +310,8 @@ fun NowPlayingSheet(
             loaded
         }
 
-        if (isSheetOpen && layout.isLandscape && lyricsAutoOpenLandscape && !userOverrodeLandscapeLyrics && !showQueueSheet) {
-            val hasUsableLyrics = resolved != null && !resolved.isEmpty && !resolved.isInstrumental
+        if (isSheetOpen && isLandscape && lyricsAutoOpenLandscape && !userOverrodeLandscapeLyrics && !showQueueSheet) {
+            val hasUsableLyrics = (resolved != null) && !resolved.isEmpty && !resolved.isInstrumental
             if (showLyrics != hasUsableLyrics) {
                 showLyrics = hasUsableLyrics
             }
@@ -319,7 +328,7 @@ fun NowPlayingSheet(
     }
     val portraitSlotTransition = updateTransition(
         targetState = activePortraitSlot,
-        label = "PortraitCenterSlotTransition"
+        label = "PortraitCenterSlotTransition",
     )
     val lyricsBackdropProgressState = portraitSlotTransition.animateFloat(
         transitionSpec = {
@@ -331,9 +340,9 @@ fun NowPlayingSheet(
                 tween(durationMillis = 180, easing = M3Motion.EmphasizedAccelerate)
             }
         },
-        label = "LyricsBackdropProgress"
+        label = "LyricsBackdropProgress",
     ) { slot ->
-        if (!layout.isLandscape && slot != PortraitCenterSlot.COVER) 1f else 0f
+        if (!isLandscape && (slot != PortraitCenterSlot.COVER)) 1f else 0f
     }
     val coverProgressState = portraitSlotTransition.animateFloat(
         transitionSpec = {
@@ -345,7 +354,7 @@ fun NowPlayingSheet(
                 tween(durationMillis = 140, easing = M3Motion.EmphasizedAccelerate)
             }
         },
-        label = "PortraitCoverProgress"
+        label = "PortraitCoverProgress",
     ) { slot ->
         if (slot == PortraitCenterSlot.COVER) 1f else 0f
     }
@@ -359,7 +368,7 @@ fun NowPlayingSheet(
                 tween(durationMillis = 140, easing = M3Motion.EmphasizedAccelerate)
             }
         },
-        label = "PortraitLyricsProgress"
+        label = "PortraitLyricsProgress",
     ) { slot ->
         if (slot == PortraitCenterSlot.LYRICS) 1f else 0f
     }
@@ -373,16 +382,16 @@ fun NowPlayingSheet(
                 tween(durationMillis = 140, easing = M3Motion.EmphasizedAccelerate)
             }
         },
-        label = "PortraitQueueProgress"
+        label = "PortraitQueueProgress",
     ) { slot ->
         if (slot == PortraitCenterSlot.QUEUE) 1f else 0f
     }
 
     val isPortraitLyricsVisible by remember(showLyrics, lyricsProgressState) {
-        derivedStateOf { showLyrics || lyricsProgressState.value > 0.001f }
+        derivedStateOf { showLyrics || (lyricsProgressState.value > 0.001f) }
     }
     val isPortraitQueueVisible by remember(showQueueSheet, queueProgressState) {
-        derivedStateOf { showQueueSheet || queueProgressState.value > 0.001f }
+        derivedStateOf { showQueueSheet || (queueProgressState.value > 0.001f) }
     }
 
     val wasSheetActiveForPrefetch = remember { booleanArrayOf(false) }
@@ -396,19 +405,15 @@ fun NowPlayingSheet(
                 ART_PREFETCH_DELAY_MS
             }
             delay(prefetchDelayMs.milliseconds)
-            val idx = if (song.instanceId > 0L) {
-                queue.indexOfFirst { it.instanceId == song.instanceId }
-            } else {
-                queue.indexOfFirst { it.id == song.id }
-            }.takeIf { it >= 0 } ?: queue.indexOfFirst { it.id == song.id }
+            val idx = resolveQueueIndex(queue, song)
             if (idx >= 0) {
                 artManager.preloadQueueNeighbors(
                     queue = queue,
                     currentIndex = idx,
                     repeatMode = repeatMode,
-                    bucket = if (isModernStyle) ArtResolutionBucket.ULTRA_RES else ArtResolutionBucket.HIGH_RES
+                    bucket = if (isModernStyle) ArtResolutionBucket.ULTRA_RES else ArtResolutionBucket.HIGH_RES,
                 )
-                if (isModernStyle && queue.size > 1) {
+                if (isModernStyle && (queue.size > 1)) {
                     val offsets = intArrayOf(1, -1, 2, -2)
                     val neighborSongs = LinkedHashMap<String, Song>(4)
                     for (offset in offsets) {
@@ -418,10 +423,9 @@ fun NowPlayingSheet(
                             repeatMode == Player.REPEAT_MODE_ALL -> ((rawIdx % queue.size) + queue.size) % queue.size
                             else -> -1
                         }
-                        if (targetIdx in queue.indices && targetIdx != idx) {
+                        if ((targetIdx in queue.indices) && (targetIdx != idx)) {
                             val neighbor = queue[targetIdx]
-                            val req = neighbor.toAlbumArtRequest()
-                            val nKey = buildModernColorKey(artCacheVersion, req.albumKey)
+                            val nKey = buildModernColorKey(artCacheVersion, neighbor.toAlbumArtRequest().albumKey)
                             if (ModernArtworkColorCache.get(nKey) == null) {
                                 neighborSongs.putIfAbsent(nKey, neighbor)
                             }
@@ -440,26 +444,26 @@ fun NowPlayingSheet(
     val isUiForeground = LocalIsUiForeground.current.value
     val marqueeIterations = if (isSheetActive && isUiForeground && isPlaying) Int.MAX_VALUE else 0
     val lyricsDelayConfig = remember(
-        playerPrefs.lyricsDelayNormalMs,
-        playerPrefs.lyricsDelayBluetoothMs,
-        playerPrefs.lyricsDelayBitPerfectMs,
-        viewModel
+        lyricsDelayNormalMs,
+        lyricsDelayBluetoothMs,
+        lyricsDelayBitPerfectMs,
+        viewModel,
     ) {
         LyricsDelayConfig(
-            normalMs = playerPrefs.lyricsDelayNormalMs,
-            bluetoothMs = playerPrefs.lyricsDelayBluetoothMs,
-            bitPerfectMs = playerPrefs.lyricsDelayBitPerfectMs,
+            normalMs = lyricsDelayNormalMs,
+            bluetoothMs = lyricsDelayBluetoothMs,
+            bitPerfectMs = lyricsDelayBitPerfectMs,
             audioOutputStateFlow = viewModel?.audioOutputState,
         )
     }
-    val songLyricsDelayMs = remember(song.id, song.path, song.contentUri, playerPrefs.songLyricsDelays) {
-        viewModel?.getSongLyricsDelayMs(song, playerPrefs.songLyricsDelays) ?: 0
+    val songLyricsDelayMs = remember(song.id, song.path, song.contentUri, songLyricsDelays) {
+        viewModel?.getSongLyricsDelayMs(song, songLyricsDelays) ?: 0
     }
     val onSongLyricsDelayChange: ((Int) -> Unit)? = remember(
         viewModel,
         song.id,
         song.path,
-        song.contentUri
+        song.contentUri,
     ) {
         viewModel?.let { vm ->
             { delayMs: Int -> vm.setSongLyricsDelayMs(song, delayMs) }
@@ -467,13 +471,21 @@ fun NowPlayingSheet(
     }
     val sleepTimerMinutesFlow = viewModel?.sleepTimerMinutes
     val sleepTimerRemainingSecFlow = viewModel?.sleepTimerRemainingSec
-    val onOpenSongAlbum: (() -> Unit)? = if (onNavigateToAlbum != null && song.albumId > 0L) {
+    val songsByIdMapFlow = remember(viewModel) { viewModel?.songsByIdMap ?: MutableStateFlow(emptyMap()) }
+    val albumsFlow = remember(viewModel) { viewModel?.albums ?: MutableStateFlow(emptyList()) }
+    val songsByIdMap by songsByIdMapFlow.collectWhenActive(isSheetActive && viewModel != null)
+    val albums by albumsFlow.collectWhenActive(isSheetActive && viewModel != null)
+    val isTrackInLibrary = viewModel == null || !song.isWebDav() || songsByIdMap.containsKey(song.id)
+    val resolvedAlbumNav = onNavigateToAlbum?.takeIf {
+        song.albumId > 0L &&
+            isTrackInLibrary &&
+            (viewModel == null || albums.any { it.id == song.albumId })
+    }
+    val onOpenSongAlbum: (() -> Unit)? = resolvedAlbumNav?.let { navigateToAlbum ->
         {
             onDismissRequest()
-            onNavigateToAlbum.invoke(song.albumId)
+            navigateToAlbum.invoke(song.albumId)
         }
-    } else {
-        null
     }
 
     val onSeekToMs: (Long) -> Unit = { targetMs ->
@@ -516,9 +528,9 @@ fun NowPlayingSheet(
             },
             onDragCancel = { snapBack() },
         ) { change, dragAmount ->
-            if (!change.isConsumed && (dragAmount > 0f || liveDragY > 0f)) {
+            if (!change.isConsumed && ((dragAmount > 0f) || (liveDragY > 0f))) {
                 change.consume()
-                val next = (liveDragY + dragAmount * 0.9f).coerceAtLeast(0f)
+                val next = (liveDragY + (dragAmount * 0.9f)).coerceAtLeast(0f)
                 liveDragY = next
                 liveDragOffsetState.floatValue = next
                 onDragDismissFractionChanged((next / (dismissThresholdPx * 2.5f)).coerceIn(0f, 1f))
@@ -526,8 +538,6 @@ fun NowPlayingSheet(
         }
     }
 
-    val dynamicColor = playerPrefs.dynamicColor
-    val songDynamicColor = playerPrefs.songDynamicColor
     val songArtRequest = remember(
         isModernStyle,
         song.id,
@@ -537,23 +547,23 @@ fun NowPlayingSheet(
         song.artist,
         song.contentUri,
         song.albumArtUri,
-        song.path
+        song.path,
     ) {
         if (isModernStyle) song.toAlbumArtRequest() else null
     }
-    val songColorKey = if (isModernStyle && songArtRequest != null) {
+    val songColorKey = if (isModernStyle && (songArtRequest != null)) {
         buildModernColorKey(artCacheVersion, songArtRequest.albumKey)
     } else {
         ""
     }
     val syncCachedColors = remember(isModernStyle, songColorKey, songArtRequest) {
-        if (!isModernStyle || songArtRequest == null) {
+        if (!isModernStyle || (songArtRequest == null)) {
             null
         } else {
             ModernArtworkColorCache.get(songColorKey) ?: if (artManager.isKnownMissing(songArtRequest.albumKey)) {
                 ModernArtworkColors(
                     edges = ArtworkEdgeColorSampler.fromEmptyCover(),
-                    seedArgb = MaterialYouColorEngine.extractEmptyCoverSeedArgb()
+                    seedArgb = MaterialYouColorEngine.extractEmptyCoverSeedArgb(),
                 ).also { ModernArtworkColorCache.put(songColorKey, it) }
             } else {
                 null
@@ -565,14 +575,14 @@ fun NowPlayingSheet(
 
     val extractedModernColors = if (isModernStyle) {
         syncCachedColors
-            ?: asyncModernColors?.takeIf { it.first == songColorKey }?.second
+            ?: asyncModernColors?.takeIf { (key, _) -> key == songColorKey }?.second
             ?: lastValidModernColors
     } else {
         null
     }
 
     SideEffect {
-        if (isModernStyle && syncCachedColors != null && lastValidModernColors !== syncCachedColors) {
+        if (isModernStyle && (syncCachedColors != null) && (lastValidModernColors !== syncCachedColors)) {
             lastValidModernColors = syncCachedColors
         }
     }
@@ -591,7 +601,7 @@ fun NowPlayingSheet(
     }
 
     val viewModelSongSeedArgb = if (
-        isModernStyle && songDynamicColor && extractedModernColors?.seedArgb == null
+        isModernStyle && songDynamicColor && (extractedModernColors?.seedArgb == null)
     ) {
         viewModel?.songSeedColorArgb?.collectWhenActive(isSheetActive)?.value
     } else {
@@ -600,47 +610,47 @@ fun NowPlayingSheet(
 
     val colorScheme = MaterialTheme.colorScheme
     val rawEdgePalette = extractedModernColors?.edges
-    val landscapeIsDarkAmbient = remember(layout.isLandscape, rawEdgePalette) {
-        if (layout.isLandscape && rawEdgePalette != null) {
+    val landscapeIsDarkAmbient = remember(isLandscape, rawEdgePalette) {
+        if (isLandscape && (rawEdgePalette != null)) {
             isLandscapeAmbientDark(rawEdgePalette)
         } else {
             null
         }
     }
-    val edgePalette = remember(layout.isLandscape, rawEdgePalette, landscapeIsDarkAmbient) {
-        if (layout.isLandscape && rawEdgePalette != null && landscapeIsDarkAmbient != null) {
+    val edgePalette = remember(isLandscape, rawEdgePalette, landscapeIsDarkAmbient) {
+        if (isLandscape && (rawEdgePalette != null) && (landscapeIsDarkAmbient != null)) {
             stabilizeEdgePaletteForLandscape(rawEdgePalette, landscapeIsDarkAmbient)
         } else {
             rawEdgePalette
         }
     }
-    val hasAmbientColor = isModernStyle && edgePalette != null
+    val hasAmbientColor = isModernStyle && (edgePalette != null)
 
     val topEdgeArgb = edgePalette?.topArgb
     val bottomEdgeArgb = edgePalette?.bottomArgb
     val controlsBgArgb = when {
         edgePalette == null -> null
-        layout.isLandscape -> sampleLandscapeBackdropArgb(edgePalette, xFraction = 0.72f, yFraction = 0.50f)
+        isLandscape -> sampleLandscapeBackdropArgb(edgePalette, xFraction = 0.72f, yFraction = 0.50f)
         else -> edgePalette.bottomArgb
     }
     val lyricsBgArgb = edgePalette?.unifiedArgb
 
     val isTopStatusBarDark = remember(hasAmbientColor, topEdgeArgb, landscapeIsDarkAmbient) {
-        if (!hasAmbientColor || topEdgeArgb == null) null
+        if (!hasAmbientColor || (topEdgeArgb == null)) null
         else landscapeIsDarkAmbient ?: (ColorUtils.calculateLuminance(topEdgeArgb) <= AMBIENT_LUMINANCE_THRESHOLD)
     }
     val isBottomNavBarDark = remember(hasAmbientColor, bottomEdgeArgb, landscapeIsDarkAmbient) {
-        if (!hasAmbientColor || bottomEdgeArgb == null) null
+        if (!hasAmbientColor || (bottomEdgeArgb == null)) null
         else landscapeIsDarkAmbient ?: (ColorUtils.calculateLuminance(bottomEdgeArgb) <= AMBIENT_LUMINANCE_THRESHOLD)
     }
     val lastSysBarOverrideRef = remember { arrayOfNulls<Any>(5) }
     SideEffect {
-        val activeTopOverride = if (isSheetActive && isModernStyle && isTopStatusBarDark != null) isTopStatusBarDark else null
-        val activeBottomOverride = if (isSheetActive && isModernStyle && isBottomNavBarDark != null) isBottomNavBarDark else null
+        val activeTopOverride = if (isSheetActive && isModernStyle && (isTopStatusBarDark != null)) isTopStatusBarDark else null
+        val activeBottomOverride = if (isSheetActive && isModernStyle && (isBottomNavBarDark != null)) isBottomNavBarDark else null
         val initialized = lastSysBarOverrideRef[0] == true
         if (!initialized ||
-            lastSysBarOverrideRef[1] != activeTopOverride ||
-            lastSysBarOverrideRef[2] != activeBottomOverride
+            (lastSysBarOverrideRef[1] != activeTopOverride) ||
+            (lastSysBarOverrideRef[2] != activeBottomOverride)
         ) {
             lastSysBarOverrideRef[0] = true
             lastSysBarOverrideRef[1] = activeTopOverride
@@ -654,8 +664,8 @@ fun NowPlayingSheet(
         }
     }
 
-    val fallbackColorScheme = if (!isModernStyle || edgePalette == null || controlsBgArgb == null) colorScheme else null
-    val effectiveModernSeedArgb = if (isModernStyle && edgePalette != null && songDynamicColor) {
+    val fallbackColorScheme = if (!isModernStyle || (edgePalette == null) || (controlsBgArgb == null)) colorScheme else null
+    val effectiveModernSeedArgb = if (isModernStyle && (edgePalette != null) && songDynamicColor) {
         extractedModernColors?.seedArgb ?: viewModelSongSeedArgb
     } else {
         null
@@ -667,13 +677,13 @@ fun NowPlayingSheet(
         controlsBgArgb,
         edgePalette,
         landscapeIsDarkAmbient,
-        layout.isLandscape,
+        isLandscape,
         effectiveModernSeedArgb,
         dynamicColor,
         fallbackColorScheme,
-        appContext
+        appContext,
     ) {
-        if (!isModernStyle || edgePalette == null || controlsBgArgb == null) {
+        if (!isModernStyle || (edgePalette == null) || (controlsBgArgb == null)) {
             val scheme = fallbackColorScheme ?: colorScheme
             NowPlayingPalette(
                 primaryContentColor = scheme.onSurface,
@@ -683,16 +693,16 @@ fun NowPlayingSheet(
                 inactiveTrackColor = scheme.surfaceVariant,
                 chipContainerColor = scheme.secondaryContainer.copy(alpha = 0.7f),
                 chipContentColor = scheme.onSecondaryContainer,
-                activePillContainerColor = scheme.primaryContainer.copy(alpha = 0.55f)
+                activePillContainerColor = scheme.primaryContainer.copy(alpha = 0.55f),
             )
         } else {
             val controlScheme = MaterialYouColorEngine.buildModernControlColorScheme(
                 seedColorArgb = effectiveModernSeedArgb,
                 backgroundArgb = controlsBgArgb,
                 useWallpaperDynamic = dynamicColor,
-                context = appContext
+                context = appContext,
             )
-            val (primaryInk, secondaryInk, isLightBg) = if (layout.isLandscape && landscapeIsDarkAmbient != null) {
+            val (primaryInk, secondaryInk, isLightBg) = if (isLandscape && (landscapeIsDarkAmbient != null)) {
                 val (p, s) = resolveUnifiedMonochromeInk(landscapeIsDarkAmbient)
                 Triple(p, s, !landscapeIsDarkAmbient)
             } else {
@@ -700,17 +710,17 @@ fun NowPlayingSheet(
                 val p = if (light) Color(0xFF141416) else Color.White
                 Triple(p, p.copy(alpha = if (light) 0.70f else 0.74f), light)
             }
-            val safeAccent = if (layout.isLandscape) {
+            val safeAccent = if (isLandscape) {
                 resolveLandscapeSafeAccent(
                     rawAccent = controlScheme.primary,
                     primaryInk = primaryInk,
                     isDarkAmbient = !isLightBg,
-                    controlsBgArgb = controlsBgArgb
+                    controlsBgArgb = controlsBgArgb,
                 )
             } else {
                 controlScheme.primary
             }
-            val safeOnAccent = if (layout.isLandscape && safeAccent == primaryInk) {
+            val safeOnAccent = if (isLandscape && (safeAccent == primaryInk)) {
                 if (isLightBg) Color.White else Color(0xFF141416)
             } else {
                 controlScheme.onPrimary
@@ -723,24 +733,24 @@ fun NowPlayingSheet(
                 inactiveTrackColor = primaryInk.copy(alpha = if (isLightBg) 0.18f else 0.24f),
                 chipContainerColor = controlScheme.secondaryContainer.copy(alpha = 0.72f),
                 chipContentColor = controlScheme.onSecondaryContainer,
-                activePillContainerColor = safeAccent.copy(alpha = if (isLightBg) 0.14f else 0.22f)
+                activePillContainerColor = safeAccent.copy(alpha = if (isLightBg) 0.14f else 0.22f),
             )
         }
     }
     val topBarPalette = remember(palette, isModernStyle, hasAmbientColor, topEdgeArgb) {
-        if (!isModernStyle || !hasAmbientColor || topEdgeArgb == null) {
+        if (!isModernStyle || !hasAmbientColor || (topEdgeArgb == null)) {
             palette
         } else {
             val isTopLight = ColorUtils.calculateLuminance(topEdgeArgb) > AMBIENT_LUMINANCE_THRESHOLD
             val topPrimaryInk = if (isTopLight) Color(0xFF141416) else Color.White
             palette.copy(
                 primaryContentColor = topPrimaryInk,
-                secondaryContentColor = topPrimaryInk.copy(alpha = if (isTopLight) 0.70f else 0.74f)
+                secondaryContentColor = topPrimaryInk.copy(alpha = if (isTopLight) 0.70f else 0.74f),
             )
         }
     }
     val landscapeHudColors = remember(
-        layout.isLandscape,
+        isLandscape,
         isModernStyle,
         hasAmbientColor,
         controlsBgArgb,
@@ -748,14 +758,14 @@ fun NowPlayingSheet(
         dynamicColor,
         fallbackColorScheme,
         palette,
-        appContext
+        appContext,
     ) {
-        if (!layout.isLandscape || !isModernStyle || !hasAmbientColor || controlsBgArgb == null) {
+        if (!isLandscape || !isModernStyle || !hasAmbientColor || (controlsBgArgb == null)) {
             val scheme = fallbackColorScheme ?: colorScheme
             LandscapeHudColors(
                 containerColor = scheme.surfaceContainerHigh,
                 borderColor = scheme.outlineVariant,
-                palette = palette
+                palette = palette,
             )
         } else {
             val isLightHud = ColorUtils.calculateLuminance(controlsBgArgb) > AMBIENT_LUMINANCE_THRESHOLD
@@ -764,7 +774,7 @@ fun NowPlayingSheet(
                 seedColorArgb = effectiveModernSeedArgb,
                 backgroundArgb = refBgArgb,
                 useWallpaperDynamic = dynamicColor,
-                context = appContext
+                context = appContext,
             )
             val hudOpaqueBase = if (isLightHud) hudScheme.surfaceContainerLow else hudScheme.surfaceContainer
             val hudOpaqueArgb = hudOpaqueBase.toArgb() or (0xFF shl 24)
@@ -779,7 +789,7 @@ fun NowPlayingSheet(
                     baseSurface = hudOpaqueBase,
                     lightAlpha = 0.92f,
                     darkAlpha = 0.88f,
-                    isLightSurface = isLightHud
+                    isLightSurface = isLightHud,
                 ),
                 borderColor = hudPrimaryInk.copy(alpha = if (isLightHud) 0.14f else 0.16f),
                 palette = NowPlayingPalette(
@@ -790,22 +800,22 @@ fun NowPlayingSheet(
                     inactiveTrackColor = hudPrimaryInk.copy(alpha = if (isLightHud) 0.20f else 0.28f),
                     chipContainerColor = hudScheme.secondaryContainer.copy(alpha = 0.85f),
                     chipContentColor = hudScheme.onSecondaryContainer,
-                    activePillContainerColor = safeAccent.copy(alpha = if (isLightHud) 0.16f else 0.24f)
-                )
+                    activePillContainerColor = safeAccent.copy(alpha = if (isLightHud) 0.16f else 0.24f),
+                ),
             )
         }
     }
     val landscapeHeroInk = remember(palette, isModernStyle, edgePalette, landscapeIsDarkAmbient) {
-        if (!isModernStyle || edgePalette == null || landscapeIsDarkAmbient == null) {
+        if (!isModernStyle || (edgePalette == null) || (landscapeIsDarkAmbient == null)) {
             LandscapeHeroInk(
                 focusPrimary = palette.primaryContentColor,
-                focusSecondary = palette.secondaryContentColor
+                focusSecondary = palette.secondaryContentColor,
             )
         } else {
             val (unifiedPrimary, unifiedSecondary) = resolveUnifiedMonochromeInk(landscapeIsDarkAmbient)
             LandscapeHeroInk(
                 focusPrimary = unifiedPrimary,
-                focusSecondary = unifiedSecondary
+                focusSecondary = unifiedSecondary,
             )
         }
     }
@@ -815,11 +825,11 @@ fun NowPlayingSheet(
         lyricsBgArgb,
         edgePalette,
         landscapeIsDarkAmbient,
-        layout.isLandscape
+        isLandscape,
     ) {
-        if (!isModernStyle || edgePalette == null || lyricsBgArgb == null) {
+        if (!isModernStyle || (edgePalette == null) || (lyricsBgArgb == null)) {
             palette.primaryContentColor to palette.secondaryContentColor
-        } else if (layout.isLandscape && landscapeIsDarkAmbient != null) {
+        } else if (isLandscape && (landscapeIsDarkAmbient != null)) {
             resolveUnifiedMonochromeInk(landscapeIsDarkAmbient)
         } else {
             val isLyricsLight = ColorUtils.calculateLuminance(lyricsBgArgb) > AMBIENT_LUMINANCE_THRESHOLD
@@ -837,7 +847,7 @@ fun NowPlayingSheet(
                 val liveY = liveDragOffsetState.floatValue
                 translationY = if (liveY.isFinite()) liveY else dragOffsetY.value
             },
-        color = if (isModernStyle) Color.Transparent else colorScheme.surface
+        color = if (isModernStyle) Color.Transparent else colorScheme.surface,
     ) {
         val safeInsets = systemSafeInsets()
         val rootCoordsRef = remember { arrayOfNulls<LayoutCoordinates>(1) }
@@ -848,26 +858,26 @@ fun NowPlayingSheet(
         val updateCoverFractions: () -> Unit = {
             val rootCoords = rootCoordsRef[0]
             val slotCoords = coverSlotCoordsRef[0]
-            if (rootCoords != null && slotCoords != null && rootCoords.isAttached && slotCoords.isAttached) {
+            if ((rootCoords != null) && (slotCoords != null) && rootCoords.isAttached && slotCoords.isAttached) {
                 val rootHeight = rootCoords.size.height.toFloat()
                 if (rootHeight > 1f) {
                     val slotBounds = rootCoords.localBoundingBoxOf(slotCoords, clipBounds = false)
                     val coverSide = minOf(slotBounds.width, slotBounds.height)
-                    val coverTop = slotBounds.top + (slotBounds.height - coverSide) * 0.5f
+                    val coverTop = slotBounds.top + ((slotBounds.height - coverSide) * 0.5f)
                     val coverBottom = coverTop + coverSide
                     val nextTop = (coverTop / rootHeight).coerceIn(0.05f, 0.35f)
                     val nextBottom = (coverBottom / rootHeight).coerceIn(nextTop + 0.18f, 0.88f)
                     val qTop = (nextTop * COVER_FRACTION_QUANTIZE_STEPS).roundToInt() / COVER_FRACTION_QUANTIZE_STEPS
                     val qBottom = (nextBottom * COVER_FRACTION_QUANTIZE_STEPS).roundToInt() / COVER_FRACTION_QUANTIZE_STEPS
                     val prev = measuredCoverBoundsState.value
-                    if (prev == null || abs(qTop - prev.topFraction) > 0.002f || abs(qBottom - prev.bottomFraction) > 0.002f) {
+                    if ((prev == null) || (abs(qTop - prev.topFraction) > 0.002f) || (abs(qBottom - prev.bottomFraction) > 0.002f)) {
                         measuredCoverBoundsState.value = PortraitCoverBounds(qTop, qBottom)
                     }
                 }
             }
         }
 
-        val needsPhoneCoverMeasurement = !layout.isLandscape && !isTabletMode
+        val needsPortraitCoverMeasurement = !isLandscape && isModernStyle
         // State is read strictly inside onDrawBehind so async bake completion invalidates Draw only
         val bakedBackdropState = remember {
             mutableStateOf<Pair<PortraitBackdropKey, ImageBitmap>?>(null)
@@ -875,20 +885,20 @@ fun NowPlayingSheet(
         LaunchedEffect(
             isModernStyle,
             isSheetActive,
-            layout.isLandscape,
-            needsPhoneCoverMeasurement,
-            edgePalette
+            isLandscape,
+            needsPortraitCoverMeasurement,
+            edgePalette,
         ) {
-            if (!isModernStyle || !isSheetActive || layout.isLandscape || edgePalette == null) return@LaunchedEffect
+            if (!isModernStyle || !isSheetActive || isLandscape || (edgePalette == null)) return@LaunchedEffect
             snapshotFlow {
                 val bounds = measuredCoverBoundsState.value
-                if (needsPhoneCoverMeasurement && bounds == null) {
+                if (needsPortraitCoverMeasurement && (bounds == null)) {
                     null
                 } else {
                     PortraitBackdropKey(
                         edgePalette = edgePalette,
                         coverTopFraction = bounds?.topFraction ?: DEFAULT_COVER_TOP_FRACTION,
-                        coverBottomFraction = bounds?.bottomFraction ?: DEFAULT_COVER_BOTTOM_FRACTION
+                        coverBottomFraction = bounds?.bottomFraction ?: DEFAULT_COVER_BOTTOM_FRACTION,
                     )
                 }
             }
@@ -912,7 +922,7 @@ fun NowPlayingSheet(
                 .fillMaxSize()
                 .onPlaced { coords ->
                     rootCoordsRef[0] = coords
-                    if (needsPhoneCoverMeasurement) {
+                    if (needsPortraitCoverMeasurement) {
                         updateCoverFractions()
                     }
                 }
@@ -926,19 +936,19 @@ fun NowPlayingSheet(
                             val unifiedColor = Color(edgePalette.unifiedArgb)
                             val midWashColor = Color(edgePalette.horizontalMidArgb)
                             Modifier.drawWithCache {
-                                if (layout.isLandscape) {
+                                if (isLandscape) {
                                     // 4-edge 2D blend tailored for landscape: left cover pane -> right controls pane
                                     val horizBrush = Brush.horizontalGradient(
                                         0.0f to leftColor,
                                         0.42f to unifiedColor,
                                         0.72f to rightColor,
-                                        1.0f to rightColor
+                                        1.0f to rightColor,
                                     )
                                     val vertBrush = Brush.verticalGradient(
                                         0.0f to topColor.copy(alpha = LANDSCAPE_VERT_WASH_ALPHA),
                                         LANDSCAPE_VERT_TOP_STOP to Color.Transparent,
                                         LANDSCAPE_VERT_BOTTOM_STOP to Color.Transparent,
-                                        1.0f to bottomColor.copy(alpha = LANDSCAPE_VERT_WASH_ALPHA)
+                                        1.0f to bottomColor.copy(alpha = LANDSCAPE_VERT_WASH_ALPHA),
                                     )
                                     onDrawBehind {
                                         drawRect(brush = horizBrush)
@@ -950,42 +960,42 @@ fun NowPlayingSheet(
                                         0.18f to unifiedColor,
                                         0.62f to unifiedColor,
                                         0.78f to bottomColor,
-                                        1.0f to bottomColor
+                                        1.0f to bottomColor,
                                     )
                                     val dstSize = IntSize(
                                         width = size.width.roundToInt().coerceAtLeast(1),
-                                        height = size.height.roundToInt().coerceAtLeast(1)
+                                        height = size.height.roundToInt().coerceAtLeast(1),
                                     )
                                     var lastBounds: PortraitCoverBounds? = null
                                     var activeKey = PortraitBackdropKey(
                                         edgePalette = edgePalette,
                                         coverTopFraction = DEFAULT_COVER_TOP_FRACTION,
-                                        coverBottomFraction = DEFAULT_COVER_BOTTOM_FRACTION
+                                        coverBottomFraction = DEFAULT_COVER_BOTTOM_FRACTION,
                                     )
                                     var cachedFallbackBrush: Brush? = null
                                     onDrawBehind {
                                         val lyricsBlend = lyricsBackdropProgressState.value.coerceIn(0f, 1f)
                                         if (lyricsBlend < 0.999f) {
                                             val bounds = measuredCoverBoundsState.value
-                                            if (bounds != null && bounds !== lastBounds) {
+                                            if ((bounds != null) && (bounds !== lastBounds)) {
                                                 lastBounds = bounds
                                                 activeKey = PortraitBackdropKey(
                                                     edgePalette = edgePalette,
                                                     coverTopFraction = bounds.topFraction,
-                                                    coverBottomFraction = bounds.bottomFraction
+                                                    coverBottomFraction = bounds.bottomFraction,
                                                 )
                                                 cachedFallbackBrush = null
                                             }
                                             val currentBaked = bakedBackdropState.value
                                             val backdropImage = when {
-                                                currentBaked != null && currentBaked.first == activeKey -> currentBaked.second
+                                                (currentBaked != null) && (currentBaked.first == activeKey) -> currentBaked.second
                                                 else -> PortraitBackdropBitmapCache.get(activeKey)
                                             }
                                             if (backdropImage != null) {
                                                 drawImage(
                                                     image = backdropImage,
                                                     dstSize = dstSize,
-                                                    filterQuality = FilterQuality.Low
+                                                    filterQuality = FilterQuality.Low,
                                                 )
                                             } else {
                                                 val fallbackBrush = cachedFallbackBrush ?: run {
@@ -1000,7 +1010,7 @@ fun NowPlayingSheet(
                                                         topHoldStop to topColor,
                                                         midStop to midWashColor,
                                                         bottomHoldStop to bottomColor,
-                                                        1.0f to bottomColor
+                                                        1.0f to bottomColor,
                                                     ).also { cachedFallbackBrush = it }
                                                 }
                                                 drawRect(brush = fallbackBrush)
@@ -1017,31 +1027,31 @@ fun NowPlayingSheet(
                                 Brush.verticalGradient(
                                     colors = listOf(
                                         colorScheme.surfaceContainerHigh,
-                                        colorScheme.surface
-                                    )
-                                )
+                                        colorScheme.surface,
+                                    ),
+                                ),
                             )
                         }
                     } else {
                         Modifier
-                    }
-                )
+                    },
+                ),
         ) {
         if (!isModernStyle) {
             AppWallpaperBackdrop(modifier = Modifier.fillMaxSize())
         }
-        if (layout.isLandscape || isTabletMode) {
-            val isLightAmbientBg = isModernStyle && palette.primaryContentColor == Color(0xFF141416)
+        if (isLandscape || isTabletMode) {
+            val isLightAmbientBg = isModernStyle && (palette.primaryContentColor == Color(0xFF141416))
             val onToggleInlineLyrics: () -> Unit = {
                 val next = !showLyrics
                 showLyrics = next
-                if (layout.isLandscape) userOverrodeLandscapeLyrics = true
+                if (isLandscape) userOverrodeLandscapeLyrics = true
                 if (next) showQueueSheet = false
             }
             val onToggleInlineQueue: () -> Unit = {
                 val next = !showQueueSheet
                 showQueueSheet = next
-                if (layout.isLandscape && next) userOverrodeLandscapeLyrics = true
+                if (isLandscape && next) userOverrodeLandscapeLyrics = true
                 if (next) showLyrics = false
             }
             val onInlineMoreClick: (() -> Unit)? = if (viewModel != null) {
@@ -1055,7 +1065,7 @@ fun NowPlayingSheet(
                 null
             }
 
-            if (layout.isLandscape) {
+            if (isLandscape) {
                 TabletLandscapeNowPlaying(
                     song = song,
                     isPlaying = isPlaying,
@@ -1113,7 +1123,7 @@ fun NowPlayingSheet(
                     onOpenSongAlbum = onOpenSongAlbum,
                     onSongLyricsDelayChange = onSongLyricsDelayChange,
                     onMoreClick = onInlineMoreClick,
-                    onDismissRequest = onDismissRequest
+                    onDismissRequest = onDismissRequest,
                 )
             } else {
                 val classicWallpaper = LocalAppWallpaperState.current.value
@@ -1133,6 +1143,7 @@ fun NowPlayingSheet(
                     audioOutputStateFlow = viewModel?.audioOutputState,
                     isModernStyle = isModernStyle,
                     isLightAmbientBg = isLightAmbientBg,
+                    nowPlayingBlendStyle = nowPlayingBlendStyle,
                     nowPlayingSeekbarStyle = nowPlayingSeekbarStyle,
                     showTrackBadges = nowPlayingShowTrackBadges,
                     showLyrics = showLyrics,
@@ -1175,19 +1186,27 @@ fun NowPlayingSheet(
                     onPathBadgeClick = { showUsbDacStatsSheet = true },
                     onOpenSongAlbum = onOpenSongAlbum,
                     onSongLyricsDelayChange = onSongLyricsDelayChange,
+                    onCoverSlotPlaced = if (isModernStyle) {
+                        { coords ->
+                            coverSlotCoordsRef[0] = coords
+                            updateCoverFractions()
+                        }
+                    } else {
+                        null
+                    },
                     onMoreClick = onInlineMoreClick,
-                    onDismissRequest = onDismissRequest
+                    onDismissRequest = onDismissRequest,
                 )
             }
         } else {
             val horizontalPad = if (isCompactHeight) 20.dp else 24.dp
             val portraitQueueOuterPad = (horizontalPad - if (isCompactHeight) 16.dp else 18.dp).coerceAtLeast(4.dp)
-            val isLightLyricsBg = isModernStyle && lyricsBgArgb != null &&
-                ColorUtils.calculateLuminance(lyricsBgArgb) > AMBIENT_LUMINANCE_THRESHOLD
+            val isLightLyricsBg = isModernStyle && (lyricsBgArgb != null) &&
+                (ColorUtils.calculateLuminance(lyricsBgArgb) > AMBIENT_LUMINANCE_THRESHOLD)
             val portraitQueuePalette = if (isModernStyle) {
                 palette.copy(
                     primaryContentColor = lyricsPrimaryColor,
-                    secondaryContentColor = lyricsSecondaryColor
+                    secondaryContentColor = lyricsSecondaryColor,
                 )
             } else {
                 palette
@@ -1195,12 +1214,12 @@ fun NowPlayingSheet(
             val portraitMetadataPalette = if (
                 (showLyrics || showQueueSheet) &&
                 isModernStyle &&
-                edgePalette != null &&
-                lyricsBgArgb != null
+                (edgePalette != null) &&
+                (lyricsBgArgb != null)
             ) {
                 palette.copy(
                     primaryContentColor = lyricsPrimaryColor,
-                    secondaryContentColor = lyricsSecondaryColor
+                    secondaryContentColor = lyricsSecondaryColor,
                 )
             } else {
                 palette
@@ -1213,300 +1232,111 @@ fun NowPlayingSheet(
                             Modifier
                         } else {
                             Modifier.windowInsetsPadding(safeInsets)
-                        }
+                        },
                     ),
-                contentAlignment = Alignment.Center
+                contentAlignment = Alignment.Center,
             ) {
-                if (isModernStyle) {
-                    val density = LocalDensity.current
-                    val nominalMetaReservePx = with(density) {
-                        (if (isCompactHeight) 75.sp else 80.sp).roundToPx() +
-                            (if (isCompactHeight) 10.dp else 15.dp).roundToPx()
+                val density = LocalDensity.current
+                val nominalMetaReservePx = with(density) {
+                    (if (isCompactHeight) 75.sp else 80.sp).roundToPx() +
+                        (if (isCompactHeight) 10.dp else 15.dp).roundToPx()
+                }
+                val topBarVisualBottomInsetPx = rememberTopBarVisualBottomInsetPx(compact = false)
+                val metaVisualTopInsetPx = remember(density, nowPlayingShowTrackBadges, isCompactHeight) {
+                    if (nowPlayingShowTrackBadges) {
+                        0
+                    } else {
+                        with(density) { (if (isCompactHeight) 4.sp else 5.sp).roundToPx() }
                     }
-                    ModernPortraitFixedCoverLayout(
-                        nominalMetaReservePx = nominalMetaReservePx,
-                        centerMetaBlock = !nowPlayingShowTrackBadges,
-                        modifier = Modifier
-                            .widthIn(max = 560.dp)
-                            .fillMaxSize()
-                            .padding(bottom = if (isCompactHeight) 8.dp else 12.dp),
-                        topBar = {
-                            NowPlayingTopBar(
-                                albumTitle = localizedAlbumName(song.album),
-                                marqueeIterations = marqueeIterations,
-                                palette = topBarPalette,
-                                onDismissRequest = onDismissRequest,
-                                onMoreClick = if (viewModel != null) { { actionSheetSong = song } } else null,
-                                compact = false,
-                                modifier = Modifier
-                                    .windowInsetsPadding(paneTopHorizontalInsets())
-                                    .padding(start = horizontalPad, end = horizontalPad, top = 2.dp)
-                            )
-                        },
-                        coverSlot = {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .onPlaced { coords ->
-                                        coverSlotCoordsRef[0] = coords
-                                        if (needsPhoneCoverMeasurement) {
-                                            updateCoverFractions()
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .zIndex(if (activePortraitSlot == PortraitCenterSlot.COVER) 1f else 0f)
-                                        .focusProperties { canFocus = activePortraitSlot == PortraitCenterSlot.COVER }
-                                        .graphicsLayer {
-                                            val p = coverProgressState.value.coerceIn(0f, 1f)
-                                            alpha = p
-                                            translationX = if (p <= 0.001f) 100_000f else 0f
-                                        }
-                                ) {
-                                    NowPlayingModernCover(
-                                        song = song,
-                                        blendStyle = nowPlayingBlendStyle,
-                                        modifier = Modifier.fitFullBleedPortraitCover()
-                                    )
-                                }
-                            }
-                        },
-                        overlaySlot = {
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                if (hasOpenedLyrics) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .zIndex(if (activePortraitSlot == PortraitCenterSlot.LYRICS) 1f else 0f)
-                                            .focusProperties { canFocus = activePortraitSlot == PortraitCenterSlot.LYRICS }
-                                            .graphicsLayer {
-                                                val p = lyricsProgressState.value.coerceIn(0f, 1f)
-                                                alpha = p
-                                                translationY = if (p <= 0.001f) 100_000f else 0f
-                                            }
-                                    ) {
-                                        NowPlayingLyricsPanel(
-                                            song = song,
-                                            currentPositionMsFlow = currentPositionMsFlow,
-                                            isActive = isSheetActive && isPortraitLyricsVisible,
-                                            isPlaying = isPlaying,
-                                            isCompact = isCompactHeight,
-                                            onSeekToMs = onSeekToMs,
-                                            fontSizeMode = lyricsFontSize,
-                                            alignmentMode = lyricsAlignment,
-                                            autoScrollEnabled = lyricsAutoScroll,
-                                            delayConfig = lyricsDelayConfig,
-                                            songSyncDelayMs = songLyricsDelayMs,
-                                            onSongSyncDelayChange = onSongLyricsDelayChange,
-                                            fetchOptions = lyricsFetchOptions,
-                                            lyricsCacheVersion = lyricsCacheVersion,
-                                            onLyricsCacheUpdated = { viewModel?.refreshLyricsCacheSize() },
-                                            primaryContentColor = lyricsPrimaryColor,
-                                            secondaryContentColor = lyricsSecondaryColor,
-                                            accentColor = palette.accentColor,
-                                            chipContainerColor = palette.chipContainerColor,
-                                            chipContentColor = palette.chipContentColor,
-                                            edgeFadeTopColor = null,
-                                            edgeFadeBottomColor = null,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .padding(horizontal = horizontalPad)
-                                                .predictiveBackInline(lyricsBackState)
-                                        )
-                                    }
-                                }
-                                if (hasOpenedQueue) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .zIndex(if (activePortraitSlot == PortraitCenterSlot.QUEUE) 1f else 0f)
-                                            .focusProperties { canFocus = activePortraitSlot == PortraitCenterSlot.QUEUE }
-                                            .graphicsLayer {
-                                                val p = queueProgressState.value.coerceIn(0f, 1f)
-                                                alpha = p
-                                                translationY = if (p <= 0.001f) 100_000f else 0f
-                                            }
-                                    ) {
-                                        TabletInlineQueuePanel(
-                                            song = song,
-                                            isPlaying = isPlaying,
-                                            queue = queue,
-                                            queueSource = queueSource,
-                                            isActive = isSheetActive && isPortraitQueueVisible,
-                                            isShuffle = isShuffle,
-                                            isModernStyle = true,
-                                            isLightAmbientBg = isLightLyricsBg,
-                                            palette = portraitQueuePalette,
-                                            viewModel = viewModel,
-                                            bottomExtraPadding = 8.dp,
-                                            onSelectSongFromQueue = onSelectSongFromQueue,
-                                            onReorderQueue = onReorderQueue,
-                                            onRemoveFromQueue = onRemoveFromQueue,
-                                            isCompactRows = isCompactHeight,
-                                            borderless = true,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .padding(
-                                                    horizontal = portraitQueueOuterPad,
-                                                    vertical = if (isCompactHeight) 4.dp else 12.dp
-                                                )
-                                                .predictiveBackInline(queueBackState)
-                                        )
-                                    }
-                                }
-                            }
-                        },
-                        metaBlock = {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = horizontalPad)
-                            ) {
-                                if (nowPlayingShowTrackBadges) {
-                                    Box(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        contentAlignment = Alignment.CenterStart
-                                    ) {
-                                        NowPlayingAudioBadgesSlot(
-                                            song = song,
-                                            audioSpecsFlow = audioSpecsFlow,
-                                            audioOutputStateFlow = viewModel?.audioOutputState,
-                                            isActive = isSheetActive,
-                                            isCompactHeight = isCompactHeight,
-                                            palette = palette,
-                                            onPathBadgeClick = { showUsbDacStatsSheet = true }
-                                        )
-                                    }
-                                }
-
-                                NowPlayingMetadataBlock(
-                                    song = song,
-                                    marqueeIterations = marqueeIterations,
-                                    isCompact = isCompactHeight,
-                                    palette = portraitMetadataPalette,
-                                    onClick = onOpenSongAlbum
-                                )
-                            }
-                        },
-                        lowerControls = {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = horizontalPad)
-                            ) {
-                                NowPlayingSeekbar(
-                                    songId = song.id,
-                                    instanceId = song.instanceId,
-                                    progressFlow = progressFlow,
-                                    currentPositionMsFlow = currentPositionMsFlow,
-                                    durationMs = song.duration,
-                                    isActive = isSheetActive,
-                                    isPlaying = isPlaying,
-                                    seekbarStyle = nowPlayingSeekbarStyle,
-                                    formattedDuration = song.formattedDuration,
-                                    palette = palette,
-                                    onProgressChange = onProgressChange,
-                                    isCompact = isCompactHeight
-                                )
-
-                                NowPlayingTransportControls(
-                                    isPlaying = isPlaying,
-                                    isShuffle = isShuffle,
-                                    repeatMode = repeatMode,
-                                    palette = palette,
-                                    onToggleShuffle = onToggleShuffle,
-                                    onPrevious = onPrevious,
-                                    onTogglePlay = onTogglePlay,
-                                    onStopAndReset = onStopAndReset,
-                                    onNext = onNext,
-                                    onToggleRepeat = onToggleRepeat,
-                                    isCompact = isCompactHeight
-                                )
-
-                                NowPlayingUtilityButtons(
-                                    isLiked = isLiked,
-                                    showLyrics = showLyrics,
-                                    showQueueSheet = showQueueSheet,
-                                    sleepTimerMinutes = 0,
-                                    sleepTimerRemainingSecFlow = sleepTimerRemainingSecFlow,
-                                    isSheetActive = isSheetActive,
-                                    palette = palette,
-                                    onToggleLyrics = {
-                                        val next = !showLyrics
-                                        showLyrics = next
-                                        if (next) showQueueSheet = false
-                                    },
-                                    onToggleLike = onToggleLike,
-                                    onShowSleepTimer = if (viewModel != null) { { showSleepTimerDialog = true } } else null,
-                                    onShowQueue = {
-                                        val next = !showQueueSheet
-                                        showQueueSheet = next
-                                        if (next) showLyrics = false
-                                    },
-                                    isCompact = isCompactHeight,
-                                    sleepTimerMinutesFlow = sleepTimerMinutesFlow,
-                                    modifier = Modifier.windowInsetsPadding(
-                                        safeInsets.only(WindowInsetsSides.Bottom)
-                                    )
-                                )
-                            }
-                        }
-                    )
-                } else {
+                }
+                val classicFadeSurface = if (!isModernStyle) {
                     val classicWallpaper = LocalAppWallpaperState.current.value
-                    val classicHasWallpaper = classicWallpaper.enabled && classicWallpaper.hasWallpaper
-                    val classicFadeSurface = if (!classicHasWallpaper) colorScheme.surface else null
-                    Column(
-                        modifier = Modifier
-                            .widthIn(max = 560.dp)
-                            .fillMaxSize()
-                            .padding(top = 2.dp, bottom = if (isCompactHeight) 8.dp else 12.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
+                    if (!(classicWallpaper.enabled && classicWallpaper.hasWallpaper)) colorScheme.surface else null
+                } else {
+                    null
+                }
+                ModernPortraitFixedCoverLayout(
+                    nominalMetaReservePx = nominalMetaReservePx,
+                    centerMetaBlock = !nowPlayingShowTrackBadges,
+                    topBarVisualBottomInsetPx = topBarVisualBottomInsetPx,
+                    metaVisualTopInsetPx = metaVisualTopInsetPx,
+                    matchOverlayToSquareCover = true,
+                    modifier = Modifier
+                        .widthIn(max = 560.dp)
+                        .fillMaxSize()
+                        .padding(bottom = if (isCompactHeight) 8.dp else 12.dp),
+                    topBar = {
+                        val barHorizontalPad = (horizontalPad - 6.dp).coerceAtLeast(12.dp)
                         NowPlayingTopBar(
                             albumTitle = localizedAlbumName(song.album),
                             marqueeIterations = marqueeIterations,
-                            palette = palette,
+                            palette = if (isModernStyle) topBarPalette else palette,
                             onDismissRequest = onDismissRequest,
                             onMoreClick = if (viewModel != null) { { actionSheetSong = song } } else null,
                             compact = false,
                             fadeOverlayColor = classicFadeSurface,
-                            modifier = Modifier.padding(horizontal = horizontalPad)
+                            modifier = Modifier
+                                .then(
+                                    if (isModernStyle) {
+                                        Modifier.windowInsetsPadding(paneTopHorizontalInsets())
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .padding(start = barHorizontalPad, end = barHorizontalPad, top = 2.dp),
                         )
-
+                    },
+                    coverSlot = {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .padding(vertical = if (isCompactHeight) 4.dp else 12.dp)
+                                .fillMaxSize()
+                                .then(
+                                    if (isModernStyle) {
+                                        Modifier.onPlaced { coords ->
+                                            coverSlotCoordsRef[0] = coords
+                                            if (needsPortraitCoverMeasurement) {
+                                                updateCoverFractions()
+                                            }
+                                        }
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxSize()
                                     .zIndex(if (activePortraitSlot == PortraitCenterSlot.COVER) 1f else 0f)
                                     .focusProperties { canFocus = activePortraitSlot == PortraitCenterSlot.COVER }
                                     .graphicsLayer {
                                         val p = coverProgressState.value.coerceIn(0f, 1f)
                                         alpha = p
                                         translationX = if (p <= 0.001f) 100_000f else 0f
-                                    }
+                                    },
                             ) {
-                                NowPlayingCoverCard(
-                                    song = song,
-                                    isPlaying = isPlaying,
-                                    isCompact = isCompactHeight,
-                                    isLandscape = false,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(horizontal = horizontalPad)
-                                )
+                                if (isModernStyle) {
+                                    NowPlayingModernCover(
+                                        song = song,
+                                        blendStyle = nowPlayingBlendStyle,
+                                        modifier = Modifier.fitFullBleedPortraitCover(),
+                                    )
+                                } else {
+                                    NowPlayingCoverCard(
+                                        song = song,
+                                        isPlaying = isPlaying,
+                                        isCompact = isCompactHeight,
+                                        isLandscape = false,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = horizontalPad),
+                                    )
+                                }
                             }
+                        }
+                    },
+                    overlaySlot = {
+                        Box(modifier = Modifier.fillMaxSize()) {
                             if (hasOpenedLyrics) {
-                                val wallpaperState = LocalAppWallpaperState.current.value
-                                val hasWallpaper = wallpaperState.enabled && wallpaperState.hasWallpaper
-                                val classicSurface = if (!hasWallpaper) colorScheme.surface else null
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
@@ -1516,7 +1346,7 @@ fun NowPlayingSheet(
                                             val p = lyricsProgressState.value.coerceIn(0f, 1f)
                                             alpha = p
                                             translationY = if (p <= 0.001f) 100_000f else 0f
-                                        }
+                                        },
                                 ) {
                                     NowPlayingLyricsPanel(
                                         song = song,
@@ -1534,17 +1364,17 @@ fun NowPlayingSheet(
                                         fetchOptions = lyricsFetchOptions,
                                         lyricsCacheVersion = lyricsCacheVersion,
                                         onLyricsCacheUpdated = { viewModel?.refreshLyricsCacheSize() },
-                                        primaryContentColor = palette.primaryContentColor,
-                                        secondaryContentColor = palette.secondaryContentColor,
+                                        primaryContentColor = if (isModernStyle) lyricsPrimaryColor else palette.primaryContentColor,
+                                        secondaryContentColor = if (isModernStyle) lyricsSecondaryColor else palette.secondaryContentColor,
                                         accentColor = palette.accentColor,
                                         chipContainerColor = palette.chipContainerColor,
                                         chipContentColor = palette.chipContentColor,
-                                        edgeFadeTopColor = classicSurface,
-                                        edgeFadeBottomColor = classicSurface,
+                                        edgeFadeTopColor = classicFadeSurface,
+                                        edgeFadeBottomColor = classicFadeSurface,
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .padding(horizontal = horizontalPad)
-                                            .predictiveBackInline(lyricsBackState)
+                                            .predictiveBackInline(lyricsBackState),
                                     )
                                 }
                             }
@@ -1558,7 +1388,7 @@ fun NowPlayingSheet(
                                             val p = queueProgressState.value.coerceIn(0f, 1f)
                                             alpha = p
                                             translationY = if (p <= 0.001f) 100_000f else 0f
-                                        }
+                                        },
                                 ) {
                                     TabletInlineQueuePanel(
                                         song = song,
@@ -1567,9 +1397,9 @@ fun NowPlayingSheet(
                                         queueSource = queueSource,
                                         isActive = isSheetActive && isPortraitQueueVisible,
                                         isShuffle = isShuffle,
-                                        isModernStyle = false,
-                                        isLightAmbientBg = false,
-                                        palette = palette,
+                                        isModernStyle = isModernStyle,
+                                        isLightAmbientBg = isLightLyricsBg,
+                                        palette = portraitQueuePalette,
                                         viewModel = viewModel,
                                         bottomExtraPadding = 8.dp,
                                         onSelectSongFromQueue = onSelectSongFromQueue,
@@ -1577,24 +1407,27 @@ fun NowPlayingSheet(
                                         onRemoveFromQueue = onRemoveFromQueue,
                                         isCompactRows = isCompactHeight,
                                         borderless = true,
+                                        edgeFadeTopColor = classicFadeSurface,
+                                        edgeFadeBottomColor = classicFadeSurface,
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .padding(horizontal = portraitQueueOuterPad)
-                                            .predictiveBackInline(queueBackState)
+                                            .predictiveBackInline(queueBackState),
                                     )
                                 }
                             }
                         }
-
+                    },
+                    metaBlock = {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = horizontalPad)
+                                .padding(horizontal = horizontalPad),
                         ) {
                             if (nowPlayingShowTrackBadges) {
                                 Box(
                                     modifier = Modifier.fillMaxWidth(),
-                                    contentAlignment = Alignment.CenterStart
+                                    contentAlignment = Alignment.CenterStart,
                                 ) {
                                     NowPlayingAudioBadgesSlot(
                                         song = song,
@@ -1603,7 +1436,7 @@ fun NowPlayingSheet(
                                         isActive = isSheetActive,
                                         isCompactHeight = isCompactHeight,
                                         palette = palette,
-                                        onPathBadgeClick = { showUsbDacStatsSheet = true }
+                                        onPathBadgeClick = { showUsbDacStatsSheet = true },
                                     )
                                 }
                             }
@@ -1615,13 +1448,15 @@ fun NowPlayingSheet(
                                 palette = portraitMetadataPalette,
                                 onClick = onOpenSongAlbum,
                                 fadeOverlayColor = classicFadeSurface,
-                                modifier = if (!nowPlayingShowTrackBadges) {
-                                    Modifier.padding(vertical = if (isCompactHeight) 6.dp else 10.dp)
-                                } else {
-                                    Modifier
-                                }
                             )
-
+                        }
+                    },
+                ) {
+                    Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = horizontalPad),
+                        ) {
                             NowPlayingSeekbar(
                                 songId = song.id,
                                 instanceId = song.instanceId,
@@ -1634,7 +1469,7 @@ fun NowPlayingSheet(
                                 formattedDuration = song.formattedDuration,
                                 palette = palette,
                                 onProgressChange = onProgressChange,
-                                isCompact = isCompactHeight
+                                isCompact = isCompactHeight,
                             )
 
                             NowPlayingTransportControls(
@@ -1648,7 +1483,7 @@ fun NowPlayingSheet(
                                 onStopAndReset = onStopAndReset,
                                 onNext = onNext,
                                 onToggleRepeat = onToggleRepeat,
-                                isCompact = isCompactHeight
+                                isCompact = isCompactHeight,
                             )
 
                             NowPlayingUtilityButtons(
@@ -1673,9 +1508,15 @@ fun NowPlayingSheet(
                                 },
                                 isCompact = isCompactHeight,
                                 sleepTimerMinutesFlow = sleepTimerMinutesFlow,
+                                modifier = if (isModernStyle) {
+                                    Modifier.windowInsetsPadding(
+                                        safeInsets.only(WindowInsetsSides.Bottom),
+                                    )
+                                } else {
+                                    Modifier
+                                },
                             )
                         }
-                    }
                 }
             }
         }
@@ -1685,32 +1526,33 @@ fun NowPlayingSheet(
     PredictiveBackEffect(
         enabled = isSheetActive && showLyrics && !showQueueSheet,
         state = lyricsBackState,
-        onBack = {
-            showLyrics = false
-            if (layout.isLandscape) userOverrodeLandscapeLyrics = true
-        }
-    )
+    ) {
+        showLyrics = false
+        if (isLandscape) userOverrodeLandscapeLyrics = true
+    }
 
     // Inline queue intercepts Back before dismissing NowPlayingSheet
     PredictiveBackEffect(
         enabled = isSheetActive && showQueueSheet,
         state = queueBackState,
-        onBack = { showQueueSheet = false }
-    )
+    ) {
+        showQueueSheet = false
+    }
 
-    if (showSleepTimerDialog && viewModel != null) {
+    if (showSleepTimerDialog && (viewModel != null)) {
         SleepTimerClockDialog(
             viewModel = viewModel,
-            onDismissRequest = { showSleepTimerDialog = false }
-        )
+        ) {
+            showSleepTimerDialog = false
+        }
     }
 
     if (showUsbDacStatsSheet) {
-        val liveDiagnosticsState = viewModel?.audioOutputDiagnosticsState?.collectWhenActive(true)?.value
+        val liveDiagnosticsState = viewModel?.audioOutputDiagnosticsState?.collectWhenActive(active = true)?.value
             ?: remember(song.id) {
                 buildAudioOutputUiState(
                     AudioSpecsHelper.getFastFallbackSpecs(song),
-                    UsbDacManager.state.value
+                    UsbDacManager.state.value,
                 )
             }
         UsbDacStatisticsBottomSheet(
@@ -1718,12 +1560,13 @@ fun NowPlayingSheet(
             onRefresh = {
                 viewModel?.refreshUsbDacTelemetry() ?: UsbDacManager.refreshStreamTelemetry()
             },
-            onDismissRequest = { showUsbDacStatsSheet = false }
-        )
+        ) {
+            showUsbDacStatsSheet = false
+        }
     }
 
     val pinnedActionSong = actionSheetSong
-    if (pinnedActionSong != null && viewModel != null) {
+    if ((pinnedActionSong != null) && (viewModel != null)) {
         SongActionBottomSheet(
             song = pinnedActionSong,
             viewModel = viewModel,
@@ -1740,8 +1583,23 @@ fun NowPlayingSheet(
             },
             showPlayNow = false,
             showPlayNext = false,
-            showAddToQueue = false
+            showAddToQueue = false,
         )
     }
     }
 }
+
+// ═══ Private Helpers ═══
+private fun resolveQueueIndex(queue: List<Song>, song: Song): Int {
+    if (song.instanceId > 0L) {
+        for (index in queue.indices) {
+            if (queue[index].instanceId == song.instanceId) return index
+        }
+    }
+    for (index in queue.indices) {
+        if (queue[index].id == song.id) return index
+    }
+    return -1
+}
+
+private fun noOpSongAction(@Suppress("UNUSED_PARAMETER") song: Song) = Unit

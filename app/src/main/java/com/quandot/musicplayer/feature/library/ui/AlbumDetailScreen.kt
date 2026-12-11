@@ -703,13 +703,14 @@ fun AlbumDetailScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             item(key = "album_phone_hero", contentType = "album_header") {
-                                albumCenteredHero(false, false)
-                            }
-                            item(key = "album_phone_divider", contentType = "album_divider") {
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                    modifier = Modifier.padding(bottom = 6.dp),
-                                )
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    albumCenteredHero(false, false)
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                        modifier = Modifier.padding(bottom = 6.dp),
+                                    )
+                                }
                             }
                             songListItems(false)
                         }

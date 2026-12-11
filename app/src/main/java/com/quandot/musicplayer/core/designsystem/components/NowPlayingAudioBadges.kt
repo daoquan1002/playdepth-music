@@ -5,8 +5,8 @@
  * Renders strict-priority audio transport badges (Bit-Perfect, Direct PCM, Native DSD, DoP, DSD->PCM, Resampled, Hi-Res)
  * and formats total playhead duration into compact `mm:ss` strings.
  *
- * @see AudioOutputUiState
- * @see NowPlayingSeekbar
+ * @see com.quandot.musicplayer.core.audio.AudioOutputUiState
+ * @see com.quandot.musicplayer.feature.nowplaying.ui.components.NowPlayingSeekbar
  */
 package com.quandot.musicplayer.core.designsystem.components
 
@@ -64,7 +64,7 @@ internal val DSD_BADGE_COLOR: Color = Color(0xFF81C784)
 
 /**
  * Isolated slot that collects live audio specs and DAC output state locally so async spec/DAC
- * emissions only recompose the badge strip rather than the entire [NowPlayingSheet] tree.
+ * emissions only recompose the badge strip rather than the entire [com.quandot.musicplayer.feature.nowplaying.ui.NowPlayingSheet] tree.
  */
 @Composable
 internal fun NowPlayingAudioBadgesSlot(

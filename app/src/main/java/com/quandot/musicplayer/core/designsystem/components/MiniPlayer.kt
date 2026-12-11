@@ -6,7 +6,7 @@
  * `progressFlow` collection freeze so background track switches never trigger offscreen
  * `AnimatedContent` transitions, bitmap decodes, or 60Hz progress recompositions.
  *
- * @see NowPlayingSheet
+ * @see com.quandot.musicplayer.feature.nowplaying.ui.NowPlayingSheet
  */
 package com.quandot.musicplayer.core.designsystem.components
 
@@ -51,11 +51,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -65,14 +67,12 @@ import kotlinx.coroutines.flow.StateFlow
 // Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.artwork.ArtResolutionBucket
-import com.quandot.musicplayer.core.designsystem.theme.LocalIsUiForeground
-import com.quandot.musicplayer.core.designsystem.theme.collectWhenActive
 import com.quandot.musicplayer.core.common.localizedArtistName
 
-// Domain models & theme tokens
+// Domain models & theme tokens (last)
+import com.quandot.musicplayer.core.designsystem.theme.LocalIsUiForeground
+import com.quandot.musicplayer.core.designsystem.theme.collectWhenActive
 import com.quandot.musicplayer.core.model.Song
-
-
 
 // ═══ Layout & Icon Constants ═══
 private const val DISABLED_ICON_ALPHA = 0.4f
@@ -88,25 +88,24 @@ private val MINI_PLAYER_ART_SHAPE = RoundedCornerShape(8.dp)
 /**
  * Docked mini player card displaying track artwork, title, playhead progress, and skip controls.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MiniPlayer(
     song: Song?,
     isPlaying: Boolean,
     progressFlow: StateFlow<Float>,
     onTogglePlay: () -> Unit,
-    onStopAndReset: () -> Unit = {},
-    onPrevious: (() -> Unit)? = null,
     onNext: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onStopAndReset: () -> Unit = {},
+    onPrevious: (() -> Unit)? = null,
     isActive: Boolean = true,
     showPreviousButton: Boolean = false,
     contentWindowInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
 ) {
     // Freeze MiniPlayer track updates while fully covered so skipping tracks in NowPlaying
     // never triggers offscreen AnimatedContent or bitmap work here.
-    val frozenSongRef = remember { arrayOfNulls<Song>(1) }
+    val frozenSongRef = remember { arrayOf(song) }
     val frozenPlayingRef = remember { booleanArrayOf(isPlaying) }
     val activeSongSlot = if (isActive) song else frozenSongRef[0]
     val activePlayingSlot = if (isActive) isPlaying else frozenPlayingRef[0]
@@ -117,37 +116,40 @@ fun MiniPlayer(
         }
     }
 
+    val colorScheme = MaterialTheme.colorScheme
+    val cardBgColor = colorScheme.surfaceContainerHigh
+    val hasSong = activeSongSlot != null
+
     Box(
         modifier = modifier.windowInsetsPadding(contentWindowInsets),
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .pointerInput(isActive, onClick) {
-                    if (!isActive) return@pointerInput
+                .pointerInput(isActive, hasSong, onClick) {
+                    if (!isActive || !hasSong) return@pointerInput
                     var opened = false
                     detectVerticalDragGestures(
                         onDragStart = { opened = false },
-                        onVerticalDrag = { change, dragAmount ->
-                            if (!opened && dragAmount < -6f) {
-                                opened = true
-                                change.consume()
-                                onClick()
-                            }
-                        },
-                    )
+                    ) { change, dragAmount ->
+                        if (!opened && (dragAmount < -6f)) {
+                            opened = true
+                            change.consume()
+                            onClick()
+                        }
+                    }
                 },
             shape = MINI_PLAYER_CARD_SHAPE,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = cardBgColor,
             tonalElevation = 0.dp,
             shadowElevation = 6.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.45f)),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(64.dp)
-                    .clickable(onClick = onClick),
+                    .clickable(enabled = hasSong, onClick = onClick),
             ) {
                 Row(
                     modifier = Modifier
@@ -156,139 +158,30 @@ fun MiniPlayer(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    // Direct cover swap without transition animation avoids decode jitter on rapid skips
-                    if (activeSongSlot != null) {
-                        AlbumArtImage(
-                            song = activeSongSlot,
-                            icon = Icons.Default.MusicNote,
-                            bucket = ArtResolutionBucket.THUMBNAIL,
-                            shape = MINI_PLAYER_ART_SHAPE,
-                            enableCrossfade = false,
-                            isPriority = true,
-                            modifier = Modifier.size(48.dp),
-                        )
-                    } else {
-                        Surface(
-                            modifier = Modifier.size(48.dp),
-                            shape = MINI_PLAYER_ART_SHAPE,
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    Icons.Default.MusicNote,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = PLACEHOLDER_ICON_ALPHA),
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            }
-                        }
-                    }
+                    MiniPlayerArtwork(song = activeSongSlot)
 
                     // Direct metadata swap without crossfade prevents layout churn during rapid skips
                     if (activeSongSlot != null) {
-                        val isUiForeground = LocalIsUiForeground.current.value
-                        val marqueeIterations = if (isActive && isUiForeground && activePlayingSlot) Int.MAX_VALUE else 0
-                        val cardBgColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                        Column(modifier = Modifier.weight(1f)) {
-                            MarqueeFadingText(
-                                text = activeSongSlot.title,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                marqueeIterations = marqueeIterations,
-                                repeatDelayMillis = MINI_MARQUEE_REPEAT_DELAY_MS,
-                                initialDelayMillis = MINI_MARQUEE_INITIAL_DELAY_MS,
-                                edgeFadeWidth = 10.dp,
-                                fadeOverlayColor = cardBgColor,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            MarqueeFadingText(
-                                text = localizedArtistName(activeSongSlot.artist),
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                marqueeIterations = marqueeIterations,
-                                repeatDelayMillis = MINI_MARQUEE_REPEAT_DELAY_MS,
-                                initialDelayMillis = MINI_MARQUEE_INITIAL_DELAY_MS,
-                                edgeFadeWidth = 10.dp,
-                                fadeOverlayColor = cardBgColor,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
+                        MiniPlayerMetadata(
+                            song = activeSongSlot,
+                            isMarqueeActive = isActive && LocalIsUiForeground.current.value && activePlayingSlot,
+                            cardBgColor = cardBgColor,
+                            modifier = Modifier.weight(1f),
+                        )
                     } else {
                         Spacer(modifier = Modifier.weight(1f))
                     }
 
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            if (showPreviousButton && onPrevious != null) {
-                                IconButton(
-                                    onClick = onPrevious,
-                                    modifier = Modifier.size(44.dp),
-                                    enabled = activeSongSlot != null,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.SkipPrevious,
-                                        contentDescription = stringResource(R.string.cd_previous),
-                                        tint = if (activeSongSlot != null) {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = DISABLED_ICON_ALPHA)
-                                        },
-                                        modifier = Modifier.size(24.dp),
-                                    )
-                                }
-                            }
-
-                            val toggleInteraction = remember { MutableInteractionSource() }
-                            val haptic = LocalHapticFeedback.current
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(CircleShape)
-                                    .combinedClickable(
-                                        enabled = activeSongSlot != null,
-                                        interactionSource = toggleInteraction,
-                                        indication = ripple(bounded = false, radius = 22.dp),
-                                        onClick = onTogglePlay,
-                                        onLongClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            onStopAndReset()
-                                        },
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = if (activePlayingSlot) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = stringResource(if (activePlayingSlot) R.string.cd_pause else R.string.cd_play),
-                                    tint = if (activeSongSlot != null) {
-                                        MaterialTheme.colorScheme.onSurface
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = DISABLED_ICON_ALPHA)
-                                    },
-                                    modifier = Modifier.size(26.dp),
-                                )
-                            }
-
-                            IconButton(
-                                onClick = onNext,
-                                modifier = Modifier.size(44.dp),
-                                enabled = activeSongSlot != null,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.SkipNext,
-                                    contentDescription = stringResource(R.string.cd_next),
-                                    tint = if (activeSongSlot != null) {
-                                        MaterialTheme.colorScheme.onSurface
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = DISABLED_ICON_ALPHA)
-                                    },
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            }
-                        }
+                        MiniPlayerTransportControls(
+                            hasSong = hasSong,
+                            isPlaying = activePlayingSlot,
+                            showPreviousButton = showPreviousButton,
+                            onPrevious = onPrevious,
+                            onTogglePlay = onTogglePlay,
+                            onStopAndReset = onStopAndReset,
+                            onNext = onNext,
+                        )
                     }
                 }
 
@@ -296,8 +189,8 @@ fun MiniPlayer(
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     MiniPlayerProgressIndicator(
                         progressFlow = progressFlow,
-                        isActive = isActive && activeSongSlot != null,
-                        hasActiveSong = activeSongSlot != null,
+                        isActive = isActive && hasSong,
+                        hasActiveSong = hasSong,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 18.dp)
@@ -310,7 +203,152 @@ fun MiniPlayer(
     }
 }
 
-// ═══ Progress Indicator ═══
+// ═══ Private Sub-Components ═══
+
+@Composable
+private fun MiniPlayerArtwork(song: Song?) {
+    // Direct cover swap without transition animation avoids decode jitter on rapid skips
+    if (song != null) {
+        AlbumArtImage(
+            song = song,
+            icon = Icons.Default.MusicNote,
+            bucket = ArtResolutionBucket.THUMBNAIL,
+            shape = MINI_PLAYER_ART_SHAPE,
+            enableCrossfade = false,
+            isPriority = true,
+            modifier = Modifier.size(48.dp),
+        )
+        return
+    }
+
+    val colorScheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.size(48.dp),
+        shape = MINI_PLAYER_ART_SHAPE,
+        color = colorScheme.surfaceContainerHighest,
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = Icons.Default.MusicNote,
+                contentDescription = null,
+                tint = colorScheme.onSurfaceVariant.copy(alpha = PLACEHOLDER_ICON_ALPHA),
+                modifier = Modifier.size(24.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniPlayerMetadata(
+    song: Song,
+    isMarqueeActive: Boolean,
+    cardBgColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val marqueeIterations = if (isMarqueeActive) Int.MAX_VALUE else 0
+    Column(modifier = modifier) {
+        MarqueeFadingText(
+            text = song.title,
+            style = typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = colorScheme.onSurface,
+            marqueeIterations = marqueeIterations,
+            repeatDelayMillis = MINI_MARQUEE_REPEAT_DELAY_MS,
+            initialDelayMillis = MINI_MARQUEE_INITIAL_DELAY_MS,
+            edgeFadeWidth = 10.dp,
+            fadeOverlayColor = cardBgColor,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        MarqueeFadingText(
+            text = localizedArtistName(song.artist),
+            style = typography.bodySmall.copy(fontSize = 12.sp),
+            color = colorScheme.onSurfaceVariant,
+            marqueeIterations = marqueeIterations,
+            repeatDelayMillis = MINI_MARQUEE_REPEAT_DELAY_MS,
+            initialDelayMillis = MINI_MARQUEE_INITIAL_DELAY_MS,
+            edgeFadeWidth = 10.dp,
+            fadeOverlayColor = cardBgColor,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MiniPlayerTransportControls(
+    hasSong: Boolean,
+    isPlaying: Boolean,
+    showPreviousButton: Boolean,
+    onPrevious: (() -> Unit)?,
+    onTogglePlay: () -> Unit,
+    onStopAndReset: () -> Unit,
+    onNext: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val disabledTint = colorScheme.onSurfaceVariant.copy(alpha = DISABLED_ICON_ALPHA)
+    val toggleInteraction = remember { MutableInteractionSource() }
+    val haptic = LocalHapticFeedback.current
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (showPreviousButton && (onPrevious != null)) {
+            IconButton(
+                onClick = onPrevious,
+                modifier = Modifier.size(44.dp),
+                enabled = hasSong,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.SkipPrevious,
+                    contentDescription = stringResource(R.string.cd_previous),
+                    tint = if (hasSong) colorScheme.onSurfaceVariant else disabledTint,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .combinedClickable(
+                    enabled = hasSong,
+                    role = Role.Button,
+                    interactionSource = toggleInteraction,
+                    indication = ripple(bounded = false, radius = 22.dp),
+                    onClick = onTogglePlay,
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onStopAndReset()
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                contentDescription = stringResource(if (isPlaying) R.string.cd_pause else R.string.cd_play),
+                tint = if (hasSong) colorScheme.onSurface else disabledTint,
+                modifier = Modifier.size(26.dp),
+            )
+        }
+
+        IconButton(
+            onClick = onNext,
+            modifier = Modifier.size(44.dp),
+            enabled = hasSong,
+        ) {
+            Icon(
+                imageVector = Icons.Default.SkipNext,
+                contentDescription = stringResource(R.string.cd_next),
+                tint = if (hasSong) colorScheme.onSurface else disabledTint,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+    }
+}
 
 @Composable
 private fun MiniPlayerProgressIndicator(
@@ -321,11 +359,11 @@ private fun MiniPlayerProgressIndicator(
 ) {
     val progress by progressFlow.collectWhenActive(isActive)
     val safeProgress = if (progress.isFinite()) progress.coerceIn(0f, 1f) else 0f
+    val colorScheme = MaterialTheme.colorScheme
     LinearProgressIndicator(
         progress = { if (hasActiveSong) safeProgress else 0f },
         modifier = modifier,
-        color = MaterialTheme.colorScheme.primary,
-        trackColor = MaterialTheme.colorScheme.surfaceVariant,
-        drawStopIndicator = {},
-    )
+        color = colorScheme.primary,
+        trackColor = colorScheme.surfaceVariant,
+    ) { /* Suppress Material 3 stop-indicator dot on the compact bottom bar */ }
 }

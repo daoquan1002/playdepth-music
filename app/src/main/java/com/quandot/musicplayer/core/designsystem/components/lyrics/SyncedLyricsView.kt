@@ -6,7 +6,7 @@
  * and line item rendering for synced LRC and word-level karaoke lyrics.
  *
  * @see NowPlayingLyricsPanel
- * @see NowPlayingLyricsState
+ * @see ActiveLyricState
  */
 package com.quandot.musicplayer.core.designsystem.components.lyrics
 
@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -106,7 +105,6 @@ internal fun SyncedLyricsList(
     autoScrollEnabled: Boolean,
     syncDelayMs: Int,
     canAdjustSyncDelay: Boolean,
-    isSyncDelayCustomized: Boolean,
     primaryContentColor: Color,
     chipContainerColor: Color,
     chipContentColor: Color,
@@ -147,7 +145,6 @@ internal fun SyncedLyricsList(
             autoScrollEnabled = autoScrollEnabled,
             syncDelayMs = syncDelayMs,
             canAdjustSyncDelay = canAdjustSyncDelay,
-            isSyncDelayCustomized = isSyncDelayCustomized,
             primaryContentColor = primaryContentColor,
             chipContainerColor = chipContainerColor,
             chipContentColor = chipContentColor,
@@ -162,6 +159,7 @@ internal fun SyncedLyricsList(
 
 // ═══ Synced Lyrics Content Engine ═══
 
+@Suppress("DestructuringDeclarationWithTooManyEntries")
 @Composable
 private fun SyncedLyricsContent(
     songId: Long,
@@ -181,7 +179,6 @@ private fun SyncedLyricsContent(
     autoScrollEnabled: Boolean,
     syncDelayMs: Int,
     canAdjustSyncDelay: Boolean,
-    isSyncDelayCustomized: Boolean,
     primaryContentColor: Color,
     chipContainerColor: Color,
     chipContentColor: Color,
@@ -241,10 +238,10 @@ private fun SyncedLyricsContent(
 
     val listState = rememberLazyListState()
     val isUserDragging by listState.interactionSource.collectIsDraggedAsState()
-    var isManualBrowsing by remember(songId, lyrics) { mutableStateOf(false) }
+    var isManualBrowsing by remember(songId, lyrics) { mutableStateOf(value = false) }
     var syncRequestNonce by remember(songId, lyrics) { mutableIntStateOf(0) }
     var handledSyncNonce by remember(songId, lyrics) { mutableIntStateOf(0) }
-    var hasInitialSnapped by remember(songId, lyrics) { mutableStateOf(false) }
+    var hasInitialSnapped by remember(songId, lyrics) { mutableStateOf(value = false) }
 
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
@@ -329,12 +326,12 @@ private fun SyncedLyricsContent(
             if (autoScrollEnabled || isManualBrowsing) {
                 return@derivedStateOf false
             }
-            val st = activeStateHolder.value
-            val target = if (st.anchorIndex >= 0) st.anchorIndex else st.highlightIndex
+            val (highlightIndex, anchorIndex) = activeStateHolder.value
+            val target = if (anchorIndex >= 0) anchorIndex else highlightIndex
             if (target < 0) return@derivedStateOf false
             val visible = listState.layoutInfo.visibleItemsInfo
-            for (i in 0 until visible.size) {
-                if (visible[i].index == target) return@derivedStateOf false
+            for (item in visible) {
+                if (item.index == target) return@derivedStateOf false
             }
             true
         }
@@ -343,7 +340,6 @@ private fun SyncedLyricsContent(
     val showSyncButton = lyrics.lines.isNotEmpty() && (
         isManualBrowsing || showOffscreenSyncButton
     )
-    val showFloatingControls = showSyncButton
 
     LaunchedEffect(
         isPanelActive,
@@ -354,12 +350,12 @@ private fun SyncedLyricsContent(
         lyrics,
         activeStateHolder,
     ) {
-        if (!isPanelActive || viewportHeightPx <= 0 || lyrics.lines.isEmpty()) {
+        if (!isPanelActive || (viewportHeightPx <= 0) || lyrics.lines.isEmpty()) {
             return@LaunchedEffect
         }
         snapshotFlow {
-            val st = activeStateHolder.value
-            val focusIdx = if (st.anchorIndex >= 0) st.anchorIndex else st.highlightIndex
+            val (highlightIndex, anchorIndex) = activeStateHolder.value
+            val focusIdx = if (anchorIndex >= 0) anchorIndex else highlightIndex
             Triple(focusIdx, syncRequestNonce, isManualBrowsing)
         }
             .distinctUntilChanged()
@@ -383,7 +379,7 @@ private fun SyncedLyricsContent(
                     listState.scrollToItem(index = targetIdx, scrollOffset = desiredScrollOffset)
                     val snappedItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIdx }
                     if (snappedItem != null) {
-                        val actualCenter = snappedItem.offset + listState.layoutInfo.beforeContentPadding + snappedItem.size / 2f
+                        val actualCenter = snappedItem.offset + listState.layoutInfo.beforeContentPadding + (snappedItem.size / 2f)
                         val adjust = actualCenter - desiredVisualCenterPx
                         if (abs(adjust) > 2f) {
                             listState.scrollBy(adjust)
@@ -395,7 +391,7 @@ private fun SyncedLyricsContent(
                 val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIdx }
                 val allowSmoothScroll = motionConfigState.value.animationsEnabled
                 if (visibleItem != null) {
-                    val actualVisualCenterPx = visibleItem.offset + beforePadPx + visibleItem.size / 2f
+                    val actualVisualCenterPx = visibleItem.offset + beforePadPx + (visibleItem.size / 2f)
                     val delta = actualVisualCenterPx - desiredVisualCenterPx
                     if (abs(delta) > 2f) {
                         if (allowSmoothScroll) {
@@ -412,14 +408,14 @@ private fun SyncedLyricsContent(
                     }
                 } else {
                     val firstVisible = listState.firstVisibleItemIndex
-                    if (allowSmoothScroll && abs(targetIdx - firstVisible) <= FAR_JUMP_LINE_THRESHOLD) {
+                    if (allowSmoothScroll && (abs(targetIdx - firstVisible) <= FAR_JUMP_LINE_THRESHOLD)) {
                         listState.animateScrollToItem(index = targetIdx, scrollOffset = desiredScrollOffset)
                     } else {
                         listState.scrollToItem(index = targetIdx, scrollOffset = desiredScrollOffset)
                     }
                     val landedItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIdx }
                     if (landedItem != null) {
-                        val actualCenter = landedItem.offset + listState.layoutInfo.beforeContentPadding + landedItem.size / 2f
+                        val actualCenter = landedItem.offset + listState.layoutInfo.beforeContentPadding + (landedItem.size / 2f)
                         val adjust = actualCenter - desiredVisualCenterPx
                         if (abs(adjust) > 4f) {
                             if (allowSmoothScroll) {
@@ -440,15 +436,15 @@ private fun SyncedLyricsContent(
     }
 
     val isCenteredAlign = alignmentMode == "center"
-    val onSelectLine = remember(haptic, syncDelayMs, onSeekToMs) {
-        { line: LyricLine ->
+    val onSelectLine: (LyricLine) -> Unit = remember(haptic, syncDelayMs, onSeekToMs) {
+        { (startMs, _, _, words) ->
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             isManualBrowsing = false
             syncRequestNonce++
-            val lyricStartMs = if (line.words.isNotEmpty()) {
-                minOf(line.startMs, line.words.first().startMs)
+            val lyricStartMs = if (words.isNotEmpty()) {
+                minOf(startMs, words.first().startMs)
             } else {
-                line.startMs
+                startMs
             }
             val seekTargetMs = (lyricStartMs + syncDelayMs.toLong()).coerceAtLeast(0L)
             onSeekToMs(seekTargetMs)
@@ -476,11 +472,15 @@ private fun SyncedLyricsContent(
                 },
             ),
         ) {
-            itemsIndexed(
-                items = lyrics.lines,
-                key = { idx, line -> "${songId}_${line.startMs}_${line.isBackgroundVocal}_$idx" },
-                contentType = { _, _ -> "synced_lyric_line" },
-            ) { idx, line ->
+            items(
+                count = lyrics.lines.size,
+                key = { idx ->
+                    val (startMs, _, _, _, _, isBackgroundVocal) = lyrics.lines[idx]
+                    "${songId}_${startMs}_${isBackgroundVocal}_$idx"
+                },
+                contentType = { "synced_lyric_line" },
+            ) { idx ->
+                val line = lyrics.lines[idx]
                 SyncedLyricRow(
                     index = idx,
                     line = line,
@@ -500,7 +500,7 @@ private fun SyncedLyricsContent(
                 )
             }
             val meta = lyrics.metadata
-            if (meta != null && !meta.providerName.isNullOrBlank()) {
+            if ((meta != null) && !meta.providerName.isNullOrBlank()) {
                 item(
                     key = "${songId}_lyrics_attribution",
                     contentType = "lyrics_attribution",
@@ -515,7 +515,7 @@ private fun SyncedLyricsContent(
         }
 
         AnimatedVisibility(
-            visible = showFloatingControls,
+            visible = showSyncButton,
             enter = if (animationsEnabled) M3Motion.simpleFadeIn(160) else EnterTransition.None,
             exit = if (animationsEnabled) M3Motion.simpleFadeOut(120) else ExitTransition.None,
             modifier = Modifier

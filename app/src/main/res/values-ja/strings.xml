@@ -49,6 +49,7 @@
     <string name="tab_years_count">年 (%1$d)</string>
     <string name="tab_folders_count">フォルダー (%1$d)</string>
     <string name="tab_files">ファイル</string>
+    <string name="tab_files_count">ファイル (%1$d)</string>
     <string name="tab_playlists_count">プレイリスト (%1$d)</string>
     <string name="duration_hours_minutes">%1$d時間 %2$d分</string>
     <string name="duration_minutes">%1$d分</string>

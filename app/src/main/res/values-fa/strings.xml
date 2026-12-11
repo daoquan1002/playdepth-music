@@ -49,6 +49,7 @@
     <string name="tab_years_count">سال‌ها (%1$d)</string>
     <string name="tab_folders_count">پوشه‌ها (%1$d)</string>
     <string name="tab_files">فایل‌ها</string>
+    <string name="tab_files_count">فایل‌ها (%1$d)</string>
     <string name="tab_playlists_count">لیست‌های پخش (%1$d)</string>
     <string name="duration_hours_minutes">%1$d ساعت و %2$d دقیقه</string>
     <string name="duration_minutes">%1$d دقیقه</string>

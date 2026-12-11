@@ -48,6 +48,7 @@
     <string name="tab_years_count">Ani (%1$d)</string>
     <string name="tab_folders_count">Foldere (%1$d)</string>
     <string name="tab_files">Fișiere</string>
+    <string name="tab_files_count">Fișiere (%1$d)</string>
     <string name="tab_playlists_count">Playlisturi (%1$d)</string>
     <string name="duration_hours_minutes">%1$d ore %2$d min</string>
     <string name="duration_minutes">%1$d min</string>

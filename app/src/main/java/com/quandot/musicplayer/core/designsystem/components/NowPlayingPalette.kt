@@ -8,12 +8,11 @@
  *
  * @see ArtworkEdgePalette
  * @see MaterialYouColorEngine
- * @see NowPlayingSheet
+ * @see com.quandot.musicplayer.feature.nowplaying.ui.NowPlayingSheet
  */
 package com.quandot.musicplayer.core.designsystem.components
 
 // External SDK / Jetpack / third-party libraries
-import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -25,6 +24,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.createBitmap
 import kotlinx.coroutines.withContext
 
 // Internal modules
@@ -182,10 +182,9 @@ internal fun bakeModernPortraitBackdropBitmap(
     val midStop = (cTop + (cSpan * 0.50f)).coerceIn(topHoldStop + 0.05f, 0.75f)
     val bottomHoldStop = (cBot - (cSpan * 0.16f)).coerceIn(midStop + 0.05f, 0.92f)
 
-    val bitmap = Bitmap.createBitmap(
+    val bitmap = createBitmap(
         PORTRAIT_BACKDROP_WIDTH_PX,
         PORTRAIT_BACKDROP_HEIGHT_PX,
-        Bitmap.Config.ARGB_8888,
     )
     val canvas = AndroidCanvas(bitmap)
     val paint = Paint(Paint.DITHER_FLAG)
@@ -208,8 +207,8 @@ internal fun bakeModernPortraitBackdropBitmap(
     canvas.drawRect(0f, 0f, width, height, paint)
 
     val cornerRadius = (width * 0.72f).coerceAtLeast(1f)
-    val topAnchorY = height * (cTop + cSpan * 0.06f)
-    val bottomAnchorY = height * (cBot - cSpan * 0.06f)
+    val topAnchorY = height * (cTop + (cSpan * 0.06f))
+    val bottomAnchorY = height * (cBot - (cSpan * 0.06f))
 
     fun drawCornerGlow(centerX: Float, centerY: Float, argb: Int) {
         val glowArgb = Color(argb).copy(alpha = 0.65f).toArgb()
@@ -276,11 +275,11 @@ internal fun isLandscapeAmbientDark(edges: ArtworkEdgePalette): Boolean {
     val topLum = ColorUtils.calculateLuminance(edges.topArgb or (0xFF shl 24))
     val bottomLum = ColorUtils.calculateLuminance(edges.bottomArgb or (0xFF shl 24))
     val weightedLum =
-        unifiedLum * 0.35 +
-            leftLum * 0.25 +
-            rightLum * 0.25 +
-            topLum * 0.075 +
-            bottomLum * 0.075
+        (unifiedLum * 0.35) +
+            (leftLum * 0.25) +
+            (rightLum * 0.25) +
+            (topLum * 0.075) +
+            (bottomLum * 0.075)
     return weightedLum <= AMBIENT_LUMINANCE_THRESHOLD
 }
 
@@ -360,5 +359,5 @@ internal fun resolveLandscapeSafeAccent(
         ColorUtils.calculateContrast(accentArgb, opaqueBg),
         ColorUtils.calculateContrast(accentArgb, activeRowBg),
     )
-    return if (polarityMatches && minContrast >= 4.2) rawAccent else primaryInk
+    return if (polarityMatches && (minContrast >= 4.2)) rawAccent else primaryInk
 }

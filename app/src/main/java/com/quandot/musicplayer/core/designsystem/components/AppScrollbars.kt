@@ -131,11 +131,8 @@ fun LibraryFastScroller(
     var dragFraction by remember { mutableFloatStateOf(0f) }
     var trackHeightPx by remember { mutableFloatStateOf(1f) }
 
-    val observedHeaderSizes = remember(listState, gridState, totalItems) {
-        HashMap<Int, Int>(HEADER_SAMPLE_LIMIT)
-    }
-    val cachedRegularItemSpan = remember(listState, gridState, totalItems) {
-        mutableFloatStateOf(0f)
+    val metricsCache = remember(listState, gridState, totalItems) {
+        FastScrollerMetricsCache()
     }
 
     val isScrollInProgress by remember(listState, gridState) {
@@ -144,9 +141,9 @@ fun LibraryFastScroller(
         }
     }
 
-    val passiveFractionState = remember(listState, gridState) {
+    val passiveFractionState = remember(listState, gridState, metricsCache) {
         derivedStateOf {
-            computePassiveFraction(listState, gridState)
+            computePassiveFraction(listState, gridState, metricsCache)
         }
     }
 
@@ -191,21 +188,17 @@ fun LibraryFastScroller(
         label = "FastScrollerThumbColor"
     )
 
-    val medianScratch = remember { IntArray(MEDIAN_SAMPLE_CAPACITY) }
-
     // Conflated channel keeps 120Hz/144Hz scrubbing allocation-free without cancelling scroll jobs mid-suspend
     val scrollChannel = remember(listState, gridState) {
         Channel<Float>(capacity = Channel.CONFLATED)
     }
-    LaunchedEffect(listState, gridState, scrollChannel, observedHeaderSizes, cachedRegularItemSpan, medianScratch) {
+    LaunchedEffect(listState, gridState, scrollChannel, metricsCache) {
         for (targetFraction in scrollChannel) {
             scrollToFraction(
                 fraction = targetFraction,
                 listState = listState,
                 gridState = gridState,
-                observedHeaderSizes = observedHeaderSizes,
-                cachedRegularItemSpan = cachedRegularItemSpan,
-                sampleScratch = medianScratch,
+                metricsCache = metricsCache,
             )
         }
     }

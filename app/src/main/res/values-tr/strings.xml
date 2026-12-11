@@ -48,6 +48,7 @@
     <string name="tab_years_count">Yıllar (%1$d)</string>
     <string name="tab_folders_count">Klasörler (%1$d)</string>
     <string name="tab_files">Dosyalar</string>
+    <string name="tab_files_count">Dosyalar (%1$d)</string>
     <string name="tab_playlists_count">Çalma Listeleri (%1$d)</string>
     <string name="duration_hours_minutes">%1$d sa %2$d dk</string>
     <string name="duration_minutes">%1$d dk</string>

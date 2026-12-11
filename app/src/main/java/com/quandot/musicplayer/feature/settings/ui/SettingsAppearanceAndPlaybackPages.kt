@@ -360,7 +360,6 @@ private fun NowPlayingStyleCard(
     SettingsSectionCard(
         icon = Icons.Outlined.MusicNote,
         title = stringResource(R.string.settings_now_playing_style_title),
-        badgeText = if (isTablet) stringResource(R.string.settings_now_playing_tablet_badge) else null,
     ) {
         Spacer(modifier = Modifier.height(10.dp))
 
@@ -395,10 +394,10 @@ private fun NowPlayingStyleCard(
             modifier = Modifier.padding(top = 10.dp),
         )
 
-        // Phone-only artwork edge feathering (Tablet uses framed rounded artwork in both styles)
+        // Artwork edge feathering applies to Modern portrait playback on both phone and tablet
         val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
         AnimatedVisibility(
-            visible = (nowPlayingStyle == NowPlayingStyle.MODERN) && !isTablet,
+            visible = nowPlayingStyle == NowPlayingStyle.MODERN,
             enter = M3Motion.simpleFadeIn(110, animationsEnabled),
             exit = M3Motion.simpleFadeOut(85, animationsEnabled),
         ) {

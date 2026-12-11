@@ -40,7 +40,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -112,21 +111,22 @@ private const val ACTIVE_ANIM_THRESHOLD = 0.005f
 private const val OFFSCREEN_TRANSLATION_PX = 100_000f
 
 // ═══ Root Navigation Shell ═══
+@Suppress("DestructuringDeclarationWithTooManyEntries")
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun MainScreen(
     viewModel: MusicViewModel,
     onNowPlayingTransitioningChanged: (Boolean) -> Unit = {},
 ) {
-    val context = LocalContext.current
+    val resources = viewModel.getApplication<android.app.Application>().resources
     LaunchedEffect(viewModel) {
         viewModel.playbackErrorEvent.collect { event ->
             if (event != null) {
-                val msg = context.getString(
+                val msg = resources.getString(
                     if (event.skippedToNext) R.string.toast_playback_error_skip else R.string.toast_playback_error_stopped,
                     event.songTitle,
                 )
-                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(viewModel.getApplication(), msg, android.widget.Toast.LENGTH_SHORT).show()
                 viewModel.consumePlaybackErrorEvent()
             }
         }
@@ -152,8 +152,8 @@ fun MainScreen(
         mutableIntStateOf(
             maxOf(
                 1,
-                (detailStack.maxOfOrNull { (uid) -> uid } ?: 0) + 1
-            )
+                (detailStack.maxOfOrNull { (uid) -> uid } ?: 0) + 1,
+            ),
         )
     }
 
@@ -170,7 +170,7 @@ fun MainScreen(
         }
     }
 
-    var pendingSheetDismissAfterDetail by remember { mutableStateOf(false) }
+    var pendingSheetDismissAfterDetail by remember { mutableStateOf(value = false) }
     val currentSongState = viewModel.currentSong.collectAsStateWithLifecycle()
     val currentSong by currentSongState
     val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
@@ -186,7 +186,7 @@ fun MainScreen(
     val nowPlayingBackState = rememberPredictiveBackState()
     val motionConfigState = LocalMotionConfig.current
     LaunchedEffect(currentSong, showNowPlayingSheet) {
-        if (currentSong == null && (showNowPlayingSheet || isSheetFullyCovering || settledSheetOpen)) {
+        if ((currentSong == null) && (showNowPlayingSheet || isSheetFullyCovering || settledSheetOpen)) {
             showNowPlayingSheet = false
             isSheetFullyCovering = false
             settledSheetOpen = false
@@ -213,8 +213,8 @@ fun MainScreen(
                     targetValue = 1f,
                     animationSpec = M3Motion.spatialSpring(
                         stiffness = Spring.StiffnessMediumLow,
-                        visibilityThreshold = 0.001f
-                    )
+                        visibilityThreshold = 0.001f,
+                    ),
                 )
             } else {
                 nowPlayingAnim.snapTo(1f)
@@ -228,8 +228,8 @@ fun MainScreen(
                     targetValue = 0f,
                     animationSpec = M3Motion.spatialSpring(
                         stiffness = Spring.StiffnessMediumLow,
-                        visibilityThreshold = 0.001f
-                    )
+                        visibilityThreshold = 0.001f,
+                    ),
                 )
             } else {
                 nowPlayingAnim.snapTo(0f)
@@ -267,8 +267,8 @@ fun MainScreen(
     val isNowPlayingTransitioning by remember {
         derivedStateOf {
             nowPlayingAnim.isRunning ||
-                nowPlayingDragFractionState.floatValue > ACTIVE_ANIM_THRESHOLD ||
-                nowPlayingBackState.progress > ACTIVE_ANIM_THRESHOLD
+                (nowPlayingDragFractionState.floatValue > ACTIVE_ANIM_THRESHOLD) ||
+                (nowPlayingBackState.progress > ACTIVE_ANIM_THRESHOLD)
         }
     }
     LaunchedEffect(isNowPlayingTransitioning) {
@@ -278,7 +278,7 @@ fun MainScreen(
     // Wait for currentSong to hydrate (e.g. cold-start MediaController reconnect on notification tap)
     // before setting showNowPlayingSheet = true so the base layer never gets hidden under a null sheet.
     LaunchedEffect(openNowPlayingRequest, currentSong) {
-        if (openNowPlayingRequest && currentSong != null) {
+        if (openNowPlayingRequest && (currentSong != null)) {
             if (showSettingsScreen) {
                 showSettingsScreen = false
                 settingsSlideState.snapClosed()
@@ -301,7 +301,7 @@ fun MainScreen(
 
     val isAnyDetailOpen = detailStack.isNotEmpty()
 
-    val layout = rememberAdaptiveLayoutInfo()
+    val (_, _, isLandscape, _, _, isTabletOrExpanded, _, _, _, horizontalPadding) = rememberAdaptiveLayoutInfo()
     val safeInsets = systemSafeInsets()
     val bottomSystemPadding = safeInsets.asPaddingValues().calculateBottomPadding()
     val bottomContentClearance = 64.dp + 8.dp + bottomSystemPadding + 10.dp
@@ -315,7 +315,7 @@ fun MainScreen(
         darkTheme = darkTheme,
         statusBarDarkOverride = if (settledSheetOpen) nowPlayingStatusBarDarkOverride else null,
         navBarDarkOverride = if (settledSheetOpen) nowPlayingNavBarDarkOverride else null,
-        hideSystemBars = settledSheetOpen && !showSettingsScreen && !showWebDavManagementScreen && layout.isLandscape
+        hideSystemBars = settledSheetOpen && !showSettingsScreen && !showWebDavManagementScreen && isLandscape,
     )
 
     FastDropdownOverlayHost {
@@ -323,7 +323,7 @@ fun MainScreen(
         // Park the base layer off-screen once an opaque overlay covers the viewport to avoid GPU overdraw
         CompositionLocalProvider(
             LocalBottomContentPadding provides bottomContentClearance,
-            LocalHasLeftRail provides false
+            LocalHasLeftRail provides false,
         ) {
             val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
             Box(
@@ -345,31 +345,31 @@ fun MainScreen(
                                 0f
                             }
                         }
-                    }
+                    },
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     AppWallpaperBackdrop(modifier = Modifier.fillMaxSize())
 
                     val isLibraryVisible = !isBaseLayerHidden
 
-                    val onAlbumClick = remember { { album: Album -> pushDetail(DetailRoute.Album(album.id), false) } }
-                    val onArtistClick = remember { { artist: Artist -> pushDetail(DetailRoute.Artist(artist.name), false) } }
-                    val onFolderClick = remember { { folder: Folder -> pushDetail(DetailRoute.Folder(folder.path), false) } }
-                    val onGenreClick = remember { { genre: Genre -> pushDetail(DetailRoute.Genre(genre.name), false) } }
-                    val onYearClick = remember { { yg: YearGroup -> pushDetail(DetailRoute.Year(yg.year), false) } }
-                    val onPlaylistClick = remember { { pl: Playlist -> pushDetail(DetailRoute.Playlist(pl.id), false) } }
+                    val onAlbumClick = remember { { (id): Album -> pushDetail(DetailRoute.Album(id), false) } }
+                    val onArtistClick = remember { { (_, name): Artist -> pushDetail(DetailRoute.Artist(name), false) } }
+                    val onFolderClick = remember { { (_, path): Folder -> pushDetail(DetailRoute.Folder(path), false) } }
+                    val onGenreClick = remember { { (name): Genre -> pushDetail(DetailRoute.Genre(name), false) } }
+                    val onYearClick = remember { { (year): YearGroup -> pushDetail(DetailRoute.Year(year), false) } }
+                    val onPlaylistClick = remember { { (id): Playlist -> pushDetail(DetailRoute.Playlist(id), false) } }
                     val onNavigateToSettings = remember { { showSettingsScreen = true } }
                     val onNavigateToCloudSettings = remember { { showWebDavManagementScreen = true } }
                     val onPushDetailRoute = remember { { route: DetailRoute -> pushDetail(route, false) } }
                     val onPopDetailEntry = remember {
-                        { uid: Int -> detailStack = detailStack.filterNot { it.uid == uid } }
+                        { targetUid: Int -> detailStack = detailStack.filterNot { (uid) -> uid == targetUid } }
                     }
 
                     CompositionLocalProvider(LocalScreenVisible provides (isLibraryVisible && !isAnyDetailOpen)) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .parallaxUnderlay(isRtl = isRtl) { detailParallax.baseUnderlayProgress }
+                                .parallaxUnderlay(isRtl = isRtl) { detailParallax.baseUnderlayProgress },
                         ) {
                             MusicLibraryScreen(
                                 viewModel = viewModel,
@@ -381,7 +381,7 @@ fun MainScreen(
                                 onPlaylistClick = onPlaylistClick,
                                 onNavigateToSettings = onNavigateToSettings,
                                 onNavigateToCloudSettings = onNavigateToCloudSettings,
-                                isActiveOnTop = !showNowPlayingSheet && !showSettingsScreen && !showWebDavManagementScreen && !isAnyDetailOpen
+                                isActiveOnTop = !showNowPlayingSheet && !showSettingsScreen && !showWebDavManagementScreen && !isAnyDetailOpen,
                             )
                         }
                     }
@@ -392,7 +392,7 @@ fun MainScreen(
                             stack = detailStack,
                             parallaxTracker = detailParallax,
                             onPushRoute = onPushDetailRoute,
-                            onPopEntry = onPopDetailEntry
+                            onPopEntry = onPopDetailEntry,
                         )
                     }
                 }
@@ -405,7 +405,7 @@ fun MainScreen(
                             0.0f to Color.Transparent,
                             0.35f to surfaceColor.copy(alpha = 0.55f),
                             0.72f to surfaceColor.copy(alpha = 0.82f),
-                            1.0f to surfaceColor.copy(alpha = 0.92f)
+                            1.0f to surfaceColor.copy(alpha = 0.92f),
                         )
                     }
                     Box(
@@ -413,7 +413,7 @@ fun MainScreen(
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .height(bottomSystemPadding + 40.dp)
-                            .background(navBarFadeBrush)
+                            .background(navBarFadeBrush),
                     )
                 }
 
@@ -422,7 +422,7 @@ fun MainScreen(
                 val onMiniPrevious = remember(viewModel) { { viewModel.skipPrevious() } }
                 val onMiniNext = remember(viewModel) { { viewModel.skipNext() } }
                 val onMiniClick = remember {
-                    { if (currentSong != null && !showNowPlayingSheet) showNowPlayingSheet = true }
+                    { if ((currentSong != null) && !showNowPlayingSheet) showNowPlayingSheet = true }
                 }
 
                 // Floating MiniPlayer card anchored above the system navigation bar
@@ -436,12 +436,12 @@ fun MainScreen(
                     onNext = onMiniNext,
                     onClick = onMiniClick,
                     isActive = !isBaseLayerHidden,
-                    showPreviousButton = layout.isTabletOrExpanded,
+                    showPreviousButton = isTabletOrExpanded,
                     contentWindowInsets = safeInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
+                        .padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
                 )
             }
         }
@@ -450,22 +450,22 @@ fun MainScreen(
         // derivedStateOf + graphicsLayer prevent per-frame recomposition. Also pre-warm after startup idle.
         val activeSheetSong = currentSong
         val isSheetActive by remember {
-            derivedStateOf { showNowPlayingSheet || nowPlayingAnim.value > ACTIVE_ANIM_THRESHOLD }
+            derivedStateOf { showNowPlayingSheet || (nowPlayingAnim.value > ACTIVE_ANIM_THRESHOLD) }
         }
         var hasMountedNowPlaying by remember { mutableStateOf(showNowPlayingSheet) }
-        if (isSheetActive && activeSheetSong != null) {
+        if (isSheetActive && (activeSheetSong != null)) {
             hasMountedNowPlaying = true
         } else if (activeSheetSong == null) {
             hasMountedNowPlaying = false
         }
         LaunchedEffect(activeSheetSong != null) {
-            if (activeSheetSong == null || hasMountedNowPlaying) return@LaunchedEffect
+            if ((activeSheetSong == null) || hasMountedNowPlaying) return@LaunchedEffect
             delay(1_200L.milliseconds)
-            if (currentSongState.value != null && !hasMountedNowPlaying) {
+            if ((currentSongState.value != null) && !hasMountedNowPlaying) {
                 hasMountedNowPlaying = true
             }
         }
-        if (hasMountedNowPlaying && activeSheetSong != null) {
+        if (hasMountedNowPlaying && (activeSheetSong != null)) {
             if (isSheetActive) {
                 PredictiveBackEffect(
                     enabled = showNowPlayingSheet && !showSettingsScreen && !showWebDavManagementScreen,
@@ -484,9 +484,9 @@ fun MainScreen(
                                 val drag = nowPlayingDragFractionState.floatValue
                                 val back = nowPlayingBackState.progress
                                 // Skip full-screen scrim overdraw once opaque NowPlayingSheet covers the viewport
-                                if (p >= 1f - ACTIVE_ANIM_THRESHOLD &&
-                                    drag <= ACTIVE_ANIM_THRESHOLD &&
-                                    back <= ACTIVE_ANIM_THRESHOLD
+                                if ((p >= (1f - ACTIVE_ANIM_THRESHOLD)) &&
+                                    (drag <= ACTIVE_ANIM_THRESHOLD) &&
+                                    (back <= ACTIVE_ANIM_THRESHOLD)
                                 ) {
                                     return@drawBehind
                                 }
@@ -500,8 +500,7 @@ fun MainScreen(
                             .clickable(
                                 interactionSource = scrimInteraction,
                                 indication = null,
-                                onClick = { showNowPlayingSheet = false }
-                            )
+                            ) { showNowPlayingSheet = false },
                     )
                 }
 
@@ -521,7 +520,7 @@ fun MainScreen(
                                 translationY = (1f - nowPlayingAnim.value) * size.height
                                 applyPredictiveBackSheetTransform(nowPlayingBackState)
                             }
-                        }
+                        },
                 ) {
                     val onDragDismissFractionChanged = remember(nowPlayingDragFractionState) {
                         { fraction: Float -> nowPlayingDragFractionState.floatValue = fraction }
@@ -533,16 +532,24 @@ fun MainScreen(
                         }
                     }
                     val onDismissSheetRequest = remember { { showNowPlayingSheet = false } }
-                    val onNavigateToAlbum = remember {
+                    val onNavigateToAlbum = remember(viewModel) {
                         { albumId: Long ->
-                            pushDetail(DetailRoute.Album(albumId), true)
-                            pendingSheetDismissAfterDetail = true
+                            if (viewModel.albums.value.any { (id) -> id == albumId }) {
+                                pushDetail(DetailRoute.Album(albumId), true)
+                                pendingSheetDismissAfterDetail = true
+                            }
                         }
                     }
-                    val onNavigateToArtist = remember {
+                    val onNavigateToArtist = remember(viewModel) {
                         { artistName: String ->
-                            pushDetail(DetailRoute.Artist(artistName), true)
-                            pendingSheetDismissAfterDetail = true
+                            val target = artistName.trim()
+                            val hasArtist = viewModel.artists.value.any { (_, name) ->
+                                (name == target) || (isUnknownArtistName(target) && isUnknownArtistName(name))
+                            }
+                            if (hasArtist) {
+                                pushDetail(DetailRoute.Artist(target), true)
+                                pendingSheetDismissAfterDetail = true
+                            }
                         }
                     }
                     NowPlayingOverlaySlot(
@@ -556,7 +563,7 @@ fun MainScreen(
                         onSystemBarsDarkOverrideChanged = onSystemBarsDarkOverrideChanged,
                         onDismissRequest = onDismissSheetRequest,
                         onNavigateToAlbum = onNavigateToAlbum,
-                        onNavigateToArtist = onNavigateToArtist
+                        onNavigateToArtist = onNavigateToArtist,
                     )
                 }
             }
@@ -564,20 +571,20 @@ fun MainScreen(
 
         // Mount Settings overlay with Parallax Slide Over and release its subtree once closed
         val isSettingsActive by remember {
-            derivedStateOf { showSettingsScreen || settingsSlideState.progress > ACTIVE_ANIM_THRESHOLD }
+            derivedStateOf { showSettingsScreen || (settingsSlideState.progress > ACTIVE_ANIM_THRESHOLD) }
         }
         val onDismissSettings = remember { { showSettingsScreen = false } }
         ParallaxSlideOverSlot(
             target = if (showSettingsScreen) Unit else null,
             state = settingsSlideState,
             onBack = onDismissSettings,
-            backEnabled = showSettingsScreen
+            backEnabled = showSettingsScreen,
         ) {
             CompositionLocalProvider(LocalScreenVisible provides !showWebDavManagementScreen) {
                 SettingsScreen(
                     viewModel = viewModel,
                     onBackClick = onDismissSettings,
-                    isActive = isSettingsActive
+                    isActive = isSettingsActive,
                 )
             }
         }
@@ -587,16 +594,16 @@ fun MainScreen(
             target = if (showWebDavManagementScreen) Unit else null,
             state = webDavSlideState,
             onBack = onDismissWebDav,
-            backEnabled = showWebDavManagementScreen
+            backEnabled = showWebDavManagementScreen,
         ) {
             val layoutDir = LocalLayoutDirection.current
             val horizontalSafePad = safeInsets.only(WindowInsetsSides.Horizontal).asPaddingValues()
             WebDavManagementScreen(
                 viewModel = viewModel,
                 safeInsets = safeInsets,
-                safeStart = horizontalSafePad.calculateStartPadding(layoutDir) + layout.horizontalPadding,
-                safeEnd = horizontalSafePad.calculateEndPadding(layoutDir) + layout.horizontalPadding,
-                onBackClick = onDismissWebDav
+                safeStart = horizontalSafePad.calculateStartPadding(layoutDir) + horizontalPadding,
+                safeEnd = horizontalSafePad.calculateEndPadding(layoutDir) + horizontalPadding,
+                onBackClick = onDismissWebDav,
             )
         }
 
@@ -606,7 +613,7 @@ fun MainScreen(
                 .align(Alignment.TopCenter)
                 .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                 .padding(top = 10.dp, start = 20.dp, end = 20.dp)
-                .widthIn(max = 460.dp)
+                .widthIn(max = 460.dp),
         )
     }
     }
@@ -626,25 +633,26 @@ private fun UsbDacState.toVolumeHudSnapshot(): VolumeHudSnapshot = VolumeHudSnap
     volumeHudTick = volumeHudTick,
     volumeStep = volumeStep,
     maxVolumeSteps = maxVolumeSteps,
-    isMuted = isMuted || volumeStep <= 0,
+    isMuted = isMuted || (volumeStep <= 0),
     routeLabel = buildAudioOutputUiState(sourceSpecs = "", dac = this).audioPathBadge,
 )
 
+@Suppress("DestructuringDeclarationWithTooManyEntries")
 @Composable
 private fun BitPerfectVolumeHud(
     modifier: Modifier = Modifier,
 ) {
     val initialHud = remember { UsbDacManager.state.value.toVolumeHudSnapshot() }
-    val usbState by remember {
+    val (volumeHudTick, volumeStep, maxVolumeSteps, isMuted, routeLabel) = remember {
         UsbDacManager.state
             .map { it.toVolumeHudSnapshot() }
             .distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = initialHud)
-    var visible by remember { mutableStateOf(false) }
-    var isSliding by remember { mutableStateOf(false) }
+    }.collectAsStateWithLifecycle(initialValue = initialHud).value
+    var visible by remember { mutableStateOf(value = false) }
+    var isSliding by remember { mutableStateOf(value = false) }
 
-    LaunchedEffect(usbState.volumeHudTick, isSliding) {
-        if (usbState.volumeHudTick > 0L) {
+    LaunchedEffect(volumeHudTick, isSliding) {
+        if (volumeHudTick > 0L) {
             visible = true
             if (!isSliding) {
                 delay(VOLUME_HUD_TIMEOUT_MS.milliseconds)
@@ -655,17 +663,17 @@ private fun BitPerfectVolumeHud(
 
     val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
     val displayVolumeState = animateFloatAsState(
-        targetValue = usbState.volumeStep.toFloat(),
+        targetValue = volumeStep.toFloat(),
         animationSpec = M3Motion.effectTween(
             durationMillis = VOLUME_HUD_STEP_ANIM_MS,
             easing = M3Motion.Standard,
-            enabled = animationsEnabled && !isSliding
+            enabled = animationsEnabled && !isSliding,
         ),
-        label = "BitPerfectHudSlider"
+        label = "BitPerfectHudSlider",
     )
     val hudTitle = when {
-        usbState.isMuted -> stringResource(R.string.usb_stats_muted_suffix)
-        usbState.routeLabel.isNotEmpty() -> usbState.routeLabel
+        isMuted -> stringResource(R.string.usb_stats_muted_suffix)
+        routeLabel.isNotEmpty() -> routeLabel
         else -> stringResource(R.string.usb_dac_hud_direct)
     }
 
@@ -673,7 +681,7 @@ private fun BitPerfectVolumeHud(
         visible = visible,
         modifier = modifier,
         enter = M3Motion.hudEnter(animationsEnabled),
-        exit = M3Motion.hudExit(animationsEnabled)
+        exit = M3Motion.hudExit(animationsEnabled),
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(0.9f),
@@ -681,43 +689,43 @@ private fun BitPerfectVolumeHud(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 0.dp,
             shadowElevation = 0.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.VolumeUp,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(18.dp),
                         )
                         Text(
                             text = hudTitle,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                     Text(
-                        text = "${usbState.volumeStep} / ${usbState.maxVolumeSteps}",
+                        text = "$volumeStep / $maxVolumeSteps",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.primary,
                     )
                 }
                 BitPerfectHudVolumeSlider(
                     volumeState = displayVolumeState,
-                    maxVolumeSteps = usbState.maxVolumeSteps,
+                    maxVolumeSteps = maxVolumeSteps,
                     onValueChange = {
                         isSliding = true
                         UsbDacManager.setVolumeStep(it.roundToInt(), showHud = true, source = "hud_slider")
@@ -725,7 +733,7 @@ private fun BitPerfectVolumeHud(
                     onValueChangeFinished = {
                         isSliding = false
                     },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -742,12 +750,12 @@ private fun BitPerfectHudVolumeSlider(
     maxVolumeSteps: Int,
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val sliderColors = SliderDefaults.colors(
         thumbColor = MaterialTheme.colorScheme.primary,
         activeTrackColor = MaterialTheme.colorScheme.primary,
-        inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant
+        inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
     )
     Slider(
         value = volumeState.value,
@@ -758,10 +766,10 @@ private fun BitPerfectHudVolumeSlider(
             SliderDefaults.Track(
                 sliderState = sliderState,
                 drawStopIndicator = null,
-                colors = sliderColors
+                colors = sliderColors,
             )
         },
-        modifier = modifier
+        modifier = modifier,
     )
 }
 
@@ -781,26 +789,26 @@ private fun DetailStackOverlay(
     stack: List<DetailStackEntry>,
     parallaxTracker: DetailStackParallaxTracker,
     onPushRoute: (DetailRoute) -> Unit,
-    onPopEntry: (Int) -> Unit
+    onPopEntry: (Int) -> Unit,
 ) {
     val mountedEntries = remember { mutableStateListOf<DetailStackEntry>().apply { addAll(stack) } }
-    val initialUids = remember { stack.asSequence().map { it.uid }.toSet() }
+    val initialUids = remember { stack.asSequence().map { (uid) -> uid }.toSet() }
     LaunchedEffect(stack) {
         for (entry in stack) {
-            if (mountedEntries.none { it.uid == entry.uid }) {
+            if (mountedEntries.none { (uid) -> uid == entry.uid }) {
                 mountedEntries.add(entry)
             }
         }
     }
 
-    val activeUids = remember(stack) { stack.mapTo(HashSet()) { it.uid } }
+    val activeUids = remember(stack) { stack.mapTo(HashSet()) { (uid) -> uid } }
     val topUid = stack.lastOrNull()?.uid
 
     mountedEntries.forEachIndexed { index, entry ->
         key(entry.uid) {
             val isInStack = entry.uid in activeUids
             val slotState = rememberParallaxSlideOverState(
-                initialOpen = entry.uid in initialUids || entry.skipEnterAnimation
+                initialOpen = (entry.uid in initialUids) || entry.skipEnterAnimation,
             )
 
             SideEffect {
@@ -812,7 +820,7 @@ private fun DetailStackOverlay(
             LaunchedEffect(entry.uid, isInStack) {
                 if (!isInStack) {
                     snapshotFlow { slotState.progress }.first { it <= 0.001f }
-                    mountedEntries.removeAll { it.uid == entry.uid }
+                    mountedEntries.removeAll { (uid) -> uid == entry.uid }
                 }
             }
 
@@ -823,12 +831,12 @@ private fun DetailStackOverlay(
             DetailStackSlot(
                 entry = entry,
                 isInStack = isInStack,
-                isTop = isTabActive && topUid == entry.uid,
+                isTop = isTabActive && (topUid == entry.uid),
                 slotState = slotState,
                 viewModel = viewModel,
-                underlayModifier = underlayModifier,
+                modifier = underlayModifier,
                 onPushRoute = onPushRoute,
-                onPop = { onPopEntry(entry.uid) }
+                onPop = { onPopEntry(entry.uid) },
             )
         }
     }
@@ -838,8 +846,9 @@ private fun DetailStackOverlay(
 private fun AutoPopMissingDetailTarget(
     isInStack: Boolean,
     target: Any?,
+    slotState: ParallaxSlideOverState,
     viewModel: MusicViewModel,
-    onPop: () -> Unit
+    onPop: () -> Unit,
 ) {
     val hasSeenTargetRef = remember { booleanArrayOf(target != null) }
     if (target != null) {
@@ -853,12 +862,15 @@ private fun AutoPopMissingDetailTarget(
     LaunchedEffect(isScanning, allSongs.isNotEmpty()) {
         if (hasSeenTargetRef[0]) {
             onPop()
-        } else if (!isScanning) {
-            // Allow initial cold-start DB hydration a brief window before popping a deleted restored route
-            if (allSongs.isEmpty()) {
+        } else {
+            if (!isScanning && allSongs.isEmpty()) {
+                // Allow initial cold-start DB hydration a brief window before popping a deleted restored route
                 delay(800.milliseconds)
             }
-            onPop()
+            if (!isScanning || allSongs.isNotEmpty()) {
+                slotState.snapClosed()
+                onPop()
+            }
         }
     }
 }
@@ -870,9 +882,9 @@ private fun DetailStackSlot(
     isTop: Boolean,
     slotState: ParallaxSlideOverState,
     viewModel: MusicViewModel,
-    underlayModifier: Modifier,
     onPushRoute: (DetailRoute) -> Unit,
-    onPop: () -> Unit
+    onPop: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val hasResolvedOnceRef = remember { booleanArrayOf(false) }
     val collectActive = isInStack && (isTop || !hasResolvedOnceRef[0])
@@ -883,32 +895,31 @@ private fun DetailStackSlot(
         is DetailRoute.Album -> {
             val selectedAlbum = if (isInStack) {
                 val albums by viewModel.albums.collectWhenActive(collectActive)
-                remember(albums, route.albumId) { albums.find { it.id == route.albumId } }
-                    ?.also { hasResolvedOnceRef[0] = true }
+                remember(albums, route.albumId) { albums.find { (id) -> id == route.albumId } }
             } else null
-            AutoPopMissingDetailTarget(isInStack, selectedAlbum, viewModel, onPop)
+            if (selectedAlbum != null) hasResolvedOnceRef[0] = true
+            AutoPopMissingDetailTarget(isInStack, selectedAlbum, slotState, viewModel, onPop)
 
             ParallaxSlideOverSlot(
                 target = selectedAlbum,
                 state = slotState,
                 onBack = onPop,
-                backEnabled = isTop
+                backEnabled = isTop,
             ) { album ->
-                Box(modifier = underlayModifier) {
+                Box(modifier = modifier) {
                     AlbumDetailScreen(
                         album = album,
                         viewModel = viewModel,
                         onBackClick = onPop,
-                        onArtistClick = { artistName ->
-                            val target = artistName.trim()
-                            val hasArtist = viewModel.artists.value.any {
-                                it.name == target || (isUnknownArtistName(target) && isUnknownArtistName(it.name))
-                            }
-                            if (hasArtist) {
-                                onPushRoute(DetailRoute.Artist(target))
-                            }
+                    ) { artistName ->
+                        val target = artistName.trim()
+                        val hasArtist = viewModel.artists.value.any { (_, name) ->
+                            (name == target) || (isUnknownArtistName(target) && isUnknownArtistName(name))
                         }
-                    )
+                        if (hasArtist) {
+                            onPushRoute(DetailRoute.Artist(target))
+                        }
+                    }
                 }
             }
         }
@@ -917,24 +928,25 @@ private fun DetailStackSlot(
                 val artists by viewModel.artists.collectWhenActive(collectActive)
                 remember(artists, route.artistName) {
                     val target = route.artistName.trim()
-                    artists.find { it.name == target }
-                        ?: if (isUnknownArtistName(target)) artists.find { isUnknownArtistName(it.name) } else null
-                }?.also { hasResolvedOnceRef[0] = true }
+                    artists.find { (_, name) -> name == target }
+                        ?: if (isUnknownArtistName(target)) artists.find { (_, name) -> isUnknownArtistName(name) } else null
+                }
             } else null
-            AutoPopMissingDetailTarget(isInStack, selectedArtist, viewModel, onPop)
+            if (selectedArtist != null) hasResolvedOnceRef[0] = true
+            AutoPopMissingDetailTarget(isInStack, selectedArtist, slotState, viewModel, onPop)
 
             ParallaxSlideOverSlot(
                 target = selectedArtist,
                 state = slotState,
                 onBack = onPop,
-                backEnabled = isTop
+                backEnabled = isTop,
             ) { artist ->
-                Box(modifier = underlayModifier) {
+                Box(modifier = modifier) {
                     ArtistDetailScreen(
                         artist = artist,
                         viewModel = viewModel,
                         onBackClick = onPop,
-                        onNavigateToAlbum = { album -> onPushRoute(DetailRoute.Album(album.id)) }
+                        onNavigateToAlbum = { (id) -> onPushRoute(DetailRoute.Album(id)) },
                     )
                 }
             }
@@ -942,22 +954,22 @@ private fun DetailStackSlot(
         is DetailRoute.Folder -> {
             val selectedFolder = if (isInStack) {
                 val folders by viewModel.folders.collectWhenActive(collectActive)
-                remember(folders, route.folderPath) { folders.find { it.path == route.folderPath } }
-                    ?.also { hasResolvedOnceRef[0] = true }
+                remember(folders, route.folderPath) { folders.find { (_, path) -> path == route.folderPath } }
             } else null
-            AutoPopMissingDetailTarget(isInStack, selectedFolder, viewModel, onPop)
+            if (selectedFolder != null) hasResolvedOnceRef[0] = true
+            AutoPopMissingDetailTarget(isInStack, selectedFolder, slotState, viewModel, onPop)
 
             ParallaxSlideOverSlot(
                 target = selectedFolder,
                 state = slotState,
                 onBack = onPop,
-                backEnabled = isTop
+                backEnabled = isTop,
             ) { folder ->
-                Box(modifier = underlayModifier) {
+                Box(modifier = modifier) {
                     FolderDetailScreen(
                         folder = folder,
                         viewModel = viewModel,
-                        onBackClick = onPop
+                        onBackClick = onPop,
                     )
                 }
             }
@@ -966,22 +978,23 @@ private fun DetailStackSlot(
             val selectedGenre = if (isInStack) {
                 val genres by viewModel.genres.collectWhenActive(collectActive)
                 remember(genres, route.genreName) {
-                    genres.find { it.name.equals(route.genreName, ignoreCase = true) }
-                }?.also { hasResolvedOnceRef[0] = true }
+                    genres.find { (name) -> name.equals(route.genreName, ignoreCase = true) }
+                }
             } else null
-            AutoPopMissingDetailTarget(isInStack, selectedGenre, viewModel, onPop)
+            if (selectedGenre != null) hasResolvedOnceRef[0] = true
+            AutoPopMissingDetailTarget(isInStack, selectedGenre, slotState, viewModel, onPop)
 
             ParallaxSlideOverSlot(
                 target = selectedGenre,
                 state = slotState,
                 onBack = onPop,
-                backEnabled = isTop
+                backEnabled = isTop,
             ) { genre ->
-                Box(modifier = underlayModifier) {
+                Box(modifier = modifier) {
                     GenreDetailScreen(
                         genre = genre,
                         viewModel = viewModel,
-                        onBackClick = onPop
+                        onBackClick = onPop,
                     )
                 }
             }
@@ -989,22 +1002,22 @@ private fun DetailStackSlot(
         is DetailRoute.Year -> {
             val selectedYearGroup = if (isInStack) {
                 val yearGroups by viewModel.yearGroups.collectWhenActive(collectActive)
-                remember(yearGroups, route.year) { yearGroups.find { it.year == route.year } }
-                    ?.also { hasResolvedOnceRef[0] = true }
+                remember(yearGroups, route.year) { yearGroups.find { (year) -> year == route.year } }
             } else null
-            AutoPopMissingDetailTarget(isInStack, selectedYearGroup, viewModel, onPop)
+            if (selectedYearGroup != null) hasResolvedOnceRef[0] = true
+            AutoPopMissingDetailTarget(isInStack, selectedYearGroup, slotState, viewModel, onPop)
 
             ParallaxSlideOverSlot(
                 target = selectedYearGroup,
                 state = slotState,
                 onBack = onPop,
-                backEnabled = isTop
+                backEnabled = isTop,
             ) { yearGroup ->
-                Box(modifier = underlayModifier) {
+                Box(modifier = modifier) {
                     YearDetailScreen(
                         yearGroup = yearGroup,
                         viewModel = viewModel,
-                        onBackClick = onPop
+                        onBackClick = onPop,
                     )
                 }
             }
@@ -1012,22 +1025,22 @@ private fun DetailStackSlot(
         is DetailRoute.Playlist -> {
             val selectedPlaylist = if (isInStack) {
                 val playlists by viewModel.playlists.collectWhenActive(collectActive)
-                remember(playlists, route.playlistId) { playlists.find { it.id == route.playlistId } }
-                    ?.also { hasResolvedOnceRef[0] = true }
+                remember(playlists, route.playlistId) { playlists.find { (id) -> id == route.playlistId } }
             } else null
-            AutoPopMissingDetailTarget(isInStack, selectedPlaylist, viewModel, onPop)
+            if (selectedPlaylist != null) hasResolvedOnceRef[0] = true
+            AutoPopMissingDetailTarget(isInStack, selectedPlaylist, slotState, viewModel, onPop)
 
             ParallaxSlideOverSlot(
                 target = selectedPlaylist,
                 state = slotState,
                 onBack = onPop,
-                backEnabled = isTop
+                backEnabled = isTop,
             ) { playlist ->
-                Box(modifier = underlayModifier) {
+                Box(modifier = modifier) {
                     PlaylistDetailScreen(
                         playlist = playlist,
                         viewModel = viewModel,
-                        onBackClick = onPop
+                        onBackClick = onPop,
                     )
                 }
             }
@@ -1048,7 +1061,7 @@ private fun NowPlayingOverlaySlot(
     onSystemBarsDarkOverrideChanged: (Boolean?, Boolean?) -> Unit,
     onDismissRequest: () -> Unit,
     onNavigateToAlbum: (Long) -> Unit,
-    onNavigateToArtist: (String) -> Unit
+    onNavigateToArtist: (String) -> Unit,
 ) {
     // Freeze offscreen snapshot and collection while NowPlayingSheet is hidden so MiniPlayer skips
     // or notification toggles never trigger offscreen palette/cover recompositions.
@@ -1123,8 +1136,8 @@ internal fun shouldHideBaseLayerForNowPlaying(
     nowPlayingCoverage: Float,
 ): Boolean = hasCurrentSong && (
     (isSheetFullyCovering &&
-        dragFraction <= ACTIVE_ANIM_THRESHOLD &&
-        backProgress <= ACTIVE_ANIM_THRESHOLD) ||
-        nowPlayingCoverage >= 0.85f
+        (dragFraction <= ACTIVE_ANIM_THRESHOLD) &&
+        (backProgress <= ACTIVE_ANIM_THRESHOLD)) ||
+        (nowPlayingCoverage >= 0.85f)
     )
 

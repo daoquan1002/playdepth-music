@@ -27,30 +27,20 @@ import com.quandot.musicplayer.core.model.Folder
 class MusicLibraryFolderSearchAndLyricsCjkTest {
 
     @Test
-    fun searchDirectoryLevel_matchesNestedFoldersScopedToCurrentPathAndSkipsWebDav() {
+    fun searchDirectoryLevel_excludesSubfoldersDuringSearchAndRestoresOnBlankQuery() {
         val folders = listOf(
-            Folder("Lossless", "/storage/emulated/0/Music/Lossless", 5),
-            Folder("Live", "/storage/emulated/0/Music/Jazz/Live", 3),
-            Folder("SakuraLive", "/storage/emulated/0/Downloads/SakuraLive", 4),
-            Folder("CloudLive", "webdav://acc1/Music/CloudLive", 6),
+            Folder("Lossless", "/storage/emulated/0/Music/Lossless", 1),
+            Folder("Live", "/storage/emulated/0/Music/Jazz/Live", 1),
         )
 
-        val nestedMatch = searchDirectoryLevel(
+        val scopedSearch = searchDirectoryLevel(
             currentPath = "/storage/emulated/0/Music",
             songs = emptyList(),
             folders = folders,
             query = "Live",
         )
-        assertEquals(listOf("Live"), nestedMatch.subDirectories.map { it.name })
-        assertTrue(nestedMatch.directSongs.isEmpty())
-
-        val relativePathMatch = searchDirectoryLevel(
-            currentPath = "/storage/emulated/0/Music",
-            songs = emptyList(),
-            folders = folders,
-            query = "Jazz/Live",
-        )
-        assertEquals(listOf("Live"), relativePathMatch.subDirectories.map { it.name })
+        assertTrue(scopedSearch.subDirectories.isEmpty())
+        assertTrue(scopedSearch.directSongs.isEmpty())
 
         val emptyFallback = searchDirectoryLevel(
             currentPath = "/storage/emulated/0/Music",
@@ -59,6 +49,34 @@ class MusicLibraryFolderSearchAndLyricsCjkTest {
             query = "   ",
         )
         assertEquals(listOf("Jazz", "Lossless"), emptyFallback.subDirectories.map { it.name })
+    }
+
+    @Test
+    fun isDirectFileInDirectory_matchesOnlyImmediateDirectoryAndSkipsWebDav() {
+        assertTrue(
+            isDirectFileInDirectory(
+                filePath = "/storage/emulated/0/Music/01_sakura.flac",
+                directoryPath = "/storage/emulated/0/Music/",
+            ),
+        )
+        assertFalse(
+            isDirectFileInDirectory(
+                filePath = "/storage/emulated/0/Music/Lossless/02_sakura_live.flac",
+                directoryPath = "/storage/emulated/0/Music",
+            ),
+        )
+        assertFalse(
+            isDirectFileInDirectory(
+                filePath = "/storage/emulated/0/Downloads/03_sakura.flac",
+                directoryPath = "/storage/emulated/0/Music",
+            ),
+        )
+        assertFalse(
+            isDirectFileInDirectory(
+                filePath = "webdav://acc1/Music/04_sakura.flac",
+                directoryPath = "/storage/emulated/0/Music",
+            ),
+        )
     }
 
     @Test

@@ -48,6 +48,7 @@
     <string name="tab_years_count">Anni (%1$d)</string>
     <string name="tab_folders_count">Cartelle (%1$d)</string>
     <string name="tab_files">File</string>
+    <string name="tab_files_count">File (%1$d)</string>
     <string name="tab_playlists_count">Playlist (%1$d)</string>
     <string name="duration_hours_minutes">%1$d h %2$d min</string>
     <string name="duration_minutes">%1$d min</string>

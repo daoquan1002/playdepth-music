@@ -6,7 +6,7 @@
  * linear gradient fading edges ([horizontalFadingEdge]) on overflowing scrolling text without creating per-frame FBOs.
  *
 
- * @see NowPlayingMarqueeText
+ * @see MarqueeFadingText
  */
 package com.quandot.musicplayer.core.designsystem.components
 
@@ -48,12 +48,12 @@ internal fun computeMarqueeEdgeFadeFactorsPacked(
     textWidthPx: Float,
     gapPx: Float,
 ): Long {
-    if (!isOverflowing || containerWidthPx <= 0f || textWidthPx <= containerWidthPx) {
+    if (!isOverflowing || (containerWidthPx <= 0f) || (textWidthPx <= containerWidthPx)) {
         return packFloats(0f, 0f)
     }
     val rampPx = fadeWidthPx.coerceAtLeast(1f)
     val copy1End = textWidthPx - scrollOffsetPx
-    val copy2Start = textWidthPx + gapPx - scrollOffsetPx
+    val copy2Start = (textWidthPx + gapPx) - scrollOffsetPx
     val copy1UnderPx = if (scrollOffsetPx <= 0.5f) {
         0f
     } else {
@@ -67,7 +67,7 @@ internal fun computeMarqueeEdgeFadeFactorsPacked(
     val startFactor = (maxOf(copy1UnderPx, copy2UnderPx) / rampPx).coerceIn(0f, 1f)
     val copy1OverPx = (copy1End - containerWidthPx).coerceAtLeast(0f)
     val copy2OverPx = if (copy2Start < containerWidthPx) {
-        (copy2Start + textWidthPx - containerWidthPx).coerceAtLeast(0f)
+        ((copy2Start + textWidthPx) - containerWidthPx).coerceAtLeast(0f)
     } else {
         0f
     }
@@ -112,7 +112,7 @@ internal fun Modifier.horizontalFadingEdge(
     fadeFactorsProvider: () -> Pair<Float, Float> = { 1f to 1f },
     fadeFactorsPackedProvider: (() -> Long)? = null,
 ): Modifier {
-    if (!enabled || (startEdgeWidth <= 0.dp && endEdgeWidth <= 0.dp)) return this
+    if (!enabled || ((startEdgeWidth <= 0.dp) && (endEdgeWidth <= 0.dp))) return this
     // Only allocate an Offscreen FBO layer when DstIn masking is active and at least one edge fades.
     val baseModifier = if (fadeOverlayColor != null) {
         this
@@ -121,10 +121,10 @@ internal fun Modifier.horizontalFadingEdge(
             val active = isFadeActiveProvider?.invoke() ?: true
             val needsOffscreen = active && if (fadeFactorsPackedProvider != null) {
                 val packed = fadeFactorsPackedProvider()
-                unpackFloat1(packed) > 0.001f || unpackFloat2(packed) > 0.001f
+                (unpackFloat1(packed) > 0.001f) || (unpackFloat2(packed) > 0.001f)
             } else {
-                val pair = fadeFactorsProvider()
-                pair.first > 0.001f || pair.second > 0.001f
+                val (startFade, endFade) = fadeFactorsProvider()
+                (startFade > 0.001f) || (endFade > 0.001f)
             }
             compositingStrategy = if (needsOffscreen) {
                 CompositingStrategy.Offscreen
@@ -191,7 +191,7 @@ internal fun Modifier.horizontalFadingEdge(
         }
         onDrawWithContent {
             drawContent()
-            if (isFadeActiveProvider != null && !isFadeActiveProvider()) {
+            if ((isFadeActiveProvider != null) && !isFadeActiveProvider()) {
                 return@onDrawWithContent
             }
             val rawStartFactor: Float
@@ -201,9 +201,9 @@ internal fun Modifier.horizontalFadingEdge(
                 rawStartFactor = unpackFloat1(packed)
                 rawEndFactor = unpackFloat2(packed)
             } else {
-                val pair = fadeFactorsProvider()
-                rawStartFactor = pair.first
-                rawEndFactor = pair.second
+                val (startFactor, endFactor) = fadeFactorsProvider()
+                rawStartFactor = startFactor
+                rawEndFactor = endFactor
             }
             val isRtl = layoutDirection == LayoutDirection.Rtl
             val leftFactor = (if (isRtl) rawEndFactor else rawStartFactor).coerceIn(0f, 1f)
@@ -213,7 +213,7 @@ internal fun Modifier.horizontalFadingEdge(
             val leftBrush = if (isRtl) endLeftBrush else startLeftBrush
             val rightBrush = if (isRtl) startRightBrush else endRightBrush
 
-            if (leftPx > 0.5f && leftFactor > 0.001f && leftBrush != null) {
+            if ((leftPx > 0.5f) && (leftFactor > 0.001f) && (leftBrush != null)) {
                 if (leftFactor >= 0.999f) {
                     drawRect(
                         brush = leftBrush,
@@ -234,7 +234,7 @@ internal fun Modifier.horizontalFadingEdge(
                     }
                 }
             }
-            if (rightPx > 0.5f && rightFactor > 0.001f && rightBrush != null) {
+            if ((rightPx > 0.5f) && (rightFactor > 0.001f) && (rightBrush != null)) {
                 if (rightFactor >= 0.999f) {
                     drawRect(
                         brush = rightBrush,
@@ -247,7 +247,7 @@ internal fun Modifier.horizontalFadingEdge(
                         translate(left = (1f - rightFactor) * rightPx) {
                             drawRect(
                                 brush = rightBrush,
-                                topLeft = Offset(size.width - rightPx * 2f, 0f),
+                                topLeft = Offset(size.width - (rightPx * 2f), 0f),
                                 size = Size(rightPx * 2f, size.height),
                                 blendMode = edgeBlendMode,
                             )

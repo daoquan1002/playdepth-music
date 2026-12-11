@@ -40,7 +40,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -57,15 +56,12 @@ import kotlinx.coroutines.withContext
 
 // Internal modules
 import com.quandot.musicplayer.R
-import com.quandot.musicplayer.core.artwork.ArtResolutionBucket
 import com.quandot.musicplayer.core.audio.MusicViewModel
-import com.quandot.musicplayer.core.designsystem.components.AlbumArtImage
 import com.quandot.musicplayer.core.designsystem.components.CircleBackButton
 import com.quandot.musicplayer.core.designsystem.components.FastDropdownMenu
 import com.quandot.musicplayer.core.designsystem.components.FastDropdownMenuItem
 import com.quandot.musicplayer.core.designsystem.components.LibraryFastScroller
 import com.quandot.musicplayer.core.designsystem.components.LocalFastScrollingState
-import com.quandot.musicplayer.core.designsystem.components.QueueEqualizerIndicator
 import com.quandot.musicplayer.feature.library.ui.components.WebDavBrowserView
 import com.quandot.musicplayer.core.designsystem.components.horizontalFadingEdge
 import com.quandot.musicplayer.core.designsystem.components.rememberIsFastScrolling
@@ -88,73 +84,44 @@ import com.quandot.musicplayer.feature.library.domain.buildBreadcrumbs
 import com.quandot.musicplayer.feature.library.domain.buildDirectoryLevel
 import com.quandot.musicplayer.feature.library.domain.buildStorageVolumes
 import com.quandot.musicplayer.feature.library.domain.DirectoryLevelContent
-import com.quandot.musicplayer.feature.library.domain.DirectoryTreeNode
 import com.quandot.musicplayer.feature.library.domain.FileBrowserSortMode
 import com.quandot.musicplayer.feature.library.domain.localizedLabel
 import com.quandot.musicplayer.feature.library.domain.searchDirectoryLevel
 import com.quandot.musicplayer.feature.library.domain.StorageVolumeNode
 import com.quandot.musicplayer.feature.library.domain.StorageVolumeType
 import com.quandot.musicplayer.feature.library.ui.components.EmptyLibraryMessage
-import com.quandot.musicplayer.feature.library.ui.components.FOLDER_CARD_SHAPE
-import com.quandot.musicplayer.feature.library.ui.components.FOLDER_ICON_SHAPE
-import com.quandot.musicplayer.feature.library.ui.components.FOLDER_SONG_ROW_SHAPE
-import com.quandot.musicplayer.feature.library.ui.components.FOLDER_SONG_THUMB_SHAPE
+import com.quandot.musicplayer.feature.library.ui.components.FOLDER_ACTION_BTN_SHAPE
+import com.quandot.musicplayer.feature.library.ui.components.FOLDER_SORT_MENU_SHAPE
+import com.quandot.musicplayer.feature.library.ui.components.FolderBreadcrumbChip
+import com.quandot.musicplayer.feature.library.ui.components.FolderDirectoryCard
+import com.quandot.musicplayer.feature.library.ui.components.FolderSongItemRow
 import com.quandot.musicplayer.feature.library.ui.components.LibraryListTopFade
 import com.quandot.musicplayer.core.designsystem.components.noRippleClickable
-import com.quandot.musicplayer.core.designsystem.components.NoRippleSurface
-import com.quandot.musicplayer.feature.library.ui.components.SongDurationColumn
 import com.quandot.musicplayer.feature.library.ui.components.VOLUME_CARD_SHAPE
 import com.quandot.musicplayer.feature.library.ui.components.VOLUME_ICON_SHAPE
 
 
 // ═══ Constants ═══
-private val CRUMB_CHIP_SHAPE = RoundedCornerShape(10.dp)
-private val FILE_SORT_BTN_SHAPE = RoundedCornerShape(12.dp)
-private val FILE_SORT_MENU_SHAPE = RoundedCornerShape(20.dp)
 private val CLOUD_MANAGE_SHAPE = RoundedCornerShape(8.dp)
 
-// ═══ Hierarchical Storage Browser ═══
-/** Hierarchical directory tree browser for the Files tab with independent per-path scroll state. */
+// ═══ State & Contracts ═══
+internal data class StorageVolumesUiState(
+    val volumes: List<StorageVolumeNode> = emptyList(),
+    val hasLoaded: Boolean = false,
+)
+
+/**
+ * Discovers mounted local storage volumes on `backgroundWorker` and invalidates
+ * when external/SD media mount broadcasts arrive.
+ */
 @Composable
-fun FoldersListView(
+internal fun rememberStorageVolumesState(
+    songs: List<Song>,
     folders: List<Folder>,
-    songs: List<Song> = emptyList(),
-    searchQuery: String = "",
-    viewModel: MusicViewModel? = null,
-    onFolderClick: (Folder) -> Unit = {},
-    onSongClick: (Song, List<Song>, String) -> Unit = { _, _, _ -> },
-    onSongMoreClick: (Song) -> Unit = {},
-    onOpenCloudSettings: () -> Unit = {},
-    currentSongId: Long? = null,
-    isPlaying: Boolean = false,
-    isActiveOnTop: Boolean = false
-) {
+    isActiveOnTop: Boolean,
+): StorageVolumesUiState {
     val context = LocalContext.current
     var storageMountRevision by remember { mutableIntStateOf(0) }
-    val webDavAccountsFlow = remember(viewModel) {
-        viewModel?.webDavAccounts ?: MutableStateFlow(emptyList())
-    }
-    val webDavAccounts by webDavAccountsFlow.collectWhenActive(isActiveOnTop)
-    var activeWebDavAccountId by rememberSaveable { mutableStateOf<String?>(null) }
-    val activeWebDavAccount = remember(activeWebDavAccountId, webDavAccounts) {
-        activeWebDavAccountId?.let { id -> webDavAccounts.firstOrNull { it.id == id } }
-    }
-    LaunchedEffect(activeWebDavAccountId, activeWebDavAccount) {
-        if (activeWebDavAccountId != null && activeWebDavAccount == null) {
-            activeWebDavAccountId = null
-        }
-    }
-
-    if (activeWebDavAccount != null && viewModel != null) {
-        WebDavBrowserView(
-            account = activeWebDavAccount,
-            viewModel = viewModel,
-            isActiveOnTop = isActiveOnTop,
-            onExitToRoot = { activeWebDavAccountId = null },
-            modifier = Modifier.fillMaxSize()
-        )
-        return
-    }
 
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
@@ -183,16 +150,11 @@ fun FoldersListView(
         }
     }
 
-    val layout = rememberAdaptiveLayoutInfo()
-    val bottomPadding = LocalBottomContentPadding.current
-
     val internalStorageLabel = stringResource(R.string.storage_internal_name)
     val externalStorageLabel = stringResource(R.string.storage_external_name)
     val sdCardLabel = stringResource(R.string.storage_sdcard_name)
-    val rootStorageLabel = stringResource(R.string.storage_root_label)
 
-    var storageVolumes by remember { mutableStateOf<List<StorageVolumeNode>>(emptyList()) }
-    var hasLoadedVolumes by remember { mutableStateOf(false) }
+    var state by remember { mutableStateOf(StorageVolumesUiState()) }
     LaunchedEffect(
         isActiveOnTop,
         context,
@@ -203,8 +165,8 @@ fun FoldersListView(
         externalStorageLabel,
         sdCardLabel
     ) {
-        if (!isActiveOnTop && hasLoadedVolumes) return@LaunchedEffect
-        storageVolumes = withContext(AppDispatchers.backgroundWorker) {
+        if (!isActiveOnTop && state.hasLoaded) return@LaunchedEffect
+        val resolved = withContext(AppDispatchers.backgroundWorker) {
             buildStorageVolumes(
                 context = context,
                 songs = songs,
@@ -214,8 +176,67 @@ fun FoldersListView(
                 sdCardLabel = sdCardLabel
             )
         }
-        hasLoadedVolumes = true
+        state = StorageVolumesUiState(volumes = resolved, hasLoaded = true)
     }
+    return state
+}
+
+// ═══ Hierarchical Storage Browser ═══
+/** Hierarchical directory tree browser for the Files tab with independent per-path scroll state. */
+@Composable
+internal fun FoldersListView(
+    folders: List<Folder>,
+    songs: List<Song> = emptyList(),
+    searchQuery: String = "",
+    viewModel: MusicViewModel? = null,
+    onFolderClick: (Folder) -> Unit = {},
+    onSongClick: (Song, List<Song>, String) -> Unit = { _, _, _ -> },
+    onSongMoreClick: (Song) -> Unit = {},
+    onNavigateToAlbum: (Long) -> Unit = {},
+    onNavigateToArtist: (String) -> Unit = {},
+    onOpenCloudSettings: () -> Unit = {},
+    currentSongId: Long? = null,
+    isPlaying: Boolean = false,
+    isActiveOnTop: Boolean = false,
+    preloadedStorageVolumes: StorageVolumesUiState? = null,
+) {
+    val webDavAccountsFlow = remember(viewModel) {
+        viewModel?.webDavAccounts ?: MutableStateFlow(emptyList())
+    }
+    val webDavAccounts by webDavAccountsFlow.collectWhenActive(isActiveOnTop)
+    var activeWebDavAccountId by rememberSaveable { mutableStateOf<String?>(null) }
+    val activeWebDavAccount = remember(activeWebDavAccountId, webDavAccounts) {
+        activeWebDavAccountId?.let { id -> webDavAccounts.firstOrNull { it.id == id } }
+    }
+    LaunchedEffect(activeWebDavAccountId, activeWebDavAccount) {
+        if (activeWebDavAccountId != null && activeWebDavAccount == null) {
+            activeWebDavAccountId = null
+        }
+    }
+
+    if (activeWebDavAccount != null && viewModel != null) {
+        WebDavBrowserView(
+            account = activeWebDavAccount,
+            viewModel = viewModel,
+            searchQuery = searchQuery,
+            isActiveOnTop = isActiveOnTop,
+            onNavigateToAlbum = onNavigateToAlbum,
+            onNavigateToArtist = onNavigateToArtist,
+            onExitToRoot = { activeWebDavAccountId = null },
+            modifier = Modifier.fillMaxSize()
+        )
+        return
+    }
+
+    val layout = rememberAdaptiveLayoutInfo()
+    val bottomPadding = LocalBottomContentPadding.current
+    val resolvedStorageState = preloadedStorageVolumes ?: rememberStorageVolumesState(
+        songs = songs,
+        folders = folders,
+        isActiveOnTop = isActiveOnTop,
+    )
+    val storageVolumes = resolvedStorageState.volumes
+    val hasLoadedVolumes = resolvedStorageState.hasLoaded
 
     if (hasLoadedVolumes && storageVolumes.isEmpty() && folders.isEmpty() && songs.isEmpty() && webDavAccounts.isEmpty()) {
         EmptyLibraryMessage(
@@ -307,7 +328,7 @@ fun FoldersListView(
             }
             val breadcrumbListState = rememberLazyListState()
             LaunchedEffect(currentBrowsePath, breadcrumbs.size) {
-                val targetIndex = breadcrumbs.size
+                val targetIndex = breadcrumbs.lastIndex
                 if (targetIndex > 0) {
                     runCatching { breadcrumbListState.animateScrollToItem(targetIndex) }
                 }
@@ -365,22 +386,6 @@ fun FoldersListView(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    item(key = "crumb_root", contentType = "crumb_root") {
-                        NoRippleSurface(
-                            onClick = { currentBrowsePath = "" },
-                            shape = CRUMB_CHIP_SHAPE,
-                            color = colorScheme.surfaceContainer
-                        ) {
-                            Text(
-                                text = rootStorageLabel,
-                                style = typography.labelMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-
                     itemsIndexed(
                         items = breadcrumbs,
                         key = { _, item -> item.path },
@@ -392,26 +397,31 @@ fun FoldersListView(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = null,
-                                tint = colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                modifier = Modifier.size(16.dp)
-                            )
-                            NoRippleSurface(
-                                onClick = onCrumbClick,
-                                shape = CRUMB_CHIP_SHAPE,
-                                color = if (isLast) colorScheme.primaryContainer else colorScheme.surfaceContainer
-                            ) {
-                                Text(
-                                    text = crumb.label,
-                                    style = typography.labelMedium,
-                                    fontWeight = if (isLast) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isLast) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            if (idx > 0) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
+                            FolderBreadcrumbChip(
+                                label = crumb.label,
+                                isActive = isLast,
+                                onClick = onCrumbClick,
+                                leadingIcon = if (idx == 0) {
+                                    {
+                                        Icon(
+                                            imageVector = activeVolume.type.icon(),
+                                            contentDescription = null,
+                                            tint = if (isLast) colorScheme.onPrimaryContainer else colorScheme.primary,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
+                            )
                         }
                     }
                 }
@@ -422,7 +432,7 @@ fun FoldersListView(
                     Box(
                         modifier = Modifier
                             .size(36.dp)
-                            .clip(FILE_SORT_BTN_SHAPE)
+                            .clip(FOLDER_ACTION_BTN_SHAPE)
                             .background(colorScheme.surfaceContainerHigh)
                             .noRippleClickable(role = Role.Button, onClick = { showFileSortMenu = true }),
                         contentAlignment = Alignment.Center
@@ -442,7 +452,7 @@ fun FoldersListView(
                     FastDropdownMenu(
                         expanded = showFileSortMenu,
                         onDismissRequest = { showFileSortMenu = false },
-                        shape = FILE_SORT_MENU_SHAPE
+                        shape = FOLDER_SORT_MENU_SHAPE
                     ) {
                         Text(
                             text = stringResource(R.string.sort_files_header),
@@ -647,11 +657,25 @@ fun FoldersListView(
                                             }
                                         }
                                     }
-                                    FolderDirectoryRow(
-                                        dirNode = dirNode,
+                                    val subSummary = when {
+                                        dirNode.subFolderCount > 0 && dirNode.totalSongCount > 0 -> stringResource(
+                                            R.string.folder_tree_summary_both,
+                                            pluralStringResource(R.plurals.folder_count, dirNode.subFolderCount, dirNode.subFolderCount),
+                                            pluralStringResource(R.plurals.song_count, dirNode.totalSongCount, dirNode.totalSongCount),
+                                        )
+                                        dirNode.subFolderCount > 0 -> pluralStringResource(
+                                            R.plurals.folder_count,
+                                            dirNode.subFolderCount,
+                                            dirNode.subFolderCount,
+                                        )
+                                        else -> pluralStringResource(R.plurals.song_count, dirNode.totalSongCount, dirNode.totalSongCount)
+                                    }
+                                    FolderDirectoryCard(
+                                        name = dirNode.name,
+                                        subtitle = subSummary,
                                         maxRowWidth = maxRowWidth,
-                                        folderTitleStyle = folderTitleStyle,
-                                        onClick = onDirClick
+                                        titleStyle = folderTitleStyle,
+                                        onClick = onDirClick,
                                     )
                                 }
 
@@ -669,17 +693,19 @@ fun FoldersListView(
                                         val onMoreClick = remember(song.id, onSongMoreClick) {
                                             { onSongMoreClick(song) }
                                         }
-                                        FolderSongRow(
+                                        FolderSongItemRow(
                                             song = song,
+                                            displayTitle = song.title,
+                                            subtitle = "${localizedArtistName(song.artist)} • ${localizedAlbumName(song.album)}",
                                             isCurrent = isCurrent,
                                             isCurrentPlaying = isCurrent && isPlaying,
                                             maxRowWidth = maxRowWidth,
-                                            songTitleStyle = songTitleStyle,
-                                            songTitleCurrentStyle = songTitleCurrentStyle,
-                                            songSubtitleStyle = songSubtitleStyle,
+                                            titleStyle = songTitleStyle,
+                                            titleCurrentStyle = songTitleCurrentStyle,
+                                            subtitleStyle = songSubtitleStyle,
                                             moreContentDescription = moreDesc,
                                             onClick = onRowClick,
-                                            onMoreClick = onMoreClick
+                                            onMoreClick = onMoreClick,
                                         )
                                     }
                                 }
@@ -714,11 +740,7 @@ private fun StorageVolumeRow(
     val typography = MaterialTheme.typography
     StorageCardShell(
         maxRowWidth = maxRowWidth,
-        icon = when (volume.type) {
-            StorageVolumeType.INTERNAL -> Icons.Default.PhoneAndroid
-            StorageVolumeType.SD_CARD -> Icons.Default.SdStorage
-            StorageVolumeType.EXTERNAL_USB -> Icons.Default.Usb
-        },
+        icon = volume.type.icon(),
         iconTint = colorScheme.onPrimaryContainer,
         iconContainerColor = colorScheme.primaryContainer,
         onClick = onClick,
@@ -863,174 +885,10 @@ private fun StorageCardShell(
     }
 }
 
-@Composable
-private fun FolderDirectoryRow(
-    dirNode: DirectoryTreeNode,
-    maxRowWidth: Dp?,
-    folderTitleStyle: TextStyle,
-    onClick: () -> Unit,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val typography = MaterialTheme.typography
-    Row(
-        modifier = Modifier
-            .then(if (maxRowWidth != null) Modifier.widthIn(max = maxRowWidth) else Modifier)
-            .fillMaxWidth()
-            .clip(FOLDER_CARD_SHAPE)
-            .background(colorScheme.surfaceContainer)
-            .noRippleClickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(46.dp)
-                .clip(FOLDER_ICON_SHAPE)
-                .background(colorScheme.secondaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Default.Folder,
-                contentDescription = null,
-                tint = colorScheme.primary,
-                modifier = Modifier.size(24.dp),
-            )
-        }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = dirNode.name,
-                style = folderTitleStyle,
-                color = colorScheme.onSurface,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val subSummary = when {
-                dirNode.subFolderCount > 0 && dirNode.totalSongCount > 0 -> stringResource(
-                    R.string.folder_tree_summary_both,
-                    pluralStringResource(R.plurals.folder_count, dirNode.subFolderCount, dirNode.subFolderCount),
-                    pluralStringResource(R.plurals.song_count, dirNode.totalSongCount, dirNode.totalSongCount),
-                )
-                dirNode.subFolderCount > 0 -> pluralStringResource(
-                    R.plurals.folder_count,
-                    dirNode.subFolderCount,
-                    dirNode.subFolderCount,
-                )
-                else -> pluralStringResource(R.plurals.song_count, dirNode.totalSongCount, dirNode.totalSongCount)
-            }
-            Text(
-                text = subSummary,
-                style = typography.bodySmall,
-                color = colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-            modifier = Modifier.size(20.dp),
-        )
-    }
-}
-
-@Composable
-private fun FolderSongRow(
-    song: Song,
-    isCurrent: Boolean,
-    isCurrentPlaying: Boolean,
-    maxRowWidth: Dp?,
-    songTitleStyle: TextStyle,
-    songTitleCurrentStyle: TextStyle,
-    songSubtitleStyle: TextStyle,
-    moreContentDescription: String,
-    onClick: () -> Unit,
-    onMoreClick: () -> Unit,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val typography = MaterialTheme.typography
-    Row(
-        modifier = Modifier
-            .then(if (maxRowWidth != null) Modifier.widthIn(max = maxRowWidth) else Modifier)
-            .fillMaxWidth()
-            .then(
-                if (isCurrent) Modifier.background(colorScheme.primary.copy(alpha = 0.12f), FOLDER_SONG_ROW_SHAPE)
-                else Modifier
-            )
-            .noRippleClickable(onClick = onClick)
-            .padding(vertical = 7.dp, horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(FOLDER_SONG_THUMB_SHAPE),
-            contentAlignment = Alignment.Center,
-        ) {
-            AlbumArtImage(
-                song = song,
-                icon = Icons.Default.MusicNote,
-                bucket = ArtResolutionBucket.THUMBNAIL,
-                shape = RectangleShape,
-                modifier = Modifier.fillMaxSize(),
-            )
-            if (isCurrent) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.45f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    QueueEqualizerIndicator(
-                        isPlaying = isCurrentPlaying,
-                        barColor = Color.White,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.width(14.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = song.title,
-                style = if (isCurrent) songTitleCurrentStyle else songTitleStyle,
-                color = if (isCurrent) colorScheme.primary else colorScheme.onSurface,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "${localizedArtistName(song.artist)} • ${localizedAlbumName(song.album)}",
-                style = songSubtitleStyle,
-                color = colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-
-        SongDurationColumn(
-            song = song,
-            durationStyle = typography.bodySmall,
-            durationColor = if (isCurrent) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-            modifier = Modifier.padding(horizontal = 6.dp),
-        )
-
-        IconButton(onClick = onMoreClick) {
-            Icon(
-                imageVector = Icons.Default.MoreVert,
-                contentDescription = moreContentDescription,
-                tint = if (isCurrent) colorScheme.primary else colorScheme.onSurfaceVariant,
-            )
-        }
-    }
+// ═══ Private Helpers ═══
+private fun StorageVolumeType.icon(): ImageVector = when (this) {
+    StorageVolumeType.INTERNAL -> Icons.Default.PhoneAndroid
+    StorageVolumeType.SD_CARD -> Icons.Default.SdStorage
+    StorageVolumeType.EXTERNAL_USB -> Icons.Default.Usb
 }
 

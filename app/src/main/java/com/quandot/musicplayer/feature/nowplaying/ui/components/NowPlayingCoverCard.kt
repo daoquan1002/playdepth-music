@@ -7,7 +7,7 @@
  * or color mismatches, and standard rounded clipped artwork cards ([NowPlayingCoverCard]) optimized
  * for low-RAM devices.
  *
- * @see NowPlayingControls
+ * @see NowPlayingTopBar
  * @see NowPlayingPalette
  * @see AlbumArtImage
  */
@@ -126,7 +126,7 @@ internal fun NowPlayingModernCover(
                     add(clearStop to Color.Transparent)
                     for (i in 1 until steps) {
                         val t = i.toFloat() / steps
-                        add((clearStop + span * t) to Color.Black.copy(alpha = evalFeatherCurve(t, useQuintic)))
+                        add((clearStop + (span * t)) to Color.Black.copy(alpha = evalFeatherCurve(t, useQuintic)))
                     }
                     add(1f to Color.Black)
                 }.toTypedArray()
@@ -184,9 +184,9 @@ internal fun NowPlayingModernCover(
 }
 
 private fun evalFeatherCurve(t: Float, useQuintic: Boolean): Float = if (useQuintic) {
-    t * t * t * (t * (t * 6f - 15f) + 10f)
+    (t * t * t) * ((t * ((t * 6f) - 15f)) + 10f)
 } else {
-    t * t * (3f - 2f * t)
+    (t * t) * (3f - (2f * t))
 }
 
 // ═══ Shared Cover Animation ═══
@@ -237,7 +237,7 @@ internal fun NowPlayingCoverCard(
             )
         }
 
-        val renderCaps = LocalUiRenderCapabilities.current
+        val isLowRamDevice = LocalUiRenderCapabilities.current.isLowRamDevice
         Surface(
             modifier = sizeMod.graphicsLayer {
                 val s = coverScaleState.value
@@ -245,8 +245,8 @@ internal fun NowPlayingCoverCard(
                 scaleY = s
             },
             shape = coverShape,
-            shadowElevation = if (renderCaps.isLowRamDevice) 0.dp else 4.dp,
-            border = if (renderCaps.isLowRamDevice) {
+            shadowElevation = if (isLowRamDevice) 0.dp else 4.dp,
+            border = if (isLowRamDevice) {
                 BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             } else {
                 null

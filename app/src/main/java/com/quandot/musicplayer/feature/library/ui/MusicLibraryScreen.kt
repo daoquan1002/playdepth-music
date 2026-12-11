@@ -251,6 +251,7 @@ fun MusicLibraryScreen(
     val yearGroups by viewModel.yearGroups.collectWhenActive(isActiveOnTop)
     val folders by viewModel.folders.collectWhenActive(isActiveOnTop)
     val playlists by viewModel.playlists.collectWhenActive(isActiveOnTop)
+    val webDavAccounts by viewModel.webDavAccounts.collectWhenActive(isActiveOnTop)
     val searchQuery by viewModel.searchQuery.collectWhenActive(isActiveOnTop)
     val sortOption by viewModel.sortOption.collectWhenActive(isActiveOnTop)
     val currentSong by viewModel.currentSong.collectWhenActive(isActiveOnTop)
@@ -453,13 +454,24 @@ fun MusicLibraryScreen(
     val filteredFolders = processedData.filteredFolders
     val filteredPlaylists = processedData.filteredPlaylists
 
+    val storageVolumesState = rememberStorageVolumesState(
+        songs = allSongs,
+        folders = folders,
+        isActiveOnTop = isActiveOnTop,
+    )
+    val filesCount = storageVolumesState.volumes.size + webDavAccounts.size
+
     val tab0 = stringResource(R.string.tab_songs_count, sortedSongs.size)
     val tab1 = stringResource(R.string.tab_albums_count, filteredAlbums.size)
     val tab2 = stringResource(R.string.tab_artists_count, filteredArtists.size)
     val tab3 = stringResource(R.string.tab_genres_count, filteredGenres.size)
     val tab4 = stringResource(R.string.tab_years_count, filteredYears.size)
     val tab5 = stringResource(R.string.tab_folders_count, filteredFolders.size)
-    val tab6 = stringResource(R.string.tab_files)
+    val tab6 = if (storageVolumesState.hasLoaded) {
+        stringResource(R.string.tab_files_count, filesCount)
+    } else {
+        stringResource(R.string.tab_files)
+    }
     val tab7 = stringResource(R.string.tab_playlists_count, filteredPlaylists.size)
     val tabs = remember(tab0, tab1, tab2, tab3, tab4, tab5, tab6, tab7) {
         listOf(tab0, tab1, tab2, tab3, tab4, tab5, tab6, tab7)
@@ -1128,10 +1140,20 @@ fun MusicLibraryScreen(
                         viewModel.playSong(song, folderSongs, sourceName = folderName)
                     },
                     onSongMoreClick = { selectedSongForAction = it },
+                    onNavigateToAlbum = { albumId ->
+                        albums.find { it.id == albumId }?.let(onAlbumClick)
+                    },
+                    onNavigateToArtist = { artistName ->
+                        val target = artistName.trim()
+                        val matched = artists.find { it.name == target }
+                            ?: if (isUnknownArtistName(target)) artists.find { isUnknownArtistName(it.name) } else null
+                        matched?.let(onArtistClick)
+                    },
                     onOpenCloudSettings = onNavigateToCloudSettings,
                     currentSongId = currentSong?.id,
                     isPlaying = isPlaying,
-                    isActiveOnTop = isActiveOnTop && selectedTabIndex == TAB_FILES
+                    isActiveOnTop = isActiveOnTop && selectedTabIndex == TAB_FILES,
+                    preloadedStorageVolumes = storageVolumesState,
                 )
             }
             }

@@ -6,7 +6,7 @@
  * async feedback clock sync modes ([formatClockSyncLabel]) and supported sample rate lists ([formatSampleRateList]).
  *
  * @see UsbDacStatisticsBottomSheet
- * @see com.quandot.musicplayer.ui.AudioOutputUiState
+ * @see com.quandot.musicplayer.core.audio.AudioOutputUiState
  */
 package com.quandot.musicplayer.core.designsystem.components
 

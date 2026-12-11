@@ -25,7 +25,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -67,6 +66,7 @@ import com.quandot.musicplayer.core.designsystem.components.lyrics.LyricsDelayCo
 import com.quandot.musicplayer.core.designsystem.components.lyrics.NowPlayingLyricsPanel
 import com.quandot.musicplayer.feature.nowplaying.ui.components.LandscapeHeroStageBlock
 import com.quandot.musicplayer.core.designsystem.components.MarqueeFadingText
+import com.quandot.musicplayer.core.designsystem.components.noRippleClickable
 import com.quandot.musicplayer.feature.nowplaying.ui.components.NowPlayingSeekbar
 import com.quandot.musicplayer.feature.nowplaying.ui.components.NowPlayingTransportControls
 import com.quandot.musicplayer.feature.nowplaying.ui.components.NowPlayingUtilityButtons
@@ -148,7 +148,7 @@ internal fun TabletLandscapeNowPlaying(
 
     var isHudVisible by remember { mutableStateOf(value = false) }
     var hudInteractionNonce by remember { mutableIntStateOf(0) }
-    var isUserSeekingHud by remember { mutableStateOf(false) }
+    var isUserSeekingHud by remember { mutableStateOf(value = false) }
 
     val motionConfigState = LocalMotionConfig.current
     val animationsEnabled = motionConfigState.value.animationsEnabled
@@ -180,8 +180,8 @@ internal fun TabletLandscapeNowPlaying(
                     targetValue = targetSplit,
                     animationSpec = M3Motion.spatialSpring(
                         stiffness = Spring.StiffnessMediumLow,
-                        visibilityThreshold = LANDSCAPE_GLIDE_EPSILON
-                    )
+                        visibilityThreshold = LANDSCAPE_GLIDE_EPSILON,
+                    ),
                 )
             } else {
                 splitProgressAnim.snapTo(targetSplit)
@@ -194,7 +194,7 @@ internal fun TabletLandscapeNowPlaying(
                 if (animEnabled && (lyricsPaneAlphaAnim.value > LANDSCAPE_GLIDE_EPSILON)) {
                     lyricsPaneAlphaAnim.animateTo(
                         targetValue = 0f,
-                        animationSpec = tween(durationMillis = 120, easing = M3Motion.EmphasizedAccelerate)
+                        animationSpec = tween(durationMillis = 120, easing = M3Motion.EmphasizedAccelerate),
                     )
                 } else {
                     lyricsPaneAlphaAnim.snapTo(0f)
@@ -203,10 +203,10 @@ internal fun TabletLandscapeNowPlaying(
         }
         if (stageMode != TabletStageMode.QUEUE) {
             launch {
-                if (animEnabled && queuePaneAlphaAnim.value > LANDSCAPE_GLIDE_EPSILON) {
+                if (animEnabled && (queuePaneAlphaAnim.value > LANDSCAPE_GLIDE_EPSILON)) {
                     queuePaneAlphaAnim.animateTo(
                         targetValue = 0f,
-                        animationSpec = tween(durationMillis = 120, easing = M3Motion.EmphasizedAccelerate)
+                        animationSpec = tween(durationMillis = 120, easing = M3Motion.EmphasizedAccelerate),
                     )
                 } else {
                     queuePaneAlphaAnim.snapTo(0f)
@@ -230,7 +230,7 @@ internal fun TabletLandscapeNowPlaying(
                 if (animEnabled) {
                     lyricsPaneAlphaAnim.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 220, easing = M3Motion.EmphasizedDecelerate)
+                        animationSpec = tween(durationMillis = 220, easing = M3Motion.EmphasizedDecelerate),
                     )
                 } else {
                     lyricsPaneAlphaAnim.snapTo(1f)
@@ -249,7 +249,7 @@ internal fun TabletLandscapeNowPlaying(
                 if (animEnabled) {
                     queuePaneAlphaAnim.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = 190, easing = M3Motion.EmphasizedDecelerate)
+                        animationSpec = tween(durationMillis = 190, easing = M3Motion.EmphasizedDecelerate),
                     )
                 } else {
                     queuePaneAlphaAnim.snapTo(1f)
@@ -320,7 +320,7 @@ internal fun TabletLandscapeNowPlaying(
 
     val hudTransition = updateTransition(
         targetState = isHudVisible,
-        label = "LandscapeHudTransition"
+        label = "LandscapeHudTransition",
     )
     val hudVisibilityState = hudTransition.animateFloat(
         transitionSpec = {
@@ -328,21 +328,21 @@ internal fun TabletLandscapeNowPlaying(
                 stiffness = Spring.StiffnessMediumLow,
                 dampingRatio = Spring.DampingRatioNoBouncy,
                 visibilityThreshold = 0.001f,
-                enabled = animationsEnabled
+                enabled = animationsEnabled,
             )
         },
-        label = "LandscapeHudVisibility"
+        label = "LandscapeHudVisibility",
     ) { visible ->
         if (visible) 1f else 0f
     }
     val isHudRendering by remember(isHudVisible, hudVisibilityState) {
-        derivedStateOf { isHudVisible || hudVisibilityState.value > 0.001f }
+        derivedStateOf { isHudVisible || (hudVisibilityState.value > 0.001f) }
     }
     val isLyricsPaneVisible by remember(showLyrics, lyricsPaneAlphaAnim) {
-        derivedStateOf { showLyrics || lyricsPaneAlphaAnim.value > 0.001f }
+        derivedStateOf { showLyrics || (lyricsPaneAlphaAnim.value > 0.001f) }
     }
     val isQueuePaneVisible by remember(showQueue, queuePaneAlphaAnim) {
-        derivedStateOf { showQueue || queuePaneAlphaAnim.value > 0.001f }
+        derivedStateOf { showQueue || (queuePaneAlphaAnim.value > 0.001f) }
     }
 
     BoxWithConstraints(
@@ -354,15 +354,15 @@ internal fun TabletLandscapeNowPlaying(
                     isHudVisible = !isHudVisible
                     if (isHudVisible) hudInteractionNonce++
                 }
-            }
+            },
     ) {
         val usableW = this.maxWidth
         val usableH = this.maxHeight
-        val isPhoneShort = isPhoneLandscape || usableH < 450.dp
-        val isCompactLandscape = isPhoneShort || usableH < 560.dp
+        val isPhoneShort = isPhoneLandscape || (usableH < 450.dp)
+        val isCompactLandscape = isPhoneShort || (usableH < 560.dp)
         val isVeryShortPhone = usableH < 365.dp
-        val isSquareish = usableW < usableH * 1.25f
-        val isUltraWide = usableW >= usableH * 1.80f
+        val isSquareish = usableW < (usableH * 1.25f)
+        val isUltraWide = usableW >= (usableH * 1.80f)
 
         val stageHorizontalPad = if (isPhoneShort) {
             (usableW * 0.028f).coerceIn(14.dp, 28.dp)
@@ -406,10 +406,10 @@ internal fun TabletLandscapeNowPlaying(
                 M3Motion.spatialSpring(
                     stiffness = Spring.StiffnessMediumLow,
                     visibilityThreshold = 0.5f,
-                    enabled = animationsEnabled
+                    enabled = animationsEnabled,
                 )
             },
-            label = "TabletHeroHudLift"
+            label = "TabletHeroHudLift",
         ) { visible ->
             if (visible) activeHeroLiftPx else 0f
         }
@@ -426,20 +426,20 @@ internal fun TabletLandscapeNowPlaying(
             transitionSpec = {
                 M3Motion.snappySpring(
                     visibilityThreshold = 0.5f,
-                    enabled = animationsEnabled
+                    enabled = animationsEnabled,
                 )
             },
-            label = "TabletLyricsSyncClearance"
+            label = "TabletLyricsSyncClearance",
         ) { visible ->
             if (visible) activeSyncOffsetYPx else 0f
         }
 
         // ── Main Content Stage: Persistent Hero glides smoothly center <-> left; Lyrics/Queue fades cleanly ──
-        val stageW = (usableW - stageHorizontalPad * 2).coerceAtLeast(160.dp)
+        val stageW = (usableW - (stageHorizontalPad * 2)).coerceAtLeast(160.dp)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = stageHorizontalPad, vertical = stageVerticalPad)
+                .padding(horizontal = stageHorizontalPad, vertical = stageVerticalPad),
         ) {
             val leftWeight = when {
                 isPhoneShort && isUltraWide -> 0.37f
@@ -453,10 +453,10 @@ internal fun TabletLandscapeNowPlaying(
             val heroBaseWidth = minOf(
                 splitLeftWidth / splitScale,
                 stageW * 0.76f,
-                560.dp
+                560.dp,
             ).coerceAtLeast(focusCoverSize)
             val splitShiftXPx = remember(density, splitLeftWidth, stageW) {
-                with(density) { (splitLeftWidth / 2f - stageW / 2f).toPx() }
+                with(density) { ((splitLeftWidth / 2f) - (stageW / 2f)).toPx() }
             }
             val paneRevealSlidePx = remember(density) { with(density) { 18.dp.toPx() } }
             val splitProgressProvider = remember(splitProgressAnim) { { splitProgressAnim.value } }
@@ -476,7 +476,7 @@ internal fun TabletLandscapeNowPlaying(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .width(rightPaneWidth)
-                    .fillMaxHeight()
+                    .fillMaxHeight(),
             ) {
                 if (hasMountedLyrics) {
                     Box(
@@ -487,12 +487,12 @@ internal fun TabletLandscapeNowPlaying(
                             .graphicsLayer {
                                 val a = lyricsPaneAlphaAnim.value
                                 alpha = a
-                                translationX = if (stageMode == TabletStageMode.LYRICS || a > 0.01f) {
+                                translationX = if ((stageMode == TabletStageMode.LYRICS) || (a > 0.01f)) {
                                     (1f - a) * paneRevealSlidePx
                                 } else {
                                     LANDSCAPE_OFFSCREEN_TRANSLATION_PX
                                 }
-                            }
+                            },
                     ) {
                         val wallpaperState = LocalAppWallpaperState.current.value
                         val hasWallpaper = wallpaperState.enabled && wallpaperState.hasWallpaper
@@ -525,7 +525,7 @@ internal fun TabletLandscapeNowPlaying(
                             edgeFadeBottomColor = if (!isModernStyle && !hasWallpaper) classicSurface else null,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .predictiveBackInline(lyricsBackState)
+                                .predictiveBackInline(lyricsBackState),
                         )
                     }
                 }
@@ -539,12 +539,12 @@ internal fun TabletLandscapeNowPlaying(
                             .graphicsLayer {
                                 val a = queuePaneAlphaAnim.value
                                 alpha = a
-                                translationX = if (stageMode == TabletStageMode.QUEUE || a > 0.01f) {
+                                translationX = if ((stageMode == TabletStageMode.QUEUE) || (a > 0.01f)) {
                                     0f
                                 } else {
                                     LANDSCAPE_OFFSCREEN_TRANSLATION_PX
                                 }
-                            }
+                            },
                     ) {
                         TabletInlineQueuePanel(
                             song = song,
@@ -565,7 +565,7 @@ internal fun TabletLandscapeNowPlaying(
                             onRemoveFromQueue = onRemoveFromQueue,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .predictiveBackInline(queueBackState)
+                                .predictiveBackInline(queueBackState),
                         )
                     }
                 }
@@ -574,14 +574,14 @@ internal fun TabletLandscapeNowPlaying(
             // Isolated skippable Hero Block: skips recomposition on split/HUD toggles and caches into
             // a single HWUI GPU texture during active glide to eliminate per-frame glyph & shadow re-rasterization
             val heroPalette = remember(palette, heroInk) {
-                if (palette.primaryContentColor == heroInk.focusPrimary &&
-                    palette.secondaryContentColor == heroInk.focusSecondary
+                if ((palette.primaryContentColor == heroInk.focusPrimary) &&
+                    (palette.secondaryContentColor == heroInk.focusSecondary)
                 ) {
                     palette
                 } else {
                     palette.copy(
                         primaryContentColor = heroInk.focusPrimary,
-                        secondaryContentColor = heroInk.focusSecondary
+                        secondaryContentColor = heroInk.focusSecondary,
                     )
                 }
             }
@@ -623,7 +623,7 @@ internal fun TabletLandscapeNowPlaying(
                 splitProgressProvider = splitProgressProvider,
                 heroLiftPxProvider = heroLiftPxProvider,
                 onPathBadgeClick = onPathBadgeClick,
-                modifier = Modifier.align(Alignment.Center)
+                modifier = Modifier.align(Alignment.Center),
             )
         }
 
@@ -643,34 +643,34 @@ internal fun TabletLandscapeNowPlaying(
                 .fillMaxWidth()
                 .padding(
                     horizontal = if (isPhoneShort) 14.dp else 20.dp,
-                    vertical = if (isPhoneShort) 6.dp else 12.dp
+                    vertical = if (isPhoneShort) 6.dp else 12.dp,
                 )
                 .graphicsLayer {
                     val p = hudVisibilityState.value.coerceIn(0f, 1f)
                     alpha = p
                     translationY = if (p <= 0.001f) -100_000f else -topHudSlidePx * (1f - p)
-                }
+                },
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Surface(
                     shape = CircleShape,
                     color = hudCardContainerColor,
                     border = BorderStroke(1.dp, hudCardBorderColor),
-                    shadowElevation = 0.dp
+                    shadowElevation = 0.dp,
                 ) {
                     IconButton(
                         onClick = onDismissRequest,
-                        modifier = Modifier.size(topBtnSize)
+                        modifier = Modifier.size(topBtnSize),
                     ) {
                         Icon(
                             imageVector = Icons.Default.ExpandMore,
                             contentDescription = stringResource(R.string.cd_collapse),
                             tint = hudPalette.primaryContentColor,
-                            modifier = Modifier.size(if (isPhoneShort) 22.dp else 26.dp)
+                            modifier = Modifier.size(if (isPhoneShort) 22.dp else 26.dp),
                         )
                     }
                 }
@@ -683,22 +683,22 @@ internal fun TabletLandscapeNowPlaying(
                     shadowElevation = 0.dp,
                     modifier = Modifier
                         .padding(horizontal = 10.dp)
-                        .widthIn(max = minOf(usableW * 0.54f, 420.dp))
+                        .widthIn(max = minOf(usableW * 0.54f, 420.dp)),
                 ) {
                     Box(
                         modifier = Modifier
                             .then(
                                 if (onOpenSongAlbum != null) {
-                                    Modifier.clickable(onClick = onOpenSongAlbum)
+                                    Modifier.noRippleClickable(onClick = onOpenSongAlbum)
                                 } else {
                                     Modifier
-                                }
+                                },
                             )
                             .padding(
                                 horizontal = if (isPhoneShort) 14.dp else 20.dp,
-                                vertical = if (isPhoneShort) 6.dp else 10.dp
+                                vertical = if (isPhoneShort) 6.dp else 10.dp,
                             ),
-                        contentAlignment = Alignment.Center
+                        contentAlignment = Alignment.Center,
                     ) {
                         MarqueeFadingText(
                             text = localizedAlbumName(song.album),
@@ -710,7 +710,7 @@ internal fun TabletLandscapeNowPlaying(
                             initialDelayMillis = TABLET_MARQUEE_INITIAL_DELAY_MS,
                             centered = true,
                             edgeFadeWidth = 12.dp,
-                            fadeOverlayColor = if (!isModernStyle) hudCardContainerColor else null
+                            fadeOverlayColor = if (!isModernStyle) hudCardContainerColor else null,
                         )
                     }
                 }
@@ -720,17 +720,17 @@ internal fun TabletLandscapeNowPlaying(
                         shape = CircleShape,
                         color = hudCardContainerColor,
                         border = BorderStroke(1.dp, hudCardBorderColor),
-                        shadowElevation = 0.dp
+                        shadowElevation = 0.dp,
                     ) {
                         IconButton(
                             onClick = hudMoreClick,
-                            modifier = Modifier.size(topBtnSize)
+                            modifier = Modifier.size(topBtnSize),
                         ) {
                             Icon(
                                 imageVector = Icons.Default.MoreVert,
                                 contentDescription = stringResource(R.string.action_more),
                                 tint = hudPalette.secondaryContentColor,
-                                modifier = Modifier.size(if (isPhoneShort) 19.dp else 22.dp)
+                                modifier = Modifier.size(if (isPhoneShort) 19.dp else 22.dp),
                             )
                         }
                     }
@@ -748,13 +748,13 @@ internal fun TabletLandscapeNowPlaying(
                 .align(Alignment.BottomCenter)
                 .padding(
                     horizontal = if (isPhoneLandscape) 16.dp else 20.dp,
-                    vertical = if (isPhoneLandscape) 10.dp else if (isCompactLandscape) 12.dp else 18.dp
+                    vertical = if (isPhoneLandscape) 10.dp else if (isCompactLandscape) 12.dp else 18.dp,
                 )
                 .graphicsLayer {
                     val p = hudVisibilityState.value.coerceIn(0f, 1f)
                     alpha = p
                     translationY = if (p <= 0.001f) 100_000f else bottomHudSlidePx * (1f - p)
-                }
+                },
         ) {
             if (isPhoneLandscape) {
                 val phoneCardWidth = minOf((usableW - 36.dp).coerceAtLeast(0.dp), 420.dp)
@@ -767,14 +767,14 @@ internal fun TabletLandscapeNowPlaying(
                     modifier = Modifier
                         .width(phoneCardWidth)
                         .pointerInput(Unit) {
-                            detectTapGestures(onTap = { bumpHudTimer() })
-                        }
+                            detectTapGestures { bumpHudTimer() }
+                        },
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 18.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(0.dp)
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
                         // Row 1: Compact Portrait-style Seekbar + timestamps underneath
                         NowPlayingSeekbar(
@@ -792,7 +792,7 @@ internal fun TabletLandscapeNowPlaying(
                             isCompact = true,
                             inlineTimestamps = false,
                             slimVertical = true,
-                            onSeekingChanged = hudSeekingChanged
+                            onSeekingChanged = hudSeekingChanged,
                         )
 
                         // Row 2: Portrait-style Transport Controls (compact height for sleek card)
@@ -807,7 +807,7 @@ internal fun TabletLandscapeNowPlaying(
                             onStopAndReset = hudStopAndReset,
                             onNext = hudNext,
                             onToggleRepeat = hudToggleRepeat,
-                            isCompact = true
+                            isCompact = true,
                         )
 
                         // Row 3: Portrait-style 4-icon Utility Row (Lyrics, Favorite, Sleep Timer, Queue)
@@ -841,17 +841,17 @@ internal fun TabletLandscapeNowPlaying(
                         .width(cardWidth)
                         .pointerInput(Unit) {
                             // Consume taps inside the card so tapping empty card space resets the 5s timer instead of hiding HUD
-                            detectTapGestures(onTap = { bumpHudTimer() })
-                        }
+                            detectTapGestures { bumpHudTimer() }
+                        },
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(
                                 horizontal = if (isCompactLandscape) 16.dp else 22.dp,
-                                vertical = if (isCompactLandscape) 8.dp else 12.dp
+                                vertical = if (isCompactLandscape) 8.dp else 12.dp,
                             ),
-                        verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 2.dp else 6.dp)
+                        verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 2.dp else 6.dp),
                     ) {
                         // Row 1: Inline Elapsed • M3 Expressive Seekbar (Wavy/Slider) • Total
                         NowPlayingSeekbar(
@@ -868,7 +868,7 @@ internal fun TabletLandscapeNowPlaying(
                             onProgressChange = hudProgressChange,
                             isCompact = false,
                             inlineTimestamps = true,
-                            onSeekingChanged = hudSeekingChanged
+                            onSeekingChanged = hudSeekingChanged,
                         )
 
                         // Row 2: Left Utilities • Center Transport • Right Utilities
@@ -895,7 +895,7 @@ internal fun TabletLandscapeNowPlaying(
                             onNext = hudNext,
                             onToggleRepeat = hudToggleRepeat,
                             onShowSleepTimer = hudShowSleepTimer,
-                            onToggleQueue = hudToggleQueue
+                            onToggleQueue = hudToggleQueue,
                         )
                     }
                 }

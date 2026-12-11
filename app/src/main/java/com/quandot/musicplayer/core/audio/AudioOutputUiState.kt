@@ -150,7 +150,7 @@ fun buildAudioOutputUiState(
         isDirectStreaming = isDirectStreaming,
         outputMode = dac.activeOutputMode,
         dspFlags = flags,
-        swVolBypassed = swVolBypassed
+        swVolBypassed = swVolBypassed,
     )
 
     val activeStages = buildList {
@@ -171,7 +171,7 @@ fun buildAudioOutputUiState(
     val effectiveDsdClockHz = when (routeMode) {
         AudioOutputRouteMode.NATIVE_DSD -> when {
             dac.inputSampleRate >= DSD64_THRESHOLD_HZ -> dac.inputSampleRate
-            dac.activeSampleRate > 0 && dac.activeBitDepth > 0 -> dac.activeSampleRate * dac.activeBitDepth
+            (dac.activeSampleRate > 0) && (dac.activeBitDepth > 0) -> dac.activeSampleRate * dac.activeBitDepth
             else -> 0
         }
         AudioOutputRouteMode.DOP -> when {
@@ -182,7 +182,7 @@ fun buildAudioOutputUiState(
         else -> 0
     }
 
-    val wireFormatLabel = if (!isDirectStreaming || dac.activeSampleRate <= 0) {
+    val wireFormatLabel = if (!isDirectStreaming || (dac.activeSampleRate <= 0)) {
         ""
     } else {
         when (routeMode) {
@@ -197,9 +197,9 @@ fun buildAudioOutputUiState(
         }
     }
 
-    val isBitExactRoute = routeMode == AudioOutputRouteMode.PCM_BIT_PERFECT ||
-        routeMode == AudioOutputRouteMode.NATIVE_DSD ||
-        routeMode == AudioOutputRouteMode.DOP
+    val isBitExactRoute = (routeMode == AudioOutputRouteMode.PCM_BIT_PERFECT) ||
+        (routeMode == AudioOutputRouteMode.NATIVE_DSD) ||
+        (routeMode == AudioOutputRouteMode.DOP)
 
     return AudioOutputUiState(
         sourceSpecs = sourceSpecs,
@@ -243,7 +243,7 @@ fun buildAudioOutputUiState(
         warmUpMs = dac.warmUpMs,
         idleTimeoutSec = dac.idleTimeoutSec,
         keepAliveAudioEnabled = dac.keepAliveAudioEnabled,
-        errorMessage = dac.errorMessage
+        errorMessage = dac.errorMessage,
     )
 }
 
@@ -258,13 +258,13 @@ private fun resolveAudioPathBadge(
     isDirectStreaming: Boolean,
     outputMode: Int,
     dspFlags: Int,
-    swVolBypassed: Boolean
+    swVolBypassed: Boolean,
 ): String = when {
     !isDirectStreaming -> ""
     outputMode == UsbDacNative.OUTPUT_MODE_NATIVE_DSD -> BADGE_NATIVE_DSD
     outputMode == UsbDacNative.OUTPUT_MODE_DOP -> BADGE_DOP
-    outputMode == UsbDacNative.OUTPUT_MODE_PCM_BIT_PERFECT && swVolBypassed -> BADGE_BIT_PERFECT
-    (dspFlags and UsbDacNative.DSP_FLAG_DSD_TO_PCM) != 0 || outputMode == UsbDacNative.OUTPUT_MODE_DSD_TO_PCM -> BADGE_DSD_TO_PCM
+    (outputMode == UsbDacNative.OUTPUT_MODE_PCM_BIT_PERFECT) && swVolBypassed -> BADGE_BIT_PERFECT
+    ((dspFlags and UsbDacNative.DSP_FLAG_DSD_TO_PCM) != 0) || (outputMode == UsbDacNative.OUTPUT_MODE_DSD_TO_PCM) -> BADGE_DSD_TO_PCM
     (dspFlags and UsbDacNative.DSP_FLAG_RESAMPLER) != 0 -> BADGE_RESAMPLED
     (dspFlags and UsbDacNative.DSP_FLAG_CHANNEL_DOWNMIX) != 0 -> BADGE_DOWNMIX
     (dspFlags and UsbDacNative.DSP_FLAG_DITHER_TPDF) != 0 -> BADGE_DITHERED

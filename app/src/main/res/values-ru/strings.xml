@@ -49,6 +49,7 @@
     <string name="tab_years_count">Годы (%1$d)</string>
     <string name="tab_folders_count">Папки (%1$d)</string>
     <string name="tab_files">Файлы</string>
+    <string name="tab_files_count">Файлы (%1$d)</string>
     <string name="tab_playlists_count">Плейлисты (%1$d)</string>
     <string name="duration_hours_minutes">%1$d ч %2$d мин</string>
     <string name="duration_minutes">%1$d мин</string>

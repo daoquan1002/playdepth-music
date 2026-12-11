@@ -5,7 +5,6 @@
  * Defines stage display modes ([TabletStageMode]) for tablet/landscape split layouts and encapsulates
  * contrast-adjusted hero ink colors ([LandscapeHeroInk]) and HUD container styles ([LandscapeHudColors]).
  *
- * @see NowPlayingTabletLayout
  * @see TabletLandscapeNowPlaying
  */
 package com.quandot.musicplayer.feature.nowplaying.ui
@@ -21,7 +20,6 @@ internal const val TABLET_MARQUEE_REPEAT_DELAY_MS: Int = 2000
 internal const val TABLET_MARQUEE_INITIAL_DELAY_MS: Int = 1200
 internal const val LANDSCAPE_OFFSCREEN_TRANSLATION_PX: Float = 100_000f
 internal const val LANDSCAPE_GLIDE_EPSILON: Float = 0.001f
-internal const val LANDSCAPE_MOUNT_PROGRESS_GATE: Float = 0.90f
 
 // ═══ Stage Mode & Color Models ═══
 

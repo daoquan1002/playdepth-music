@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -102,12 +101,16 @@ import com.quandot.musicplayer.feature.nowplaying.ui.TABLET_MARQUEE_REPEAT_DELAY
 import com.quandot.musicplayer.feature.nowplaying.ui.TabletLandscapeNowPlaying
 import com.quandot.musicplayer.feature.nowplaying.ui.TabletPortraitNowPlaying
 import com.quandot.musicplayer.core.designsystem.components.MarqueeFadingText
+import com.quandot.musicplayer.core.designsystem.components.lyrics.fadingVerticalEdges
 
 // ═══ Layout Shapes & Panel Composable ═══
 private val QUEUE_ROW_SHAPE = RoundedCornerShape(12.dp)
 private val QUEUE_THUMB_SHAPE = RoundedCornerShape(8.dp)
 private val QUEUE_PANEL_COMPACT_SHAPE = RoundedCornerShape(20.dp)
 private val QUEUE_PANEL_REGULAR_SHAPE = RoundedCornerShape(24.dp)
+private val QUEUE_COMPACT_EDGE_FADE_HEIGHT = 18.dp
+private val QUEUE_REGULAR_EDGE_FADE_HEIGHT = 24.dp
+private const val QUEUE_EDGE_FADE_FRACTION = 0.12f
 
 /**
  * Inline drag-reorderable queue panel used across Landscape (framed right column) and
@@ -131,32 +134,49 @@ internal fun TabletInlineQueuePanel(
     onRemoveFromQueue: (Song) -> Unit,
     modifier: Modifier = Modifier,
     isCompactRows: Boolean = false,
-    borderless: Boolean = false
+    borderless: Boolean = false,
+    fadeVerticalEdges: Boolean = borderless,
+    edgeFadeTopColor: Color? = null,
+    edgeFadeBottomColor: Color? = null,
 ) {
     val currentQueueIdx = viewModel?.currentQueueIndex?.collectWhenActive(isActive)?.value ?: 0
     val isUiForeground = LocalIsUiForeground.current.value
     val motionConfigState = LocalMotionConfig.current
     val animationsEnabled = motionConfigState.value.animationsEnabled
     val currentSongIndex = remember(queue, song, currentQueueIdx) {
-        if (currentQueueIdx in queue.indices &&
-            (queue[currentQueueIdx].id == song.id ||
-                (song.instanceId > 0L && queue[currentQueueIdx].instanceId == song.instanceId))
+        if ((currentQueueIdx in queue.indices) &&
+            ((queue[currentQueueIdx].id == song.id) ||
+                ((song.instanceId > 0L) && (queue[currentQueueIdx].instanceId == song.instanceId)))
         ) {
             currentQueueIdx
         } else {
-            val targetInstId = song.instanceId
-            val targetId = song.id
-            if (targetInstId > 0L) queue.indexOfFirst { it.instanceId == targetInstId }
-            else queue.indexOfFirst { it.id == targetId }
+            var found = -1
+            if (song.instanceId > 0L) {
+                for (i in queue.indices) {
+                    if (queue[i].instanceId == song.instanceId) {
+                        found = i
+                        break
+                    }
+                }
+            } else {
+                for (i in queue.indices) {
+                    if (queue[i].id == song.id) {
+                        found = i
+                        break
+                    }
+                }
+            }
+            found
         }
     }
 
     val queueListState = rememberLazyListState(
-        initialFirstVisibleItemIndex = currentSongIndex.coerceAtLeast(0)
+        initialFirstVisibleItemIndex = currentSongIndex.coerceAtLeast(0),
     )
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
-    var showCreatePlaylistFromQueueDialog by remember { mutableStateOf(false) }
+    val resources = context.applicationContext.resources
+    var showCreatePlaylistFromQueueDialog by remember { mutableStateOf(value = false) }
 
     val reorderableLazyListState = rememberReorderableLazyListState(queueListState) { from, to ->
         onReorderQueue(from.index, to.index)
@@ -164,15 +184,15 @@ internal fun TabletInlineQueuePanel(
     }
 
     LaunchedEffect(isActive) {
-        if (isActive && currentSongIndex in queue.indices) {
+        if (isActive && (currentSongIndex in queue.indices)) {
             val layoutInfo = queueListState.layoutInfo
             if (layoutInfo.visibleItemsInfo.isEmpty()) return@LaunchedEffect
             val viewportTop = layoutInfo.viewportStartOffset
             val viewportBottom = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
             val activeItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == currentSongIndex }
-            val isFullyVisible = activeItem != null &&
-                activeItem.offset >= viewportTop &&
-                (activeItem.offset + activeItem.size) <= viewportBottom
+            val isFullyVisible = (activeItem != null) &&
+                (activeItem.offset >= viewportTop) &&
+                ((activeItem.offset + activeItem.size) <= viewportBottom)
             if (!isFullyVisible) {
                 queueListState.scrollToItem(currentSongIndex, 0)
             }
@@ -188,7 +208,7 @@ internal fun TabletInlineQueuePanel(
         prevTrackKey = currentTrackKey
         prevSongIndex = currentSongIndex
 
-        if (!trackChanged || !isActive || currentSongIndex !in queue.indices) return@LaunchedEffect
+        if (!trackChanged || !isActive || (currentSongIndex !in queue.indices)) return@LaunchedEffect
 
         val layoutInfo = queueListState.layoutInfo
         val visibleItems = layoutInfo.visibleItemsInfo
@@ -200,22 +220,22 @@ internal fun TabletInlineQueuePanel(
         val viewportTop = layoutInfo.viewportStartOffset
         val viewportBottom = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
         val targetItem = visibleItems.firstOrNull { it.index == currentSongIndex }
-        val isTargetFullyVisible = targetItem != null &&
-            targetItem.offset >= viewportTop &&
-            (targetItem.offset + targetItem.size) <= viewportBottom
+        val isTargetFullyVisible = (targetItem != null) &&
+            (targetItem.offset >= viewportTop) &&
+            ((targetItem.offset + targetItem.size) <= viewportBottom)
         if (isTargetFullyVisible) return@LaunchedEffect
 
-        val wasOldIndexVisible = oldIndex in queue.indices && visibleItems.any { it.index == oldIndex }
-        val isAdjacentStep = oldIndex >= 0 && abs(currentSongIndex - oldIndex) == 1
+        val wasOldIndexVisible = (oldIndex in queue.indices) && visibleItems.any { it.index == oldIndex }
+        val isAdjacentStep = (oldIndex >= 0) && (abs(currentSongIndex - oldIndex) == 1)
 
         if (wasOldIndexVisible && isAdjacentStep) {
             if (currentSongIndex > oldIndex) {
                 // Stepped forward past the bottom edge: scroll smoothly just enough to reveal the row
                 val scrollDelta = if (targetItem != null) {
-                    (targetItem.offset + targetItem.size - viewportBottom).coerceAtLeast(0)
+                    ((targetItem.offset + targetItem.size) - viewportBottom).coerceAtLeast(0)
                 } else {
                     val lastItem = visibleItems.last()
-                    val overflowPastBottom = (lastItem.offset + lastItem.size - viewportBottom).coerceAtLeast(0)
+                    val overflowPastBottom = ((lastItem.offset + lastItem.size) - viewportBottom).coerceAtLeast(0)
                     overflowPastBottom + lastItem.size + layoutInfo.mainAxisItemSpacing
                 }
                 if (scrollDelta > 0) {
@@ -224,8 +244,8 @@ internal fun TabletInlineQueuePanel(
                             value = scrollDelta.toFloat(),
                             animationSpec = M3Motion.spatialSpring(
                                 stiffness = Spring.StiffnessMediumLow,
-                                visibilityThreshold = 1f
-                            )
+                                visibilityThreshold = 1f,
+                            ),
                         )
                     } else {
                         queueListState.scrollToItem(currentSongIndex, 0)
@@ -241,7 +261,7 @@ internal fun TabletInlineQueuePanel(
             }
         } else {
             // User scrolled elsewhere or jumped tracks: bring the newly playing track to the top
-            if (motionConfigState.value.animationsEnabled && abs(currentSongIndex - queueListState.firstVisibleItemIndex) <= 12) {
+            if (motionConfigState.value.animationsEnabled && (abs(currentSongIndex - queueListState.firstVisibleItemIndex) <= 12)) {
                 queueListState.animateScrollToItem(currentSongIndex, 0)
             } else {
                 queueListState.scrollToItem(currentSongIndex, 0)
@@ -253,14 +273,14 @@ internal fun TabletInlineQueuePanel(
     LaunchedEffect(isShuffle) {
         if (prevShuffleState != isShuffle) {
             prevShuffleState = isShuffle
-            if (isActive && currentSongIndex in queue.indices) {
+            if (isActive && (currentSongIndex in queue.indices)) {
                 queueListState.scrollToItem(currentSongIndex, 0)
             }
         }
     }
 
     val primaryInkLuminance = palette.primaryContentColor.let {
-        it.red * 0.2126f + it.green * 0.7152f + it.blue * 0.0722f
+        (it.red * 0.2126f) + (it.green * 0.7152f) + (it.blue * 0.0722f)
     }
     val isLightPanelSurface = if (isModernStyle) isLightAmbientBg else primaryInkLuminance < 0.5f
     val useFramedModernSurface = !borderless
@@ -294,27 +314,39 @@ internal fun TabletInlineQueuePanel(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
-                        horizontal = when {
+                        start = when {
                             borderless && isCompactRows -> 16.dp
                             borderless -> 18.dp
                             isCompactRows -> 14.dp
                             else -> 20.dp
                         },
-                        vertical = when {
+                        end = when {
+                            borderless && isCompactRows -> 16.dp
+                            borderless -> 18.dp
+                            isCompactRows -> 14.dp
+                            else -> 20.dp
+                        },
+                        top = when {
                             borderless && isCompactRows -> 4.dp
                             borderless -> 8.dp
                             isCompactRows -> 8.dp
                             else -> 14.dp
-                        }
+                        },
+                        bottom = when {
+                            borderless && isCompactRows -> 2.dp
+                            borderless -> 4.dp
+                            isCompactRows -> 8.dp
+                            else -> 14.dp
+                        },
                     ),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.queue_playing_from),
                         style = MaterialTheme.typography.labelSmall,
-                        color = rowSecondaryInk
+                        color = rowSecondaryInk,
                     )
                     Spacer(modifier = Modifier.height(if (isCompactRows) 0.dp else 2.dp))
                     MarqueeFadingText(
@@ -322,7 +354,7 @@ internal fun TabletInlineQueuePanel(
                             R.plurals.queue_header,
                             queue.size,
                             localizedQueueSource(queueSource),
-                            queue.size
+                            queue.size,
                         ),
                         style = if (isCompactRows) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
@@ -332,20 +364,20 @@ internal fun TabletInlineQueuePanel(
                         initialDelayMillis = TABLET_MARQUEE_INITIAL_DELAY_MS,
                         edgeFadeWidth = 12.dp,
                         fadeOverlayColor = null,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
 
-                if (viewModel != null && queue.isNotEmpty()) {
+                if ((viewModel != null) && queue.isNotEmpty()) {
                     IconButton(
                         onClick = { showCreatePlaylistFromQueueDialog = true },
-                        modifier = Modifier.size(if (isCompactRows) 34.dp else 38.dp)
+                        modifier = Modifier.size(if (isCompactRows) 34.dp else 38.dp),
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
                             contentDescription = stringResource(R.string.dialog_create_playlist_title),
                             tint = rowSecondaryInk,
-                            modifier = Modifier.size(if (isCompactRows) 20.dp else 22.dp)
+                            modifier = Modifier.size(if (isCompactRows) 20.dp else 22.dp),
                         )
                     }
                 }
@@ -361,38 +393,65 @@ internal fun TabletInlineQueuePanel(
             val onDragHaptic = remember(haptic) {
                 { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
             }
+            val queueEdgeFadeHeight = if (isCompactRows) QUEUE_COMPACT_EDGE_FADE_HEIGHT else QUEUE_REGULAR_EDGE_FADE_HEIGHT
+            val listTopPadding = when {
+                fadeVerticalEdges -> if (isCompactRows) 12.dp else 16.dp
+                borderless || isCompactRows -> 6.dp
+                else -> 8.dp
+            }
+            val listBottomPadding = if (fadeVerticalEdges) {
+                maxOf(bottomExtraPadding, if (isCompactRows) 14.dp else 18.dp)
+            } else {
+                bottomExtraPadding
+            }
             CompositionLocalProvider(LocalFastScrollingState provides isQueueFastScrolling) {
                 val queueItemKeys = remember(queue) {
                     val seen = HashSet<Any>(queue.size)
-                    queue.mapIndexed { idx, s ->
-                        val base: Any = if (s.instanceId > 0L) s.instanceId else "${s.id}_$idx"
-                        if (seen.add(base)) base else "${base}_dup_$idx"
+                    ArrayList<Any>(queue.size).apply {
+                        for (idx in queue.indices) {
+                            val instId = queue[idx].instanceId
+                            val base: Any = if (instId > 0L) instId else "${queue[idx].id}_$idx"
+                            add(if (seen.add(base)) base else "${base}_dup_$idx")
+                        }
                     }
                 }
                 LazyColumn(
                     state = queueListState,
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth(),
+                        .fillMaxWidth()
+                        .then(
+                            if (fadeVerticalEdges) {
+                                Modifier.fadingVerticalEdges(
+                                    topOverlayColor = edgeFadeTopColor,
+                                    bottomOverlayColor = edgeFadeBottomColor,
+                                    maxFadeHeight = queueEdgeFadeHeight,
+                                    maxFadeFraction = QUEUE_EDGE_FADE_FRACTION,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        ),
                     contentPadding = PaddingValues(
                         start = if (borderless) 8.dp else if (isCompactRows) 8.dp else 12.dp,
                         end = if (borderless) 8.dp else if (isCompactRows) 8.dp else 12.dp,
-                        top = if (borderless) 6.dp else if (isCompactRows) 6.dp else 8.dp,
-                        bottom = bottomExtraPadding
+                        top = listTopPadding,
+                        bottom = listBottomPadding,
                     ),
-                    verticalArrangement = Arrangement.spacedBy(if (isCompactRows) 3.dp else 5.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (isCompactRows) 3.dp else 5.dp),
                 ) {
-                    itemsIndexed(
-                        items = queue,
-                        key = { index, _ -> queueItemKeys[index] },
-                        contentType = { _, _ -> "tablet_queue_song" }
-                    ) { index, queueSong ->
+                    items(
+                        count = queue.size,
+                        key = { index -> queueItemKeys[index] },
+                        contentType = { "tablet_queue_song" },
+                    ) { index ->
+                        val queueSong = queue[index]
                         val songKey = queueItemKeys[index]
                         val isCurrent = index == currentSongIndex
 
                         ReorderableItem(
                             state = reorderableLazyListState,
-                            key = songKey
+                            key = songKey,
                         ) { isDragging ->
                             val rowBg = when {
                                 isDragging -> draggingRowBg
@@ -400,7 +459,7 @@ internal fun TabletInlineQueuePanel(
                                 else -> Color.Transparent
                             }
                             val titleColor = if (isCurrent) rowAccentInk else rowPrimaryInk
-                            var hasDragged by remember { mutableStateOf(false) }
+                            var hasDragged by remember { mutableStateOf(value = false) }
                             if (isDragging) hasDragged = true
                             val dragScale = if (hasDragged) {
                                 remember { Animatable(1f) }.also { anim ->
@@ -410,7 +469,7 @@ internal fun TabletInlineQueuePanel(
                                             if (animationsEnabled) {
                                                 anim.animateTo(
                                                     targetValue = target,
-                                                    animationSpec = M3Motion.snappySpring(visibilityThreshold = 0.001f)
+                                                    animationSpec = M3Motion.snappySpring(visibilityThreshold = 0.001f),
                                                 )
                                             } else {
                                                 anim.snapTo(target)
@@ -446,11 +505,11 @@ internal fun TabletInlineQueuePanel(
                                             Modifier.border(
                                                 width = 1.5.dp,
                                                 color = rowAccentInk,
-                                                shape = QUEUE_ROW_SHAPE
+                                                shape = QUEUE_ROW_SHAPE,
                                             )
                                         } else {
                                             Modifier
-                                        }
+                                        },
                                     )
                                     .drawBehind {
                                         if (rowBg.alpha > 0f) {
@@ -460,34 +519,34 @@ internal fun TabletInlineQueuePanel(
                                     .clickable(onClick = onRowClick)
                                     .padding(
                                         horizontal = if (isCompactRows) 8.dp else 10.dp,
-                                        vertical = if (isCompactRows) 5.dp else 8.dp
+                                        vertical = if (isCompactRows) 5.dp else 8.dp,
                                     ),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Box(
                                     modifier = Modifier
                                         .size(thumbSize)
                                         .clip(QUEUE_THUMB_SHAPE),
-                                    contentAlignment = Alignment.Center
+                                    contentAlignment = Alignment.Center,
                                 ) {
                                     AlbumArtImage(
                                         song = queueSong,
                                         icon = Icons.Default.MusicNote,
                                         bucket = ArtResolutionBucket.THUMBNAIL,
                                         shape = RectangleShape,
-                                        modifier = Modifier.fillMaxSize()
+                                        modifier = Modifier.fillMaxSize(),
                                     )
                                     if (isCurrent) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .background(Color.Black.copy(alpha = 0.44f)),
-                                            contentAlignment = Alignment.Center
+                                            contentAlignment = Alignment.Center,
                                         ) {
                                             QueueEqualizerIndicator(
                                                 isPlaying = isPlaying && isActive,
                                                 barColor = Color.White,
-                                                modifier = Modifier.size(if (isCompactRows) 16.dp else 18.dp)
+                                                modifier = Modifier.size(if (isCompactRows) 16.dp else 18.dp),
                                             )
                                         }
                                     }
@@ -502,7 +561,7 @@ internal fun TabletInlineQueuePanel(
                                         fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                                         color = titleColor,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
@@ -510,7 +569,7 @@ internal fun TabletInlineQueuePanel(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = rowSecondaryInk,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
 
@@ -518,13 +577,13 @@ internal fun TabletInlineQueuePanel(
 
                                 IconButton(
                                     onClick = onRemoveClick,
-                                    modifier = Modifier.size(34.dp)
+                                    modifier = Modifier.size(34.dp),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
                                         contentDescription = stringResource(R.string.cd_remove_from_queue),
                                         tint = rowSecondaryInk.copy(alpha = 0.85f),
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
 
@@ -533,15 +592,14 @@ internal fun TabletInlineQueuePanel(
                                         .size(34.dp)
                                         .draggableHandle(
                                             onDragStarted = { onDragHaptic() },
-                                            onDragStopped = { onDragHaptic() }
-                                        ),
-                                    onClick = {}
+                                        ) { onDragHaptic() },
+                                    onClick = {},
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.DragHandle,
                                         contentDescription = stringResource(R.string.cd_drag_reorder),
                                         tint = if (isDragging || isCurrent) rowAccentInk else rowSecondaryInk.copy(alpha = 0.85f),
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
                             }
@@ -561,15 +619,15 @@ internal fun TabletInlineQueuePanel(
             shape = if (isCompactRows) QUEUE_PANEL_COMPACT_SHAPE else QUEUE_PANEL_REGULAR_SHAPE,
             color = panelBg,
             border = BorderStroke(1.dp, panelBorder),
-            modifier = modifier
+            modifier = modifier,
         ) {
             queueContent()
         }
     }
 
-    if (showCreatePlaylistFromQueueDialog && viewModel != null) {
+    if (showCreatePlaylistFromQueueDialog && (viewModel != null)) {
         var playlistName by remember { mutableStateOf("") }
-        var isCreatingPlaylist by remember { mutableStateOf(false) }
+        var isCreatingPlaylist by remember { mutableStateOf(value = false) }
         AlertDialog(
             onDismissRequest = { showCreatePlaylistFromQueueDialog = false },
             modifier = Modifier.appDialogWidth(),
@@ -580,7 +638,7 @@ internal fun TabletInlineQueuePanel(
                 SyncDialogSystemBars()
                 Text(
                     text = stringResource(R.string.dialog_create_playlist_title),
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
                 )
             },
             text = {
@@ -590,7 +648,7 @@ internal fun TabletInlineQueuePanel(
                     label = { Text(stringResource(R.string.dialog_playlist_name_label)) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 )
             },
             confirmButton = {
@@ -603,13 +661,13 @@ internal fun TabletInlineQueuePanel(
                             viewModel.createPlaylistWithSongs(trimmed, queue) {
                                 Toast.makeText(
                                     context,
-                                    context.getString(R.string.toast_created_playlist, trimmed),
-                                    Toast.LENGTH_SHORT
+                                    resources.getString(R.string.toast_created_playlist, trimmed),
+                                    Toast.LENGTH_SHORT,
                                 ).show()
                             }
                             showCreatePlaylistFromQueueDialog = false
                         }
-                    }
+                    },
                 ) {
                     Text(stringResource(R.string.action_create))
                 }
@@ -618,7 +676,7 @@ internal fun TabletInlineQueuePanel(
                 TextButton(onClick = { showCreatePlaylistFromQueueDialog = false }) {
                     Text(stringResource(R.string.action_cancel))
                 }
-            }
+            },
         )
     }
 }

@@ -384,12 +384,12 @@ internal fun buildDirectoryLevel(
 }
 
 /**
- * Searches descendant local directories and songs scoped under [currentPath].
+ * Searches audio files directly inside [currentPath] without descending into subfolders.
  *
  * @remarks
  * Searches filenames alongside metadata so users browsing raw folder trees can locate
- * tracks even when embedded tags differ from file names, and surfaces nested folders
- * directly under the active volume or directory without mutating browse path state.
+ * tracks even when embedded tags differ from file names, while keeping results scoped
+ * strictly to the currently opened directory.
  */
 internal fun searchDirectoryLevel(
     currentPath: String,
@@ -404,76 +404,29 @@ internal fun searchDirectoryLevel(
     }
 
     val normCurrent = normalizeDirectoryPath(currentPath)
-    val prefix = if (normCurrent == "/") "/" else "$normCurrent/"
-    val matchRelativePath = trimmedQuery.contains('/')
-
-    val dirMap = HashMap<String, DirectoryAcc>()
     val matchedSongs = mutableListOf<Song>()
-
-    if (songs.isNotEmpty()) {
-        for (song in songs) {
-            if (song.isWebDav()) continue
-            val slashIdx = song.path.lastIndexOf('/')
-            val parent = normalizeDirectoryPath(if (slashIdx > 0) song.path.substring(0, slashIdx) else "")
-            if (parent != normCurrent && !parent.startsWith(prefix)) continue
-
-            if (matchesFileBrowserSong(song, trimmedQuery)) {
-                matchedSongs.add(song)
-            }
-            if (!parent.startsWith(prefix)) continue
-
-            val parts = parent.removePrefix(prefix).split('/').filter(String::isNotBlank)
-            var runningPath = normCurrent
-            for (i in parts.indices) {
-                val segment = parts[i]
-                runningPath = if (runningPath == "/") "/$segment" else "$runningPath/$segment"
-                val acc = dirMap.getOrPut(runningPath) { DirectoryAcc(segment, runningPath) }
-                acc.totalSongCount++
-                acc.totalDurationMs += song.duration
-                acc.totalSizeBytes += song.fileSize
-                if (song.dateAdded > acc.latestDateAdded) {
-                    acc.latestDateAdded = song.dateAdded
-                }
-                if (i == parts.lastIndex) {
-                    acc.directSongCount++
-                } else {
-                    acc.immediateSubDirs.add(parts[i + 1])
-                }
-            }
-        }
-    } else {
-        for (folder in folders) {
-            if (isWebDavPath(folder.path)) continue
-            val normFolder = normalizeDirectoryPath(folder.path)
-            if (!normFolder.startsWith(prefix)) continue
-
-            val parts = normFolder.removePrefix(prefix).split('/').filter(String::isNotBlank)
-            var runningPath = normCurrent
-            for (i in parts.indices) {
-                val segment = parts[i]
-                runningPath = if (runningPath == "/") "/$segment" else "$runningPath/$segment"
-                val acc = dirMap.getOrPut(runningPath) { DirectoryAcc(segment, runningPath) }
-                acc.totalSongCount += folder.songCount
-                if (i == parts.lastIndex) {
-                    acc.directSongCount += folder.songCount
-                } else {
-                    acc.immediateSubDirs.add(parts[i + 1])
-                }
-            }
+    for (song in songs) {
+        if (song.isWebDav()) continue
+        if (isDirectFileInDirectory(song.path, normCurrent) && matchesFileBrowserSong(song, trimmedQuery)) {
+            matchedSongs.add(song)
         }
     }
 
-    val matchedDirs = dirMap.values
-        .filter { acc ->
-            acc.name.contains(trimmedQuery, ignoreCase = true) ||
-                (matchRelativePath && acc.path.removePrefix(prefix).contains(trimmedQuery, ignoreCase = true))
-        }
-        .map(::toTreeNode)
-
     return DirectoryLevelContent(
-        subDirectories = sortDirectoryNodes(matchedDirs, sortMode),
+        subDirectories = emptyList(),
         directSongs = sortDirectorySongs(matchedSongs, sortMode),
     )
+}
+
+internal fun isDirectFileInDirectory(
+    filePath: String,
+    directoryPath: String,
+): Boolean {
+    if (isWebDavPath(filePath)) return false
+    val normalizedFile = filePath.replace('\\', '/')
+    val slashIdx = normalizedFile.lastIndexOf('/')
+    val parent = normalizeDirectoryPath(if (slashIdx > 0) normalizedFile.substring(0, slashIdx) else "")
+    return parent == normalizeDirectoryPath(directoryPath)
 }
 
 private fun matchesFileBrowserSong(song: Song, query: String): Boolean =

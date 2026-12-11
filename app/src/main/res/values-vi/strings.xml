@@ -49,6 +49,7 @@
     <string name="tab_years_count">Năm (%1$d)</string>
     <string name="tab_folders_count">Thư mục (%1$d)</string>
     <string name="tab_files">Tệp</string>
+    <string name="tab_files_count">Tệp (%1$d)</string>
     <string name="tab_playlists_count">Danh sách phát (%1$d)</string>
     <string name="duration_hours_minutes">%1$d giờ %2$d phút</string>
     <string name="duration_minutes">%1$d phút</string>

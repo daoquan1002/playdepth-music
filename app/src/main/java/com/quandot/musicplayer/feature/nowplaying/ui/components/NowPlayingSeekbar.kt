@@ -2,8 +2,9 @@
  * NowPlayingSeekbar — Isolated playback seekbar and audio specification badges for Now Playing.
  *
  * @remarks
- * Extracted from [NowPlayingSheet] so 60 Hz progress ticks and 1 Hz elapsed timestamp updates
- * stay strictly scoped without recomposing the parent sheet or sibling controls.
+ * Extracted from [com.quandot.musicplayer.feature.nowplaying.ui.NowPlayingSheet] so 60 Hz
+ * progress ticks and 1 Hz elapsed timestamp updates stay strictly scoped without recomposing
+ * the parent sheet or sibling controls.
  */
 package com.quandot.musicplayer.feature.nowplaying.ui.components
 
@@ -97,7 +98,8 @@ private val SEEKBAR_THUMB_SHAPE = RoundedCornerShape(50)
 // ═══ Seekbar & Audio Badges ═══
 
 /**
- * Isolated playback seekbar preventing 10Hz progress updates from recomposing [NowPlayingSheet].
+ * Isolated playback seekbar preventing 10Hz progress updates from recomposing
+ * [com.quandot.musicplayer.feature.nowplaying.ui.NowPlayingSheet].
  */
 @Composable
 internal fun NowPlayingSeekbar(
@@ -116,9 +118,9 @@ internal fun NowPlayingSeekbar(
     isCompact: Boolean = false,
     inlineTimestamps: Boolean = false,
     slimVertical: Boolean = false,
-    onSeekingChanged: ((Boolean) -> Unit)? = null
+    onSeekingChanged: ((Boolean) -> Unit)? = null,
 ) {
-    var isUserSeeking by remember { mutableStateOf(false) }
+    var isUserSeeking by remember { mutableStateOf(value = false) }
     val seekProgressState = remember { mutableFloatStateOf(0f) }
     val seekProgressProvider = remember(seekProgressState) { { seekProgressState.floatValue } }
     val currentOnSeekingChanged by rememberUpdatedState(onSeekingChanged)
@@ -144,7 +146,7 @@ internal fun NowPlayingSeekbar(
             Row(
                 modifier = modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 12.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 12.dp),
             ) {
                 NowPlayingElapsedTimeText(
                     currentPositionMsFlow = currentPositionMsFlow,
@@ -153,7 +155,7 @@ internal fun NowPlayingSeekbar(
                     isUserSeeking = isUserSeeking,
                     seekProgressProvider = seekProgressProvider,
                     color = palette.secondaryContentColor,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
                 )
                 NowPlayingSeekbarSliderTrack(
                     songId = songId,
@@ -186,24 +188,26 @@ internal fun NowPlayingSeekbar(
                     isCompact = isCompact,
                     inlineTimestamps = true,
                     slimVertical = slimVertical,
-                    modifier = if (isCompact) Modifier.weight(1f).height(30.dp) else Modifier.weight(1f)
+                    modifier = if (isCompact) Modifier.weight(1f).height(30.dp) else Modifier.weight(1f),
                 )
                 Text(
                     text = formattedDuration,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = palette.secondaryContentColor
+                    color = palette.secondaryContentColor,
                 )
             }
         } else {
             Column(
                 modifier = modifier
                     .fillMaxWidth()
-                    .padding(vertical = when {
-                        slimVertical -> 0.dp
-                        isCompact -> 4.dp
-                        else -> 10.dp
-                    })
+                    .padding(
+                        vertical = when {
+                            slimVertical -> 0.dp
+                            isCompact -> 4.dp
+                            else -> 10.dp
+                        },
+                    ),
             ) {
                 NowPlayingSeekbarSliderTrack(
                     songId = songId,
@@ -236,12 +240,12 @@ internal fun NowPlayingSeekbar(
                     isCompact = isCompact,
                     inlineTimestamps = false,
                     slimVertical = slimVertical,
-                    modifier = if (slimVertical) Modifier.fillMaxWidth().height(28.dp) else Modifier.fillMaxWidth()
+                    modifier = if (slimVertical) Modifier.fillMaxWidth().height(28.dp) else Modifier.fillMaxWidth(),
                 )
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     NowPlayingElapsedTimeText(
                         currentPositionMsFlow = currentPositionMsFlow,
@@ -250,12 +254,12 @@ internal fun NowPlayingSeekbar(
                         isUserSeeking = isUserSeeking,
                         seekProgressProvider = seekProgressProvider,
                         color = palette.secondaryContentColor,
-                        fontWeight = null
+                        fontWeight = null,
                     )
                     Text(
                         text = formattedDuration,
                         style = MaterialTheme.typography.labelSmall,
-                        color = palette.secondaryContentColor
+                        color = palette.secondaryContentColor,
                     )
                 }
             }
@@ -271,7 +275,7 @@ private fun NowPlayingElapsedTimeText(
     isUserSeeking: Boolean,
     seekProgressProvider: () -> Float,
     color: Color,
-    fontWeight: FontWeight?
+    fontWeight: FontWeight?,
 ) {
     val elapsedSecState = remember(currentPositionMsFlow, isActive) {
         mutableLongStateOf((currentPositionMsFlow.value / 1000L).coerceAtLeast(0L))
@@ -292,7 +296,7 @@ private fun NowPlayingElapsedTimeText(
 
     val displaySec by remember(isUserSeeking, durationMs, elapsedSecState, seekProgressProvider) {
         derivedStateOf {
-            if (isUserSeeking && durationMs > 0L) {
+            if (isUserSeeking && (durationMs > 0L)) {
                 ((seekProgressProvider() * durationMs).toLong().coerceIn(0L, durationMs) / 1000L).coerceAtLeast(0L)
             } else {
                 elapsedSecState.longValue
@@ -305,7 +309,7 @@ private fun NowPlayingElapsedTimeText(
         text = elapsedText,
         style = MaterialTheme.typography.labelSmall,
         fontWeight = fontWeight,
-        color = color
+        color = color,
     )
 }
 
@@ -325,7 +329,7 @@ private fun NowPlayingSeekbarSliderTrack(
     isCompact: Boolean,
     inlineTimestamps: Boolean,
     slimVertical: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     // Keep 10Hz progressState out of Composition so WAVY draw-phase reads incur 0 recompositions
     val progressState = progressFlow.collectWhenActive(isActive)
@@ -333,8 +337,8 @@ private fun NowPlayingSeekbarSliderTrack(
     val rewindAnim = remember { Animatable(0f) }
     val rewindScope = rememberCoroutineScope()
     var rewindJob by remember { mutableStateOf<Job?>(null) }
-    val isRewindingState = remember { mutableStateOf(false) }
-    val hasSnappedRewindState = remember { mutableStateOf(false) }
+    val isRewindingState = remember { mutableStateOf(value = false) }
+    val hasSnappedRewindState = remember { mutableStateOf(value = false) }
     val rewindAnchorProgressState = remember { mutableFloatStateOf(0f) }
     val lastUserSeekEndMsRef = remember { longArrayOf(0L) }
     val motionConfigState = LocalMotionConfig.current
@@ -360,9 +364,9 @@ private fun NowPlayingSeekbarSliderTrack(
                 }
             } else if (
                 motionConfigState.value.animationsEnabled &&
-                prev >= 0.80f &&
-                curr <= 0.08f &&
-                (SystemClock.uptimeMillis() - lastUserSeekEndMsRef[0]) >= 600L
+                (prev >= 0.80f) &&
+                (curr <= 0.08f) &&
+                ((SystemClock.uptimeMillis() - lastUserSeekEndMsRef[0]) >= 600L)
             ) {
                 val startFrom = prev.coerceIn(0f, 1f)
                 rewindJob?.cancel()
@@ -378,8 +382,8 @@ private fun NowPlayingSeekbarSliderTrack(
                                 targetValue = 0f,
                                 animationSpec = M3Motion.spatialSpring(
                                     stiffness = Spring.StiffnessMediumLow,
-                                    visibilityThreshold = 0.001f
-                                )
+                                    visibilityThreshold = 0.001f,
+                                ),
                             )
                         } else {
                             rewindAnim.snapTo(0f)
@@ -442,9 +446,9 @@ private fun NowPlayingSeekbarSliderTrack(
             animationSpec = M3Motion.effectTween(
                 durationMillis = 240,
                 easing = M3Motion.Standard,
-                enabled = animationsEnabled
+                enabled = animationsEnabled,
             ),
-            label = "WavySeekbarAmplitude"
+            label = "WavySeekbarAmplitude",
         )
         val wavePhaseState = remember { mutableFloatStateOf(0f) }
         LaunchedEffect(shouldAnimateWave) {
@@ -454,7 +458,7 @@ private fun NowPlayingSeekbarSliderTrack(
                 val nowNanos = withFrameNanos { it }
                 val dtSec = ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
                 lastNanos = nowNanos
-                wavePhaseState.floatValue = (wavePhaseState.floatValue + dtSec * 3.4f) % (2f * PI.toFloat())
+                wavePhaseState.floatValue = (wavePhaseState.floatValue + (dtSec * 3.4f)) % (2f * PI.toFloat())
             }
         }
 
@@ -473,7 +477,7 @@ private fun NowPlayingSeekbarSliderTrack(
                 lastUserSeekEndMsRef[0] = SystemClock.uptimeMillis()
                 onSeekCommit(clamped)
             },
-            modifier = modifier
+            modifier = modifier,
         )
     } else {
         StandardSeekbarSlider(
@@ -488,7 +492,7 @@ private fun NowPlayingSeekbarSliderTrack(
                 lastUserSeekEndMsRef[0] = SystemClock.uptimeMillis()
                 onSeekCommit(clamped)
             },
-            modifier = modifier
+            modifier = modifier,
         )
     }
 }
@@ -503,7 +507,7 @@ private fun WavySeekbarCanvas(
     thumbHeight: Dp,
     onSeekStartOrUpdate: (Float) -> Unit,
     onSeekCommit: (Float) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val wavePath = remember { Path() }
     val density = LocalDensity.current
@@ -511,7 +515,7 @@ private fun WavySeekbarCanvas(
         Stroke(
             width = with(density) { 4.dp.toPx() },
             cap = StrokeCap.Round,
-            join = StrokeJoin.Round
+            join = StrokeJoin.Round,
         )
     }
     val currentOnSeekStartOrUpdate by rememberUpdatedState(onSeekStartOrUpdate)
@@ -527,7 +531,7 @@ private fun WavySeekbarCanvas(
             .semantics(mergeDescendants = true) {
                 progressBarRangeInfo = ProgressBarRangeInfo(
                     current = displayProgressProvider(),
-                    range = 0f..1f
+                    range = 0f..1f,
                 )
                 setProgress { targetValue ->
                     val clamped = if (targetValue.isFinite()) targetValue.coerceIn(0f, 1f) else 0f
@@ -575,12 +579,12 @@ private fun WavySeekbarCanvas(
                         val dx = change.position.x - down.position.x
                         val dy = change.position.y - down.position.y
                         if (!isHorizontalDragging && !isVerticalCancelled) {
-                            if (abs(dx) > touchSlop && abs(dx) >= abs(dy)) {
+                            if ((abs(dx) > touchSlop) && (abs(dx) >= abs(dy))) {
                                 isHorizontalDragging = true
                                 lastFraction = xToFraction(change.position.x, widthPx)
                                 currentOnSeekStartOrUpdate(lastFraction)
                                 change.consume()
-                            } else if (abs(dy) > touchSlop && abs(dy) > abs(dx)) {
+                            } else if ((abs(dy) > touchSlop) && (abs(dy) > abs(dx))) {
                                 isVerticalCancelled = true
                             }
                         } else if (isHorizontalDragging) {
@@ -600,9 +604,8 @@ private fun WavySeekbarCanvas(
                 val thumbHeightPx = minOf(thumbHeight.toPx(), size.height).coerceAtLeast(strokePx)
                 val thumbCorner = CornerRadius(halfThumbWidth, halfThumbWidth)
                 val thumbGapPx = 7.dp.toPx()
-                val trackStart = halfStroke
-                val trackEnd = (size.width - halfStroke).coerceAtLeast(trackStart)
-                val trackSpan = trackEnd - trackStart
+                val trackEnd = (size.width - halfStroke).coerceAtLeast(halfStroke)
+                val trackSpan = trackEnd - halfStroke
                 val maxWaveAmpPx = 3.2.dp.toPx()
                 val wavelengthPx = 28.dp.toPx()
                 val twoPiOverWave = (2f * PI.toFloat()) / wavelengthPx
@@ -611,30 +614,30 @@ private fun WavySeekbarCanvas(
 
                 onDrawBehind {
                     val activeFraction = displayProgressProvider().coerceIn(0f, 1f)
-                    val thumbX = trackStart + trackSpan * activeFraction
-                    val activeEnd = (thumbX - thumbGapPx).coerceAtLeast(trackStart)
+                    val thumbX = halfStroke + (trackSpan * activeFraction)
+                    val activeEnd = (thumbX - thumbGapPx).coerceAtLeast(halfStroke)
                     val inactiveStart = (thumbX + thumbGapPx).coerceAtMost(trackEnd)
 
-                    if (trackEnd - inactiveStart > 1f) {
+                    if ((trackEnd - inactiveStart) > 1f) {
                         drawLine(
                             color = inactiveColor,
                             start = Offset(inactiveStart, centerY),
                             end = Offset(trackEnd, centerY),
                             strokeWidth = strokePx,
-                            cap = StrokeCap.Round
+                            cap = StrokeCap.Round,
                         )
                     }
 
-                    val activeLen = activeEnd - trackStart
+                    val activeLen = activeEnd - halfStroke
                     if (activeLen > 1f) {
                         val maxAmpPx = maxWaveAmpPx * waveAmplitudeProvider()
                         if (maxAmpPx <= 0.15f) {
                             drawLine(
                                 color = activeColor,
-                                start = Offset(trackStart, centerY),
+                                start = Offset(halfStroke, centerY),
                                 end = Offset(activeEnd, centerY),
                                 strokeWidth = strokePx,
-                                cap = StrokeCap.Round
+                                cap = StrokeCap.Round,
                             )
                         } else {
                             val phase = wavePhaseProvider()
@@ -642,19 +645,19 @@ private fun WavySeekbarCanvas(
                             val invTaper = if (taperPx > 0.5f) 1f / taperPx else 0f
 
                             wavePath.rewind()
-                            var x = trackStart
+                            var x = halfStroke
                             var first = true
                             while (true) {
                                 val clampedX = if (x > activeEnd) activeEnd else x
-                                val distStart = clampedX - trackStart
+                                val distStart = clampedX - halfStroke
                                 val distEnd = activeEnd - clampedX
                                 val edgeFade = if (invTaper > 0f) {
                                     minOf(distStart * invTaper, distEnd * invTaper, 1f).coerceIn(0f, 1f)
                                 } else {
                                     1f
                                 }
-                                val angle = (clampedX - trackStart) * twoPiOverWave - phase
-                                val y = centerY + sin(angle) * maxAmpPx * edgeFade
+                                val angle = ((clampedX - halfStroke) * twoPiOverWave) - phase
+                                val y = centerY + (sin(angle) * maxAmpPx * edgeFade)
                                 if (first) {
                                     wavePath.moveTo(clampedX, y)
                                     first = false
@@ -667,16 +670,16 @@ private fun WavySeekbarCanvas(
                             drawPath(
                                 path = wavePath,
                                 color = activeColor,
-                                style = wavyStroke
+                                style = wavyStroke,
                             )
                         }
                     }
 
                     drawRoundRect(
                         color = activeColor,
-                        topLeft = Offset(thumbX - halfThumbWidth, centerY - thumbHeightPx / 2f),
+                        topLeft = Offset(thumbX - halfThumbWidth, centerY - (thumbHeightPx / 2f)),
                         size = Size(thumbWidthPx, thumbHeightPx),
-                        cornerRadius = thumbCorner
+                        cornerRadius = thumbCorner,
                     )
                 }
             },
@@ -699,7 +702,7 @@ private fun StandardSeekbarSlider(
     thumbHeight: Dp,
     onSeekStartOrUpdate: (Float) -> Unit,
     onSeekCommit: (Float) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val displayProgress = displayProgressProvider()
     val latestSeekProgressRef = remember { floatArrayOf(displayProgress) }
@@ -709,7 +712,7 @@ private fun StandardSeekbarSlider(
     val sliderColors = SliderDefaults.colors(
         thumbColor = palette.accentColor,
         activeTrackColor = palette.accentColor,
-        inactiveTrackColor = palette.inactiveTrackColor
+        inactiveTrackColor = palette.inactiveTrackColor,
     )
 
     Slider(
@@ -735,13 +738,13 @@ private fun StandardSeekbarSlider(
             val placeable = measurable.measure(
                 constraints.copy(
                     maxWidth = safeMaxWidth,
-                    minWidth = safeMinWidth
-                )
+                    minWidth = safeMinWidth,
+                ),
             )
             val layoutWidth = if (constraints.hasBoundedWidth) {
                 constraints.maxWidth
             } else {
-                (placeable.width - overExtension * 2).coerceAtLeast(0)
+                (placeable.width - (overExtension * 2)).coerceAtLeast(0)
             }
             layout(layoutWidth, placeable.height) {
                 placeable.placeRelative(-overExtension, 0)
@@ -751,16 +754,16 @@ private fun StandardSeekbarSlider(
             Box(
                 modifier = Modifier
                     .size(width = 4.dp, height = thumbHeight)
-                    .background(palette.accentColor, SEEKBAR_THUMB_SHAPE)
+                    .background(palette.accentColor, SEEKBAR_THUMB_SHAPE),
             )
         },
         track = { sliderState ->
             SliderDefaults.Track(
                 sliderState = sliderState,
                 drawStopIndicator = null,
-                colors = sliderColors
+                colors = sliderColors,
             )
         },
-        colors = sliderColors
+        colors = sliderColors,
     )
 }

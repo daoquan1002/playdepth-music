@@ -48,6 +48,7 @@
     <string name="tab_years_count">Anos (%1$d)</string>
     <string name="tab_folders_count">Pastas (%1$d)</string>
     <string name="tab_files">Arquivos</string>
+    <string name="tab_files_count">Arquivos (%1$d)</string>
     <string name="tab_playlists_count">Playlists (%1$d)</string>
     <string name="duration_hours_minutes">%1$d h %2$d min</string>
     <string name="duration_minutes">%1$d min</string>

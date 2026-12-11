@@ -49,6 +49,7 @@
     <string name="tab_years_count">वर्ष (%1$d)</string>
     <string name="tab_folders_count">फ़ोल्डर (%1$d)</string>
     <string name="tab_files">फ़ाइलें</string>
+    <string name="tab_files_count">फ़ाइलें (%1$d)</string>
     <string name="tab_playlists_count">प्लेलिस्ट (%1$d)</string>
     <string name="duration_hours_minutes">%1$d घंटे %2$d मिनट</string>
     <string name="duration_minutes">%1$d मिनट</string>

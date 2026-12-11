@@ -13,12 +13,7 @@ package com.quandot.musicplayer.core.designsystem.components
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -26,20 +21,18 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import com.quandot.musicplayer.core.designsystem.theme.LocalIsUiForeground
 import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
 import com.quandot.musicplayer.core.designsystem.theme.LocalScreenVisible
 import kotlin.math.min
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -51,7 +44,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun ExpressiveLoadingIndicator(
     modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.primary
+    color: Color = MaterialTheme.colorScheme.primary,
+    isAnimating: Boolean = true,
 ) {
     val shapes = ExpressiveShapeTables.shapes
     val shapeCount = shapes.size
@@ -64,7 +58,7 @@ fun ExpressiveLoadingIndicator(
     val isUiForeground = LocalIsUiForeground.current.value
     val isScreenVisible = LocalScreenVisible.current
     val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
-    val shouldAnimate = isUiForeground && isScreenVisible && animationsEnabled
+    val shouldAnimate = isAnimating && isUiForeground && isScreenVisible && animationsEnabled
 
     LaunchedEffect(shouldAnimate) {
         if (!shouldAnimate) return@LaunchedEffect
@@ -75,25 +69,25 @@ fun ExpressiveLoadingIndicator(
                 val dtSec = ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
                 lastNanos = nowNanos
                 continuousRotation.floatValue =
-                    (continuousRotation.floatValue + dtSec * CONTINUOUS_ROTATION_DEG_PER_SEC) % 360f
+                    (continuousRotation.floatValue + (dtSec * CONTINUOUS_ROTATION_DEG_PER_SEC)) % 360f
             }
         }
 
-        val morphSpring = spring<Float>(
+        val morphSpring = spring(
             dampingRatio = 0.6f,
             stiffness = 200f,
-            visibilityThreshold = 0.005f
+            visibilityThreshold = 0.005f,
         )
         while (true) {
             val animJob = launch {
                 morphAnim.animateTo(
                     targetValue = 1f,
-                    animationSpec = morphSpring
+                    animationSpec = morphSpring,
                 )
             }
-            delay(MORPH_INTERVAL_MS)
+            delay(MORPH_INTERVAL_MS.milliseconds)
             animJob.cancel()
-            steppedRotation.floatValue = (steppedRotation.floatValue + MORPH_TWIST_DEGREES * morphAnim.value) % 360f
+            steppedRotation.floatValue = (steppedRotation.floatValue + (MORPH_TWIST_DEGREES * morphAnim.value)) % 360f
             currentShapeIndex.intValue = (currentShapeIndex.intValue + 1) % shapeCount
             morphAnim.snapTo(0f)
         }
@@ -108,13 +102,13 @@ fun ExpressiveLoadingIndicator(
             .size(DEFAULT_INDICATOR_SIZE)
             .semantics(mergeDescendants = true) {
                 progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
-            }
+            },
     ) {
         val shapeIdx = currentShapeIndex.intValue
         val fromRadii = shapes[shapeIdx]
         val toRadii = shapes[(shapeIdx + 1) % shapeCount]
         val morph = morphAnim.value
-        val rotationDeg = (continuousRotation.floatValue + steppedRotation.floatValue + MORPH_TWIST_DEGREES * morph) % 360f
+        val rotationDeg = (continuousRotation.floatValue + steppedRotation.floatValue + (MORPH_TWIST_DEGREES * morph)) % 360f
 
         val halfSide = min(size.width, size.height) * 0.5f
         val cx = size.width * 0.5f
@@ -123,9 +117,9 @@ fun ExpressiveLoadingIndicator(
         val sinTable = ExpressiveShapeTables.sinTable
 
         for (i in 0 until SAMPLE_COUNT) {
-            val r = (fromRadii[i] + (toRadii[i] - fromRadii[i]) * morph) * halfSide
-            xs[i] = cx + cosTable[i] * r
-            ys[i] = cy + sinTable[i] * r
+            val r = (fromRadii[i] + ((toRadii[i] - fromRadii[i]) * morph)) * halfSide
+            xs[i] = cx + (cosTable[i] * r)
+            ys[i] = cy + (sinTable[i] * r)
         }
 
         path.rewind()
@@ -137,7 +131,7 @@ fun ExpressiveLoadingIndicator(
                 xs[i],
                 ys[i],
                 (xs[i] + xs[next]) * 0.5f,
-                (ys[i] + ys[next]) * 0.5f
+                (ys[i] + ys[next]) * 0.5f,
             )
         }
         path.close()

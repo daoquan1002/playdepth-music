@@ -50,7 +50,7 @@ internal fun SleepTimerActiveBanner(
     sleepTimerMinutes: Int,
 ) {
     val sleepTimerRemainingSec by viewModel.sleepTimerRemainingSec.collectAsStateWithLifecycle()
-    if (sleepTimerMinutes != SLEEP_TIMER_END_OF_TRACK && sleepTimerRemainingSec <= 0L) return
+    if ((sleepTimerMinutes != SLEEP_TIMER_END_OF_TRACK) && (sleepTimerRemainingSec <= 0L)) return
 
     Spacer(modifier = Modifier.height(10.dp))
     val statusText = if (sleepTimerMinutes == SLEEP_TIMER_END_OF_TRACK) {
@@ -143,7 +143,7 @@ internal fun computeShutoffPreview(selectedHour: Int, selectedMinute: Int): Shut
         target.add(Calendar.DAY_OF_YEAR, 1)
         isTomorrow = true
     }
-    val totalMinutes = ((target.timeInMillis - now.timeInMillis + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
+    val totalMinutes = (((target.timeInMillis - now.timeInMillis) + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
     return ShutoffPreview(
         hours = totalMinutes / 60,
         minutes = totalMinutes % 60,

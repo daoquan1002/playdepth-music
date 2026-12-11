@@ -2,129 +2,98 @@
  * NowPlayingControls — Top bar, cover cards, metadata block, transport, and utility controls for Now Playing.
  *
  * @remarks
- * Extracted from [NowPlayingSheet] while keeping every public/internal Composable signature,
+ * Extracted from [com.quandot.musicplayer.feature.nowplaying.ui.NowPlayingSheet] while keeping every public/internal Composable signature,
  * palette binding, and phase-deferred GPU animation behavior identical.
  */
 package com.quandot.musicplayer.feature.nowplaying.ui.components
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Article
-import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
-import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.outlined.Timer
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorProducer
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.media3.common.Player
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
+import kotlin.math.roundToInt
 
 // Internal modules
 import com.quandot.musicplayer.R
-import com.quandot.musicplayer.core.artwork.ArtResolutionBucket
-import com.quandot.musicplayer.core.model.NowPlayingBlendStyle
-import com.quandot.musicplayer.core.model.Song
-import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
-import com.quandot.musicplayer.core.designsystem.theme.LocalUiRenderCapabilities
-import com.quandot.musicplayer.core.designsystem.theme.M3Motion
 import com.quandot.musicplayer.core.common.localizedArtistName
-import com.quandot.musicplayer.core.designsystem.components.NowPlayingPalette
-
 import com.quandot.musicplayer.core.designsystem.components.MARQUEE_INITIAL_DELAY_MS
 import com.quandot.musicplayer.core.designsystem.components.MARQUEE_REPEAT_DELAY_MS
 import com.quandot.musicplayer.core.designsystem.components.MarqueeFadingText
+import com.quandot.musicplayer.core.designsystem.components.NowPlayingPalette
+import com.quandot.musicplayer.core.designsystem.components.noRippleClickable
+import com.quandot.musicplayer.core.model.Song
 
 // ═══ Constants ═══
 private val COMPACT_TITLE_SLOT_SP = 34.sp
 private val STANDARD_TITLE_SLOT_SP = 36.sp
 private val COMPACT_ARTIST_SLOT_SP = 24.sp
 private val STANDARD_ARTIST_SLOT_SP = 27.sp
+private val COMPACT_TOP_BAR_BUTTON_SIZE = 38.dp
+private val STANDARD_TOP_BAR_BUTTON_SIZE = 42.dp
+private val TOP_BAR_VISUAL_CONTENT_SP = 18.sp
 
 // ═══ Player Sub-components ═══
 
 /**
+ * Estimates the touch-target whitespace below the visible album title and icons inside
+ * [NowPlayingTopBar] so portrait cover centering aligns with the bar's visual bottom edge.
+ */
+@Composable
+internal fun rememberTopBarVisualBottomInsetPx(compact: Boolean): Int {
+    val density = LocalDensity.current
+    val buttonSize = if (compact) COMPACT_TOP_BAR_BUTTON_SIZE else STANDARD_TOP_BAR_BUTTON_SIZE
+    return remember(density, compact) {
+        with(density) {
+            ((buttonSize.toPx() - TOP_BAR_VISUAL_CONTENT_SP.toPx()) * 0.5f)
+                .roundToInt()
+                .coerceAtLeast(0)
+        }
+    }
+}
+
+/**
  * Single-pass portrait Modern layout that decouples the album cover slot from the variable-height
- * audio badges + title + artist area so the artwork never shifts or resizes across track changes,
- * while Lyrics and Queue still use the exact remaining space above the live metadata block.
+ * audio badges + title + artist area while centering the artwork optically between the visual
+ * bottom of the album title bar and the visual top of the badges/metadata block.
  */
 @Composable
 internal fun ModernPortraitFixedCoverLayout(
     nominalMetaReservePx: Int,
-    centerMetaBlock: Boolean = false,
     modifier: Modifier = Modifier,
+    centerMetaBlock: Boolean = false,
+    topBarVisualBottomInsetPx: Int = 0,
+    metaVisualTopInsetPx: Int = 0,
+    matchOverlayToSquareCover: Boolean = false,
     topBar: @Composable () -> Unit,
     coverSlot: @Composable () -> Unit,
     overlaySlot: @Composable () -> Unit,
     metaBlock: @Composable () -> Unit,
-    lowerControls: @Composable () -> Unit
+    lowerControls: @Composable () -> Unit,
 ) {
     Layout(
         content = {
@@ -134,7 +103,7 @@ internal fun ModernPortraitFixedCoverLayout(
             Box { coverSlot() }
             Box { overlaySlot() }
         },
-        modifier = modifier
+        modifier = modifier,
     ) { measurables, constraints ->
         val totalW = constraints.maxWidth
         val totalH = constraints.maxHeight
@@ -144,29 +113,46 @@ internal fun ModernPortraitFixedCoverLayout(
         val lowerPlaceable = measurables[1].measure(looseWidth)
         val metaPlaceable = measurables[2].measure(looseWidth)
 
-        val coverSlotH = (totalH - topBarPlaceable.height - lowerPlaceable.height - maxOf(nominalMetaReservePx, metaPlaceable.height))
-            .coerceAtLeast(0)
-        val coverPlaceable = measurables[3].measure(
-            Constraints.fixed(width = totalW, height = coverSlotH)
-        )
-
         val lowerY = (totalH - lowerPlaceable.height).coerceAtLeast(0)
+        val reservedMetaH = maxOf(nominalMetaReservePx, metaPlaceable.height)
+        val nominalMetaTop = (lowerY - reservedMetaH).coerceAtLeast(topBarPlaceable.height)
         val metaY = if (centerMetaBlock) {
-            val gapTop = topBarPlaceable.height + coverSlotH
-            (gapTop + (lowerY - gapTop - metaPlaceable.height) / 2)
+            (nominalMetaTop + ((lowerY - nominalMetaTop - metaPlaceable.height) / 2))
                 .coerceIn(topBarPlaceable.height, (lowerY - metaPlaceable.height).coerceAtLeast(topBarPlaceable.height))
         } else {
             (lowerY - metaPlaceable.height).coerceAtLeast(topBarPlaceable.height)
         }
 
-        val overlaySlotH = (metaY - topBarPlaceable.height).coerceAtLeast(0)
+        // Center the cover slot around the midpoint between visual bar edges without overlapping either bar
+        val visualTopY = (topBarPlaceable.height - topBarVisualBottomInsetPx).coerceAtLeast(0)
+        val visualBottomY = (metaY + metaVisualTopInsetPx).coerceAtLeast(visualTopY)
+        val visualMidY = (visualTopY + visualBottomY) / 2
+        val availAboveMid = (visualMidY - topBarPlaceable.height).coerceAtLeast(0)
+        val availBelowMid = (metaY - visualMidY).coerceAtLeast(0)
+        val halfCoverSlotH = minOf(availAboveMid, availBelowMid)
+        val coverSlotTop = (visualMidY - halfCoverSlotH).coerceIn(topBarPlaceable.height, metaY)
+        val coverSlotH = (halfCoverSlotH * 2).coerceAtMost((metaY - coverSlotTop).coerceAtLeast(0))
+
+        val coverPlaceable = measurables[3].measure(
+            Constraints.fixed(width = totalW, height = coverSlotH),
+        )
+        val overlayH = if (matchOverlayToSquareCover) {
+            minOf(totalW, coverSlotH)
+        } else {
+            (metaY - topBarPlaceable.height).coerceAtLeast(0)
+        }
+        val overlayTop = if (matchOverlayToSquareCover) {
+            coverSlotTop + ((coverSlotH - overlayH) / 2)
+        } else {
+            topBarPlaceable.height
+        }
         val overlayPlaceable = measurables[4].measure(
-            Constraints.fixed(width = totalW, height = overlaySlotH)
+            Constraints.fixed(width = totalW, height = overlayH),
         )
 
         layout(totalW, totalH) {
-            coverPlaceable.placeRelative(0, topBarPlaceable.height)
-            overlayPlaceable.placeRelative(0, topBarPlaceable.height)
+            coverPlaceable.placeRelative(0, coverSlotTop)
+            overlayPlaceable.placeRelative(0, overlayTop)
             topBarPlaceable.placeRelative(0, 0)
             metaPlaceable.placeRelative(0, metaY)
             lowerPlaceable.placeRelative(0, lowerY)
@@ -179,28 +165,29 @@ internal fun NowPlayingTopBar(
     albumTitle: String,
     marqueeIterations: Int,
     palette: NowPlayingPalette,
-    onDismissRequest: () -> Unit,
-    onMoreClick: (() -> Unit)? = null,
     compact: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    onMoreClick: (() -> Unit)? = null,
     fadeOverlayColor: Color? = null,
-    modifier: Modifier = Modifier
 ) {
+    val buttonSize = if (compact) COMPACT_TOP_BAR_BUTTON_SIZE else STANDARD_TOP_BAR_BUTTON_SIZE
     Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = if (compact) 0.dp else 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(
             onClick = onDismissRequest,
-            modifier = Modifier.size(if (compact) 40.dp else 48.dp)
+            modifier = Modifier.size(buttonSize),
         ) {
             Icon(
                 Icons.Default.ExpandMore,
                 contentDescription = stringResource(R.string.cd_collapse),
                 tint = palette.primaryContentColor,
-                modifier = Modifier.size(if (compact) 26.dp else 30.dp)
+                modifier = Modifier.size(if (compact) 24.dp else 26.dp),
             )
         }
 
@@ -217,23 +204,23 @@ internal fun NowPlayingTopBar(
             fadeOverlayColor = fadeOverlayColor,
             modifier = Modifier
                 .weight(1f)
-                .padding(horizontal = 4.dp)
+                .padding(horizontal = if (compact) 6.dp else 8.dp),
         )
 
         if (onMoreClick != null) {
             IconButton(
                 onClick = onMoreClick,
-                modifier = Modifier.size(if (compact) 40.dp else 48.dp)
+                modifier = Modifier.size(buttonSize),
             ) {
                 Icon(
                     Icons.Default.MoreVert,
                     contentDescription = stringResource(R.string.action_more),
-                    tint = palette.secondaryContentColor,
-                    modifier = Modifier.size(if (compact) 22.dp else 24.dp)
+                    tint = palette.primaryContentColor,
+                    modifier = Modifier.size(if (compact) 20.dp else 22.dp),
                 )
             }
         } else {
-            Spacer(modifier = Modifier.size(if (compact) 40.dp else 48.dp))
+            Spacer(modifier = Modifier.size(buttonSize))
         }
     }
 }
@@ -245,8 +232,8 @@ internal fun NowPlayingMetadataBlock(
     isCompact: Boolean,
     palette: NowPlayingPalette,
     onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
     fadeOverlayColor: Color? = null,
-    modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
     val titleSlotHeight = with(density) { (if (isCompact) COMPACT_TITLE_SLOT_SP else STANDARD_TITLE_SLOT_SP).toDp() }
@@ -257,8 +244,8 @@ internal fun NowPlayingMetadataBlock(
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .then(
-                if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
-            )
+                if (onClick != null) Modifier.noRippleClickable(onClick = onClick) else Modifier,
+            ),
     ) {
         MarqueeFadingText(
             text = song.title,
@@ -272,7 +259,7 @@ internal fun NowPlayingMetadataBlock(
             fadeOverlayColor = fadeOverlayColor,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(titleSlotHeight)
+                .height(titleSlotHeight),
         )
         Spacer(modifier = Modifier.height(if (isCompact) 1.dp else 2.dp))
         MarqueeFadingText(
@@ -286,7 +273,7 @@ internal fun NowPlayingMetadataBlock(
             fadeOverlayColor = fadeOverlayColor,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(artistSlotHeight)
+                .height(artistSlotHeight),
         )
     }
 }

@@ -2,8 +2,9 @@
  * NowPlayingMarqueeText — Horizontal edge-fading marquee text and fade math helpers.
  *
  * @remarks
- * Extracted from [NowPlayingSheet] while preserving `internal` visibility on
- * [computeMarqueeEdgeFadeFactors] for unit tests and draw-phase GPU optimization.
+ * Extracted from [com.quandot.musicplayer.feature.nowplaying.ui.NowPlayingSheet] while
+ * preserving `internal` visibility on [computeMarqueeEdgeFadeFactors] for unit tests and
+ * draw-phase GPU optimization.
  */
 package com.quandot.musicplayer.core.designsystem.components
 
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -46,11 +48,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 // Internal modules
 import com.quandot.musicplayer.core.designsystem.theme.LocalIsUiForeground
 import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
-import com.quandot.musicplayer.core.designsystem.components.computeMarqueeEdgeFadeFactors
-import com.quandot.musicplayer.core.designsystem.components.computeMarqueeEdgeFadeFactorsPacked
-import com.quandot.musicplayer.core.designsystem.components.horizontalFadingEdge
-import com.quandot.musicplayer.core.designsystem.components.MARQUEE_GAP_DP
-import com.quandot.musicplayer.core.designsystem.components.MARQUEE_VELOCITY_DP_PER_SEC
 
 
 internal const val MARQUEE_REPEAT_DELAY_MS = 2000
@@ -77,7 +74,7 @@ internal fun MarqueeFadingText(
     fontWeight: FontWeight? = null,
     centered: Boolean = false,
     edgeFadeWidth: Dp = 14.dp,
-    fadeOverlayColor: Color? = null
+    fadeOverlayColor: Color? = null,
 ) {
     val density = LocalDensity.current
     val gapPx = remember(density) { with(density) { MARQUEE_GAP_DP.dp.toPx() } }
@@ -105,11 +102,11 @@ internal fun MarqueeFadingText(
         snapshotFlow {
             val containerW = containerWidthPxState.intValue
             val textW = textWidthPxState.intValue
-            if (containerW > 0 && textW > containerW) textW else 0
+            if (containerW in (1..<textW)) textW else 0
         }
             .distinctUntilChanged()
             .collectLatest { overflowTextW ->
-                if (overflowTextW <= 0 || marqueeIterations <= 0 || !isUiForeground || !animationsEnabled) {
+                if ((overflowTextW <= 0) || (marqueeIterations <= 0) || !isUiForeground || !animationsEnabled) {
                     if (scrollAnim.value != 0f) {
                         scrollAnim.snapTo(0f)
                     }
@@ -120,7 +117,7 @@ internal fun MarqueeFadingText(
                 var remaining = marqueeIterations
                 if (scrollAnim.value <= 0.5f) {
                     scrollAnim.snapTo(0f)
-                    delay(initialDelayMillis.toLong().coerceAtLeast(0L))
+                    delay(initialDelayMillis.toLong().coerceAtLeast(0L).milliseconds)
                 }
                 while (remaining > 0) {
                     val startVal = scrollAnim.value.coerceIn(0f, cyclePx)
@@ -129,13 +126,13 @@ internal fun MarqueeFadingText(
                     if (remainingPx > 0.5f) {
                         scrollAnim.animateTo(
                             targetValue = cyclePx,
-                            animationSpec = tween(durationMillis = remainingMs, easing = LinearEasing)
+                            animationSpec = tween(durationMillis = remainingMs, easing = LinearEasing),
                         )
                     }
                     scrollAnim.snapTo(0f)
                     if (remaining != Int.MAX_VALUE) remaining--
                     if (remaining > 0) {
-                        delay(repeatDelayMillis.toLong().coerceAtLeast(0L))
+                        delay(repeatDelayMillis.toLong().coerceAtLeast(0L).milliseconds)
                     }
                 }
             }
@@ -155,31 +152,30 @@ internal fun MarqueeFadingText(
                 isFadeActiveProvider = {
                     val cw = containerWidthPxState.intValue
                     val tw = textWidthPxState.intValue
-                    cw > 0 && tw > cw
+                    cw in (1..<tw)
                 },
-                fadeFactorsPackedProvider = {
-                    val cw = containerWidthPxState.intValue
-                    val tw = textWidthPxState.intValue
-                    computeMarqueeEdgeFadeFactorsPacked(
-                        isOverflowing = cw > 0 && tw > cw,
-                        scrollOffsetPx = scrollAnim.value,
-                        fadeWidthPx = edgeFadePx,
-                        containerWidthPx = cw.toFloat(),
-                        textWidthPx = tw.toFloat(),
-                        gapPx = gapPx
-                    )
-                }
-            )
+            ) {
+                val cw = containerWidthPxState.intValue
+                val tw = textWidthPxState.intValue
+                computeMarqueeEdgeFadeFactorsPacked(
+                    isOverflowing = cw in (1..<tw),
+                    scrollOffsetPx = scrollAnim.value,
+                    fadeWidthPx = edgeFadePx,
+                    containerWidthPx = cw.toFloat(),
+                    textWidthPx = tw.toFloat(),
+                    gapPx = gapPx,
+                )
+            }
             .drawWithContent {
                 drawContent()
                 val offset = scrollAnim.value
                 val cw = containerWidthPxState.intValue
                 val tw = textWidthPxState.intValue
-                if (offset > 0.01f && cw > 0 && tw > cw) {
+                if ((offset > 0.01f) && (cw in (1..<tw))) {
                     val tx = if (isRtl) offset else -offset
                     translate(
                         left = copy2BaseXRef[0] + tx,
-                        top = placedYRef[0].toFloat()
+                        top = placedYRef[0].toFloat(),
                     ) {
                         drawLayer(textLayer)
                     }
@@ -208,21 +204,21 @@ internal fun MarqueeFadingText(
                         }
                     }
                     .drawWithContent {
-                        if (size.width >= 1f && size.height >= 1f) {
+                        if ((size.width >= 1f) && (size.height >= 1f)) {
                             textLayer.record { this@drawWithContent.drawContent() }
                             drawLayer(textLayer)
                         } else {
                             drawContent()
                         }
-                    }
+                    },
             )
-        }
+        },
     ) { measurables, constraints ->
         val unbounded = constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity)
         val primary = measurables[0].measure(unbounded)
         val layoutW = constraints.constrainWidth(primary.width)
         val layoutH = constraints.constrainHeight(primary.height)
-        val overflows = layoutW > 0 && primary.width > layoutW
+        val overflows = (layoutW > 0) && (primary.width > layoutW)
         val yPos = ((layoutH - primary.height) / 2).coerceAtLeast(0)
         placedYRef[0] = yPos
         copy2BaseXRef[0] = if (isRtl) {

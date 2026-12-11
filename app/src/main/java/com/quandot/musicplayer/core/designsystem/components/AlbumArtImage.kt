@@ -105,7 +105,7 @@ fun AlbumArtImage(
     bucket: ArtResolutionBucket = ArtResolutionBucket.THUMBNAIL,
     shape: Shape = DEFAULT_SONG_ART_SHAPE,
     enableCrossfade: Boolean = true,
-    isPriority: Boolean = false
+    isPriority: Boolean = false,
 ) {
     val request = remember(
         song.id,
@@ -115,7 +115,7 @@ fun AlbumArtImage(
         song.artist,
         song.contentUri,
         song.albumArtUri,
-        song.path
+        song.path,
     ) {
         song.toAlbumArtRequest()
     }
@@ -125,7 +125,7 @@ fun AlbumArtImage(
         bucket = bucket,
         shape = shape,
         enableCrossfade = enableCrossfade,
-        isPriority = isPriority
+        isPriority = isPriority,
     )
 }
 
@@ -138,7 +138,7 @@ fun AlbumArtImage(
     bucket: ArtResolutionBucket = ArtResolutionBucket.THUMBNAIL,
     shape: Shape = DEFAULT_ALBUM_ART_SHAPE,
     enableCrossfade: Boolean = true,
-    isPriority: Boolean = false
+    isPriority: Boolean = false,
 ) {
     val request = remember(
         album.id,
@@ -146,7 +146,7 @@ fun AlbumArtImage(
         album.artist,
         album.albumArtUri,
         album.sampleSongUri,
-        album.sampleSongPath
+        album.sampleSongPath,
     ) {
         album.toAlbumArtRequest()
     }
@@ -156,7 +156,7 @@ fun AlbumArtImage(
         bucket = bucket,
         shape = shape,
         enableCrossfade = enableCrossfade,
-        isPriority = isPriority
+        isPriority = isPriority,
     )
 }
 
@@ -167,7 +167,7 @@ fun AlbumArtImage(
     bucket: ArtResolutionBucket = ArtResolutionBucket.THUMBNAIL,
     shape: Shape = DEFAULT_SONG_ART_SHAPE,
     enableCrossfade: Boolean = true,
-    isPriority: Boolean = false
+    isPriority: Boolean = false,
 ) {
     Box(modifier = if (shape == RectangleShape) modifier else modifier.clip(shape)) {
         if (request == null) {
@@ -176,18 +176,12 @@ fun AlbumArtImage(
         }
 
         val providedManager = LocalAlbumArtManager.current
-        val artManager = if (providedManager != null) {
-            providedManager
-        } else {
+        val artManager = providedManager ?: run {
             val context = LocalContext.current
             remember(context) { AlbumArtManager.getInstance(context) }
         }
-        val providedCacheVersion = LocalAlbumArtCacheVersion.current
-        val cacheVersion = if (providedCacheVersion != null) {
-            providedCacheVersion.value
-        } else {
-            artManager.cacheVersion.collectAsStateWithLifecycle().value
-        }
+        val cacheVersion = LocalAlbumArtCacheVersion.current?.value
+            ?: artManager.cacheVersion.collectAsStateWithLifecycle().value
         val fastScrollingState = LocalFastScrollingState.current
         val motionConfigState = LocalMotionConfig.current
 
@@ -231,7 +225,7 @@ fun AlbumArtImage(
                 bitmap = syncTargetBitmap,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
             )
             return@Box
         }
@@ -240,7 +234,7 @@ fun AlbumArtImage(
             artManager.isKnownMissing(request.albumKey)
         }
 
-        if (isKnownMissing && syncBackdrop == null) {
+        if (isKnownMissing && (syncBackdrop == null)) {
             EmptyCoverFallback()
             return@Box
         }
@@ -255,7 +249,7 @@ fun AlbumArtImage(
         // Lifecycle-bound coroutine: leaving viewport cancels LaunchedEffect and in-flight I/O immediately
         LaunchedEffect(request.albumKey, bucket, cacheVersion) {
             // During fast fling on list/grid thumbnails & cards, wait for velocity to settle before touching disk
-            val isNowPlayingBucket = bucket == ArtResolutionBucket.HIGH_RES || bucket == ArtResolutionBucket.ULTRA_RES
+            val isNowPlayingBucket = (bucket == ArtResolutionBucket.HIGH_RES) || (bucket == ArtResolutionBucket.ULTRA_RES)
             val isPriorityLoad = isPriority || isNowPlayingBucket
             if (!isPriorityLoad && fastScrollingState.value) {
                 snapshotFlow { fastScrollingState.value }.first { !it }
@@ -264,7 +258,7 @@ fun AlbumArtImage(
             var resolved: ImageBitmap? = null
             for (attempt in 0..MAX_TRANSIENT_ART_RETRIES) {
                 resolved = artManager.loadImageBitmap(request, bucket, isPriority = isPriorityLoad)
-                if (resolved != null || artManager.isKnownMissing(request.albumKey)) break
+                if ((resolved != null) || artManager.isKnownMissing(request.albumKey)) break
                 if (attempt < MAX_TRANSIENT_ART_RETRIES) {
                     delay((TRANSIENT_RETRY_BASE_DELAY_MS * (attempt + 1)).milliseconds)
                 }
@@ -282,7 +276,7 @@ fun AlbumArtImage(
                     }
                     revealAlpha.animateTo(
                         targetValue = 1f,
-                        animationSpec = tween(durationMillis = duration)
+                        animationSpec = tween(durationMillis = duration),
                     )
                 } else {
                     // Snap alpha before publishing state so non-animated loads trigger 1 recomposition total
@@ -293,7 +287,7 @@ fun AlbumArtImage(
         }
 
         val currentLoaded = loadedState
-        if (currentLoaded == null || currentLoaded.keepBackdropForFade) {
+        if ((currentLoaded == null) || currentLoaded.keepBackdropForFade) {
             val backdropModifier = if (currentLoaded != null) {
                 Modifier
                     .fillMaxSize()
@@ -309,7 +303,7 @@ fun AlbumArtImage(
                         bitmap = syncBackdrop,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize(),
                     )
                 } else {
                     EmptyCoverFallback()
@@ -317,9 +311,9 @@ fun AlbumArtImage(
             }
         }
 
-        if (currentLoaded != null) {
+        currentLoaded?.let { (bitmap) ->
             Image(
-                bitmap = currentLoaded.bitmap,
+                bitmap = bitmap,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -327,7 +321,7 @@ fun AlbumArtImage(
                     .graphicsLayer {
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                         alpha = revealAlpha.value
-                    }
+                    },
             )
         }
     }

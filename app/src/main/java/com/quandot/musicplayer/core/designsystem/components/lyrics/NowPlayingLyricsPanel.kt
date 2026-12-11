@@ -6,7 +6,7 @@
  * with animated transitions and handles online lyrics fetching and per-song sync delay adjustments.
  *
  * @see LyricsRepository
- * @see com.quandot.musicplayer.model.LyricDocument
+ * @see com.quandot.musicplayer.core.model.LyricDocument
  * @see SyncedLyricsList
  * @see StaticLyricsList
  */
@@ -274,7 +274,6 @@ fun NowPlayingLyricsPanel(
                             autoScrollEnabled = autoScrollEnabled,
                             syncDelayMs = activeSyncDelayMs + songSyncDelayMs,
                             canAdjustSyncDelay = onSongSyncDelayChange != null,
-                            isSyncDelayCustomized = songSyncDelayMs != 0,
                             primaryContentColor = primaryContentColor,
                             chipContainerColor = chipContainerColor,
                             chipContentColor = chipContentColor,

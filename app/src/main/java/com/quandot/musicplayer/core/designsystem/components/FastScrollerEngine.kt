@@ -1,9 +1,10 @@
 /**
- * FastScrollerEngine — Scroll fraction calculations and list/grid jump math for FastScrollers.
+ * FastScrollerEngine — Pixel-proportional scroll fraction and jump math for FastScrollers.
  *
  * @remarks
- * Calculates passive scroll fractions ([computePassiveFraction]) across LazyList and LazyGrid views.
- * Estimates median item sizes and header block offsets to perform accurate scroll-to-fraction jumps ([scrollToFraction]).
+ * Tracks observed header item sizes alongside the median regular row height so passive thumb
+ * tracking ([computePassiveFraction]) and scrubbing jumps ([scrollToFraction]) stay linear across
+ * heterogeneous lists (such as AlbumDetailScreen's hero artwork header followed by uniform tracks).
  *
  * @see LibraryFastScroller
  * @see AppScrollbars
@@ -15,7 +16,6 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.runtime.MutableFloatState
 import kotlin.math.roundToInt
 
 // ═══ Scroll Math Constants ═══
@@ -23,6 +23,23 @@ internal const val HEADER_SAMPLE_LIMIT: Int = 6
 internal const val MEDIAN_SAMPLE_CAPACITY: Int = 64
 internal const val EDGE_START_THRESHOLD: Float = 0.002f
 internal const val EDGE_END_THRESHOLD: Float = 0.998f
+
+// ═══ Types & Metrics Cache ═══
+
+/**
+ * Plain non-snapshot cache shared between passive scroll fraction reads and scrub jumps
+ * so `derivedStateOf` / `graphicsLayer` can update metrics without triggering Compose writes.
+ */
+internal class FastScrollerMetricsCache {
+    val observedHeaderSizes: HashMap<Int, Int> = HashMap(HEADER_SAMPLE_LIMIT)
+    var regularItemSize: Float = 0f
+    val sampleScratch: IntArray = IntArray(MEDIAN_SAMPLE_CAPACITY)
+}
+
+internal data class ScrollTargetPosition(
+    val index: Int,
+    val offsetPx: Int,
+)
 
 // ═══ Scroll Fraction Calculation ═══
 
@@ -32,28 +49,33 @@ internal const val EDGE_END_THRESHOLD: Float = 0.998f
 internal fun computePassiveFraction(
     listState: LazyListState?,
     gridState: LazyGridState?,
+    metricsCache: FastScrollerMetricsCache = FastScrollerMetricsCache(),
 ): Float {
     if (listState != null) {
-        if (!listState.canScrollBackward) return 0f
-        if (!listState.canScrollForward) return 1f
         val info = listState.layoutInfo
         val visible = info.visibleItemsInfo
-        if (visible.isEmpty() || info.totalItemsCount <= 1) return 0f
+        val totalItems = info.totalItemsCount
+        val regularItemSize = recordListMetrics(visible, totalItems, metricsCache)
 
-        val spacing = info.mainAxisItemSpacing
+        if (!listState.canScrollBackward) return 0f
+        if (!listState.canScrollForward) return 1f
+        if (visible.isEmpty() || totalItems <= 1) return 0f
+
         val first = visible.first()
         val last = visible.last()
-        val firstSpan = (first.size + spacing).coerceAtLeast(1).toFloat()
-        val lastSpan = (last.size + spacing).coerceAtLeast(1).toFloat()
-
-        val itemsAbove = first.index + ((-first.offset).toFloat() / firstSpan).coerceIn(0f, 1f)
-        val contentBottomEdge = info.viewportEndOffset - info.afterContentPadding
-        val lastOverflow = ((last.offset + last.size) - contentBottomEdge).toFloat().coerceAtLeast(0f)
-        val itemsBelow = (info.totalItemsCount - 1 - last.index).coerceAtLeast(0) +
-            (lastOverflow / lastSpan).coerceAtLeast(0f)
-
-        val totalScrollable = (itemsAbove + itemsBelow).coerceAtLeast(0.001f)
-        return (itemsAbove / totalScrollable).coerceIn(0f, 1f)
+        return computeListPassiveFraction(
+            firstIndex = first.index,
+            firstOffset = first.offset,
+            lastIndex = last.index,
+            lastOffset = last.offset,
+            lastSize = last.size,
+            totalItemsCount = totalItems,
+            mainAxisItemSpacing = info.mainAxisItemSpacing,
+            afterContentPadding = info.afterContentPadding,
+            viewportEndOffset = info.viewportEndOffset,
+            regularItemSize = regularItemSize,
+            observedHeaderSizes = metricsCache.observedHeaderSizes,
+        )
     }
 
     if (gridState != null) {
@@ -87,6 +109,46 @@ internal fun computePassiveFraction(
     return 0f
 }
 
+internal fun computeListPassiveFraction(
+    firstIndex: Int,
+    firstOffset: Int,
+    lastIndex: Int,
+    lastOffset: Int,
+    lastSize: Int,
+    totalItemsCount: Int,
+    mainAxisItemSpacing: Int,
+    afterContentPadding: Int,
+    viewportEndOffset: Int,
+    regularItemSize: Float,
+    observedHeaderSizes: Map<Int, Int>,
+): Float {
+    if (totalItemsCount <= 1) return 0f
+    val regularSpan = (regularItemSize + mainAxisItemSpacing).coerceAtLeast(1f)
+    val firstStartPx = estimateOffsetForIndex(
+        index = firstIndex,
+        spacing = mainAxisItemSpacing,
+        regularItemSize = regularItemSize,
+        regularSpan = regularSpan,
+        observedHeaderSizes = observedHeaderSizes,
+    )
+    val scrolledPx = (firstStartPx - firstOffset.toFloat()).coerceAtLeast(0f)
+
+    val contentBottomEdge = viewportEndOffset - afterContentPadding
+    val rawLastOverflow = ((lastOffset + lastSize) - contentBottomEdge).toFloat()
+    val lastOverflowPx = if (lastIndex >= totalItemsCount - 1) rawLastOverflow.coerceAtLeast(0f) else rawLastOverflow
+    val itemsAfterLastPx = estimateRemainingAfterIndex(
+        lastIndex = lastIndex,
+        totalItems = totalItemsCount,
+        spacing = mainAxisItemSpacing,
+        regularItemSize = regularItemSize,
+        regularSpan = regularSpan,
+        observedHeaderSizes = observedHeaderSizes,
+    )
+    val remainingPx = (lastOverflowPx + itemsAfterLastPx).coerceAtLeast(0f)
+    val totalScrollablePx = (scrolledPx + remainingPx).coerceAtLeast(1f)
+    return (scrolledPx / totalScrollablePx).coerceIn(0f, 1f)
+}
+
 // ═══ Scroll To Fraction Engine ═══
 
 /**
@@ -96,9 +158,7 @@ internal suspend fun scrollToFraction(
     fraction: Float,
     listState: LazyListState?,
     gridState: LazyGridState?,
-    observedHeaderSizes: HashMap<Int, Int>,
-    cachedRegularItemSpan: MutableFloatState,
-    sampleScratch: IntArray = IntArray(MEDIAN_SAMPLE_CAPACITY),
+    metricsCache: FastScrollerMetricsCache = FastScrollerMetricsCache(),
 ) {
     val clamped = fraction.coerceIn(0f, 1f)
 
@@ -118,55 +178,19 @@ internal suspend fun scrollToFraction(
             return
         }
 
-        val visible = info.visibleItemsInfo
-        for (i in visible.indices) {
-            val item = visible[i]
-            if (item.index < HEADER_SAMPLE_LIMIT && item.size > 0) {
-                observedHeaderSizes[item.index] = item.size
-            }
-        }
-
-        val medianItemSize = computeMedianVisibleSize(visible, totalItems, sampleScratch)
-            ?: cachedRegularItemSpan.floatValue.takeIf { it > 0f }
-            ?: 1f
-        if (medianItemSize > 0f) {
-            cachedRegularItemSpan.floatValue = medianItemSize
-        }
-
-        val spacing = info.mainAxisItemSpacing
-        val regularSpan = (medianItemSize + spacing).coerceAtLeast(1f)
-        val headerCount = minOf(HEADER_SAMPLE_LIMIT, totalItems)
-        var headerBlockPx = 0f
-        for (i in 0 until headerCount) {
-            val h = observedHeaderSizes[i]?.toFloat() ?: medianItemSize
-            headerBlockPx += h + spacing
-        }
-        val remainingItems = (totalItems - headerCount).coerceAtLeast(0)
-        val totalContentPx = headerBlockPx + remainingItems * regularSpan - spacing +
-            info.beforeContentPadding + info.afterContentPadding
+        val regularItemSize = recordListMetrics(info.visibleItemsInfo, totalItems, metricsCache)
         val viewportHeightPx = (info.viewportEndOffset - info.viewportStartOffset).coerceAtLeast(1).toFloat()
-        val maxScrollPx = (totalContentPx - viewportHeightPx).coerceAtLeast(1f)
-        var targetPx = clamped * maxScrollPx
-
-        var targetIndex = 0
-        var offsetPx = 0
-        var matchedHeader = false
-        for (i in 0 until headerCount) {
-            val itemSpan = (observedHeaderSizes[i]?.toFloat() ?: medianItemSize) + spacing
-            if (targetPx < itemSpan) {
-                targetIndex = i
-                offsetPx = targetPx.roundToInt().coerceAtLeast(0)
-                matchedHeader = true
-                break
-            }
-            targetPx -= itemSpan
-        }
-        if (!matchedHeader) {
-            val extraIdx = (targetPx / regularSpan).toInt()
-            targetIndex = (headerCount + extraIdx).coerceIn(0, totalItems - 1)
-            offsetPx = (targetPx - extraIdx * regularSpan).roundToInt().coerceAtLeast(0)
-        }
-        listState.scrollToItem(targetIndex, offsetPx)
+        val target = computeListTargetPosition(
+            fraction = clamped,
+            totalItemsCount = totalItems,
+            mainAxisItemSpacing = info.mainAxisItemSpacing,
+            beforeContentPadding = info.beforeContentPadding,
+            afterContentPadding = info.afterContentPadding,
+            viewportHeightPx = viewportHeightPx,
+            regularItemSize = regularItemSize,
+            observedHeaderSizes = metricsCache.observedHeaderSizes,
+        )
+        listState.scrollToItem(target.index, target.offsetPx)
         return
     }
 
@@ -191,10 +215,10 @@ internal suspend fun scrollToFraction(
         val totalRows = ((totalItems + columns - 1) / columns).coerceAtLeast(1)
         val spacing = info.mainAxisItemSpacing
         val rowHeight = visible.firstOrNull { it.size.height > 0 }?.size?.height?.toFloat()
-            ?: cachedRegularItemSpan.floatValue.takeIf { it > 0f }
+            ?: metricsCache.regularItemSize.takeIf { it > 0f }
             ?: 1f
         if (rowHeight > 0f) {
-            cachedRegularItemSpan.floatValue = rowHeight
+            metricsCache.regularItemSize = rowHeight
         }
 
         val rowSpan = (rowHeight + spacing).coerceAtLeast(1f)
@@ -211,10 +235,113 @@ internal suspend fun scrollToFraction(
     }
 }
 
+internal fun computeListTargetPosition(
+    fraction: Float,
+    totalItemsCount: Int,
+    mainAxisItemSpacing: Int,
+    beforeContentPadding: Int,
+    afterContentPadding: Int,
+    viewportHeightPx: Float,
+    regularItemSize: Float,
+    observedHeaderSizes: Map<Int, Int>,
+): ScrollTargetPosition {
+    if (totalItemsCount <= 0) return ScrollTargetPosition(0, 0)
+    val clamped = fraction.coerceIn(0f, 1f)
+    val regularSpan = (regularItemSize + mainAxisItemSpacing).coerceAtLeast(1f)
+    val headerCount = minOf(HEADER_SAMPLE_LIMIT, totalItemsCount)
+    var headerBlockPx = 0f
+    for (i in 0 until headerCount) {
+        val h = observedHeaderSizes[i]?.toFloat() ?: regularItemSize
+        headerBlockPx += h + mainAxisItemSpacing
+    }
+    val remainingItems = (totalItemsCount - headerCount).coerceAtLeast(0)
+    val totalContentPx = headerBlockPx + remainingItems * regularSpan - mainAxisItemSpacing +
+        beforeContentPadding + afterContentPadding
+    val maxScrollPx = (totalContentPx - viewportHeightPx).coerceAtLeast(1f)
+    var targetPx = clamped * maxScrollPx
+
+    for (i in 0 until headerCount) {
+        val itemSpan = (observedHeaderSizes[i]?.toFloat() ?: regularItemSize) + mainAxisItemSpacing
+        if (targetPx < itemSpan) {
+            return ScrollTargetPosition(index = i, offsetPx = targetPx.roundToInt().coerceAtLeast(0))
+        }
+        targetPx -= itemSpan
+    }
+
+    val extraIdx = (targetPx / regularSpan).toInt()
+    val targetIndex = (headerCount + extraIdx).coerceIn(0, totalItemsCount - 1)
+    val offsetPx = (targetPx - extraIdx * regularSpan).roundToInt().coerceAtLeast(0)
+    return ScrollTargetPosition(index = targetIndex, offsetPx = offsetPx)
+}
+
 // ═══ Private Helpers ═══
 
+private fun recordListMetrics(
+    visible: List<LazyListItemInfo>,
+    totalItems: Int,
+    cache: FastScrollerMetricsCache,
+): Float {
+    for (i in visible.indices) {
+        val item = visible[i]
+        if (item.index in 0 until HEADER_SAMPLE_LIMIT && item.size > 0) {
+            cache.observedHeaderSizes[item.index] = item.size
+        }
+    }
+
+    val sampledRegularSize = computeMedianVisibleSize(visible, totalItems, cache.sampleScratch)
+    if (sampledRegularSize != null && sampledRegularSize > 0f) {
+        cache.regularItemSize = sampledRegularSize
+        return sampledRegularSize
+    }
+    if (cache.regularItemSize > 0f) return cache.regularItemSize
+
+    // Only index 0 is visible and nothing regular was cached yet; fall back temporarily without locking it into cache
+    return visible.firstOrNull { it.size > 0 }?.size?.toFloat() ?: 1f
+}
+
+private fun estimateOffsetForIndex(
+    index: Int,
+    spacing: Int,
+    regularItemSize: Float,
+    regularSpan: Float,
+    observedHeaderSizes: Map<Int, Int>,
+): Float {
+    if (index <= 0) return 0f
+    val headerCount = minOf(index, HEADER_SAMPLE_LIMIT)
+    var offsetPx = 0f
+    for (i in 0 until headerCount) {
+        offsetPx += (observedHeaderSizes[i]?.toFloat() ?: regularItemSize) + spacing
+    }
+    val extraItems = (index - HEADER_SAMPLE_LIMIT).coerceAtLeast(0)
+    return offsetPx + extraItems * regularSpan
+}
+
+private fun estimateRemainingAfterIndex(
+    lastIndex: Int,
+    totalItems: Int,
+    spacing: Int,
+    regularItemSize: Float,
+    regularSpan: Float,
+    observedHeaderSizes: Map<Int, Int>,
+): Float {
+    val startIdx = lastIndex + 1
+    if (startIdx >= totalItems) return 0f
+    val headerEnd = minOf(totalItems, HEADER_SAMPLE_LIMIT)
+    var remainingPx = 0f
+    for (i in startIdx until headerEnd) {
+        remainingPx += (observedHeaderSizes[i]?.toFloat() ?: regularItemSize) + spacing
+    }
+    val regularStart = maxOf(startIdx, HEADER_SAMPLE_LIMIT)
+    val regularCount = (totalItems - regularStart).coerceAtLeast(0)
+    return remainingPx + regularCount * regularSpan
+}
+
 /**
- * Zero-allocation median item size estimator over visible list items using insertion sort on [sampleScratch].
+ * Zero-allocation median regular-row height estimator over visible list items using insertion sort on [sampleScratch].
+ *
+ * @remarks
+ * Skips leading header indices whenever enough post-header items are visible so tall hero headers
+ * (like album covers) never skew the estimated height of uniform song rows.
  */
 private fun computeMedianVisibleSize(
     visible: List<LazyListItemInfo>,
@@ -222,29 +349,24 @@ private fun computeMedianVisibleSize(
     sampleScratch: IntArray,
 ): Float? {
     val cap = sampleScratch.size
-    if (cap == 0) return null
+    if (cap == 0 || visible.isEmpty()) return null
 
     var count = 0
-    val filterHeaders = totalItems > HEADER_SAMPLE_LIMIT
-    for (i in visible.indices) {
-        val item = visible[i]
-        if (item.size > 0 && (!filterHeaders || item.index >= 4)) {
-            sampleScratch[count++] = item.size
-            if (count == cap) break
-        }
+    if (totalItems > HEADER_SAMPLE_LIMIT) {
+        count = collectVisibleSizes(visible, minIndex = HEADER_SAMPLE_LIMIT, sampleScratch = sampleScratch)
     }
-    if (count == 0) {
-        for (i in visible.indices) {
-            val item = visible[i]
-            if (item.size > 0) {
-                sampleScratch[count++] = item.size
-                if (count == cap) break
-            }
-        }
+    if (count == 0 && totalItems > 2) {
+        count = collectVisibleSizes(visible, minIndex = 2, sampleScratch = sampleScratch)
+    }
+    if (count == 0 && totalItems > 1) {
+        count = collectVisibleSizes(visible, minIndex = 1, sampleScratch = sampleScratch)
+    }
+    if (count == 0 && totalItems <= 1) {
+        count = collectVisibleSizes(visible, minIndex = 0, sampleScratch = sampleScratch)
     }
     if (count == 0) return null
 
-    // In-place insertion sort over <= 64 visible items avoids boxing List<Int> per scrub tick
+    // In-place insertion sort over <= 64 visible items avoids boxing List<Int> per scroll tick
     for (i in 1 until count) {
         val key = sampleScratch[i]
         var j = i - 1
@@ -255,4 +377,21 @@ private fun computeMedianVisibleSize(
         sampleScratch[j + 1] = key
     }
     return sampleScratch[count / 2].toFloat()
+}
+
+private fun collectVisibleSizes(
+    visible: List<LazyListItemInfo>,
+    minIndex: Int,
+    sampleScratch: IntArray,
+): Int {
+    val cap = sampleScratch.size
+    var count = 0
+    for (i in visible.indices) {
+        val item = visible[i]
+        if (item.size > 0 && item.index >= minIndex) {
+            sampleScratch[count++] = item.size
+            if (count == cap) break
+        }
+    }
+    return count
 }

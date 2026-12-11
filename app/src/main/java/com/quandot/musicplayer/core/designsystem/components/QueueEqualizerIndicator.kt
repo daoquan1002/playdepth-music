@@ -5,8 +5,7 @@
  * Renders an animated 3-bar equalizer pulse on the active track thumbnail. Isolates 60Hz bar height updates in
  * its own RenderNode (`graphicsLayer { }`) so enclosing song rows never redraw during active playback.
  *
- * @see TabletInlineQueuePanel
- * @see NowPlayingTabletQueuePanel
+ * @see com.quandot.musicplayer.feature.nowplaying.ui.components.TabletInlineQueuePanel
  */
 package com.quandot.musicplayer.core.designsystem.components
 
@@ -51,7 +50,7 @@ internal fun QueueEqualizerIndicator(
     if (!shouldAnimate) {
         Canvas(modifier = modifier.graphicsLayer { }) {
             val barW = size.width * 0.22f
-            val gap = (size.width - barW * 3f) / 2f
+            val gap = (size.width - (barW * 3f)) / 2f
             val corner = CornerRadius(barW / 2f, barW / 2f)
             val h0 = size.height * 0.36f
             val h1 = size.height * 0.62f
@@ -94,7 +93,7 @@ internal fun QueueEqualizerIndicator(
 
     Canvas(modifier = modifier.graphicsLayer { }) {
         val barW = size.width * 0.22f
-        val gap = (size.width - barW * 3f) / 2f
+        val gap = (size.width - (barW * 3f)) / 2f
         val corner = CornerRadius(barW / 2f, barW / 2f)
         val h0 = size.height * bar0State.value
         val h1 = size.height * bar1State.value

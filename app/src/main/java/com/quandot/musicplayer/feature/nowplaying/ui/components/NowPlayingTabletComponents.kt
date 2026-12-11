@@ -9,7 +9,6 @@
 package com.quandot.musicplayer.feature.nowplaying.ui.components
 
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,41 +27,25 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
@@ -82,6 +65,7 @@ import com.quandot.musicplayer.feature.nowplaying.ui.TABLET_MARQUEE_INITIAL_DELA
 import com.quandot.musicplayer.feature.nowplaying.ui.TABLET_MARQUEE_REPEAT_DELAY_MS
 import com.quandot.musicplayer.feature.nowplaying.ui.TabletLandscapeNowPlaying
 import com.quandot.musicplayer.core.designsystem.components.MarqueeFadingText
+import com.quandot.musicplayer.core.designsystem.components.noRippleClickable
 
 private const val TABLET_FAVORITE_HEART_HEX = 0xFFF5576CL
 
@@ -180,7 +164,6 @@ internal fun TabletFramedCoverCard(
     palette: NowPlayingPalette,
     showShadow: Boolean = true,
 ) {
-    val renderCaps = LocalUiRenderCapabilities.current
     val coverScaleState = rememberCoverPlayScale(isPlaying)
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val borderColor = if (isModernStyle) {
@@ -198,7 +181,7 @@ internal fun TabletFramedCoverCard(
     } else {
         ArtResolutionBucket.HIGH_RES
     }
-    val shadowPx = if (showShadow && !renderCaps.isLowRamDevice) {
+    val shadowPx = if (showShadow && !LocalUiRenderCapabilities.current.isLowRamDevice) {
         with(LocalDensity.current) { (if (isModernStyle) 4.dp else 3.dp).toPx() }
     } else {
         0f
@@ -246,12 +229,12 @@ internal fun TabletCenteredHeroInfo(
     isCompactHeight: Boolean,
     showTrackBadges: Boolean = true,
     onPathBadgeClick: () -> Unit,
-    onMetaClick: (() -> Unit)?
+    onMetaClick: (() -> Unit)?,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 3.dp else 5.dp)
+        verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 3.dp else 5.dp),
     ) {
         if (showTrackBadges) {
             NowPlayingAudioBadgesSlot(
@@ -262,7 +245,7 @@ internal fun TabletCenteredHeroInfo(
                 isCompactHeight = isCompactHeight,
                 palette = palette,
                 onPathBadgeClick = onPathBadgeClick,
-                centerAligned = true
+                centerAligned = true,
             )
         }
 
@@ -274,16 +257,16 @@ internal fun TabletCenteredHeroInfo(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
-                .then(if (onMetaClick != null) Modifier.clickable(onClick = onMetaClick) else Modifier)
+                .then(if (onMetaClick != null) Modifier.noRippleClickable(onClick = onMetaClick) else Modifier)
                 .padding(horizontal = 4.dp, vertical = 2.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             MarqueeFadingText(
                 text = song.title,
                 style = MaterialTheme.typography.headlineSmall.copy(
                     fontSize = titleFontSp.sp,
                     lineHeight = (titleFontSp * 1.24f).sp,
-                    fontWeight = FontWeight.ExtraBold
+                    fontWeight = FontWeight.ExtraBold,
                 ),
                 color = palette.primaryContentColor,
                 marqueeIterations = marqueeIterations,
@@ -293,7 +276,7 @@ internal fun TabletCenteredHeroInfo(
                 edgeFadeWidth = 16.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(titleSlotHeight)
+                    .height(titleSlotHeight),
             )
             Spacer(modifier = Modifier.height(2.dp))
             MarqueeFadingText(
@@ -301,7 +284,7 @@ internal fun TabletCenteredHeroInfo(
                 style = MaterialTheme.typography.bodyLarge.copy(
                     fontSize = artistFontSp.sp,
                     lineHeight = (artistFontSp * 1.32f).sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
                 ),
                 color = palette.secondaryContentColor,
                 marqueeIterations = marqueeIterations,
@@ -311,7 +294,7 @@ internal fun TabletCenteredHeroInfo(
                 edgeFadeWidth = 16.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(artistSlotHeight)
+                    .height(artistSlotHeight),
             )
         }
     }
@@ -346,7 +329,7 @@ internal fun TabletFloatingControlsRow(
     onNext: () -> Unit,
     onToggleRepeat: () -> Unit,
     onShowSleepTimer: (() -> Unit)?,
-    onToggleQueue: () -> Unit
+    onToggleQueue: () -> Unit,
 ) {
     val pillHeight = if (isCompact) 36.dp else 40.dp
     val secondaryBtnSize = if (isCompact) 38.dp else 42.dp
@@ -357,13 +340,13 @@ internal fun TabletFloatingControlsRow(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         // Left Utilities: Lyrics + Favorite
         Row(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             TabletModePillButton(
                 icon = Icons.AutoMirrored.Filled.Article,
@@ -372,18 +355,18 @@ internal fun TabletFloatingControlsRow(
                 selected = showLyrics,
                 palette = palette,
                 height = pillHeight,
-                onClick = onToggleLyrics
+                onClick = onToggleLyrics,
             )
 
             IconButton(
                 onClick = onToggleLike,
-                modifier = Modifier.size(pillHeight)
+                modifier = Modifier.size(pillHeight),
             ) {
                 Icon(
                     imageVector = if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                     contentDescription = stringResource(R.string.cd_favorite),
                     tint = if (isLiked) Color(TABLET_FAVORITE_HEART_HEX) else palette.secondaryContentColor,
-                    modifier = Modifier.size(21.dp)
+                    modifier = Modifier.size(21.dp),
                 )
             }
         }
@@ -391,29 +374,29 @@ internal fun TabletFloatingControlsRow(
         // Center Transport Controls
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 4.dp else 8.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 4.dp else 8.dp),
         ) {
             IconButton(
                 onClick = onToggleShuffle,
-                modifier = Modifier.size(secondaryBtnSize)
+                modifier = Modifier.size(secondaryBtnSize),
             ) {
                 Icon(
                     painter = painterResource(if (isShuffle) R.drawable.ic_shuffle_on else R.drawable.ic_shuffle),
                     contentDescription = stringResource(R.string.cd_shuffle),
                     tint = if (isShuffle) palette.accentColor else palette.secondaryContentColor,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(20.dp),
                 )
             }
 
             IconButton(
                 onClick = onPrevious,
-                modifier = Modifier.size(skipBtnSize)
+                modifier = Modifier.size(skipBtnSize),
             ) {
                 Icon(
                     imageVector = Icons.Default.SkipPrevious,
                     contentDescription = stringResource(R.string.cd_previous),
                     tint = palette.primaryContentColor,
-                    modifier = Modifier.size(if (isCompact) 28.dp else 30.dp)
+                    modifier = Modifier.size(if (isCompact) 28.dp else 30.dp),
                 )
             }
 
@@ -424,18 +407,18 @@ internal fun TabletFloatingControlsRow(
                 height = playBtnHeight,
                 palette = palette,
                 onTogglePlay = onTogglePlay,
-                onStopAndReset = onStopAndReset
+                onStopAndReset = onStopAndReset,
             )
 
             IconButton(
                 onClick = onNext,
-                modifier = Modifier.size(skipBtnSize)
+                modifier = Modifier.size(skipBtnSize),
             ) {
                 Icon(
                     imageVector = Icons.Default.SkipNext,
                     contentDescription = stringResource(R.string.cd_next),
                     tint = palette.primaryContentColor,
-                    modifier = Modifier.size(if (isCompact) 28.dp else 30.dp)
+                    modifier = Modifier.size(if (isCompact) 28.dp else 30.dp),
                 )
             }
 
@@ -446,13 +429,13 @@ internal fun TabletFloatingControlsRow(
             }
             IconButton(
                 onClick = onToggleRepeat,
-                modifier = Modifier.size(secondaryBtnSize)
+                modifier = Modifier.size(secondaryBtnSize),
             ) {
                 Icon(
                     painter = painterResource(repeatIconRes),
                     contentDescription = stringResource(R.string.cd_repeat),
                     tint = if (repeatMode == Player.REPEAT_MODE_OFF) palette.secondaryContentColor else palette.accentColor,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
@@ -461,7 +444,7 @@ internal fun TabletFloatingControlsRow(
         Row(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
         ) {
             onShowSleepTimer?.let { showSleepTimer ->
                 SleepTimerUtilityControl(
@@ -486,7 +469,7 @@ internal fun TabletFloatingControlsRow(
                 selected = showQueue,
                 palette = palette,
                 height = pillHeight,
-                onClick = onToggleQueue
+                onClick = onToggleQueue,
             )
         }
     }

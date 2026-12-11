@@ -35,7 +35,7 @@ enum class NowPlayingBlendStyle {
 }
 
 /**
- * Material 3 Expressive seekbar style for [NowPlayingSheet].
+ * Material 3 Expressive seekbar style for [com.quandot.musicplayer.feature.nowplaying.ui.NowPlayingSheet].
  *
  * - [SLIDER]: Standard M3 Expressive straight capsule-thumb slider.
  * - [WAVY]: M3 Expressive animated wavy active track that flattens smoothly when paused or scrubbing.

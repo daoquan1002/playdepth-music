@@ -6,7 +6,7 @@
  * `now + 30 min`, computes live countdown previews across midnight, and provides quick offset
  * chips alongside end-of-track stop mode.
  *
- * @see NowPlayingSheet
+ * @see com.quandot.musicplayer.feature.nowplaying.ui.NowPlayingSheet
  * @see MusicViewModel.setSleepTimerUntil
  */
 package com.quandot.musicplayer.feature.nowplaying.ui.components
@@ -48,14 +48,15 @@ import com.quandot.musicplayer.core.designsystem.components.SyncDialogSystemBars
 @Composable
 fun SleepTimerClockDialog(
     viewModel: MusicViewModel,
-    onDismissRequest: () -> Unit
+    onDismissRequest: () -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = context.applicationContext.resources
 
     val sleepTimerMinutes by viewModel.sleepTimerMinutes.collectAsStateWithLifecycle()
     val sleepTimerTargetEpochMs by viewModel.sleepTimerTargetEpochMs.collectAsStateWithLifecycle()
 
-    val isTimerActive = sleepTimerMinutes == SLEEP_TIMER_END_OF_TRACK || sleepTimerMinutes > 0
+    val isTimerActive = (sleepTimerMinutes == SLEEP_TIMER_END_OF_TRACK) || (sleepTimerMinutes > 0)
 
     // Seed initial clock time to active scheduled time, or current time + 30 min
     val initialCal = remember {
@@ -68,25 +69,25 @@ fun SleepTimerClockDialog(
         }
     }
 
-    var seedHour by remember { mutableIntStateOf(initialCal.get(Calendar.HOUR_OF_DAY)) }
-    var seedMinute by remember { mutableIntStateOf(initialCal.get(Calendar.MINUTE)) }
+    var seedHour by remember { mutableIntStateOf(initialCal[Calendar.HOUR_OF_DAY]) }
+    var seedMinute by remember { mutableIntStateOf(initialCal[Calendar.MINUTE]) }
     var dialSeedNonce by remember { mutableIntStateOf(0) }
 
     val applyQuickOffset: (Int) -> Unit = { addMinutes ->
         val cal = Calendar.getInstance().apply {
             add(Calendar.MINUTE, addMinutes)
-            if (get(Calendar.SECOND) > 0 || get(Calendar.MILLISECOND) > 0) {
+            if ((this[Calendar.SECOND] > 0) || (this[Calendar.MILLISECOND] > 0)) {
                 add(Calendar.MINUTE, 1)
             }
         }
-        seedHour = cal.get(Calendar.HOUR_OF_DAY)
-        seedMinute = cal.get(Calendar.MINUTE)
+        seedHour = cal[Calendar.HOUR_OF_DAY]
+        seedMinute = cal[Calendar.MINUTE]
         dialSeedNonce++
     }
 
     Dialog(
         onDismissRequest = onDismissRequest,
-        properties = APP_DIALOG_PROPERTIES
+        properties = APP_DIALOG_PROPERTIES,
     ) {
         SyncDialogSystemBars()
 
@@ -95,47 +96,47 @@ fun SleepTimerClockDialog(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             tonalElevation = 4.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)),
-            modifier = Modifier.appDialogWidth()
+            modifier = Modifier.appDialogWidth(),
         ) {
             val timePickerState = key(dialSeedNonce) {
                 rememberTimePickerState(
                     initialHour = seedHour,
                     initialMinute = seedMinute,
-                    is24Hour = true
+                    is24Hour = true,
                 )
             }
 
-            val previewInfo = computeShutoffPreview(
+            val (hours, minutes, isTomorrow) = computeShutoffPreview(
                 selectedHour = timePickerState.hour,
-                selectedMinute = timePickerState.minute
+                selectedMinute = timePickerState.minute,
             )
             val formattedTime = String.format(
                 Locale.US,
                 "%02d:%02d",
                 timePickerState.hour,
-                timePickerState.minute
+                timePickerState.minute,
             )
-            val timeLabel = if (previewInfo.isTomorrow) {
+            val timeLabel = if (isTomorrow) {
                 stringResource(R.string.sleep_timer_tomorrow_format, formattedTime)
             } else {
                 formattedTime
             }
             val previewText = when {
-                previewInfo.hours > 0 && previewInfo.minutes > 0 -> stringResource(
+                (hours > 0) && (minutes > 0) -> stringResource(
                     R.string.sleep_timer_stop_at_hours_minutes,
-                    previewInfo.hours,
-                    previewInfo.minutes,
-                    timeLabel
+                    hours,
+                    minutes,
+                    timeLabel,
                 )
-                previewInfo.hours > 0 -> stringResource(
+                hours > 0 -> stringResource(
                     R.string.sleep_timer_stop_at_hours,
-                    previewInfo.hours,
-                    timeLabel
+                    hours,
+                    timeLabel,
                 )
                 else -> stringResource(
                     R.string.sleep_timer_stop_at_minutes,
-                    previewInfo.minutes.coerceAtLeast(1),
-                    timeLabel
+                    minutes.coerceAtLeast(1),
+                    timeLabel,
                 )
             }
 
@@ -144,32 +145,32 @@ fun SleepTimerClockDialog(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp, vertical = 18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // Header row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Timer,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(22.dp),
                     )
                     Text(
                         text = stringResource(R.string.settings_sleep_timer_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
 
                 if (isTimerActive) {
                     SleepTimerActiveBanner(
                         viewModel = viewModel,
-                        sleepTimerMinutes = sleepTimerMinutes
+                        sleepTimerMinutes = sleepTimerMinutes,
                     )
                 }
 
@@ -183,11 +184,11 @@ fun SleepTimerClockDialog(
                     timeSelectorSelectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     timeSelectorUnselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     timeSelectorSelectedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    timeSelectorUnselectedContentColor = MaterialTheme.colorScheme.onSurface
+                    timeSelectorUnselectedContentColor = MaterialTheme.colorScheme.onSurface,
                 )
                 TimeInput(
                     state = timePickerState,
-                    colors = pickerColors
+                    colors = pickerColors,
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))
@@ -198,7 +199,7 @@ fun SleepTimerClockDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Center,
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -209,19 +210,19 @@ fun SleepTimerClockDialog(
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     QuickTimerChip(
                         label = stringResource(R.string.sleep_timer_quick_15m),
-                        onClick = { applyQuickOffset(15) }
+                        onClick = { applyQuickOffset(15) },
                     )
                     QuickTimerChip(
                         label = stringResource(R.string.sleep_timer_quick_30m),
-                        onClick = { applyQuickOffset(30) }
+                        onClick = { applyQuickOffset(30) },
                     )
                     QuickTimerChip(
                         label = stringResource(R.string.sleep_timer_quick_60m),
-                        onClick = { applyQuickOffset(60) }
+                        onClick = { applyQuickOffset(60) },
                     )
                     QuickTimerChip(
                         label = stringResource(R.string.settings_timer_track_end),
@@ -230,11 +231,11 @@ fun SleepTimerClockDialog(
                             viewModel.setSleepTimer(SLEEP_TIMER_END_OF_TRACK)
                             Toast.makeText(
                                 context,
-                                context.getString(R.string.toast_timer_track_end),
-                                Toast.LENGTH_SHORT
+                                resources.getString(R.string.toast_timer_track_end),
+                                Toast.LENGTH_SHORT,
                             ).show()
                             onDismissRequest()
-                        }
+                        },
                     )
                 }
 
@@ -244,7 +245,7 @@ fun SleepTimerClockDialog(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     if (isTimerActive) {
                         TextButton(
@@ -252,18 +253,18 @@ fun SleepTimerClockDialog(
                                 viewModel.setSleepTimer(0)
                                 Toast.makeText(
                                     context,
-                                    context.getString(R.string.toast_timer_off),
-                                    Toast.LENGTH_SHORT
+                                    resources.getString(R.string.toast_timer_off),
+                                    Toast.LENGTH_SHORT,
                                 ).show()
                                 onDismissRequest()
                             },
                             colors = ButtonDefaults.textButtonColors(
-                                contentColor = MaterialTheme.colorScheme.error
-                            )
+                                contentColor = MaterialTheme.colorScheme.error,
+                            ),
                         ) {
                             Text(
                                 text = stringResource(R.string.sleep_timer_turn_off),
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
                             )
                         }
                     } else {
@@ -278,20 +279,20 @@ fun SleepTimerClockDialog(
                             onClick = {
                                 viewModel.setSleepTimerUntil(
                                     hour = timePickerState.hour,
-                                    minute = timePickerState.minute
+                                    minute = timePickerState.minute,
                                 )
                                 Toast.makeText(
                                     context,
-                                    context.getString(R.string.toast_timer_scheduled, formattedTime),
-                                    Toast.LENGTH_SHORT
+                                    resources.getString(R.string.toast_timer_scheduled, formattedTime),
+                                    Toast.LENGTH_SHORT,
                                 ).show()
                                 onDismissRequest()
                             },
-                            shape = RoundedCornerShape(14.dp)
+                            shape = RoundedCornerShape(14.dp),
                         ) {
                             Text(
                                 text = stringResource(R.string.sleep_timer_set),
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
                             )
                         }
                     }

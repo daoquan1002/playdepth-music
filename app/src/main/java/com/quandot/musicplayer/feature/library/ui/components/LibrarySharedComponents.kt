@@ -91,12 +91,14 @@ internal fun BoxScope.LibraryListTopFade(gridState: LazyGridState) {
 @Composable
 internal fun EmptyLibraryMessage(
     message: String,
+    modifier: Modifier = Modifier,
     icon: ImageVector = Icons.Default.MusicNote,
 ) {
     val bottomPadding = LocalBottomContentPadding.current
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .then(modifier)
             .padding(
                 start = 32.dp,
                 top = 16.dp,

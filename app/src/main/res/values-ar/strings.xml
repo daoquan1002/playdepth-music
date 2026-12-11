@@ -49,6 +49,7 @@
     <string name="tab_years_count">السنوات (%1$d)</string>
     <string name="tab_folders_count">المجلدات (%1$d)</string>
     <string name="tab_files">الملفات</string>
+    <string name="tab_files_count">الملفات (%1$d)</string>
     <string name="tab_playlists_count">قوائم التشغيل (%1$d)</string>
     <string name="duration_hours_minutes">%1$d س %2$d د</string>
     <string name="duration_minutes">%1$d د</string>

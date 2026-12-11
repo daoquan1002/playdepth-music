@@ -18,8 +18,10 @@ import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -37,6 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.semantics
@@ -47,6 +51,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 // Internal modules
 import com.quandot.musicplayer.core.database.lyrics.LyricsFetchOptions
+import com.quandot.musicplayer.core.model.NowPlayingBlendStyle
 import com.quandot.musicplayer.core.model.NowPlayingSeekbarStyle
 import com.quandot.musicplayer.core.model.Song
 import com.quandot.musicplayer.core.audio.AudioOutputUiState
@@ -54,12 +59,15 @@ import com.quandot.musicplayer.core.audio.MusicViewModel
 import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
 import com.quandot.musicplayer.core.designsystem.theme.M3Motion
 import com.quandot.musicplayer.core.designsystem.theme.PredictiveBackState
+import com.quandot.musicplayer.core.designsystem.theme.paneHorizontalInsets
+import com.quandot.musicplayer.core.designsystem.theme.paneTopHorizontalInsets
 import com.quandot.musicplayer.core.designsystem.theme.predictiveBackInline
 import com.quandot.musicplayer.core.designsystem.theme.systemSafeInsets
 import com.quandot.musicplayer.core.common.localizedAlbumName
 import com.quandot.musicplayer.core.designsystem.components.lyrics.LyricsDelayConfig
 import com.quandot.musicplayer.core.designsystem.components.lyrics.NowPlayingLyricsPanel
 import com.quandot.musicplayer.feature.nowplaying.ui.components.ModernPortraitFixedCoverLayout
+import com.quandot.musicplayer.feature.nowplaying.ui.components.NowPlayingModernCover
 import com.quandot.musicplayer.feature.nowplaying.ui.components.NowPlayingSeekbar
 import com.quandot.musicplayer.feature.nowplaying.ui.components.NowPlayingTopBar
 import com.quandot.musicplayer.feature.nowplaying.ui.components.NowPlayingTransportControls
@@ -67,6 +75,8 @@ import com.quandot.musicplayer.feature.nowplaying.ui.components.NowPlayingUtilit
 import com.quandot.musicplayer.feature.nowplaying.ui.components.TabletCenteredHeroInfo
 import com.quandot.musicplayer.feature.nowplaying.ui.components.TabletFramedCoverCard
 import com.quandot.musicplayer.feature.nowplaying.ui.components.TabletInlineQueuePanel
+import com.quandot.musicplayer.feature.nowplaying.ui.components.fitFullBleedPortraitCover
+import com.quandot.musicplayer.feature.nowplaying.ui.components.rememberTopBarVisualBottomInsetPx
 import com.quandot.musicplayer.core.designsystem.components.NowPlayingPalette
 
 // ═══ Constants ═══
@@ -89,6 +99,7 @@ internal fun TabletPortraitNowPlaying(
     audioOutputStateFlow: StateFlow<AudioOutputUiState>?,
     isModernStyle: Boolean,
     isLightAmbientBg: Boolean,
+    nowPlayingBlendStyle: NowPlayingBlendStyle = NowPlayingBlendStyle.LINEAR,
     nowPlayingSeekbarStyle: NowPlayingSeekbarStyle,
     showTrackBadges: Boolean = true,
     showLyrics: Boolean,
@@ -131,6 +142,7 @@ internal fun TabletPortraitNowPlaying(
     onPathBadgeClick: () -> Unit,
     onOpenSongAlbum: (() -> Unit)?,
     onSongLyricsDelayChange: ((Int) -> Unit)? = null,
+    onCoverSlotPlaced: ((LayoutCoordinates) -> Unit)? = null,
     onMoreClick: (() -> Unit)?,
     onDismissRequest: () -> Unit,
 ) {
@@ -153,7 +165,7 @@ internal fun TabletPortraitNowPlaying(
     val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
     val slotTransition = updateTransition(
         targetState = activeSlot,
-        label = "TabletPortraitSlotTransition"
+        label = "TabletPortraitSlotTransition",
     )
     val coverProgressState = slotTransition.animateFloat(
         transitionSpec = {
@@ -165,7 +177,7 @@ internal fun TabletPortraitNowPlaying(
                 tween(durationMillis = 140, easing = M3Motion.EmphasizedAccelerate)
             }
         },
-        label = "TabletPortraitCoverProgress"
+        label = "TabletPortraitCoverProgress",
     ) { slot ->
         if (slot == TabletStageMode.FOCUS) 1f else 0f
     }
@@ -179,7 +191,7 @@ internal fun TabletPortraitNowPlaying(
                 tween(durationMillis = 140, easing = M3Motion.EmphasizedAccelerate)
             }
         },
-        label = "TabletPortraitLyricsProgress"
+        label = "TabletPortraitLyricsProgress",
     ) { slot ->
         if (slot == TabletStageMode.LYRICS) 1f else 0f
     }
@@ -193,7 +205,7 @@ internal fun TabletPortraitNowPlaying(
                 tween(durationMillis = 140, easing = M3Motion.EmphasizedAccelerate)
             }
         },
-        label = "TabletPortraitQueueProgress"
+        label = "TabletPortraitQueueProgress",
     ) { slot ->
         if (slot == TabletStageMode.QUEUE) 1f else 0f
     }
@@ -202,19 +214,26 @@ internal fun TabletPortraitNowPlaying(
         derivedStateOf { showLyrics || (lyricsProgressState.value > SLOT_VISIBILITY_EPSILON) }
     }
     val isQueueVisible by remember(showQueue, queueProgressState) {
-        derivedStateOf { showQueue || queueProgressState.value > SLOT_VISIBILITY_EPSILON }
+        derivedStateOf { showQueue || (queueProgressState.value > SLOT_VISIBILITY_EPSILON) }
     }
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .windowInsetsPadding(safeInsets)
+            .then(if (isModernStyle) Modifier else Modifier.windowInsetsPadding(safeInsets)),
     ) {
+        val density = LocalDensity.current
         val usableW = this.maxWidth
         val usableH = this.maxHeight
-        val isCompactPortrait = usableH < 760.dp
+        val effectiveUsableH = if (isModernStyle) {
+            val verticalInsetDp = with(density) { (safeInsets.getTop(density) + safeInsets.getBottom(density)).toDp() }
+            (usableH - verticalInsetDp).coerceAtLeast(0.dp)
+        } else {
+            usableH
+        }
+        val isCompactPortrait = effectiveUsableH < 760.dp
         val horizontalPad = (usableW * 0.055f).coerceIn(22.dp, 48.dp)
-        val maxContentWidth = minOf((usableW - horizontalPad * 2).coerceAtLeast(0.dp), 580.dp)
+        val maxContentWidth = minOf((usableW - (horizontalPad * 2)).coerceAtLeast(0.dp), 580.dp)
         val onLyricsCacheUpdated = remember(viewModel) {
             {
                 viewModel?.refreshLyricsCacheSize()
@@ -225,350 +244,279 @@ internal fun TabletPortraitNowPlaying(
             if (isModernStyle) {
                 palette.copy(
                     primaryContentColor = lyricsPrimaryColor,
-                    secondaryContentColor = lyricsSecondaryColor
+                    secondaryContentColor = lyricsSecondaryColor,
                 )
             } else {
                 palette
             }
         }
 
-        if (isModernStyle) {
-            val density = LocalDensity.current
-            val nominalMetaReservePx = remember(density, isCompactPortrait) {
-                with(density) {
-                    (if (isCompactPortrait) 70.sp else 78.sp).roundToPx() +
-                        (if (isCompactPortrait) 18.dp else 24.dp).roundToPx()
-                }
+        val nominalMetaReservePx = remember(density, isCompactPortrait) {
+            with(density) {
+                (if (isCompactPortrait) 70.sp else 78.sp).roundToPx() +
+                    (if (isCompactPortrait) 18.dp else 24.dp).roundToPx()
             }
-            ModernPortraitFixedCoverLayout(
-                nominalMetaReservePx = nominalMetaReservePx,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = horizontalPad)
-                    .padding(top = 4.dp, bottom = if (isCompactPortrait) 10.dp else 18.dp),
-                topBar = {
-                    NowPlayingTopBar(
-                        albumTitle = localizedAlbumName(song.album),
-                        marqueeIterations = marqueeIterations,
-                        palette = topBarPalette,
-                        onDismissRequest = onDismissRequest,
-                        onMoreClick = onMoreClick,
-                        compact = isCompactPortrait
-                    )
-                },
-                coverSlot = {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(vertical = if (isCompactPortrait) 8.dp else 16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        TabletPortraitCoverSlot(
-                            song = song,
-                            isPlaying = isPlaying,
-                            isModernStyle = true,
-                            isFocused = activeSlot == TabletStageMode.FOCUS,
-                            progressState = coverProgressState,
-                            palette = palette,
-                            modifier = Modifier
-                                .widthIn(max = maxContentWidth)
-                                .fillMaxSize()
-                        )
-                    }
-                },
-                overlaySlot = {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(vertical = if (isCompactPortrait) 8.dp else 16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .widthIn(max = maxContentWidth)
-                                .fillMaxSize()
-                        ) {
-                            TabletPortraitOverlayPanels(
-                                song = song,
-                                currentPositionMsFlow = currentPositionMsFlow,
-                                isPlaying = isPlaying,
-                                queue = queue,
-                                queueSource = queueSource,
-                                isShuffle = isShuffle,
-                                isModernStyle = true,
-                                isLightAmbientBg = isLightAmbientBg,
-                                isCompactPortrait = isCompactPortrait,
-                                isSheetActive = isSheetActive,
-                                activeSlot = activeSlot,
-                                hasOpenedLyrics = hasOpenedLyrics,
-                                hasOpenedQueue = hasOpenedQueue,
-                                isLyricsVisible = isLyricsVisible,
-                                isQueueVisible = isQueueVisible,
-                                lyricsProgressState = lyricsProgressState,
-                                queueProgressState = queueProgressState,
-                                lyricsFontSize = lyricsFontSize,
-                                lyricsAlignment = lyricsAlignment,
-                                lyricsAutoScroll = lyricsAutoScroll,
-                                lyricsDelayConfig = lyricsDelayConfig,
-                                songLyricsDelayMs = songLyricsDelayMs,
-                                lyricsFetchOptions = lyricsFetchOptions,
-                                lyricsCacheVersion = lyricsCacheVersion,
-                                palette = palette,
-                                queuePalette = portraitQueuePalette,
-                                lyricsPrimaryColor = lyricsPrimaryColor,
-                                lyricsSecondaryColor = lyricsSecondaryColor,
-                                lyricsEdgeFadeTopColor = lyricsEdgeFadeTopColor,
-                                lyricsEdgeFadeBottomColor = lyricsEdgeFadeBottomColor,
-                                lyricsBackState = lyricsBackState,
-                                queueBackState = queueBackState,
-                                viewModel = viewModel,
-                                onSeekToMs = onSeekToMs,
-                                onLyricsCacheUpdated = onLyricsCacheUpdated,
-                                onSongLyricsDelayChange = onSongLyricsDelayChange,
-                                onSelectSongFromQueue = onSelectSongFromQueue,
-                                onReorderQueue = onReorderQueue,
-                                onRemoveFromQueue = onRemoveFromQueue,
-                            )
-                        }
-                    }
-                },
-                metaBlock = {
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .widthIn(max = maxContentWidth)
-                                .fillMaxWidth()
-                        ) {
-                            TabletCenteredHeroInfo(
-                                song = song,
-                                audioSpecsFlow = audioSpecsFlow,
-                                audioOutputStateFlow = audioOutputStateFlow,
-                                isSheetActive = isSheetActive,
-                                palette = palette,
-                                marqueeIterations = marqueeIterations,
-                                titleFontSp = if (isCompactPortrait) 22f else 26f,
-                                artistFontSp = if (isCompactPortrait) 14.5f else 16.5f,
-                                isCompactHeight = isCompactPortrait,
-                                showTrackBadges = showTrackBadges,
-                                onPathBadgeClick = onPathBadgeClick,
-                                onMetaClick = onOpenSongAlbum
-                            )
-                        }
-                    }
-                },
-                lowerControls = {
-                    Box(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .widthIn(max = maxContentWidth)
-                                .fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            NowPlayingSeekbar(
-                                songId = song.id,
-                                instanceId = song.instanceId,
-                                progressFlow = progressFlow,
-                                currentPositionMsFlow = currentPositionMsFlow,
-                                durationMs = song.duration,
-                                isActive = isSheetActive,
-                                isPlaying = isPlaying,
-                                seekbarStyle = nowPlayingSeekbarStyle,
-                                formattedDuration = song.formattedDuration,
-                                palette = palette,
-                                onProgressChange = onProgressChange,
-                                isCompact = isCompactPortrait
-                            )
-
-                            NowPlayingTransportControls(
-                                isPlaying = isPlaying,
-                                isShuffle = isShuffle,
-                                repeatMode = repeatMode,
-                                palette = palette,
-                                onToggleShuffle = onToggleShuffle,
-                                onPrevious = onPrevious,
-                                onTogglePlay = onTogglePlay,
-                                onStopAndReset = onStopAndReset,
-                                onNext = onNext,
-                                onToggleRepeat = onToggleRepeat,
-                                isCompact = isCompactPortrait
-                            )
-
-                            NowPlayingUtilityButtons(
-                                isLiked = isLiked,
-                                showLyrics = showLyrics,
-                                showQueueSheet = showQueue,
-                                sleepTimerMinutes = 0,
-                                sleepTimerRemainingSecFlow = sleepTimerRemainingSecFlow,
-                                isSheetActive = isSheetActive,
-                                palette = palette,
-                                onToggleLyrics = onToggleLyrics,
-                                onToggleLike = onToggleLike,
-                                onShowSleepTimer = onShowSleepTimer,
-                                onShowQueue = onToggleQueue,
-                                isCompact = isCompactPortrait,
-                                showModeLabels = true,
-                                sleepTimerMinutesFlow = sleepTimerMinutesFlow,
-                            )
-                        }
-                    }
-                }
-            )
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = horizontalPad)
-                    .padding(top = 4.dp, bottom = if (isCompactPortrait) 10.dp else 18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                // Persistent Top Bar
-                NowPlayingTopBar(
-                    albumTitle = localizedAlbumName(song.album),
-                    marqueeIterations = marqueeIterations,
-                    palette = topBarPalette,
-                    onDismissRequest = onDismissRequest,
-                    onMoreClick = onMoreClick,
-                    compact = isCompactPortrait
-                )
-
-                // Shared Center Swap Slot: Framed Rounded Cover ↔ Synced Lyrics ↔ Inline Queue
+        }
+        val topBarVisualBottomInsetPx = rememberTopBarVisualBottomInsetPx(compact = isCompactPortrait)
+        val metaVisualTopInsetPx = remember(density, showTrackBadges) {
+            if (showTrackBadges) 0 else with(density) { (2.dp.roundToPx() + 4.sp.roundToPx()) }
+        }
+        ModernPortraitFixedCoverLayout(
+            nominalMetaReservePx = nominalMetaReservePx,
+            centerMetaBlock = !showTrackBadges,
+            topBarVisualBottomInsetPx = topBarVisualBottomInsetPx,
+            metaVisualTopInsetPx = metaVisualTopInsetPx,
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (isModernStyle) {
+                        Modifier
+                    } else {
+                        Modifier
+                            .padding(horizontal = horizontalPad)
+                            .padding(top = 4.dp, bottom = if (isCompactPortrait) 10.dp else 18.dp)
+                    },
+                ),
+            topBar = {
+                val barHorizontalPad = (horizontalPad - 6.dp).coerceAtLeast(12.dp)
                 Box(
                     modifier = Modifier
-                        .widthIn(max = maxContentWidth)
                         .fillMaxWidth()
-                        .weight(1f)
-                        .padding(vertical = if (isCompactPortrait) 8.dp else 16.dp),
-                    contentAlignment = Alignment.Center
+                        .then(
+                            if (isModernStyle) {
+                                Modifier
+                                    .windowInsetsPadding(paneTopHorizontalInsets())
+                                    .padding(start = barHorizontalPad, end = barHorizontalPad, top = 2.dp)
+                            } else {
+                                Modifier
+                            },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .widthIn(max = if (isModernStyle) maxContentWidth else maxContentWidth + 12.dp)
+                            .fillMaxWidth(),
+                    ) {
+                        NowPlayingTopBar(
+                            albumTitle = localizedAlbumName(song.album),
+                            marqueeIterations = marqueeIterations,
+                            palette = topBarPalette,
+                            onDismissRequest = onDismissRequest,
+                            onMoreClick = onMoreClick,
+                            compact = isCompactPortrait,
+                            fadeOverlayColor = lyricsEdgeFadeTopColor,
+                        )
+                    }
+                }
+            },
+            coverSlot = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (isModernStyle) {
+                                if (onCoverSlotPlaced != null) Modifier.onPlaced(onCoverSlotPlaced) else Modifier
+                            } else {
+                                Modifier.padding(vertical = if (isCompactPortrait) 8.dp else 16.dp)
+                            },
+                        ),
+                    contentAlignment = Alignment.Center,
                 ) {
                     TabletPortraitCoverSlot(
                         song = song,
                         isPlaying = isPlaying,
-                        isModernStyle = false,
+                        isModernStyle = isModernStyle,
+                        blendStyle = nowPlayingBlendStyle,
                         isFocused = activeSlot == TabletStageMode.FOCUS,
                         progressState = coverProgressState,
                         palette = palette,
-                        modifier = Modifier.fillMaxSize()
-                    )
-
-                    TabletPortraitOverlayPanels(
-                        song = song,
-                        currentPositionMsFlow = currentPositionMsFlow,
-                        isPlaying = isPlaying,
-                        queue = queue,
-                        queueSource = queueSource,
-                        isShuffle = isShuffle,
-                        isModernStyle = false,
-                        isLightAmbientBg = isLightAmbientBg,
-                        isCompactPortrait = isCompactPortrait,
-                        isSheetActive = isSheetActive,
-                        activeSlot = activeSlot,
-                        hasOpenedLyrics = hasOpenedLyrics,
-                        hasOpenedQueue = hasOpenedQueue,
-                        isLyricsVisible = isLyricsVisible,
-                        isQueueVisible = isQueueVisible,
-                        lyricsProgressState = lyricsProgressState,
-                        queueProgressState = queueProgressState,
-                        lyricsFontSize = lyricsFontSize,
-                        lyricsAlignment = lyricsAlignment,
-                        lyricsAutoScroll = lyricsAutoScroll,
-                        lyricsDelayConfig = lyricsDelayConfig,
-                        songLyricsDelayMs = songLyricsDelayMs,
-                        lyricsFetchOptions = lyricsFetchOptions,
-                        lyricsCacheVersion = lyricsCacheVersion,
-                        palette = palette,
-                        queuePalette = portraitQueuePalette,
-                        lyricsPrimaryColor = lyricsPrimaryColor,
-                        lyricsSecondaryColor = lyricsSecondaryColor,
-                        lyricsEdgeFadeTopColor = lyricsEdgeFadeTopColor,
-                        lyricsEdgeFadeBottomColor = lyricsEdgeFadeBottomColor,
-                        lyricsBackState = lyricsBackState,
-                        queueBackState = queueBackState,
-                        viewModel = viewModel,
-                        onSeekToMs = onSeekToMs,
-                        onLyricsCacheUpdated = onLyricsCacheUpdated,
-                        onSongLyricsDelayChange = onSongLyricsDelayChange,
-                        onSelectSongFromQueue = onSelectSongFromQueue,
-                        onReorderQueue = onReorderQueue,
-                        onRemoveFromQueue = onRemoveFromQueue,
+                        modifier = if (isModernStyle) {
+                            Modifier
+                        } else {
+                            Modifier
+                                .widthIn(max = maxContentWidth)
+                                .fillMaxSize()
+                        },
                     )
                 }
-
-                // Full Persistent Bottom Control HUD
-                Column(
+            },
+            overlaySlot = {
+                Box(
                     modifier = Modifier
-                        .widthIn(max = maxContentWidth)
-                        .fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .fillMaxSize()
+                        .then(
+                            if (isModernStyle) {
+                                Modifier
+                                    .windowInsetsPadding(paneHorizontalInsets())
+                                    .padding(horizontal = horizontalPad)
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .padding(vertical = if (isCompactPortrait) 6.dp else 8.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    TabletCenteredHeroInfo(
-                        song = song,
-                        audioSpecsFlow = audioSpecsFlow,
-                        audioOutputStateFlow = audioOutputStateFlow,
-                        isSheetActive = isSheetActive,
-                        palette = palette,
-                        marqueeIterations = marqueeIterations,
-                        titleFontSp = if (isCompactPortrait) 22f else 26f,
-                        artistFontSp = if (isCompactPortrait) 14.5f else 16.5f,
-                        isCompactHeight = isCompactPortrait,
-                        showTrackBadges = showTrackBadges,
-                        onPathBadgeClick = onPathBadgeClick,
-                        onMetaClick = onOpenSongAlbum
-                    )
+                    Box(
+                        modifier = Modifier
+                            .widthIn(max = maxContentWidth)
+                            .fillMaxSize(),
+                    ) {
+                        TabletPortraitOverlayPanels(
+                            song = song,
+                            currentPositionMsFlow = currentPositionMsFlow,
+                            isPlaying = isPlaying,
+                            queue = queue,
+                            queueSource = queueSource,
+                            isShuffle = isShuffle,
+                            isModernStyle = isModernStyle,
+                            isLightAmbientBg = isLightAmbientBg,
+                            isCompactPortrait = isCompactPortrait,
+                            isSheetActive = isSheetActive,
+                            activeSlot = activeSlot,
+                            hasOpenedLyrics = hasOpenedLyrics,
+                            hasOpenedQueue = hasOpenedQueue,
+                            isLyricsVisible = isLyricsVisible,
+                            isQueueVisible = isQueueVisible,
+                            lyricsProgressState = lyricsProgressState,
+                            queueProgressState = queueProgressState,
+                            lyricsFontSize = lyricsFontSize,
+                            lyricsAlignment = lyricsAlignment,
+                            lyricsAutoScroll = lyricsAutoScroll,
+                            lyricsDelayConfig = lyricsDelayConfig,
+                            songLyricsDelayMs = songLyricsDelayMs,
+                            lyricsFetchOptions = lyricsFetchOptions,
+                            lyricsCacheVersion = lyricsCacheVersion,
+                            palette = palette,
+                            queuePalette = portraitQueuePalette,
+                            lyricsPrimaryColor = lyricsPrimaryColor,
+                            lyricsSecondaryColor = lyricsSecondaryColor,
+                            lyricsEdgeFadeTopColor = lyricsEdgeFadeTopColor,
+                            lyricsEdgeFadeBottomColor = lyricsEdgeFadeBottomColor,
+                            lyricsBackState = lyricsBackState,
+                            queueBackState = queueBackState,
+                            viewModel = viewModel,
+                            onSeekToMs = onSeekToMs,
+                            onLyricsCacheUpdated = onLyricsCacheUpdated,
+                            onSongLyricsDelayChange = onSongLyricsDelayChange,
+                            onSelectSongFromQueue = onSelectSongFromQueue,
+                            onReorderQueue = onReorderQueue,
+                            onRemoveFromQueue = onRemoveFromQueue,
+                        )
+                    }
+                }
+            },
+            metaBlock = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (isModernStyle) {
+                                Modifier
+                                    .windowInsetsPadding(paneHorizontalInsets())
+                                    .padding(horizontal = horizontalPad)
+                            } else {
+                                Modifier
+                            },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .widthIn(max = maxContentWidth)
+                            .fillMaxWidth(),
+                    ) {
+                        TabletCenteredHeroInfo(
+                            song = song,
+                            audioSpecsFlow = audioSpecsFlow,
+                            audioOutputStateFlow = audioOutputStateFlow,
+                            isSheetActive = isSheetActive,
+                            palette = palette,
+                            marqueeIterations = marqueeIterations,
+                            titleFontSp = if (isCompactPortrait) 22f else 26f,
+                            artistFontSp = if (isCompactPortrait) 14.5f else 16.5f,
+                            isCompactHeight = isCompactPortrait,
+                            showTrackBadges = showTrackBadges,
+                            onPathBadgeClick = onPathBadgeClick,
+                            onMetaClick = onOpenSongAlbum,
+                        )
+                    }
+                }
+            },
+        ) {
+            Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (isModernStyle) {
+                                Modifier
+                                    .windowInsetsPadding(
+                                        safeInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                                    )
+                                    .padding(
+                                        start = horizontalPad,
+                                        end = horizontalPad,
+                                        bottom = if (isCompactPortrait) 10.dp else 18.dp,
+                                    )
+                            } else {
+                                Modifier
+                            },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = maxContentWidth)
+                            .fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        NowPlayingSeekbar(
+                            songId = song.id,
+                            instanceId = song.instanceId,
+                            progressFlow = progressFlow,
+                            currentPositionMsFlow = currentPositionMsFlow,
+                            durationMs = song.duration,
+                            isActive = isSheetActive,
+                            isPlaying = isPlaying,
+                            seekbarStyle = nowPlayingSeekbarStyle,
+                            formattedDuration = song.formattedDuration,
+                            palette = palette,
+                            onProgressChange = onProgressChange,
+                            isCompact = isCompactPortrait,
+                        )
 
-                    NowPlayingSeekbar(
-                        songId = song.id,
-                        instanceId = song.instanceId,
-                        progressFlow = progressFlow,
-                        currentPositionMsFlow = currentPositionMsFlow,
-                        durationMs = song.duration,
-                        isActive = isSheetActive,
-                        isPlaying = isPlaying,
-                        seekbarStyle = nowPlayingSeekbarStyle,
-                        formattedDuration = song.formattedDuration,
-                        palette = palette,
-                        onProgressChange = onProgressChange,
-                        isCompact = isCompactPortrait
-                    )
+                        NowPlayingTransportControls(
+                            isPlaying = isPlaying,
+                            isShuffle = isShuffle,
+                            repeatMode = repeatMode,
+                            palette = palette,
+                            onToggleShuffle = onToggleShuffle,
+                            onPrevious = onPrevious,
+                            onTogglePlay = onTogglePlay,
+                            onStopAndReset = onStopAndReset,
+                            onNext = onNext,
+                            onToggleRepeat = onToggleRepeat,
+                            isCompact = isCompactPortrait,
+                        )
 
-                    NowPlayingTransportControls(
-                        isPlaying = isPlaying,
-                        isShuffle = isShuffle,
-                        repeatMode = repeatMode,
-                        palette = palette,
-                        onToggleShuffle = onToggleShuffle,
-                        onPrevious = onPrevious,
-                        onTogglePlay = onTogglePlay,
-                        onStopAndReset = onStopAndReset,
-                        onNext = onNext,
-                        onToggleRepeat = onToggleRepeat,
-                        isCompact = isCompactPortrait
-                    )
-
-                    NowPlayingUtilityButtons(
-                        isLiked = isLiked,
-                        showLyrics = showLyrics,
-                        showQueueSheet = showQueue,
-                        sleepTimerMinutes = 0,
-                        sleepTimerRemainingSecFlow = sleepTimerRemainingSecFlow,
-                        isSheetActive = isSheetActive,
-                        palette = palette,
-                        onToggleLyrics = onToggleLyrics,
-                        onToggleLike = onToggleLike,
-                        onShowSleepTimer = onShowSleepTimer,
-                        onShowQueue = onToggleQueue,
-                        isCompact = isCompactPortrait,
-                        showModeLabels = true,
-                        sleepTimerMinutesFlow = sleepTimerMinutesFlow,
-                    )
+                        NowPlayingUtilityButtons(
+                            isLiked = isLiked,
+                            showLyrics = showLyrics,
+                            showQueueSheet = showQueue,
+                            sleepTimerMinutes = 0,
+                            sleepTimerRemainingSecFlow = sleepTimerRemainingSecFlow,
+                            isSheetActive = isSheetActive,
+                            palette = palette,
+                            onToggleLyrics = onToggleLyrics,
+                            onToggleLike = onToggleLike,
+                            onShowSleepTimer = onShowSleepTimer,
+                            onShowQueue = onToggleQueue,
+                            isCompact = isCompactPortrait,
+                            sleepTimerMinutesFlow = sleepTimerMinutesFlow,
+                        )
+                    }
                 }
             }
-        }
     }
 }
 
@@ -580,6 +528,7 @@ private fun TabletPortraitCoverSlot(
     song: Song,
     isPlaying: Boolean,
     isModernStyle: Boolean,
+    blendStyle: NowPlayingBlendStyle,
     isFocused: Boolean,
     progressState: State<Float>,
     palette: NowPlayingPalette,
@@ -589,22 +538,30 @@ private fun TabletPortraitCoverSlot(
         modifier = modifier
             .zIndex(if (isFocused) 1f else 0f)
             .focusProperties { canFocus = isFocused }
-            .semantics { if (!isFocused && progressState.value <= SLOT_VISIBILITY_EPSILON) invisibleToUser() }
+            .semantics { if (!isFocused && (progressState.value <= SLOT_VISIBILITY_EPSILON)) invisibleToUser() }
             .graphicsLayer {
                 val p = progressState.value.coerceIn(0f, 1f)
                 alpha = p
                 translationX = if (p <= SLOT_VISIBILITY_EPSILON) OFFSCREEN_SLOT_TRANSLATION_PX else 0f
             },
-        contentAlignment = Alignment.Center
+        contentAlignment = Alignment.Center,
     ) {
-        TabletFramedCoverCard(
-            song = song,
-            isPlaying = isPlaying,
-            size = null,
-            cornerRadius = 20.dp,
-            isModernStyle = isModernStyle,
-            palette = palette
-        )
+        if (isModernStyle) {
+            NowPlayingModernCover(
+                song = song,
+                blendStyle = blendStyle,
+                modifier = Modifier.fitFullBleedPortraitCover(),
+            )
+        } else {
+            TabletFramedCoverCard(
+                song = song,
+                isPlaying = isPlaying,
+                size = null,
+                cornerRadius = 20.dp,
+                isModernStyle = false,
+                palette = palette,
+            )
+        }
     }
 }
 
@@ -662,7 +619,7 @@ private fun TabletPortraitOverlayPanels(
                     val p = lyricsProgressState.value.coerceIn(0f, 1f)
                     alpha = p
                     translationY = if (p <= SLOT_VISIBILITY_EPSILON) OFFSCREEN_SLOT_TRANSLATION_PX else 0f
-                }
+                },
         ) {
             NowPlayingLyricsPanel(
                 song = song,
@@ -691,7 +648,7 @@ private fun TabletPortraitOverlayPanels(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 4.dp)
-                    .predictiveBackInline(lyricsBackState)
+                    .predictiveBackInline(lyricsBackState),
             )
         }
     }
@@ -707,7 +664,7 @@ private fun TabletPortraitOverlayPanels(
                     val p = queueProgressState.value.coerceIn(0f, 1f)
                     alpha = p
                     translationY = if (p <= SLOT_VISIBILITY_EPSILON) OFFSCREEN_SLOT_TRANSLATION_PX else 0f
-                }
+                },
         ) {
             TabletInlineQueuePanel(
                 song = song,
@@ -725,9 +682,11 @@ private fun TabletPortraitOverlayPanels(
                 onReorderQueue = onReorderQueue,
                 onRemoveFromQueue = onRemoveFromQueue,
                 borderless = true,
+                edgeFadeTopColor = lyricsEdgeFadeTopColor,
+                edgeFadeBottomColor = lyricsEdgeFadeBottomColor,
                 modifier = Modifier
                     .fillMaxSize()
-                    .predictiveBackInline(queueBackState)
+                    .predictiveBackInline(queueBackState),
             )
         }
     }

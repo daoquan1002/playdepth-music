@@ -7,7 +7,7 @@
  * so word-by-word Canvas clip sweeps run without allocating memory during playhead position updates.
  *
  * @see WordSyncedLyricText
- * @see NowPlayingLyricsSyncedRow
+ * @see SyncedLyricRow
  */
 package com.quandot.musicplayer.core.designsystem.components.lyrics
 
@@ -58,8 +58,7 @@ internal class WordLayoutCacheHolder {
  */
 internal fun hasOverlappingWordTimings(wordRanges: List<WordCharRange>): Boolean {
     var maxEndMs = Long.MIN_VALUE
-    for (i in 0 until wordRanges.size) {
-        val w = wordRanges[i].word
+    for ((w) in wordRanges) {
         if (w.startMs < maxEndMs) return true
         if (w.endMs > maxEndMs) maxEndMs = w.endMs
     }
@@ -80,18 +79,17 @@ internal fun buildWordVisualLines(
     for (lineIdx in 0 until lineCount) {
         val topY = if (lineIdx == 0) 0f else layout.getLineTop(lineIdx)
         val bottomY = layout.getLineBottom(lineIdx)
-        val isLast = lineIdx == lineCount - 1
+        val isLast = lineIdx == (lineCount - 1)
         val lineCharStart = layout.getLineStart(lineIdx)
         val lineCharEnd = layout.getLineEnd(lineIdx, visibleEnd = true)
         val isRtl = layout.getParagraphDirection(lineIdx) == ResolvedTextDirection.Rtl
         val defaultFrontierX = if (isRtl) layout.getLineRight(lineIdx) else layout.getLineLeft(lineIdx)
 
         segBuffer.clear()
-        for (i in 0 until wordRanges.size) {
-            val r = wordRanges[i]
-            if (r.endChar <= lineCharStart || r.startChar >= lineCharEnd) continue
-            val segStart = maxOf(r.startChar, lineCharStart)
-            val segEnd = minOf(r.endChar, lineCharEnd)
+        for ((w, rStartChar, rEndChar) in wordRanges) {
+            if ((rEndChar <= lineCharStart) || (rStartChar >= lineCharEnd)) continue
+            val segStart = maxOf(rStartChar, lineCharStart)
+            val segEnd = minOf(rEndChar, lineCharEnd)
             if (segStart >= segEnd) continue
 
             val xStart = layout.getHorizontalPosition(segStart, usePrimaryDirection = true)
@@ -100,11 +98,11 @@ internal fun buildWordVisualLines(
             } else {
                 layout.getHorizontalPosition(segEnd, usePrimaryDirection = true)
             }
-            val wordDur = (r.word.endMs - r.word.startMs).coerceAtLeast(1L)
-            val totalWordChars = (r.endChar - r.startChar).coerceAtLeast(1)
-            val isPartial = segStart > r.startChar || segEnd < r.endChar
+            val wordDur = (w.endMs - w.startMs).coerceAtLeast(1L)
+            val totalWordChars = (rEndChar - rStartChar).coerceAtLeast(1)
+            val isPartial = (segStart > rStartChar) || (segEnd < rEndChar)
             val segFracStart = if (isPartial) {
-                (segStart - r.startChar).toFloat() / totalWordChars.toFloat()
+                (segStart - rStartChar).toFloat() / totalWordChars.toFloat()
             } else {
                 0f
             }
@@ -115,7 +113,7 @@ internal fun buildWordVisualLines(
             }
             segBuffer.add(
                 CachedWordSegment(
-                    startMs = r.word.startMs,
+                    startMs = w.startMs,
                     invDuration = 1f / wordDur.toFloat(),
                     xStart = xStart,
                     xEnd = xEnd,
