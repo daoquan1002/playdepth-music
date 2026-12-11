@@ -1,4 +1,4 @@
-![Banner](https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/banner.png)
+![banner](https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/banner.png)
 
 # PlayDepth
 
@@ -18,11 +18,11 @@ An audiophile-grade offline music player for Android, built with Jetpack Compose
 
 <table>
   <tr>
-    <td align="center"><img src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/1.jpg" alt="Screenshot 1" /></td>
-    <td align="center"><img src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/2.jpg" alt="Screenshot 2" /></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/1.jpg" width="100%" alt="Screenshot 1"/></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/2.jpg" width="100%" alt="Screenshot 2"/></td>
   </tr>
   <tr>
-    <td colspan="2" align="center"><img src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/3.jpg" alt="Screenshot 3" width="50%" /></td>
+    <td colspan="2"><img src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/3.jpg" width="100%" alt="Screenshot 3"/></td>
   </tr>
 </table>
 
