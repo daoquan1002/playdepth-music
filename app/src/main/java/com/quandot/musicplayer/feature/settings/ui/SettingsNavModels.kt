@@ -39,6 +39,7 @@ internal sealed interface SettingsRootOverlay {
 
 internal enum class SettingsNestedPage {
     LYRICS_PROVIDERS,
+    LYRICS_TRANSLATION_PROVIDERS,
     USB_DAC_STATS,
     WEBDAV,
 }

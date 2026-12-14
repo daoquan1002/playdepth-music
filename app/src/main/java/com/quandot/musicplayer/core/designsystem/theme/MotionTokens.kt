@@ -38,11 +38,9 @@ import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
@@ -54,6 +52,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -103,7 +102,7 @@ private const val MIN_ACTIVE_ANIMATOR_SCALE = 0.001f
  */
 @Immutable
 data class MotionConfig(
-    val animatorDurationScale: Float = 1f
+    val animatorDurationScale: Float = 1f,
 ) {
     val animationsEnabled: Boolean
         get() = animatorDurationScale > MIN_ACTIVE_ANIMATOR_SCALE
@@ -121,7 +120,7 @@ data class MotionConfig(
 @Immutable
 data class UiRenderCapabilities(
     val supportsHardwareBlur: Boolean = false,
-    val isLowRamDevice: Boolean = false
+    val isLowRamDevice: Boolean = false,
 ) {
     fun translucentSurfaceColor(
         baseSurface: Color,
@@ -168,7 +167,7 @@ val LocalUiRenderCapabilities = staticCompositionLocalOf {
  * once settled to prevent multi-layer frame drops at 60/120fps.
  */
 val LocalIsMotionTransitioning = staticCompositionLocalOf<State<Boolean>> {
-    mutableStateOf(false)
+    mutableStateOf(value = false)
 }
 
 private fun readSystemMotionConfig(context: Context): MotionConfig {
@@ -185,8 +184,8 @@ private fun readSystemMotionConfig(context: Context): MotionConfig {
 private fun resolveUiRenderCapabilities(context: Context): UiRenderCapabilities {
     val isLowRam = runCatching {
         (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
-    }.getOrDefault(false)
-    val supportsHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isLowRam
+    }.getOrDefault(defaultValue = false)
+    val supportsHardwareBlur = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) && !isLowRam
     return UiRenderCapabilities(
         supportsHardwareBlur = supportsHardwareBlur,
         isLowRamDevice = isLowRam
@@ -307,18 +306,17 @@ object M3Motion {
 
     fun unclippedSizeTransform(enabled: Boolean = true): SizeTransform = SizeTransform(
         clip = false,
-        sizeAnimationSpec = { _, _ ->
-            if (enabled) {
-                spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMedium,
-                    visibilityThreshold = IntSize(1, 1)
-                )
-            } else {
-                snap()
-            }
+    ) { _, _ ->
+        if (enabled) {
+            spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium,
+                visibilityThreshold = IntSize(1, 1)
+            )
+        } else {
+            snap()
         }
-    )
+    }
 
     fun simpleFadeIn(
         durationMillis: Int = SIMPLE_ENTER_MS,
@@ -347,36 +345,6 @@ object M3Motion {
         initialContentExit = simpleFadeOut(80, enabled),
         sizeTransform = unclippedSizeTransform(enabled)
     )
-
-    /**
-     * Pure GPU-cheap fade transition for opening/closing portrait Lyrics/Queue panels over
-     * the album artwork slot, using `SizeTransform(clip = false)` and snapping cleanly when
-     * reduced motion is active.
-     */
-    fun lyricsPanelTransform(enabled: Boolean = true): ContentTransform {
-        if (!enabled) {
-            return ContentTransform(
-                targetContentEnter = EnterTransition.None,
-                initialContentExit = ExitTransition.None,
-                sizeTransform = unclippedSizeTransform(enabled = false)
-            )
-        }
-        return ContentTransform(
-            targetContentEnter = fadeIn(
-                animationSpec = tween(
-                    durationMillis = 210,
-                    easing = EmphasizedDecelerate
-                )
-            ),
-            initialContentExit = fadeOut(
-                animationSpec = tween(
-                    durationMillis = 140,
-                    easing = EmphasizedAccelerate
-                )
-            ),
-            sizeTransform = unclippedSizeTransform(enabled = true)
-        )
-    }
 }
 
 // ═══ Predictive Back Support ═══
@@ -414,7 +382,11 @@ fun PredictiveBackEffect(
 ) {
     val scope = rememberCoroutineScope()
     val motionConfigState = LocalMotionConfig.current
+    val currentEnabled by androidx.compose.runtime.rememberUpdatedState(enabled)
+    var recoveryJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     PredictiveBackHandler(enabled = enabled) { progressFlow ->
+        recoveryJob?.cancel()
+        recoveryJob = null
         try {
             progressFlow.collect { event ->
                 state.swipeEdge = event.swipeEdge
@@ -427,16 +399,19 @@ fun PredictiveBackEffect(
             }
             onBack()
         } catch (cancel: CancellationException) {
-            // PredictiveBackHandler's coroutine is cancelled on gesture abort, so animate back
-            // on the composition scope instead of the already-cancelled handler coroutine.
-            scope.launch {
-                if (motionConfigState.value.animationsEnabled) {
-                    state.progressAnim.animateTo(
-                        targetValue = 0f,
-                        animationSpec = M3Motion.snappySpring(visibilityThreshold = 0.001f)
-                    )
-                } else {
-                    state.progressAnim.snapTo(0f)
+            // Only animate back when the gesture itself was aborted while still enabled;
+            // if enabled flipped false (overlay dismissed), let the exit transition run cleanly.
+            if (currentEnabled) {
+                recoveryJob?.cancel()
+                recoveryJob = scope.launch {
+                    if (motionConfigState.value.animationsEnabled) {
+                        state.progressAnim.animateTo(
+                            targetValue = 0f,
+                            animationSpec = M3Motion.snappySpring(visibilityThreshold = 0.001f)
+                        )
+                    } else {
+                        state.progressAnim.snapTo(0f)
+                    }
                 }
             }
             throw cancel
@@ -453,7 +428,7 @@ internal fun GraphicsLayerScope.applyPredictiveBackScreenTransform(state: Predic
     val p = state.progress
     if (p > PREDICTIVE_BACK_EPSILON) {
         val eased = M3Motion.StandardDecelerate.transform(p)
-        val scale = 1f - eased * 0.10f
+        val scale = 1f - (eased * 0.10f)
         val maxShiftPx = (size.width * 0.06f).coerceAtMost(28.dp.toPx())
         val dir = if (state.swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
         scaleX = scale
@@ -569,13 +544,11 @@ fun <T : Any> ParallaxSlideOverSlot(
 ) {
     val motionConfigState = LocalMotionConfig.current
     var cachedTarget by remember { mutableStateOf(target) }
-    var hasBeenOpened by remember { mutableStateOf(target != null) }
     if (target != null) {
-        cachedTarget = target
-        hasBeenOpened = true
+        SideEffect { cachedTarget = target }
     }
 
-    if (target != null || hasBeenOpened) {
+    if (target != null || cachedTarget != null) {
         LaunchedEffect(target != null) {
             val animationsEnabled = motionConfigState.value.animationsEnabled
             if (target != null) {
@@ -605,14 +578,14 @@ fun <T : Any> ParallaxSlideOverSlot(
                 }
                 state.backState.reset()
                 cachedTarget = null
-                hasBeenOpened = false
             }
         }
     }
 
-    val isMounted by remember(state) {
-        derivedStateOf { target != null || state.progressAnim.value > PARALLAX_VISIBILITY_EPSILON }
+    val isAnimatingVisible by remember(state) {
+        derivedStateOf { state.progressAnim.value > PARALLAX_VISIBILITY_EPSILON }
     }
+    val isMounted = (target != null) || (isAnimatingVisible && cachedTarget != null)
     if (isMounted) {
         val active = target ?: cachedTarget
         if (active != null) {

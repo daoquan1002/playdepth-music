@@ -52,6 +52,7 @@ import kotlinx.coroutines.launch
 // Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.database.lyrics.LyricsFetchOptions
+import com.quandot.musicplayer.core.model.LyricsEnhancementConfig
 import com.quandot.musicplayer.core.model.NowPlayingSeekbarStyle
 import com.quandot.musicplayer.core.model.Song
 import com.quandot.musicplayer.core.audio.AudioOutputUiState
@@ -107,6 +108,7 @@ internal fun TabletLandscapeNowPlaying(
     lyricsDelayConfig: LyricsDelayConfig?,
     songLyricsDelayMs: Int = 0,
     lyricsFetchOptions: LyricsFetchOptions,
+    lyricsEnhancementConfig: LyricsEnhancementConfig = LyricsEnhancementConfig(),
     lyricsCacheVersion: Int,
     marqueeIterations: Int,
     isSheetActive: Boolean,
@@ -464,12 +466,6 @@ internal fun TabletLandscapeNowPlaying(
             val syncButtonOffsetYPxProvider = remember(animatedSyncOffsetYPxState) {
                 { animatedSyncOffsetYPxState.value }
             }
-            val onLyricsCacheUpdatedCallback = remember(viewModel) {
-                {
-                    viewModel?.refreshLyricsCacheSize()
-                    Unit
-                }
-            }
 
             // Right Pane (Lyrics / Queue): staggered first-mount + GPU keep-alive parking while sheet stays open
             Box(
@@ -514,8 +510,9 @@ internal fun TabletLandscapeNowPlaying(
                             songSyncDelayMs = songLyricsDelayMs,
                             onSongSyncDelayChange = onSongLyricsDelayChange,
                             fetchOptions = lyricsFetchOptions,
+                            enhancementConfig = lyricsEnhancementConfig,
                             lyricsCacheVersion = lyricsCacheVersion,
-                            onLyricsCacheUpdated = onLyricsCacheUpdatedCallback,
+                            onLyricsCacheUpdated = null,
                             primaryContentColor = lyricsPrimaryColor,
                             secondaryContentColor = lyricsSecondaryColor,
                             accentColor = palette.accentColor,
@@ -709,8 +706,9 @@ internal fun TabletLandscapeNowPlaying(
                             repeatDelayMillis = TABLET_MARQUEE_REPEAT_DELAY_MS,
                             initialDelayMillis = TABLET_MARQUEE_INITIAL_DELAY_MS,
                             centered = true,
-                            edgeFadeWidth = 12.dp,
-                            fadeOverlayColor = if (!isModernStyle) hudCardContainerColor else null,
+                            edgeFadeWidth = 18.dp,
+                            fadeOverlayColor = null,
+                            resetKey = song.instanceId,
                         )
                     }
                 }

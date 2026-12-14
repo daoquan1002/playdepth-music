@@ -39,6 +39,22 @@
 #include <thread>
 #include <vector>
 
+// ═══ Constants ═══
+constexpr size_t REACTIVE_PCM_TAP_CAPACITY = 8192u;
+constexpr size_t REACTIVE_PCM_TAP_WINDOW = 512u;
+constexpr size_t REACTIVE_DSD_TAP_CAPACITY = 2048u;
+constexpr int64_t REACTIVE_VISUAL_PIPELINE_US = 32000LL;
+constexpr int REACTIVE_SNAPSHOT_NONE = 0;
+constexpr int REACTIVE_SNAPSHOT_PCM = 1;
+constexpr int REACTIVE_SNAPSHOT_DSD = 2;
+
+struct ReactiveDsdSlot {
+    int64_t presentNs{0};
+    float bass{0.0f};
+    float mid{0.0f};
+    float treble{0.0f};
+};
+
 // ═══ Driver Interface ═══
 class UsbAudioDriver {
 public:
@@ -122,6 +138,16 @@ public:
     int getRingBufferAvailableBytes() const;
     int getRingBufferFreeBytes() const;
 
+    // ─── Lock-Free Read-Only Audio-Reactive Side-Tap ───
+    void setReactiveTapEnabled(bool enabled) noexcept {
+        reactiveTapEnabled_.store(enabled, std::memory_order_release);
+    }
+    int readReactiveSnapshot(
+        float* outBuffer,
+        size_t maxFloats,
+        int& outEffectiveSampleRate
+    ) const noexcept;
+
     // ─── Diagnostics, Affinity & Adaptive Power Hints ───
     static bool setCallingThreadHighPerf(bool enabled);
     void setInteractive(bool interactive);
@@ -156,7 +182,7 @@ private:
     bool configureClockForStream(const NegotiatedStreamPlan& plan);
     bool setHardwareMuteDirectLocked(bool muted);
     void normalizeFeatureUnitChannelBalanceLocked();
-    void verifyAndRepairFeatureUnitVolumeLocked(
+    bool verifyAndRepairFeatureUnitVolumeLocked(
         uint16_t wIndex,
         const std::vector<int>& channels,
         int targetDb256
@@ -168,6 +194,8 @@ private:
         int targetDb256,
         bool verifyChannels
     );
+    void armPcmFadeInLocked();
+    void finalizeStreamVolumeAndFadeInLocked(bool isDsd);
     void applyHardwareVolumeLocked(float normalized01, bool forceMuteOverride, bool muteOverrideValue);
     void armDeferredHardwareUnmuteLocked();
     void disarmDeferredHardwareUnmuteLocked();
@@ -240,6 +268,7 @@ private:
     std::atomic<bool> paused_{true};
     std::atomic<bool> deviceDisconnected_{false};
     std::atomic<bool> softwareMuted_{false};
+    std::atomic<bool> isDacVolumeInitialized_{false};
     std::atomic<bool> endOfStream_{false};
     std::atomic<int> warmUpMsPending_{0};
     std::atomic<int> configuredWarmUpMs_{0};
@@ -265,6 +294,15 @@ private:
 
     // ─── Lock-Free RT Telemetry & Non-Blocking Seqlock Event Latch ───
     PdRtTelemetry rtTelemetry_;
+
+    // ─── Lock-Free Audio-Reactive Tap (Written Strictly by RT Thread) ───
+    alignas(SPSC_CACHE_LINE_BYTES) std::atomic<bool> reactiveTapEnabled_{false};
+    std::atomic<int> reactiveTapMode_{REACTIVE_SNAPSHOT_NONE};
+    std::atomic<int> reactiveTapSampleRate_{0};
+    std::atomic<uint64_t> reactivePcmSeq_{0};
+    alignas(SPSC_CACHE_LINE_BYTES) float reactivePcmRing_[REACTIVE_PCM_TAP_CAPACITY]{};
+    alignas(SPSC_CACHE_LINE_BYTES) ReactiveDsdSlot reactiveDsdRing_[REACTIVE_DSD_TAP_CAPACITY]{};
+    std::atomic<uint64_t> reactiveDsdSeq_{0};
 
     // ─── Threading & Synchronization (Never Acquired by RT ISO Thread) ───
     std::thread streamThread_;

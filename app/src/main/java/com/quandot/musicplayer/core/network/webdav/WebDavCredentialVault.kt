@@ -17,6 +17,7 @@ import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import androidx.core.content.edit
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.util.concurrent.ConcurrentHashMap
@@ -45,7 +46,9 @@ interface SecretCipher {
 }
 
 // ═══ AndroidKeyStore AES-GCM Implementation ═══
-class AndroidKeyStoreAesGcmCipher : SecretCipher {
+class AndroidKeyStoreAesGcmCipher(
+    private val keyAlias: String = KEY_ALIAS,
+) : SecretCipher {
 
     @Volatile
     private var cachedKey: SecretKey? = null
@@ -55,17 +58,17 @@ class AndroidKeyStoreAesGcmCipher : SecretCipher {
         synchronized(this) {
             cachedKey?.let { return it }
             val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-            val existing = runCatching { keyStore.getKey(KEY_ALIAS, null) as? SecretKey }.getOrNull()
+            val existing = runCatching { keyStore.getKey(keyAlias, null) as? SecretKey }.getOrNull()
             if (existing != null) {
                 cachedKey = existing
                 return existing
             }
-            if (keyStore.containsAlias(KEY_ALIAS)) {
-                runCatching { keyStore.deleteEntry(KEY_ALIAS) }
+            if (keyStore.containsAlias(keyAlias)) {
+                runCatching { keyStore.deleteEntry(keyAlias) }
             }
 
             val spec = KeyGenParameterSpec.Builder(
-                KEY_ALIAS,
+                keyAlias,
                 KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
             )
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -89,8 +92,8 @@ class AndroidKeyStoreAesGcmCipher : SecretCipher {
             // Recover once if the AndroidKeyStore key was permanently invalidated (e.g. lockscreen change)
             runCatching {
                 val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-                if (keyStore.containsAlias(KEY_ALIAS)) {
-                    keyStore.deleteEntry(KEY_ALIAS)
+                if (keyStore.containsAlias(keyAlias)) {
+                    keyStore.deleteEntry(keyAlias)
                 }
             }
             encryptWithKey(plaintext, getOrCreateSecretKey())
@@ -142,7 +145,7 @@ class WebDavCredentialVault(
         try {
             val encrypted = cipher.encrypt(password.toByteArray(Charsets.UTF_8))
             val encoded = Base64.encodeToString(encrypted, Base64.NO_WRAP)
-            prefs.edit().putString("$KEY_PREFIX$accountId", encoded).commit()
+            prefs.edit(commit = true) { putString("$KEY_PREFIX$accountId", encoded) }
             passwordCache[accountId] = password
         } catch (t: Throwable) {
             PDLog.e(PDLog.SCANNER, "WEBDAV_VAULT_SAVE_ERR", "accountId=$accountId err=${t.message}")
@@ -168,6 +171,6 @@ class WebDavCredentialVault(
     fun deletePassword(accountId: String) {
         if (accountId.isBlank()) return
         passwordCache.remove(accountId)
-        prefs.edit().remove("$KEY_PREFIX$accountId").apply()
+        prefs.edit { remove("$KEY_PREFIX$accountId") }
     }
 }

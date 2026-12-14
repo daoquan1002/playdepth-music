@@ -93,7 +93,6 @@
     <string name="empty_no_folders">Ingen musikkmapper funnet</string>
     <string name="empty_no_playlists">Ingen spillelister funnet</string>
     <string name="empty_no_files_or_folders">Ingen sanger eller mapper funnet</string>
-    <string name="storage_root_label">Lagringsenheter</string>
     <string name="storage_internal_name">Intern lagring</string>
     <string name="storage_sdcard_name">SD-kort</string>
     <string name="storage_external_name">USB OTG</string>
@@ -115,11 +114,6 @@
     <string name="notif_channel_scan_desc">Varsler for fremdrift ved skanning av lokal lyd</string>
     <string name="notif_scan_title">Skanner musikkbibliotek</string>
     <string name="notif_scan_done_title">Bibliotekskanning fullført</string>
-    <string name="service_shuffle_on">Tilfeldig: På</string>
-    <string name="service_shuffle_off">Tilfeldig: Av</string>
-    <string name="service_repeat_one">Gjenta: Én</string>
-    <string name="service_repeat_all">Gjenta: Alle</string>
-    <string name="service_repeat_off">Gjenta: Av</string>
 
     <!-- Detail Screens -->
     <string name="artist_summary_format">%1$s • %2$s</string>
@@ -355,7 +349,7 @@
     <string name="lyrics_sync_action">Synkroniser</string>
     <string name="lyrics_reload_action">Last sangtekst på nytt</string>
     <string name="lyrics_delay_action">Juster synkroniseringsforskyvning</string>
-    <string name="settings_lyrics_online_section_title">Nettbasert sangtekst (Beta)</string>
+    <string name="settings_lyrics_online_section_title">Nettbasert sangtekst</string>
     <string name="settings_lyrics_auto_download_title">Last ned sangtekst automatisk</string>
     <string name="settings_lyrics_auto_download_desc">Hent synkroniserte eller vanlige sangtekster fra aktiverte leverandører og mellomlagre dem offline</string>
     <string name="settings_lyrics_providers_title">Sangtekstleverandører</string>
@@ -368,7 +362,7 @@
     <string name="settings_lyrics_wifi_only_title">Last ned kun over Wi-Fi</string>
     <string name="settings_lyrics_wifi_only_desc">Spør nettbaserte leverandører automatisk kun på Wi-Fi eller ubegrensede nettverk</string>
     <string name="settings_lyrics_clear_cache_title">Tøm sangteksthurtigbuffer</string>
-    <string name="settings_lyrics_clear_cache_desc">Bufret størrelse: %1$s • Inkluderer frakoblede sangtekster og oppslagsbuffer</string>
+    <string name="settings_lyrics_clear_cache_desc">Bufret størrelse: %1$s</string>
     <string name="toast_lyrics_cache_cleared">Sangteksthurtigbuffer tømt</string>
 
     <!-- Diagnostics & Debug Logs -->
@@ -403,16 +397,13 @@
     <string name="settings_backup_section_title">Sikkerhetskopiering &amp; gjenoppretting av data</string>
     <string name="settings_backup_info">Inkluderer appinnstillinger, egendefinerte spillelister, favorittspor og lyttehistorikk.</string>
     <string name="settings_backup_create_title">Opprett sikkerhetskopifil</string>
-    <string name="settings_backup_create_desc">Lagre alle innstillinger, spillelister, favoritter og historikk til en .json-fil</string>
     <string name="settings_backup_restore_title">Gjenopprett fra sikkerhetskopi</string>
-    <string name="settings_backup_restore_desc">Importer innstillinger, spillelister, favoritter og historikk fra en sikkerhetskopifil</string>
     <string name="toast_backup_saved">Sikkerhetskopi lagret</string>
     <string name="toast_backup_restored">Sikkerhetskopi gjenopprettet (%1$s, %2$s)</string>
     <string name="toast_backup_error">Sikkerhetskopiering / gjenoppretting mislyktes: %1$s</string>
     <string name="settings_amoled_title">AMOLED-modus</string>
     <string name="settings_amoled_desc">Ren svart og ren hvit kontrast på tvers av mørke og lyse temaer</string>
     <string name="settings_now_playing_style_title">Stil for Spiller nå</string>
-    <string name="settings_now_playing_tablet_badge">Nettbrett</string>
     <string name="settings_now_playing_style_modern">Moderne</string>
     <string name="settings_now_playing_style_modern_desc">Kant-til-kant albumomslag mykt tonet inn i en dynamisk omgivelsesbakgrunn</string>
     <string name="settings_now_playing_style_modern_desc_tablet">Avrundet albumomslag på en dynamisk omgivelsesbakgrunn med flytende liggende HUD og innebygd sangtekst &amp; kø</string>
@@ -433,6 +424,8 @@
     <string name="settings_now_playing_seekbar_wavy_desc">Material 3 Expressive-animert bølgete fremdriftslinje under avspilling</string>
     <string name="settings_now_playing_badges_title">Sporinformasjonsmerker</string>
     <string name="settings_now_playing_badges_desc">Vis lydformat, samplingsfrekvens og Hi-Res / USB DAC-merker på Spiller nå-skjermen</string>
+    <string name="settings_now_playing_audio_reactive_bg_title">Lydreaktiv flytende bakgrunn</string>
+    <string name="settings_now_playing_audio_reactive_bg_desc">Flytende bevegelse styrt av sangens energi på liggende Spiller nå-skjerm (Slå den av hvis du er følsom for lys)</string>
     <string name="settings_lyrics_delay_section_title">Synkroniseringsforskyvning for sangtekst (ms)</string>
     <string name="settings_lyrics_delay_normal_title">Normal avspilling (Høyttaler / Kablet)</string>
     <string name="settings_lyrics_delay_bt_title">Bluetooth-avspilling</string>
@@ -500,10 +493,6 @@
         <item quantity="one">%1$d • %2$d sang</item>
         <item quantity="other">%1$d • %2$d sanger</item>
     </plurals>
-    <plurals name="queue_header">
-        <item quantity="one">%1$s • %2$d sang</item>
-        <item quantity="other">%1$s • %2$d sanger</item>
-    </plurals>
     <plurals name="notif_scan_progress">
         <item quantity="one">Fant %1$d sang…</item>
         <item quantity="other">Fant %1$d sanger…</item>
@@ -563,10 +552,6 @@
     <string name="webdav_saved_toast">Server lagret</string>
     <string name="webdav_delete_title">Fjern server</string>
     <string name="webdav_delete_confirm">Fjerne \"%1$s\" og synkroniserte spor fra biblioteket?</string>
-    <string name="webdav_choose_folders">Skannemapper</string>
-    <string name="webdav_pick_folders_title">Velg mapper • %1$s</string>
-    <string name="webdav_sync_now">Synkroniser nå</string>
-    <string name="webdav_syncing">Synkroniserer…</string>
     <string name="webdav_scan_folders_none">Ingen mapper valgt for biblioteksynk</string>
     <string name="webdav_scan_this_folder">Skann mappe til biblioteket</string>
     <string name="webdav_scan_included">I bibliotek</string>
@@ -597,4 +582,54 @@
         <item quantity="one">%1$d mappe valgt for biblioteksynk</item>
         <item quantity="other">%1$d mapper valgt for biblioteksynk</item>
     </plurals>
+
+    <!-- Lyrics Hybrid Transliteration & Translation -->
+    <string name="lyrics_mode_original">Original</string>
+    <string name="lyrics_mode_translit">+ Translitterer</string>
+    <string name="lyrics_mode_translate">+ Oversett</string>
+    <string name="lyrics_mode_full">Full</string>
+    <string name="lyrics_retranslate_ai">Oversett med KI</string>
+    <string name="settings_lyrics_enhance_section_title">Translitterering og oversettelse</string>
+    <string name="settings_lyrics_auto_translit_title">Auto-translitterering</string>
+    <string name="settings_lyrics_auto_translit_desc">Frakoblet først for koreansk, kinesisk, russisk; nettbasert for japansk</string>
+    <string name="settings_lyrics_pinyin_tones_title">Pinyin-tonemerker</string>
+    <string name="settings_lyrics_pinyin_tones_desc">Vis tonemerker for kinesisk</string>
+    <string name="settings_lyrics_auto_translate_title">Auto-oversettelse</string>
+    <string name="settings_lyrics_auto_translate_desc">Oversett utenlandske tekster med lokal hurtigbuffer</string>
+    <string name="settings_lyrics_target_lang_title">Målspråk</string>
+    <string name="settings_lyrics_lang_auto">System</string>
+    <string name="settings_lyrics_provider_mode_title">Oversettelsesmodus</string>
+    <string name="settings_lyrics_provider_free">Gratis</string>
+    <string name="settings_lyrics_provider_byok">BYOK (AI)</string>
+    <string name="settings_lyrics_free_endpoint_label">Egendefinert endepunkt (valgfritt)</string>
+    <string name="settings_lyrics_free_endpoint_placeholder">Standard: Google Translate</string>
+    <string name="settings_lyrics_byok_provider_title">Leverandør</string>
+    <string name="settings_lyrics_byok_gemini">Gemini</string>
+    <string name="settings_lyrics_byok_openai">OpenAI-kompatibel</string>
+    <string name="settings_lyrics_byok_deepl">DeepL</string>
+    <string name="settings_lyrics_byok_model_label">Modell</string>
+    <string name="settings_lyrics_byok_base_url_label">Base URL</string>
+    <string name="settings_lyrics_byok_api_key_label">API-nøkkel</string>
+    <string name="settings_lyrics_byok_api_key_saved">API-nøkkel lagret</string>
+    <string name="settings_lyrics_byok_api_key_save">Lagre</string>
+    <string name="settings_lyrics_byok_api_key_clear">Fjern</string>
+    <string name="settings_lyrics_test_connection">Test tilkobling</string>
+    <string name="settings_lyrics_test_testing">Tester…</string>
+    <string name="settings_lyrics_test_success">Tilkoblet (%1$s)</string>
+    <string name="settings_lyrics_test_failed">Mislyktes: %1$s</string>
+    <string name="translation_providers_title">Oversettelse og KI</string>
+    <string name="translation_provider_add">Legg til leverandør</string>
+    <string name="translation_provider_edit">Rediger leverandør</string>
+    <string name="translation_provider_field_name">Navn</string>
+    <string name="translation_provider_active_badge">Aktiv</string>
+    <string name="translation_providers_empty_title">Ingen KI-leverandører</string>
+    <string name="translation_providers_empty_desc">Legg til en Gemini-, OpenAI-kompatibel eller DeepL-nøkkel for kontekstuell oversettelse.</string>
+    <string name="translation_provider_saved_toast">Leverandør lagret</string>
+    <string name="translation_provider_delete_title">Fjern leverandør</string>
+    <string name="translation_provider_delete_confirm">Fjerne \"%1$s\" og API-nøkkelen?</string>
+    <string name="settings_lyrics_target_lang_code_label">Språkkode (f.eks. nb, en, ja)</string>
+    <string name="settings_lyrics_target_lang_placeholder">Auto (%1$s)</string>
+    <string name="settings_lyrics_target_lang_device_hint">Bruker enhetens språk (%1$s)</string>
+    <string name="settings_lyrics_target_lang_code_hint">2-bokstavers ISO-kode. Tomt for enhetsspråk.</string>
+    <string name="toast_lyrics_translate_failed">Kunne ikke oversette sangteksten</string>
 </resources>

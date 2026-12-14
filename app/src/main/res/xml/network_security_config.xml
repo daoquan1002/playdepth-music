@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<network-security-config>
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
     <!-- Allow cleartext HTTP for user-configured local LAN WebDAV servers (Synology, QNAP, OpenList/Alist) -->
-    <base-config cleartextTrafficPermitted="true" />
+    <base-config
+        cleartextTrafficPermitted="true"
+        tools:ignore="InsecureBaseConfiguration" />
 </network-security-config>

@@ -94,7 +94,6 @@
     <string name="empty_no_folders">音楽フォルダーが見つかりません</string>
     <string name="empty_no_playlists">プレイリストが見つかりません</string>
     <string name="empty_no_files_or_folders">曲またはフォルダーが見つかりません</string>
-    <string name="storage_root_label">ストレージデバイス</string>
     <string name="storage_internal_name">内部ストレージ</string>
     <string name="storage_sdcard_name">SDカード</string>
     <string name="storage_external_name">USB OTG</string>
@@ -116,11 +115,6 @@
     <string name="notif_channel_scan_desc">ローカルオーディオのスキャン進捗に関する通知</string>
     <string name="notif_scan_title">音楽ライブラリをスキャン中</string>
     <string name="notif_scan_done_title">ライブラリのスキャン完了</string>
-    <string name="service_shuffle_on">シャッフル: オン</string>
-    <string name="service_shuffle_off">シャッフル: オフ</string>
-    <string name="service_repeat_one">リピート: 1曲</string>
-    <string name="service_repeat_all">リピート: 全曲</string>
-    <string name="service_repeat_off">リピート: オフ</string>
 
     <!-- Detail Screens -->
     <string name="artist_summary_format">%1$s • %2$s</string>
@@ -356,7 +350,7 @@
     <string name="lyrics_sync_action">同期</string>
     <string name="lyrics_reload_action">歌詞を再読み込み</string>
     <string name="lyrics_delay_action">同期オフセットを調整</string>
-    <string name="settings_lyrics_online_section_title">オンライン歌詞 (Beta)</string>
+    <string name="settings_lyrics_online_section_title">オンライン歌詞</string>
     <string name="settings_lyrics_auto_download_title">オンライン歌詞を自動ダウンロード</string>
     <string name="settings_lyrics_auto_download_desc">有効なプロバイダーから同期歌詞または通常歌詞を取得し、オフライン用にキャッシュします</string>
     <string name="settings_lyrics_providers_title">歌詞プロバイダー</string>
@@ -369,7 +363,7 @@
     <string name="settings_lyrics_wifi_only_title">Wi-Fi 接続時のみダウンロード</string>
     <string name="settings_lyrics_wifi_only_desc">Wi-Fi または従量制でないネットワークでのみオンラインプロバイダーを自動検索します</string>
     <string name="settings_lyrics_clear_cache_title">歌詞キャッシュを消去</string>
-    <string name="settings_lyrics_clear_cache_desc">キャッシュサイズ: %1$s • オフライン歌詞と検索キャッシュを含みます</string>
+    <string name="settings_lyrics_clear_cache_desc">キャッシュサイズ: %1$s</string>
     <string name="toast_lyrics_cache_cleared">歌詞キャッシュを消去しました</string>
 
     <!-- Diagnostics & Debug Logs -->
@@ -404,16 +398,13 @@
     <string name="settings_backup_section_title">データのバックアップ &amp; 復元</string>
     <string name="settings_backup_info">アプリ設定、カスタムプレイリスト、お気に入りのトラック、再生履歴が含まれます。</string>
     <string name="settings_backup_create_title">バックアップファイルを作成</string>
-    <string name="settings_backup_create_desc">すべての設定、プレイリスト、お気に入り、履歴を .json ファイルに保存します</string>
     <string name="settings_backup_restore_title">バックアップから復元</string>
-    <string name="settings_backup_restore_desc">バックアップファイルから設定、プレイリスト、お気に入り、履歴をインポートします</string>
     <string name="toast_backup_saved">バックアップを保存しました</string>
     <string name="toast_backup_restored">バックアップを復元しました (%1$s, %2$s)</string>
     <string name="toast_backup_error">バックアップ / 復元に失敗しました: %1$s</string>
     <string name="settings_amoled_title">AMOLED モード</string>
     <string name="settings_amoled_desc">ダークテーマとライトテーマでピュアブラックとピュアホワイトのコントラストを使用します</string>
     <string name="settings_now_playing_style_title">再生中画面のスタイル</string>
-    <string name="settings_now_playing_tablet_badge">タブレット</string>
     <string name="settings_now_playing_style_modern">モダン</string>
     <string name="settings_now_playing_style_modern_desc">ダイナミックなアンビエント背景に滑らかに溶け込むエッジトゥエッジのアルバムカバー</string>
     <string name="settings_now_playing_style_modern_desc_tablet">ダイナミックなアンビエント背景に角丸アルバムカバー、フローティング横画面 HUD、インライン歌詞・キュー</string>
@@ -434,6 +425,8 @@
     <string name="settings_now_playing_seekbar_wavy_desc">再生中に波打つアニメーション付きの Material 3 Expressive プログレスバー</string>
     <string name="settings_now_playing_badges_title">トラック情報バッジ</string>
     <string name="settings_now_playing_badges_desc">再生中画面にオーディオ形式、サンプルレート、Hi-Res / USB DAC バッジを表示します</string>
+    <string name="settings_now_playing_audio_reactive_bg_title">音楽連動の流体背景</string>
+    <string name="settings_now_playing_audio_reactive_bg_desc">横画面の再生中画面で曲のエネルギーに合わせて滑らかに動く背景 (光に敏感な場合はオフにしてください)</string>
     <string name="settings_lyrics_delay_section_title">歌詞同期オフセット (ms)</string>
     <string name="settings_lyrics_delay_normal_title">通常再生 (スピーカー / 有線)</string>
     <string name="settings_lyrics_delay_bt_title">Bluetooth 再生</string>
@@ -494,9 +487,6 @@
     <plurals name="album_year_songs">
         <item quantity="other">%1$d • %2$d曲</item>
     </plurals>
-    <plurals name="queue_header">
-        <item quantity="other">%1$s • %2$d曲</item>
-    </plurals>
     <plurals name="notif_scan_progress">
         <item quantity="other">%1$d曲見つかりました…</item>
     </plurals>
@@ -547,10 +537,6 @@
     <string name="webdav_saved_toast">サーバーを保存しました</string>
     <string name="webdav_delete_title">サーバーを削除</string>
     <string name="webdav_delete_confirm">\"%1$s\" と同期された曲をライブラリから削除しますか？</string>
-    <string name="webdav_choose_folders">スキャンフォルダ</string>
-    <string name="webdav_pick_folders_title">フォルダ選択 • %1$s</string>
-    <string name="webdav_sync_now">今すぐ同期</string>
-    <string name="webdav_syncing">同期中…</string>
     <string name="webdav_scan_folders_none">同期するフォルダが選択されていません</string>
     <string name="webdav_scan_this_folder">ライブラリにスキャン</string>
     <string name="webdav_scan_included">登録済み</string>
@@ -579,4 +565,54 @@
     <plurals name="webdav_scan_folders_count">
         <item quantity="other">%1$d 個のフォルダを同期対象に選択中</item>
     </plurals>
+
+    <!-- Lyrics Hybrid Transliteration & Translation -->
+    <string name="lyrics_mode_original">原文</string>
+    <string name="lyrics_mode_translit">+ 発音</string>
+    <string name="lyrics_mode_translate">+ 翻訳</string>
+    <string name="lyrics_mode_full">すべて</string>
+    <string name="lyrics_retranslate_ai">AIで再翻訳</string>
+    <string name="settings_lyrics_enhance_section_title">発音表記と翻訳</string>
+    <string name="settings_lyrics_auto_translit_title">自動発音表記</string>
+    <string name="settings_lyrics_auto_translit_desc">韓国語・中国語・ロシア語はオフライン優先、日本語はオンライン</string>
+    <string name="settings_lyrics_pinyin_tones_title">ピンイン声調</string>
+    <string name="settings_lyrics_pinyin_tones_desc">中国語の声調記号を表示</string>
+    <string name="settings_lyrics_auto_translate_title">自動翻訳</string>
+    <string name="settings_lyrics_auto_translate_desc">外国語の歌詞を翻訳してローカルに保存</string>
+    <string name="settings_lyrics_target_lang_title">翻訳先の言語</string>
+    <string name="settings_lyrics_lang_auto">システム</string>
+    <string name="settings_lyrics_provider_mode_title">翻訳モード</string>
+    <string name="settings_lyrics_provider_free">無料</string>
+    <string name="settings_lyrics_provider_byok">BYOK (AI)</string>
+    <string name="settings_lyrics_free_endpoint_label">カスタムエンドポイント（任意）</string>
+    <string name="settings_lyrics_free_endpoint_placeholder">既定: Google翻訳</string>
+    <string name="settings_lyrics_byok_provider_title">プロバイダー</string>
+    <string name="settings_lyrics_byok_gemini">Gemini</string>
+    <string name="settings_lyrics_byok_openai">OpenAI互換</string>
+    <string name="settings_lyrics_byok_deepl">DeepL</string>
+    <string name="settings_lyrics_byok_model_label">モデル</string>
+    <string name="settings_lyrics_byok_base_url_label">Base URL</string>
+    <string name="settings_lyrics_byok_api_key_label">APIキー</string>
+    <string name="settings_lyrics_byok_api_key_saved">APIキーを保存しました</string>
+    <string name="settings_lyrics_byok_api_key_save">保存</string>
+    <string name="settings_lyrics_byok_api_key_clear">削除</string>
+    <string name="settings_lyrics_test_connection">接続テスト</string>
+    <string name="settings_lyrics_test_testing">テスト中…</string>
+    <string name="settings_lyrics_test_success">接続成功 (%1$s)</string>
+    <string name="settings_lyrics_test_failed">失敗: %1$s</string>
+    <string name="translation_providers_title">翻訳・AIプロバイダー</string>
+    <string name="translation_provider_add">プロバイダーを追加</string>
+    <string name="translation_provider_edit">プロバイダーを編集</string>
+    <string name="translation_provider_field_name">名前</string>
+    <string name="translation_provider_active_badge">使用中</string>
+    <string name="translation_providers_empty_title">AIプロバイダー未設定</string>
+    <string name="translation_providers_empty_desc">Gemini、OpenAI互換、またはDeepLのキーを追加して文脈に沿った翻訳を有効にします。</string>
+    <string name="translation_provider_saved_toast">プロバイダーを保存しました</string>
+    <string name="translation_provider_delete_title">プロバイダーを削除</string>
+    <string name="translation_provider_delete_confirm">「%1$s」とAPIキーを削除しますか？</string>
+    <string name="settings_lyrics_target_lang_code_label">言語コード（例: ja, en, vi）</string>
+    <string name="settings_lyrics_target_lang_placeholder">自動 (%1$s)</string>
+    <string name="settings_lyrics_target_lang_device_hint">端末の言語を使用 (%1$s)</string>
+    <string name="settings_lyrics_target_lang_code_hint">ISO 2文字コード。空欄で端末の言語に従います。</string>
+    <string name="toast_lyrics_translate_failed">歌詞を翻訳できませんでした</string>
 </resources>

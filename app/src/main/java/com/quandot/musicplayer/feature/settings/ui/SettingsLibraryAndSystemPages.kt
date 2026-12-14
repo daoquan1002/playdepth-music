@@ -47,6 +47,7 @@ import androidx.compose.material.icons.outlined.FilterAlt
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.SettingsBackupRestore
 import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -71,6 +72,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -98,6 +100,7 @@ import com.quandot.musicplayer.core.common.AppDispatchers
 
 // Domain models & theme tokens (last)
 import com.quandot.musicplayer.core.model.LibraryScanState
+import com.quandot.musicplayer.core.model.TranslationProviderMode
 import com.quandot.musicplayer.core.designsystem.theme.AdaptiveLayoutInfo
 import com.quandot.musicplayer.feature.settings.ui.components.formatLogSize
 import com.quandot.musicplayer.feature.settings.ui.components.LyricsDelaySeekbarRow
@@ -135,6 +138,7 @@ internal fun LyricsSubPageContent(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues,
     onOpenLyricsProviders: () -> Unit,
+    onOpenTranslationProviders: () -> Unit,
 ) {
     LazyColumn(
         modifier = modifier,
@@ -147,12 +151,95 @@ internal fun LyricsSubPageContent(
         item(key = "lyrics_delay_card", contentType = CONTENT_TYPE_LYRICS_DELAY) {
             LyricsDelaySettingsCard(viewModel = viewModel)
         }
+        item(key = "lyrics_enhancement_card", contentType = CONTENT_TYPE_SECTION_CARD) {
+            LyricsEnhancementSettingsCard(
+                viewModel = viewModel,
+                onOpenTranslationProviders = onOpenTranslationProviders,
+            )
+        }
         item(key = "lyrics_online_cache_card", contentType = CONTENT_TYPE_SECTION_CARD) {
             LyricsOnlineCacheCard(
                 viewModel = viewModel,
                 onOpenLyricsProviders = onOpenLyricsProviders,
             )
         }
+    }
+}
+
+@Composable
+private fun LyricsEnhancementSettingsCard(
+    viewModel: MusicViewModel,
+    onOpenTranslationProviders: () -> Unit,
+) {
+    val config by viewModel.lyricsEnhancementConfig.collectAsStateWithLifecycle()
+    val colorScheme = MaterialTheme.colorScheme
+    val dividerColor = colorScheme.outlineVariant.copy(alpha = 0.28f)
+
+    SettingsSectionCard(
+        icon = Icons.Outlined.Translate,
+        title = stringResource(R.string.settings_lyrics_enhance_section_title),
+    ) {
+        Spacer(modifier = Modifier.height(6.dp))
+
+        SettingsSwitchRow(
+            icon = null,
+            title = stringResource(R.string.settings_lyrics_auto_translit_title),
+            subtitle = stringResource(R.string.settings_lyrics_auto_translit_desc),
+            checked = config.autoTransliterate,
+            onCheckedChange = { viewModel.setLyricsAutoTransliterate(it) },
+        )
+
+        if (config.autoTransliterate) {
+            HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 2.dp))
+            SettingsSwitchRow(
+                icon = null,
+                title = stringResource(R.string.settings_lyrics_pinyin_tones_title),
+                subtitle = stringResource(R.string.settings_lyrics_pinyin_tones_desc),
+                checked = config.keepPinyinDiacritics,
+                onCheckedChange = { viewModel.setLyricsKeepPinyinDiacritics(it) },
+            )
+        }
+
+        HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 2.dp))
+
+        SettingsSwitchRow(
+            icon = null,
+            title = stringResource(R.string.settings_lyrics_auto_translate_title),
+            subtitle = stringResource(R.string.settings_lyrics_auto_translate_desc),
+            checked = config.autoTranslate,
+            onCheckedChange = { viewModel.setLyricsAutoTranslate(it) },
+        )
+
+        HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 2.dp))
+
+        val langSummary = config.targetLanguage.takeIf { it.isNotBlank() }?.uppercase(Locale.ROOT)
+            ?: stringResource(R.string.settings_lyrics_lang_auto)
+        val providerSummary = if (config.providerMode == TranslationProviderMode.BYOK) {
+            val profileName = config.activeByokProfileName?.takeIf { it.isNotBlank() }
+                ?: config.byokProvider.name
+            if (config.byokModel.isNotBlank()) {
+                "BYOK · $profileName (${config.byokModel}) · $langSummary"
+            } else {
+                "BYOK · $profileName · $langSummary"
+            }
+        } else {
+            "${stringResource(R.string.settings_lyrics_provider_free)} · $langSummary"
+        }
+
+        SettingsActionRow(
+            icon = null,
+            title = stringResource(R.string.translation_providers_title),
+            subtitle = providerSummary,
+            trailingContent = {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            },
+            onClick = onOpenTranslationProviders,
+        )
     }
 }
 
@@ -763,15 +850,19 @@ private fun FolderListManagementDialog(
                         modifier = Modifier.padding(vertical = 8.dp),
                     )
                 } else {
-                    Column(
+                    LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f, fill = false)
-                            .heightIn(max = 260.dp)
-                            .verticalScroll(rememberScrollState()),
+                            .heightIn(max = 260.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        for (entry in entries) {
+                        items(
+                            count = entries.size,
+                            key = { entries[it] },
+                            contentType = { "folder_entry" },
+                        ) { index ->
+                            val entry = entries[index]
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()

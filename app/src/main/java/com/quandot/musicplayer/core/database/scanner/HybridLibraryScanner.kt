@@ -24,6 +24,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
+import androidx.core.net.toUri
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
@@ -59,7 +60,7 @@ import com.quandot.musicplayer.core.common.isUnknownAlbumName
 
 // ═══ Constants ═══
 private const val ALBUM_ART_BASE_URI = "content://media/external/audio/albumart"
-private val ALBUM_ART_CONTENT_URI: Uri by lazy { Uri.parse(ALBUM_ART_BASE_URI) }
+private val ALBUM_ART_CONTENT_URI: Uri by lazy { ALBUM_ART_BASE_URI.toUri() }
 private const val METADATA_EXTRACT_CONCURRENCY = 4
 private const val PROGRESS_EMIT_INTERVAL_MS = 120L
 private const val UNKNOWN_TITLE_FALLBACK = "Không tên"

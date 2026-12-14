@@ -1773,7 +1773,7 @@ object AudioMetadataParser {
                     ?.let { parseFourDigitYear(it) }
                 ?: 0
             val bitrate = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull() ?: 0
-            val sampleRate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val sampleRate = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull() ?: 0
             } else 0
             val bitDepth = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

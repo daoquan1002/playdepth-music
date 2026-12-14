@@ -354,7 +354,12 @@ object LrcLyricsParser {
                     if (wEnd != w.endMs) w.copy(endMs = wEnd) else w
                 }
             }
-            line.copy(endMs = resolvedEnd, words = fixedWords)
+            val (sanitizedWords, finalEndMs) = WordTimingSanitizer.sanitize(
+                words = fixedWords,
+                lineEndMs = resolvedEnd,
+                nextLineStartMs = nextStart?.takeIf { it > line.startMs },
+            )
+            line.copy(endMs = finalEndMs, words = sanitizedWords)
         }
     }
 }

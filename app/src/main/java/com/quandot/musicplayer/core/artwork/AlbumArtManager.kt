@@ -37,12 +37,13 @@ import android.util.Size
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.scale
+import androidx.core.net.toUri
 import androidx.media3.common.Player
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.Locale
-import java.util.Optional
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -98,9 +99,11 @@ private const val L2_DISK_CACHE_MAX_BYTES = 96L * 1024L * 1024L // 96 MB WebP di
 private const val L2_DISK_CACHE_PRUNE_TARGET_BYTES = 76L * 1024L * 1024L
 private const val L2_WEBP_QUALITY = 86
 private const val L2_ATIME_TOUCH_INTERVAL_MS = 60L * 60L * 1000L
-private const val L2_PRUNE_WRITE_INTERVAL = 24
+private const val L2_PRUNE_WRITE_INTERVAL = 128
 
-private const val IO_DECODE_CONCURRENCY = 2
+private val IO_DECODE_CONCURRENCY: Int =
+    Runtime.getRuntime().availableProcessors().coerceIn(3, 4)
+private const val PRIORITY_DECODE_CONCURRENCY = 2
 private const val WEBDAV_ART_DECODE_CONCURRENCY = 6
 private const val WEBDAV_BG_ART_CONCURRENCY = 4
 private const val WEBDAV_MAX_RANGE_BYTES = 4L * 1024L * 1024L
@@ -111,7 +114,7 @@ private const val BYTES_PER_KB = 1024
 private const val HASH_HEX_LENGTH = 16
 
 private val WHITESPACE_REGEX = Regex("\\s+")
-private val ALBUM_ART_CONTENT_URI: Uri by lazy { Uri.parse(ALBUM_ART_BASE_URI) }
+private val ALBUM_ART_CONTENT_URI: Uri by lazy { ALBUM_ART_BASE_URI.toUri() }
 
 private val GENERIC_ALBUM_OR_FOLDER_NAMES = setOf(
     "download", "downloads", "music", "audio", "songs", "song",
@@ -406,6 +409,11 @@ class AlbumArtManager private constructor(private val appContext: Context) {
         namePrefix = "PD-ArtDecode",
         priority = Process.THREAD_PRIORITY_BACKGROUND
     )
+    private val priorityDecodeDispatcher = AppDispatchers.newBackgroundDispatcher(
+        threads = PRIORITY_DECODE_CONCURRENCY,
+        namePrefix = "PD-ArtPrio",
+        priority = Process.THREAD_PRIORITY_BACKGROUND
+    )
     private val webDavArtDispatcher = AppDispatchers.newBackgroundDispatcher(
         threads = WEBDAV_ART_DECODE_CONCURRENCY,
         namePrefix = "PD-WebDavArt",
@@ -436,8 +444,14 @@ class AlbumArtManager private constructor(private val appContext: Context) {
             size > 4096
     }
 
+    private class FolderCoverCacheEntry(
+        val file: File?,
+        val cachedAtMs: Long,
+    )
+
     // Per-directory folder-cover lookup cache to avoid repeated filesystem probes during scrolling
-    private val folderCoverCache = ConcurrentHashMap<String, Optional<File>>()
+    private val folderCoverCache = ConcurrentHashMap<String, FolderCoverCacheEntry>()
+    private val folderCoverLocks = Array(16) { Any() }
     private val webDavClient: WebDavClient get() = WebDavClient.shared
 
     // O(1) in-memory map from albumKey -> representative song URI/path hydrated from library snapshots
@@ -454,6 +468,15 @@ class AlbumArtManager private constructor(private val appContext: Context) {
     // Single-flight WebDAV download deduplication keyed by albumKey across all resolution buckets
     private val inFlightWebDavBytes = ConcurrentHashMap<String, InFlightWebDavBytes>()
     private val webDavFetchLock = Any()
+
+    private class InFlightLocalBytes(
+        val deferred: Deferred<ByteArray?>,
+        val waiters: AtomicInteger = AtomicInteger(1),
+    )
+
+    // Single-flight local embedded-tag extraction deduplication keyed by albumKey across buckets
+    private val inFlightLocalBytes = ConcurrentHashMap<String, InFlightLocalBytes>()
+    private val localBytesLock = Any()
 
     // Pinned entries for the currently playing track so closing & reopening NowPlayingSheet
     // (after library scrolling or background TRIM_MEMORY_UI_HIDDEN) always hits L1 on Frame 0
@@ -653,27 +676,6 @@ class AlbumArtManager private constructor(private val appContext: Context) {
         bucket: ArtResolutionBucket,
         isPriority: Boolean = false
     ): Bitmap? = loadEntry(request, bucket, isPriority)?.bitmap
-
-    /**
-     * Resolves a raw `Uri` (e.g., from Coil or Media3 notifications) through the unified pipeline.
-     */
-    suspend fun loadBitmapForUri(
-        uri: Uri,
-        bucket: ArtResolutionBucket,
-        albumIdHint: Long = 0L,
-        albumNameHint: String = "",
-        albumArtistHint: String = "",
-        songPathHint: String? = null
-    ): Bitmap? = withContext(ioDecodeDispatcher) {
-        val request = buildRequestFromUri(
-            uri = uri,
-            albumIdHint = albumIdHint,
-            albumNameHint = albumNameHint,
-            albumArtistHint = albumArtistHint,
-            songPathHint = songPathHint
-        )
-        loadBitmap(request, bucket)
-    }
 
     // ═══ Preloading & Ambient Color Reuse ═══
 
@@ -942,7 +944,13 @@ class AlbumArtManager private constructor(private val appContext: Context) {
         bucket: ArtResolutionBucket,
         isWebDav: Boolean,
         isPriority: Boolean
-    ): CachedArtEntry? = withContext(if (isWebDav) webDavArtDispatcher else ioDecodeDispatcher) {
+    ): CachedArtEntry? = withContext(
+        when {
+            isWebDav -> webDavArtDispatcher
+            isPriority -> priorityDecodeDispatcher
+            else -> ioDecodeDispatcher
+        }
+    ) {
         // Double-check L1 after acquiring slot
         getFromL1(request.albumKey, bucket)?.let { return@withContext it }
         if (isNegativelyCached(request.albumKey)) return@withContext null
@@ -1125,10 +1133,10 @@ class AlbumArtManager private constructor(private val appContext: Context) {
             ArtFetchResult.NotFound -> Unit
         }
 
-        // ── Priority 3: Embedded Picture (MediaMetadataRetriever + safe container fallback) ──
+        // ── Priority 3: Embedded Picture (Single-flight across buckets + safe container fallback) ──
         currentCoroutineContext().ensureActive()
         val embeddedBytes = try {
-            extractEmbeddedBytesSafely(resolvedSongUri, resolvedPath, request.albumId)
+            fetchLocalEmbeddedBytesSingleFlight(request.albumKey, resolvedSongUri, resolvedPath, request.albumId)
         } catch (_: OutOfMemoryError) {
             PDLog.w(PDLog.ART_CACHE, "ART_OOM_TRIM", "src=extract_album targetKb=${l1MaxSizeKb / 2}")
             l1Cache.trimToSize(l1MaxSizeKb / 2)
@@ -1373,19 +1381,27 @@ class AlbumArtManager private constructor(private val appContext: Context) {
 
     private fun findFolderCoverCached(songPath: String): File? {
         val parentPath = File(songPath).parent ?: return null
+        val nowMs = System.currentTimeMillis()
         folderCoverCache[parentPath]?.let { cached ->
-            val file = cached.orElse(null)
-            if (file == null || (file.exists() && file.length() > 0L)) {
-                return file
+            if ((nowMs - cached.cachedAtMs) < 30_000L) {
+                return cached.file
             }
-            folderCoverCache.remove(parentPath)
         }
-        val found = artExtractor.findFolderCoverFile(songPath)
-        if (folderCoverCache.size >= MAX_FOLDER_CACHE_ENTRIES) {
-            folderCoverCache.clear()
+        val lock = folderCoverLocks[parentPath.hashCode() and 15]
+        return synchronized(lock) {
+            val freshNowMs = System.currentTimeMillis()
+            folderCoverCache[parentPath]?.let { cached ->
+                if ((freshNowMs - cached.cachedAtMs) < 30_000L) {
+                    return@synchronized cached.file
+                }
+            }
+            val found = artExtractor.findFolderCoverFile(songPath)
+            if (folderCoverCache.size >= MAX_FOLDER_CACHE_ENTRIES) {
+                folderCoverCache.clear()
+            }
+            folderCoverCache[parentPath] = FolderCoverCacheEntry(found, freshNowMs)
+            found
         }
-        folderCoverCache[parentPath] = Optional.ofNullable(found)
-        return found
     }
 
     private suspend fun fetchSystemThumbnail(
@@ -1447,6 +1463,45 @@ class AlbumArtManager private constructor(private val appContext: Context) {
             }
         }
         return if (hadTransientError) ArtFetchResult.TransientError else ArtFetchResult.NotFound
+    }
+
+    private suspend fun fetchLocalEmbeddedBytesSingleFlight(
+        albumKey: String,
+        songUri: Uri?,
+        songPath: String?,
+        albumId: Long,
+    ): ByteArray? {
+        val entry = synchronized(localBytesLock) {
+            inFlightLocalBytes[albumKey]?.also { it.waiters.incrementAndGet() } ?: run {
+                val deferred = managerScope.async(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                    extractEmbeddedBytesSafely(songUri, songPath, albumId)
+                }
+                val created = InFlightLocalBytes(deferred)
+                inFlightLocalBytes[albumKey] = created
+                deferred.invokeOnCompletion {
+                    synchronized(localBytesLock) {
+                        if (inFlightLocalBytes[albumKey] === created) {
+                            inFlightLocalBytes.remove(albumKey)
+                        }
+                    }
+                }
+                created
+            }
+        }
+        entry.deferred.start()
+        return try {
+            entry.deferred.await()
+        } catch (ce: CancellationException) {
+            synchronized(localBytesLock) {
+                if (entry.waiters.decrementAndGet() <= 0) {
+                    entry.deferred.cancel()
+                    if (inFlightLocalBytes[albumKey] === entry) {
+                        inFlightLocalBytes.remove(albumKey)
+                    }
+                }
+            }
+            throw ce
+        }
     }
 
     private suspend fun extractEmbeddedBytesSafely(
@@ -1593,7 +1648,7 @@ class AlbumArtManager private constructor(private val appContext: Context) {
         val dstW = (source.width * ratio).roundToInt().coerceAtLeast(1)
         val dstH = (source.height * ratio).roundToInt().coerceAtLeast(1)
         return try {
-            val scaled = Bitmap.createScaledBitmap(source, dstW, dstH, true)
+            val scaled = source.scale(dstW, dstH)
             if (recycleSource && scaled !== source) {
                 source.recycle()
             }
@@ -1604,7 +1659,7 @@ class AlbumArtManager private constructor(private val appContext: Context) {
     }
 
     private fun ensureSoftwareRgb565IfOpaque(bitmap: Bitmap): Bitmap {
-        val isHardware = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE
+        val isHardware = bitmap.config == Bitmap.Config.HARDWARE
         val isOpaqueSoftwareArgb8888 = bitmap.config == Bitmap.Config.ARGB_8888 && !bitmap.hasAlpha()
         if (isHardware || isOpaqueSoftwareArgb8888) {
             val targetConfig = if (bitmap.hasAlpha()) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
@@ -1776,182 +1831,6 @@ class AlbumArtManager private constructor(private val appContext: Context) {
             return request.songContentUri
         }
         return albumSourceIndex[request.albumKey]?.sampleSongUri
-    }
-
-    private fun buildRequestFromUri(
-        uri: Uri,
-        albumIdHint: Long,
-        albumNameHint: String,
-        albumArtistHint: String,
-        songPathHint: String?
-    ): AlbumArtRequest {
-        val cleanUri = if (!uri.query.isNullOrEmpty()) uri.buildUpon().clearQuery().build() else uri
-        val uriStr = cleanUri.toString()
-        if (isWebDavUri(cleanUri)) {
-            webDavRequestIndex[uriStr]?.let { return it }
-            val standaloneWebDav = isStandaloneTrackAlbum(albumNameHint, uriStr)
-            val webDavKey = if (standaloneWebDav) {
-                computeTrackArtKey(0L, uriStr, uriStr)
-            } else {
-                computeAlbumArtKey(0L, albumNameHint, albumArtistHint, uriStr)
-            }
-            return enrichRequest(
-                AlbumArtRequest(
-                    albumKey = webDavKey,
-                    albumId = 0L,
-                    albumName = albumNameHint,
-                    albumArtist = albumArtistHint,
-                    songContentUri = cleanUri,
-                    albumArtUri = null,
-                    songPath = uriStr,
-                    isTrackIsolated = standaloneWebDav
-                )
-            )
-        }
-        val isSongMediaUri = uriStr.contains("/audio/media/") || cleanUri.scheme == ContentResolver.SCHEME_FILE
-        val resolvedHintPath = songPathHint ?: if (cleanUri.scheme == ContentResolver.SCHEME_FILE) cleanUri.path else null
-
-        // Isolate tracks with empty/generic album metadata so notifications/Coil never bleed
-        // MediaStore's folder-level albumart across unrelated singles.
-        if (isSongMediaUri && albumNameHint.isNotBlank() && isStandaloneTrackAlbum(albumNameHint, resolvedHintPath)) {
-            val parsedSongId = if (uriStr.contains("/audio/media/")) {
-                runCatching { ContentUris.parseId(cleanUri) }.getOrDefault(0L)
-            } else 0L
-            val trackKey = computeTrackArtKey(parsedSongId, resolvedHintPath, uriStr)
-            return enrichRequest(
-                AlbumArtRequest(
-                    albumKey = trackKey,
-                    albumId = 0L,
-                    albumName = albumNameHint,
-                    albumArtist = albumArtistHint,
-                    songContentUri = cleanUri,
-                    albumArtUri = null,
-                    songPath = resolvedHintPath,
-                    isTrackIsolated = true
-                )
-            )
-        }
-
-        if (albumIdHint > 0L) {
-            val isSynthetic = (albumIdHint and SYNTHETIC_ALBUM_ID_FLAG) != 0L
-            val key = computeAlbumArtKey(albumIdHint, albumNameHint, albumArtistHint, uriStr)
-            val resolvedAlbumArtUri = when {
-                uriStr.contains("albumart") -> cleanUri
-                !isSynthetic -> ContentUris.withAppendedId(ALBUM_ART_CONTENT_URI, albumIdHint)
-                else -> null
-            }
-            return enrichRequest(
-                AlbumArtRequest(
-                    albumKey = key,
-                    albumId = albumIdHint,
-                    albumName = albumNameHint,
-                    albumArtist = albumArtistHint,
-                    songContentUri = if (isSongMediaUri) cleanUri else null,
-                    albumArtUri = resolvedAlbumArtUri,
-                    songPath = resolvedHintPath
-                )
-            )
-        }
-
-        if (uriStr.contains("albumart")) {
-            val parsedAlbumId = runCatching { ContentUris.parseId(cleanUri) }.getOrDefault(0L)
-            val key = computeAlbumArtKey(parsedAlbumId, albumNameHint, albumArtistHint, uriStr)
-            return enrichRequest(
-                AlbumArtRequest(
-                    albumKey = key,
-                    albumId = parsedAlbumId,
-                    albumName = albumNameHint,
-                    albumArtist = albumArtistHint,
-                    albumArtUri = cleanUri,
-                    songPath = resolvedHintPath
-                )
-            )
-        }
-
-        // Resolve MediaStore song URI -> albumId for strict album-level deduplication (unless standalone)
-        if (cleanUri.scheme == ContentResolver.SCHEME_CONTENT && uriStr.contains("/audio/media/")) {
-            val meta = querySongMetaFromMediaStore(cleanUri)
-            if (meta != null) {
-                val effectivePath = resolvedHintPath ?: meta.path
-                val effectiveAlbum = albumNameHint.ifBlank { meta.albumName.orEmpty() }
-                if (isStandaloneTrackAlbum(effectiveAlbum, effectivePath)) {
-                    val parsedSongId = runCatching { ContentUris.parseId(cleanUri) }.getOrDefault(0L)
-                    val trackKey = computeTrackArtKey(parsedSongId, effectivePath, uriStr)
-                    return enrichRequest(
-                        AlbumArtRequest(
-                            albumKey = trackKey,
-                            albumId = 0L,
-                            albumName = effectiveAlbum,
-                            albumArtist = albumArtistHint.ifBlank { meta.artist.orEmpty() },
-                            songContentUri = cleanUri,
-                            albumArtUri = null,
-                            songPath = effectivePath,
-                            isTrackIsolated = true
-                        )
-                    )
-                }
-                val key = computeAlbumArtKey(meta.albumId, effectiveAlbum, meta.artist, uriStr)
-                val albumArtUri = if (meta.albumId > 0L) {
-                    ContentUris.withAppendedId(ALBUM_ART_CONTENT_URI, meta.albumId)
-                } else null
-                return enrichRequest(
-                    AlbumArtRequest(
-                        albumKey = key,
-                        albumId = meta.albumId,
-                        albumName = effectiveAlbum,
-                        albumArtist = albumArtistHint.ifBlank { meta.artist.orEmpty() },
-                        songContentUri = cleanUri,
-                        albumArtUri = albumArtUri,
-                        songPath = effectivePath
-                    )
-                )
-            }
-        }
-
-        val standaloneFallback = isSongMediaUri && isStandaloneTrackAlbum(albumNameHint, resolvedHintPath)
-        val key = if (standaloneFallback) {
-            computeTrackArtKey(0L, resolvedHintPath, uriStr)
-        } else {
-            computeAlbumArtKey(0L, albumNameHint, albumArtistHint, uriStr)
-        }
-        return AlbumArtRequest(
-            albumKey = key,
-            albumId = 0L,
-            albumName = albumNameHint,
-            albumArtist = albumArtistHint,
-            songContentUri = cleanUri,
-            albumArtUri = if (standaloneFallback) null else cleanUri,
-            songPath = resolvedHintPath,
-            isTrackIsolated = standaloneFallback
-        )
-    }
-
-    private data class QueriedSongMeta(
-        val albumId: Long,
-        val albumName: String?,
-        val artist: String?,
-        val path: String?
-    )
-
-    private fun querySongMetaFromMediaStore(songUri: Uri): QueriedSongMeta? {
-        val projection = arrayOf(
-            MediaStore.Audio.Media.ALBUM_ID,
-            MediaStore.Audio.Media.ALBUM,
-            MediaStore.Audio.Media.ARTIST,
-            MediaStore.Audio.Media.DATA
-        )
-        return runCatching {
-            appContext.contentResolver.query(songUri, projection, null, null, null)?.use { c ->
-                if (c.moveToFirst()) {
-                    QueriedSongMeta(
-                        albumId = c.getLong(0),
-                        albumName = c.getString(1),
-                        artist = c.getString(2),
-                        path = c.getString(3)
-                    )
-                } else null
-            }
-        }.getOrNull()
     }
 
     private fun querySongPathFromMediaStore(songUri: Uri): String? {

@@ -10,7 +10,7 @@
  * frame-aligned `SeekMap` so 24-bit and multi-channel seeks remain phase-aligned.
  *
  * @see WavFloatFixExtractorsFactory
- * @see com.quandot.musicplayer.data.AiffMetadataHelper
+ * @see AiffMetadataHelper
  * @see UsbDacAudioSink
  */
 package com.quandot.musicplayer.core.audio
@@ -117,7 +117,7 @@ class AiffExtractor : Extractor {
 
         if (state == STATE_SCANNING_CHUNKS) {
             var chunksWalked = 0
-            while (chunksWalked < MAX_CHUNKS_WALKED && !(commParsed && ssndParsed)) {
+            while ((chunksWalked < MAX_CHUNKS_WALKED) && !(commParsed && ssndParsed)) {
                 chunksWalked++
                 if (!input.readFully(chunkHdrBuf, 0, CHUNK_HEADER_BYTES, true)) {
                     break
@@ -128,7 +128,7 @@ class AiffExtractor : Extractor {
 
                 when (chunkId) {
                     "COMM" -> {
-                        if (chunkSize !in COMM_MIN_BYTES..4096L) {
+                        if (chunkSize !in (COMM_MIN_BYTES..4096L)) {
                             throw ParserException.createForMalformedContainer("Invalid AIFF COMM chunk size: $chunkSize", null)
                         }
                         val comm = ByteArray(chunkSize.toInt())
@@ -144,7 +144,7 @@ class AiffExtractor : Extractor {
                         val ssndHdr = ByteArray(8)
                         input.readFully(ssndHdr, 0, 8)
                         val ssndOffset = readBeU32(ssndHdr, 0)
-                        if (ssndOffset > chunkSize - 8L) {
+                        if (ssndOffset > (chunkSize - 8L)) {
                             throw ParserException.createForMalformedContainer(
                                 "Invalid AIFF SSND offset: $ssndOffset > ${chunkSize - 8L}",
                                 null,
@@ -219,7 +219,7 @@ class AiffExtractor : Extractor {
         state = STATE_READING_SAMPLES
         val clampedOffset = (position - dataStartPosition).coerceIn(0L, effectiveDataSize)
         currentFrameIndex = if (blockAlign > 0) clampedOffset / blockAlign else 0L
-        val alignedPosition = dataStartPosition + currentFrameIndex * blockAlign
+        val alignedPosition = dataStartPosition + (currentFrameIndex * blockAlign)
         if (position != alignedPosition) {
             pendingSeekPosition = alignedPosition
         }
@@ -237,7 +237,7 @@ class AiffExtractor : Extractor {
         sampleSize = readBeU16(comm, 6)
         sampleRate = AiffMetadataHelper.decodeIeee80BitFloat(comm, 8)
 
-        if (channels !in 1..8 || sampleRate <= 0) {
+        if ((channels !in (1..8)) || (sampleRate <= 0)) {
             throw ParserException.createForMalformedContainer(
                 "Unsupported AIFF stream parameters: ch=$channels, rate=$sampleRate",
                 null,
@@ -246,7 +246,7 @@ class AiffExtractor : Extractor {
 
         isBigEndian = true
         isFloat = false
-        if (formType == "AIFC" && comm.size >= COMM_AIFC_MIN_BYTES) {
+        if ((formType == "AIFC") && (comm.size >= COMM_AIFC_MIN_BYTES)) {
             when (val compression = String(comm, 18, 4, Charsets.ISO_8859_1)) {
                 "NONE" -> isBigEndian = true
                 "sowt" -> isBigEndian = false
@@ -261,23 +261,23 @@ class AiffExtractor : Extractor {
         }
 
         inputBytesPerSample = (sampleSize + 7) / 8
-        isSigned8BitTo16 = (inputBytesPerSample == 1 && !isFloat)
+        isSigned8BitTo16 = (inputBytesPerSample == 1) && !isFloat
 
         outputPcmEncoding = when {
-            isFloat && inputBytesPerSample == 4 -> C.ENCODING_PCM_FLOAT
+            isFloat && (inputBytesPerSample == 4) -> C.ENCODING_PCM_FLOAT
             inputBytesPerSample == 1 -> C.ENCODING_PCM_16BIT
             inputBytesPerSample == 2 -> C.ENCODING_PCM_16BIT
             inputBytesPerSample == 3 -> C.ENCODING_PCM_24BIT
             inputBytesPerSample == 4 -> C.ENCODING_PCM_32BIT
             else -> throw ParserException.createForUnsupportedContainerFeature(
-                "Unsupported AIFF sample bit depth: $sampleSize"
+                "Unsupported AIFF sample bit depth: $sampleSize",
             )
         }
         blockAlign = channels * inputBytesPerSample
     }
 
     private fun finalizeAudioGeometry(inputLength: Long) {
-        val availableSsndBytes = if (inputLength != C.LENGTH_UNSET.toLong() && inputLength >= dataStartPosition) {
+        val availableSsndBytes = if ((inputLength != C.LENGTH_UNSET.toLong()) && (inputLength >= dataStartPosition)) {
             minOf(ssndDataSize, inputLength - dataStartPosition)
         } else {
             ssndDataSize
@@ -286,7 +286,7 @@ class AiffExtractor : Extractor {
         totalFrames = if (numSampleFrames > 0L) minOf(numSampleFrames, framesInSsnd) else framesInSsnd
         effectiveDataSize = totalFrames * blockAlign
         dataEndPosition = dataStartPosition + effectiveDataSize
-        streamDurationUs = if (totalFrames > 0L && sampleRate > 0) {
+        streamDurationUs = if ((totalFrames > 0L) && (sampleRate > 0)) {
             Util.scaleLargeTimestamp(totalFrames, C.MICROS_PER_SECOND, sampleRate.toLong())
         } else {
             C.TIME_UNSET
@@ -324,15 +324,15 @@ class AiffExtractor : Extractor {
                 totalFrames = totalFrames,
                 sampleRate = sampleRate,
                 dataStartPosition = dataStartPosition,
-                blockAlign = blockAlign
-            )
+                blockAlign = blockAlign,
+            ),
         )
     }
 
     private fun readAudioSamples(input: ExtractorInput): Int {
         val track = trackOutput ?: return Extractor.RESULT_END_OF_INPUT
         val remainingInChunk = (dataEndPosition - input.position).coerceAtLeast(0L)
-        if (remainingInChunk == 0L && pendingBytes < blockAlign) {
+        if ((remainingInChunk == 0L) && (pendingBytes < blockAlign)) {
             return Extractor.RESULT_END_OF_INPUT
         }
 
@@ -390,7 +390,7 @@ class AiffExtractor : Extractor {
         when (bytesPerSample) {
             2 -> {
                 var i = 0
-                while (i + 1 < length) {
+                while ((i + 1) < length) {
                     val tmp = buffer[i]
                     buffer[i] = buffer[i + 1]
                     buffer[i + 1] = tmp
@@ -399,7 +399,7 @@ class AiffExtractor : Extractor {
             }
             3 -> {
                 var i = 0
-                while (i + 2 < length) {
+                while ((i + 2) < length) {
                     val tmp = buffer[i]
                     buffer[i] = buffer[i + 2]
                     buffer[i + 2] = tmp
@@ -408,7 +408,7 @@ class AiffExtractor : Extractor {
             }
             4 -> {
                 var i = 0
-                while (i + 3 < length) {
+                while ((i + 3) < length) {
                     val b0 = buffer[i]
                     val b1 = buffer[i + 1]
                     buffer[i] = buffer[i + 3]
@@ -436,14 +436,14 @@ class AiffExtractor : Extractor {
         private val totalFrames: Long,
         private val sampleRate: Int,
         private val dataStartPosition: Long,
-        private val blockAlign: Int
+        private val blockAlign: Int,
     ) : SeekMap {
-        override fun isSeekable(): Boolean = totalFrames > 0L && sampleRate > 0
+        override fun isSeekable(): Boolean = (totalFrames > 0L) && (sampleRate > 0)
 
         override fun getDurationUs(): Long = streamDurationUs
 
         override fun getSeekPoints(timeUs: Long): SeekMap.SeekPoints {
-            if (totalFrames <= 0L || sampleRate <= 0) {
+            if ((totalFrames <= 0L) || (sampleRate <= 0)) {
                 return SeekMap.SeekPoints(SeekPoint(0L, dataStartPosition))
             }
             val clampedTimeUs = timeUs.coerceIn(0L, if (streamDurationUs != C.TIME_UNSET) streamDurationUs else 0L)

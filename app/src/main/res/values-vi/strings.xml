@@ -94,7 +94,6 @@
     <string name="empty_no_folders">Chưa tìm thấy thư mục nhạc</string>
     <string name="empty_no_playlists">Không tìm thấy danh sách phát</string>
     <string name="empty_no_files_or_folders">Không tìm thấy bài hát hoặc thư mục nào</string>
-    <string name="storage_root_label">Thiết bị lưu trữ</string>
     <string name="storage_internal_name">Bộ nhớ trong</string>
     <string name="storage_sdcard_name">Thẻ nhớ</string>
     <string name="storage_external_name">USB OTG</string>
@@ -116,11 +115,6 @@
     <string name="notif_channel_scan_desc">Thông báo tiến trình quét bài hát trong máy</string>
     <string name="notif_scan_title">Đang quét thư viện nhạc</string>
     <string name="notif_scan_done_title">Quét thư viện hoàn tất</string>
-    <string name="service_shuffle_on">Trộn bài: Bật</string>
-    <string name="service_shuffle_off">Trộn bài: Tắt</string>
-    <string name="service_repeat_one">Lặp lại: 1 bài</string>
-    <string name="service_repeat_all">Lặp lại: Danh sách</string>
-    <string name="service_repeat_off">Lặp lại: Tắt</string>
 
     <!-- Detail Screens -->
     <string name="artist_summary_format">%1$s • %2$s</string>
@@ -362,7 +356,7 @@
     <string name="lyrics_sync_action">Đồng bộ</string>
     <string name="lyrics_reload_action">Tải lại lời bài hát</string>
     <string name="lyrics_delay_action">Chỉnh độ trễ lời</string>
-    <string name="settings_lyrics_online_section_title">Lời bài hát trực tuyến (Beta)</string>
+    <string name="settings_lyrics_online_section_title">Lời bài hát trực tuyến</string>
     <string name="settings_lyrics_auto_download_title">Tự động tải lời bài hát trực tuyến</string>
     <string name="settings_lyrics_auto_download_desc">Tự động tìm lời từ các nguồn đang bật khi thiếu bản cục bộ và lưu cache để nghe offline</string>
     <string name="settings_lyrics_providers_title">Nguồn cung cấp lời bài hát</string>
@@ -375,7 +369,7 @@
     <string name="settings_lyrics_wifi_only_title">Chỉ tải qua Wi-Fi</string>
     <string name="settings_lyrics_wifi_only_desc">Chỉ tự động tìm kiếm trực tuyến khi kết nối mạng Wi-Fi</string>
     <string name="settings_lyrics_clear_cache_title">Xóa bộ nhớ đệm lời bài hát</string>
-    <string name="settings_lyrics_clear_cache_desc">Dung lượng hiện tại: %1$s • Bao gồm lời đã lưu offline</string>
+    <string name="settings_lyrics_clear_cache_desc">Dung lượng hiện tại: %1$s</string>
     <string name="toast_lyrics_cache_cleared">Đã xóa bộ nhớ đệm lời bài hát</string>
     <string name="lyrics_attribution_provider">Lời bài hát từ %1$s</string>
     <string name="lyrics_attribution_submitter">Đóng góp bởi %1$s</string>
@@ -412,9 +406,7 @@
     <string name="settings_backup_section_title">Sao lưu &amp; khôi phục dữ liệu</string>
     <string name="settings_backup_info">Bao gồm cài đặt ứng dụng, máy chủ và mật khẩu WebDAV, hình nền, danh sách phát tự tạo, bài hát yêu thích và lịch sử nghe nhạc.</string>
     <string name="settings_backup_create_title">Tạo bản sao lưu</string>
-    <string name="settings_backup_create_desc">Lưu tệp sao lưu gồm toàn bộ cài đặt, tài khoản WebDAV, hình nền, danh sách phát, yêu thích và lịch sử</string>
     <string name="settings_backup_restore_title">Khôi phục từ bản sao lưu</string>
-    <string name="settings_backup_restore_desc">Nhập lại từ bản sao lưu hoặc tệp .json cũ</string>
     <string name="toast_backup_saved">Đã lưu tệp sao lưu thành công</string>
     <string name="toast_backup_restored">Đã khôi phục dữ liệu (%1$s, %2$s)</string>
     <string name="toast_backup_restored_with_webdav">Đã khôi phục dữ liệu (%1$s, %2$s, %3$s)</string>
@@ -425,7 +417,6 @@
     <string name="settings_amoled_title">Chế độ AMOLED</string>
     <string name="settings_amoled_desc">Đổi nền và giao diện sang đen sâu và trắng thuần khiết ở cả chế độ tối và sáng</string>
     <string name="settings_now_playing_style_title">Kiểu giao diện phát nhạc</string>
-    <string name="settings_now_playing_tablet_badge">Máy tính bảng</string>
     <string name="settings_now_playing_style_modern">Hiện đại</string>
     <string name="settings_now_playing_style_modern_desc">Ảnh bìa tràn viền hòa trộn với nền màu động</string>
     <string name="settings_now_playing_style_modern_desc_tablet">Ảnh bìa bo góc trên nền màu động toàn màn hình, có thẻ điều khiển nổi khi xoay ngang và lời/hàng chờ tại chỗ</string>
@@ -446,6 +437,9 @@
     <string name="settings_now_playing_seekbar_wavy_desc">Thanh thời lượng gợn sóng động Material 3 Expressive khi đang phát nhạc</string>
     <string name="settings_now_playing_badges_title">Nhãn thông tin bài hát</string>
     <string name="settings_now_playing_badges_desc">Hiển thị nhãn định dạng âm thanh, tốc độ mẫu và trạng thái Hi-Res / USB DAC trên màn hình đang phát</string>
+    <string name="settings_now_playing_audio_reactive_bg_title">Nền động theo nhịp nhạc</string>
+    <string name="settings_now_playing_audio_reactive_bg_desc">Chuyển động chất lỏng theo năng lượng bài hát trên giao diện phát màn hình ngang (Tắt nó nếu bạn nhạy cảm về ánh sáng)</string>
+    <string name="settings_now_playing_audio_reactive_bg_reduced_motion">Tạm tắt tự động do cài đặt Giảm chuyển động của hệ thống đang bật</string>
     <string name="settings_lyrics_delay_section_title">Độ trễ lời bài hát (ms)</string>
     <string name="settings_lyrics_delay_normal_title">Chế độ phát thường (Loa / Có dây)</string>
     <string name="settings_lyrics_delay_bt_title">Chế độ phát Bluetooth</string>
@@ -509,9 +503,6 @@
     <plurals name="album_year_songs">
         <item quantity="other">%1$d • %2$d bài hát</item>
     </plurals>
-    <plurals name="queue_header">
-        <item quantity="other">%1$s • %2$d bài hát</item>
-    </plurals>
     <plurals name="notif_scan_progress">
         <item quantity="other">Đã tìm thấy %1$d bài hát…</item>
     </plurals>
@@ -565,10 +556,6 @@
     <string name="webdav_saved_toast">Đã lưu máy chủ</string>
     <string name="webdav_delete_title">Xóa máy chủ</string>
     <string name="webdav_delete_confirm">Xóa \"%1$s\" và các bài hát đã đồng bộ khỏi thư viện?</string>
-    <string name="webdav_choose_folders">Chọn thư mục quét</string>
-    <string name="webdav_pick_folders_title">Chọn thư mục • %1$s</string>
-    <string name="webdav_sync_now">Đồng bộ ngay</string>
-    <string name="webdav_syncing">Đang đồng bộ…</string>
     <string name="webdav_scan_folders_none">Chưa chọn thư mục quét vào thư viện</string>
     <plurals name="webdav_scan_folders_count">
         <item quantity="other">Đã chọn %1$d thư mục quét vào thư viện</item>
@@ -594,4 +581,54 @@
     <string name="webdav_offline_cache_limit_title">Giới hạn bộ nhớ đệm</string>
     <string name="webdav_offline_cleared">Đã xóa bộ nhớ đệm ngoại tuyến</string>
     <string name="action_edit">Sửa</string>
+
+    <!-- Lyrics Hybrid Transliteration & Translation -->
+    <string name="lyrics_mode_original">Gốc</string>
+    <string name="lyrics_mode_translit">+ Phiên âm</string>
+    <string name="lyrics_mode_translate">+ Dịch</string>
+    <string name="lyrics_mode_full">Đầy đủ</string>
+    <string name="lyrics_retranslate_ai">Dịch lại bằng AI</string>
+    <string name="settings_lyrics_enhance_section_title">Phiên âm &amp; Dịch</string>
+    <string name="settings_lyrics_auto_translit_title">Tự động phiên âm</string>
+    <string name="settings_lyrics_auto_translit_desc">Ưu tiên ngoại tuyến cho tiếng Hàn, Trung, Nga; trực tuyến cho tiếng Nhật</string>
+    <string name="settings_lyrics_pinyin_tones_title">Dấu thanh Pinyin</string>
+    <string name="settings_lyrics_pinyin_tones_desc">Hiển thị dấu thanh cho tiếng Trung</string>
+    <string name="settings_lyrics_auto_translate_title">Tự động dịch</string>
+    <string name="settings_lyrics_auto_translate_desc">Dịch lời ngoại ngữ và lưu đệm cục bộ</string>
+    <string name="settings_lyrics_target_lang_title">Ngôn ngữ đích</string>
+    <string name="settings_lyrics_lang_auto">Hệ thống</string>
+    <string name="settings_lyrics_provider_mode_title">Chế độ dịch</string>
+    <string name="settings_lyrics_provider_free">Miễn phí</string>
+    <string name="settings_lyrics_provider_byok">BYOK (AI)</string>
+    <string name="settings_lyrics_free_endpoint_label">Máy chủ tùy chỉnh (tùy chọn)</string>
+    <string name="settings_lyrics_free_endpoint_placeholder">Mặc định: Google Dịch</string>
+    <string name="settings_lyrics_byok_provider_title">Nhà cung cấp</string>
+    <string name="settings_lyrics_byok_gemini">Gemini</string>
+    <string name="settings_lyrics_byok_openai">Chuẩn OpenAI</string>
+    <string name="settings_lyrics_byok_deepl">DeepL</string>
+    <string name="settings_lyrics_byok_model_label">Model</string>
+    <string name="settings_lyrics_byok_base_url_label">Base URL</string>
+    <string name="settings_lyrics_byok_api_key_label">API Key</string>
+    <string name="settings_lyrics_byok_api_key_saved">Đã lưu API Key</string>
+    <string name="settings_lyrics_byok_api_key_save">Lưu</string>
+    <string name="settings_lyrics_byok_api_key_clear">Xóa</string>
+    <string name="settings_lyrics_test_connection">Kiểm tra kết nối</string>
+    <string name="settings_lyrics_test_testing">Đang kiểm tra…</string>
+    <string name="settings_lyrics_test_success">Đã kết nối (%1$s)</string>
+    <string name="settings_lyrics_test_failed">Thất bại: %1$s</string>
+    <string name="translation_providers_title">Nhà cung cấp dịch / AI</string>
+    <string name="translation_provider_add">Thêm nhà cung cấp</string>
+    <string name="translation_provider_edit">Sửa nhà cung cấp</string>
+    <string name="translation_provider_field_name">Tên hiển thị</string>
+    <string name="translation_provider_active_badge">Đang dùng</string>
+    <string name="translation_providers_empty_title">Chưa có nhà cung cấp AI</string>
+    <string name="translation_providers_empty_desc">Thêm API Key của Gemini, chuẩn OpenAI hoặc DeepL để dịch lời theo ngữ cảnh.</string>
+    <string name="translation_provider_saved_toast">Đã lưu nhà cung cấp</string>
+    <string name="translation_provider_delete_title">Xóa nhà cung cấp</string>
+    <string name="translation_provider_delete_confirm">Xóa \"%1$s\" và API Key đã lưu?</string>
+    <string name="settings_lyrics_target_lang_code_label">Mã ngôn ngữ (vd: vi, en, ja)</string>
+    <string name="settings_lyrics_target_lang_placeholder">Tự động (%1$s)</string>
+    <string name="settings_lyrics_target_lang_device_hint">Đang dùng ngôn ngữ thiết bị (%1$s)</string>
+    <string name="settings_lyrics_target_lang_code_hint">Mã ISO 2 ký tự. Bỏ trống để theo thiết bị.</string>
+    <string name="toast_lyrics_translate_failed">Không thể dịch lời bài hát</string>
 </resources>

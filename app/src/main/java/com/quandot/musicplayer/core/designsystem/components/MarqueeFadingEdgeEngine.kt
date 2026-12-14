@@ -35,10 +35,22 @@ import androidx.compose.ui.util.unpackFloat2
 internal const val MARQUEE_GAP_DP: Float = 48f
 internal const val MARQUEE_VELOCITY_DP_PER_SEC: Float = 30f
 
+private const val MAX_EDGE_WIDTH_FRACTION = 0.22f
+private const val FADE_STOP_EARLY = 0.28f
+private const val FADE_STOP_MID = 0.65f
+private const val FADE_ALPHA_EARLY = 0.22f
+private const val FADE_ALPHA_MID = 0.72f
+private const val STATIONARY_EPSILON_PX = 0.5f
+
 // ═══ Edge Fade Factor Calculations ═══
 
 /**
  * Computes normalized `(startFadeFactor, endFadeFactor)` in `0f..1f` packed as a [Long] for overflowing marquee text.
+ *
+ * @remarks
+ * Keeps the end edge at full fade (`1f`) whenever any text extends past `containerWidthPx` so slight
+ * overflows never hard-clip mid-glyph, and keeps the start edge at full fade (`1f`) while the exiting
+ * tail crosses `0f` to avoid a bright opacity pop right before wrapping into the inter-copy gap.
  */
 internal fun computeMarqueeEdgeFadeFactorsPacked(
     isOverflowing: Boolean,
@@ -54,25 +66,20 @@ internal fun computeMarqueeEdgeFadeFactorsPacked(
     val rampPx = fadeWidthPx.coerceAtLeast(1f)
     val copy1End = textWidthPx - scrollOffsetPx
     val copy2Start = (textWidthPx + gapPx) - scrollOffsetPx
-    val copy1UnderPx = if (scrollOffsetPx <= 0.5f) {
-        0f
-    } else {
-        minOf(scrollOffsetPx, copy1End).coerceAtLeast(0f)
+    val copy2End = copy2Start + textWidthPx
+
+    val startFactor = when {
+        scrollOffsetPx <= STATIONARY_EPSILON_PX -> 0f
+        copy1End > STATIONARY_EPSILON_PX -> (scrollOffsetPx / rampPx).coerceIn(0f, 1f)
+        copy2Start < -STATIONARY_EPSILON_PX -> ((-copy2Start) / rampPx).coerceIn(0f, 1f)
+        else -> 0f
     }
-    val copy2UnderPx = if (copy2Start < -0.5f) {
-        minOf(-copy2Start, copy2Start + textWidthPx).coerceAtLeast(0f)
-    } else {
-        0f
+
+    val endFactor = when {
+        (copy1End > containerWidthPx) || ((copy2Start < containerWidthPx) && (copy2End > containerWidthPx)) -> 1f
+        copy1End > (containerWidthPx - rampPx) -> ((copy1End - (containerWidthPx - rampPx)) / rampPx).coerceIn(0f, 1f)
+        else -> 0f
     }
-    val startFactor = (maxOf(copy1UnderPx, copy2UnderPx) / rampPx).coerceIn(0f, 1f)
-    val copy1OverPx = (copy1End - containerWidthPx).coerceAtLeast(0f)
-    val copy2OverPx = if (copy2Start < containerWidthPx) {
-        ((copy2Start + textWidthPx) - containerWidthPx).coerceAtLeast(0f)
-    } else {
-        0f
-    }
-    val endOverPx = maxOf(copy1OverPx, copy2OverPx)
-    val endFactor = (endOverPx / rampPx).coerceIn(0f, 1f)
     return packFloats(startFactor, endFactor)
 }
 
@@ -105,21 +112,24 @@ internal fun computeMarqueeEdgeFadeFactors(
  */
 internal fun Modifier.horizontalFadingEdge(
     enabled: Boolean = true,
-    startEdgeWidth: Dp = 14.dp,
-    endEdgeWidth: Dp = 16.dp,
+    startEdgeWidth: Dp = 18.dp,
+    endEdgeWidth: Dp = 20.dp,
     fadeOverlayColor: Color? = null,
     isFadeActiveProvider: (() -> Boolean)? = null,
     fadeFactorsProvider: () -> Pair<Float, Float> = { 1f to 1f },
     fadeFactorsPackedProvider: (() -> Long)? = null,
 ): Modifier {
     if (!enabled || ((startEdgeWidth <= 0.dp) && (endEdgeWidth <= 0.dp))) return this
-    // Only allocate an Offscreen FBO layer when DstIn masking is active and at least one edge fades.
+    // Only allocate an Offscreen FBO layer when DstIn masking is active. When isFadeActiveProvider
+    // is supplied (e.g. MarqueeFadingText), depend solely on overflow state so scroll offset ticks
+    // never invalidate this graphicsLayer or thrash the offscreen FBO mid-scroll.
     val baseModifier = if (fadeOverlayColor != null) {
         this
     } else {
         this.graphicsLayer {
-            val active = isFadeActiveProvider?.invoke() ?: true
-            val needsOffscreen = active && if (fadeFactorsPackedProvider != null) {
+            val needsOffscreen = if (isFadeActiveProvider != null) {
+                isFadeActiveProvider()
+            } else if (fadeFactorsPackedProvider != null) {
                 val packed = fadeFactorsPackedProvider()
                 (unpackFloat1(packed) > 0.001f) || (unpackFloat2(packed) > 0.001f)
             } else {
@@ -135,57 +145,47 @@ internal fun Modifier.horizontalFadingEdge(
     }
     val edgeBlendMode = if (fadeOverlayColor != null) BlendMode.SrcOver else BlendMode.DstIn
     return baseModifier.drawWithCache {
-        val maxHalf = size.width * 0.35f
-        val startPx = minOf(startEdgeWidth.toPx(), maxHalf).coerceAtLeast(0f)
-        val endPx = minOf(endEdgeWidth.toPx(), maxHalf).coerceAtLeast(0f)
-        val startSolid = fadeOverlayColor ?: Color.Black
-        val leftColors = if (fadeOverlayColor != null) {
-            listOf(startSolid, Color.Transparent)
-        } else {
-            listOf(Color.Transparent, Color.Black)
-        }
-        val rightColors = if (fadeOverlayColor != null) {
-            listOf(Color.Transparent, startSolid)
-        } else {
-            listOf(Color.Black, Color.Transparent)
-        }
-        val startLeftBrush = if (startPx > 0.5f) {
-            Brush.horizontalGradient(
-                colors = leftColors,
+        val maxEdgePx = size.width * MAX_EDGE_WIDTH_FRACTION
+        val startPx = minOf(startEdgeWidth.toPx(), maxEdgePx).coerceAtLeast(0f)
+        val endPx = minOf(endEdgeWidth.toPx(), maxEdgePx).coerceAtLeast(0f)
+
+        val startLeftBrush = if (startPx > STATIONARY_EPSILON_PX) {
+            buildEdgeGradientBrush(
+                fadeOverlayColor = fadeOverlayColor,
                 startX = 0f,
                 endX = startPx,
-                tileMode = TileMode.Clamp,
+                isLeftEdge = true,
             )
         } else {
             null
         }
         val endLeftBrush = when {
-            kotlin.math.abs(endPx - startPx) <= 0.5f -> startLeftBrush
-            endPx > 0.5f -> Brush.horizontalGradient(
-                colors = leftColors,
+            kotlin.math.abs(endPx - startPx) <= STATIONARY_EPSILON_PX -> startLeftBrush
+            endPx > STATIONARY_EPSILON_PX -> buildEdgeGradientBrush(
+                fadeOverlayColor = fadeOverlayColor,
                 startX = 0f,
                 endX = endPx,
-                tileMode = TileMode.Clamp,
+                isLeftEdge = true,
             )
             else -> null
         }
-        val endRightBrush = if (endPx > 0.5f) {
-            Brush.horizontalGradient(
-                colors = rightColors,
+        val endRightBrush = if (endPx > STATIONARY_EPSILON_PX) {
+            buildEdgeGradientBrush(
+                fadeOverlayColor = fadeOverlayColor,
                 startX = size.width - endPx,
                 endX = size.width,
-                tileMode = TileMode.Clamp,
+                isLeftEdge = false,
             )
         } else {
             null
         }
         val startRightBrush = when {
-            kotlin.math.abs(startPx - endPx) <= 0.5f -> endRightBrush
-            startPx > 0.5f -> Brush.horizontalGradient(
-                colors = rightColors,
+            kotlin.math.abs(startPx - endPx) <= STATIONARY_EPSILON_PX -> endRightBrush
+            startPx > STATIONARY_EPSILON_PX -> buildEdgeGradientBrush(
+                fadeOverlayColor = fadeOverlayColor,
                 startX = size.width - startPx,
                 endX = size.width,
-                tileMode = TileMode.Clamp,
+                isLeftEdge = false,
             )
             else -> null
         }
@@ -213,7 +213,7 @@ internal fun Modifier.horizontalFadingEdge(
             val leftBrush = if (isRtl) endLeftBrush else startLeftBrush
             val rightBrush = if (isRtl) startRightBrush else endRightBrush
 
-            if ((leftPx > 0.5f) && (leftFactor > 0.001f) && (leftBrush != null)) {
+            if ((leftPx > STATIONARY_EPSILON_PX) && (leftFactor > 0.001f) && (leftBrush != null)) {
                 if (leftFactor >= 0.999f) {
                     drawRect(
                         brush = leftBrush,
@@ -234,7 +234,7 @@ internal fun Modifier.horizontalFadingEdge(
                     }
                 }
             }
-            if ((rightPx > 0.5f) && (rightFactor > 0.001f) && (rightBrush != null)) {
+            if ((rightPx > STATIONARY_EPSILON_PX) && (rightFactor > 0.001f) && (rightBrush != null)) {
                 if (rightFactor >= 0.999f) {
                     drawRect(
                         brush = rightBrush,
@@ -256,5 +256,60 @@ internal fun Modifier.horizontalFadingEdge(
                 }
             }
         }
+    }
+}
+
+// ═══ Private Helpers ═══
+
+private fun buildEdgeGradientBrush(
+    fadeOverlayColor: Color?,
+    startX: Float,
+    endX: Float,
+    isLeftEdge: Boolean,
+): Brush {
+    if (fadeOverlayColor != null) {
+        val a = fadeOverlayColor.alpha
+        return if (isLeftEdge) {
+            Brush.horizontalGradient(
+                0f to fadeOverlayColor,
+                FADE_STOP_EARLY to fadeOverlayColor.copy(alpha = a * (1f - FADE_ALPHA_EARLY)),
+                FADE_STOP_MID to fadeOverlayColor.copy(alpha = a * (1f - FADE_ALPHA_MID)),
+                1f to Color.Transparent,
+                startX = startX,
+                endX = endX,
+                tileMode = TileMode.Clamp,
+            )
+        } else {
+            Brush.horizontalGradient(
+                0f to Color.Transparent,
+                (1f - FADE_STOP_MID) to fadeOverlayColor.copy(alpha = a * (1f - FADE_ALPHA_MID)),
+                (1f - FADE_STOP_EARLY) to fadeOverlayColor.copy(alpha = a * (1f - FADE_ALPHA_EARLY)),
+                1f to fadeOverlayColor,
+                startX = startX,
+                endX = endX,
+                tileMode = TileMode.Clamp,
+            )
+        }
+    }
+    return if (isLeftEdge) {
+        Brush.horizontalGradient(
+            0f to Color.Transparent,
+            FADE_STOP_EARLY to Color.Black.copy(alpha = FADE_ALPHA_EARLY),
+            FADE_STOP_MID to Color.Black.copy(alpha = FADE_ALPHA_MID),
+            1f to Color.Black,
+            startX = startX,
+            endX = endX,
+            tileMode = TileMode.Clamp,
+        )
+    } else {
+        Brush.horizontalGradient(
+            0f to Color.Black,
+            (1f - FADE_STOP_MID) to Color.Black.copy(alpha = FADE_ALPHA_MID),
+            (1f - FADE_STOP_EARLY) to Color.Black.copy(alpha = FADE_ALPHA_EARLY),
+            1f to Color.Transparent,
+            startX = startX,
+            endX = endX,
+            tileMode = TileMode.Clamp,
+        )
     }
 }

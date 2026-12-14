@@ -219,6 +219,7 @@ class UsbDacAudioSink(
     private var fallbackDsdInputEncoding = 0
     private var fallbackDsdOutputSampleRate = 0
     private var fallbackDsdOutputFrameBytes = 0
+    private var fallbackDsdOutputFormat: Format? = null
     private var fallbackDsdStagingBuffer: ByteBuffer? = null
     private var fallbackDsdOutBuffer: ByteBuffer? = null
     private var fallbackDsdOutPtsUs = C.TIME_UNSET
@@ -309,7 +310,7 @@ class UsbDacAudioSink(
             mediaId = mediaId,
             sourceBitsPerSample = sourceBitsPerSample,
             isSourceLossless = isSourceLossless,
-            isSourceFloat = isSourceFloat
+            isSourceFloat = isSourceFloat,
         )
     }
 
@@ -384,13 +385,13 @@ class UsbDacAudioSink(
                     (inputFormat.customData === RawPcmFloatFormatMarker)
             val matchedInBand = if ((rawEncoding == UsbDacNative.ENCODING_PCM_FLOAT) && !isDirectRawFloat) {
                 inBandSourceFormat?.takeIf { (sampleRate, channelCount) ->
-                    (sampleRate <= 0 || sampleRate == inputFormat.sampleRate) &&
-                        (channelCount <= 0 || channelCount == inputFormat.channelCount)
+                    ((sampleRate <= 0) || (sampleRate == inputFormat.sampleRate)) &&
+                        ((channelCount <= 0) || (channelCount == inputFormat.channelCount))
                 }
             } else {
                 null
             }
-            val resolvedFromInBand = isDirectRawFloat || matchedInBand != null
+            val resolvedFromInBand = isDirectRawFloat || (matchedInBand != null)
             val (targetEncoding, preferredBits) = when {
                 isDirectRawFloat -> {
                     UsbDacNative.ENCODING_PCM_FLOAT to 32
@@ -401,10 +402,10 @@ class UsbDacAudioSink(
                 rawEncoding == UsbDacNative.ENCODING_PCM_FLOAT -> {
                     val pendingNext = nextSourceFormatHint
                     val isGaplessWhileDraining =
-                        usingUsbDirect && playing && UsbDacNative.nativeGetRingBufferAvailableBytes() > 0
+                        usingUsbDirect && playing && (UsbDacNative.nativeGetRingBufferAvailableBytes() > 0)
                     if ((handledEndOfStream || isGaplessWhileDraining) &&
-                        pendingNext != null &&
-                        pendingNext.mediaId != sourceFormatHint.mediaId
+                        (pendingNext != null) &&
+                        (pendingNext.mediaId != sourceFormatHint.mediaId)
                     ) {
                         sourceFormatHint = pendingNext
                         nextSourceFormatHint = null
@@ -416,8 +417,8 @@ class UsbDacAudioSink(
                 }
             }
             val shouldRestoreFloat =
-                rawEncoding == UsbDacNative.ENCODING_PCM_FLOAT &&
-                    targetEncoding != UsbDacNative.ENCODING_PCM_FLOAT
+                (rawEncoding == UsbDacNative.ENCODING_PCM_FLOAT) &&
+                    (targetEncoding != UsbDacNative.ENCODING_PCM_FLOAT)
             val encLabel = if (shouldRestoreFloat) {
                 "PCM_FLOAT->${inputEncodingName(inputFormat, targetEncoding)}"
             } else {
@@ -432,22 +433,22 @@ class UsbDacAudioSink(
                 preferredBits = preferredBits,
                 shouldRestoreFloat = shouldRestoreFloat,
                 encLabel = encLabel,
-                fromInBandHint = resolvedFromInBand
+                fromInBandHint = resolvedFromInBand,
             )
 
             val wireFrameBytes = (activeWireChannels * activeWireSubslotSize).coerceAtLeast(1)
             val pendingRingBytes = if (usingUsbDirect) UsbDacNative.nativeGetRingBufferAvailableBytes() else 0
             val isSameInputStreamFormat =
                 usingUsbDirect &&
-                    inputFormat.sampleRate == activeInputSampleRate &&
-                    inputFormat.channelCount == activeInputChannels &&
-                    preferredBits == activePreferredBitDepth &&
-                    targetEncoding == activeNativeEncoding
+                    (inputFormat.sampleRate == activeInputSampleRate) &&
+                    (inputFormat.channelCount == activeInputChannels) &&
+                    (preferredBits == activePreferredBitDepth) &&
+                    (targetEncoding == activeNativeEncoding)
 
             // Cross-format / cross-rate gapless switch (e.g. DSD64 -> DSD128 -> DSD256 or PCM rate
             // switch): never discard the up to 2.0 s tail still queued in SpscRingBuffer inside
             // configure(). Defer openStream() until handleBuffer() observes the tail fully drained.
-            if (usingUsbDirect && playing && !isSameInputStreamFormat && pendingRingBytes >= wireFrameBytes) {
+            if (usingUsbDirect && playing && !isSameInputStreamFormat && (pendingRingBytes >= wireFrameBytes)) {
                 pendingUsbConfig = config
                 pendingDrainCompleteRealtimeMs = 0L
                 UsbDacNative.nativeSetEndOfStream(eos = true)
@@ -456,7 +457,7 @@ class UsbDacAudioSink(
                     "SINK_DEFER_SWITCH",
                     "tailB=$pendingRingBytes nextMime=${inputFormat.sampleMimeType} " +
                         "rate=${inputFormat.sampleRate} ch=${inputFormat.channelCount} " +
-                        "enc=$encLabel prefBits=$preferredBits"
+                        "enc=$encLabel prefBits=$preferredBits",
                 )
                 return
             }
@@ -534,12 +535,12 @@ class UsbDacAudioSink(
         val prevLastPosUs = lastReportedPositionUs
         val prevBaseFrames = baseFramesWritten
 
-        if (config.targetEncoding != 0 &&
+        if ((config.targetEncoding != 0) &&
             UsbDacManager.openStream(
                 inputFormat.sampleRate,
                 inputFormat.channelCount,
                 config.preferredBits,
-                config.targetEncoding
+                config.targetEncoding,
             )
         ) {
             fallbackSink.reset()
@@ -580,10 +581,10 @@ class UsbDacAudioSink(
             val pendingRingBytes = UsbDacNative.nativeGetRingBufferAvailableBytes()
             val isGaplessStreamReuse =
                 wasUsingUsbDirect &&
-                    pendingRingBytes > 0 &&
-                    prevWireSampleRate > 0 &&
-                    prevWireSampleRate == activeWireSampleRate &&
-                    prevStartPtsUs != C.TIME_UNSET
+                    (pendingRingBytes > 0) &&
+                    (prevWireSampleRate > 0) &&
+                    (prevWireSampleRate == activeWireSampleRate) &&
+                    (prevStartPtsUs != C.TIME_UNSET)
             if (isGaplessStreamReuse) {
                 // Preserve the draining track's monotonic clock until the new track's first
                 // buffer arrives so ExoPlayer never fires onMediaItemTransition 2.5-3.0 s early.
@@ -620,8 +621,9 @@ class UsbDacAudioSink(
             AppLogManager.updateSinkState(
                 mode = modeHeader,
                 directDetail = "${activeWireSampleRate}Hz / $activeWireBitDepth-bit / ${activeWireChannels}ch " +
-                    "(in=${inputFormat.sampleRate}Hz ${config.encLabel}$dspDetail)"
+                    "(in=${inputFormat.sampleRate}Hz ${config.encLabel}$dspDetail)",
             )
+            AudioReactiveAnalyzer.updatePlaybackState(isPlaying = playing, isUsbDirect = true)
             return true
         }
         PDLog.w(PDLog.USB_DAC, "SINK_OPEN_FAIL", "action=fallback_hal")
@@ -634,7 +636,7 @@ class UsbDacAudioSink(
         suppressFallbackUntilNextPlay = false
         if (usingUsbDirect &&
             UsbDacManager.isDirectReady() &&
-            UsbDacNative.nativeGetActiveSampleRate() <= 0
+            (UsbDacNative.nativeGetActiveSampleRate() <= 0)
         ) {
             // Native stream was closed to alt=0 during a long pause idle timeout; clear flag so
             // switchToUsbDirectIfNeeded() cleanly re-opens the stream from alt=0 with cold warm-up.
@@ -651,16 +653,19 @@ class UsbDacAudioSink(
                 UsbDacManager.setStreaming(streaming = true)
                 lastFeedRealtimeMs = SystemClock.elapsedRealtime()
             }
+            AudioReactiveAnalyzer.updatePlaybackState(isPlaying = true, isUsbDirect = true)
         } else {
-            if (lastConfiguredFormat == null && UsbDacManager.isDirectReady()) {
+            if ((lastConfiguredFormat == null) && UsbDacManager.isDirectReady()) {
                 // Waiting for DecoderAudioRenderer/MediaCodecAudioRenderer to invoke configure()
                 // for the incoming track; applyUsbDirectConfig() will start streaming immediately.
+                AudioReactiveAnalyzer.updatePlaybackState(isPlaying = false, isUsbDirect = false)
                 return
             }
             applyPlaybackThreadHighPerf(enabled = false)
             ensureFallbackConfigured()
             UsbDacManager.setHalHiResPerfHint(active = false)
             fallbackSink.play()
+            AudioReactiveAnalyzer.updatePlaybackState(isPlaying = true, isUsbDirect = false)
         }
     }
 
@@ -676,6 +681,7 @@ class UsbDacAudioSink(
         } else {
             fallbackSink.pause()
         }
+        AudioReactiveAnalyzer.updatePlaybackState(isPlaying = false, isUsbDirect = usingUsbDirect)
     }
 
     override fun handleDiscontinuity() {
@@ -694,7 +700,7 @@ class UsbDacAudioSink(
     override fun handleBuffer(
         buffer: ByteBuffer,
         presentationTimeUs: Long,
-        encodedAccessUnitCount: Int
+        encodedAccessUnitCount: Int,
     ): Boolean {
         switchToUsbDirectIfNeeded()
         if (!usingUsbDirect) {
@@ -711,12 +717,15 @@ class UsbDacAudioSink(
             return if (fallbackDsdActive) {
                 handleFallbackDsdBuffer(buffer, presentationTimeUs)
             } else {
-                fallbackSink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+                forwardToFallbackSink(buffer, presentationTimeUs, encodedAccessUnitCount, lastConfiguredFormat)
             }
         }
 
         val nativeDisconnected = UsbDacNative.isLibraryLoaded && UsbDacNative.nativeIsDeviceDisconnected()
-        if (nativeDisconnected || !UsbDacManager.isDirectReady(checkNativeDisconnect = false) || UsbDacNative.nativeGetActiveSampleRate() <= 0) {
+        if (nativeDisconnected ||
+            !UsbDacManager.isDirectReady(checkNativeDisconnect = false) ||
+            (UsbDacNative.nativeGetActiveSampleRate() <= 0)
+        ) {
             val wasPlaying = playing
             val isHotUnplug = nativeDisconnected || UsbDacManager.state.value.directEnabled
             if (nativeDisconnected) {
@@ -753,12 +762,13 @@ class UsbDacAudioSink(
                     PDLog.w(
                         PDLog.USB_DAC,
                         "SINK_UNPLUG_PAUSE",
-                        "phase=handle_buffer src=${if (nativeDisconnected) "native_iso" else "usb_host"} action=suppress_fallback"
+                        "phase=handle_buffer src=${if (nativeDisconnected) "native_iso" else "usb_host"} action=suppress_fallback",
                     )
                     onUsbDacUnpluggedDuringPlayback?.invoke()
                 } else {
                     PDLog.d(PDLog.USB_DAC, "SINK_UNPLUG_PAUSED") { "phase=handle_buffer action=skip_fallback" }
                 }
+                AudioReactiveAnalyzer.updatePlaybackState(isPlaying = false, isUsbDirect = false)
                 return false
             }
             // User explicitly disabled USB Direct in Settings: fall back seamlessly to Android HAL
@@ -768,10 +778,11 @@ class UsbDacAudioSink(
             if (playing) {
                 fallbackSink.play()
             }
+            AudioReactiveAnalyzer.updatePlaybackState(isPlaying = playing, isUsbDirect = false)
             return if (fallbackDsdActive) {
                 handleFallbackDsdBuffer(buffer, presentationTimeUs)
             } else {
-                fallbackSink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+                forwardToFallbackSink(buffer, presentationTimeUs, encodedAccessUnitCount, lastConfiguredFormat)
             }
         }
 
@@ -788,13 +799,13 @@ class UsbDacAudioSink(
                 return false
             }
             val nowMs = SystemClock.elapsedRealtime()
-            if (pendingDrainCompleteRealtimeMs == 0L && playing) {
+            if ((pendingDrainCompleteRealtimeMs == 0L) && playing) {
                 refreshPipelineLatencyUs()
                 val pipeMs = (estimatedPipelineLatencyUs / MILLIS_PER_SECOND).coerceIn(20L, 100L)
                 pendingDrainCompleteRealtimeMs = nowMs + pipeMs
                 return false
             }
-            if (pendingDrainCompleteRealtimeMs > 0L && nowMs < pendingDrainCompleteRealtimeMs) {
+            if ((pendingDrainCompleteRealtimeMs > 0L) && (nowMs < pendingDrainCompleteRealtimeMs)) {
                 return false
             }
             pendingUsbConfig = null
@@ -816,15 +827,16 @@ class UsbDacAudioSink(
                     deferredConfig.inputFormat,
                     deferredConfig.specifiedBufferSize,
                     deferredConfig.outputChannels,
-                    fallbackReason
+                    fallbackReason,
                 )
                 if (playing) {
                     fallbackSink.play()
                 }
+                AudioReactiveAnalyzer.updatePlaybackState(isPlaying = playing, isUsbDirect = false)
                 return if (fallbackDsdActive) {
                     handleFallbackDsdBuffer(buffer, presentationTimeUs)
                 } else {
-                    fallbackSink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+                    forwardToFallbackSink(buffer, presentationTimeUs, encodedAccessUnitCount, deferredConfig.inputFormat)
                 }
             }
         }
@@ -833,7 +845,7 @@ class UsbDacAudioSink(
             // Gapless transition updated source metadata after configure() ran on the playback thread.
             pendingSourceReconfigure = false
             val fmt = lastConfiguredFormat
-            if (fmt != null && canHandleUsbDirect(fmt)) {
+            if ((fmt != null) && canHandleUsbDirect(fmt)) {
                 val savedLastPosUs = lastReportedPositionUs
                 val wasPlaying = playing
                 configure(fmt, lastSpecifiedBufferSize, lastOutputChannels)
@@ -846,7 +858,7 @@ class UsbDacAudioSink(
             }
         }
 
-        if (startPresentationTimeUs == C.TIME_UNSET || pendingDiscontinuitySync) {
+        if ((startPresentationTimeUs == C.TIME_UNSET) || pendingDiscontinuitySync) {
             val writtenNow = UsbDacNative.nativeGetFramesWritten()
             val anchoredBaseFrames = captureCurrentPlaybackBaseFrames()
             val hasQueuedPriorTail = anchoredBaseFrames > writtenNow
@@ -859,7 +871,7 @@ class UsbDacAudioSink(
                 // Fresh start, post-flush seek, or post-drain format switch: pin the monotonic floor
                 // to the exact buffer PTS so pipeline latency subtraction never pulls the clock back.
                 lastReportedPositionUs = presentationTimeUs
-            } else if (lastReportedPositionUs == C.TIME_UNSET && activeWireSampleRate > 0) {
+            } else if ((lastReportedPositionUs == C.TIME_UNSET) && (activeWireSampleRate > 0)) {
                 val signedDeltaUs =
                     ((writtenNow - anchoredBaseFrames) * MICROS_PER_SECOND) / activeWireSampleRate
                 lastReportedPositionUs = (presentationTimeUs + signedDeltaUs).coerceAtLeast(0L)
@@ -874,7 +886,7 @@ class UsbDacAudioSink(
         if (restoringFromFloat) {
             val inFrameSize = activeInputPcmFrameSize
             val outFrameSize = activeOutputPcmFrameSize
-            if (inFrameSize <= 0 || outFrameSize <= 0) return true
+            if ((inFrameSize <= 0) || (outFrameSize <= 0)) return true
 
             if (floatConvertPendingBytes > 0) {
                 val convBuf = floatConvertBuffer
@@ -883,7 +895,7 @@ class UsbDacAudioSink(
                         convBuf,
                         floatConvertPendingOffset,
                         floatConvertPendingBytes,
-                        activeNativeEncoding
+                        activeNativeEncoding,
                     )
                     if (drained > 0) {
                         floatConvertPendingOffset += drained
@@ -904,16 +916,16 @@ class UsbDacAudioSink(
             // Fused single-pass Float32 -> MSB-aligned 32-bit wire path when DAC is 32-bit Bit-Perfect
             // with SW volume bypassed: skips intermediate floatConvertBuffer and wireOutScratch_ passes.
             if (buffer.isDirect &&
-                buffer.order() == ByteOrder.LITTLE_ENDIAN &&
-                activeWireSubslotSize == 4 &&
-                activeOutputMode == UsbDacNative.OUTPUT_MODE_PCM_BIT_PERFECT &&
+                (buffer.order() == ByteOrder.LITTLE_ENDIAN) &&
+                (activeWireSubslotSize == 4) &&
+                (activeOutputMode == UsbDacNative.OUTPUT_MODE_PCM_BIT_PERFECT) &&
                 UsbDacNative.isLibraryLoaded
             ) {
                 val fusedConsumed = UsbDacNative.nativeWriteFloatRestoredPcm(
                     buffer,
                     buffer.position(),
                     remaining,
-                    activeNativeEncoding
+                    activeNativeEncoding,
                 )
                 if (fusedConsumed >= 0) {
                     if (fusedConsumed > 0) {
@@ -935,9 +947,9 @@ class UsbDacAudioSink(
                 srcOffset = buffer.position(),
                 sampleCount = totalSamples,
                 targetEncoding = activeNativeEncoding,
-                dst = convBuf
+                dst = convBuf,
             )
-            buffer.position(buffer.position() + availFrames * inFrameSize)
+            buffer.position(buffer.position() + (availFrames * inFrameSize))
             val writtenOutBytes = UsbDacNative.nativeWritePcm(convBuf, 0, outBytes, activeNativeEncoding)
             if (writtenOutBytes > 0) {
                 lastFeedRealtimeMs = SystemClock.elapsedRealtime()
@@ -962,11 +974,11 @@ class UsbDacAudioSink(
                 buffer.array(),
                 buffer.arrayOffset() + buffer.position(),
                 remaining,
-                activeNativeEncoding
+                activeNativeEncoding,
             )
         } else {
             val existing = directStagingBuffer
-            val staging = if (existing != null && existing.capacity() >= remaining) {
+            val staging = if ((existing != null) && (existing.capacity() >= remaining)) {
                 existing.clear()
                 existing
             } else {
@@ -1020,7 +1032,7 @@ class UsbDacAudioSink(
 
     override fun hasPendingData(): Boolean {
         if (usingUsbDirect) {
-            if (restoringFromFloat && floatConvertPendingBytes > 0) {
+            if (restoringFromFloat && (floatConvertPendingBytes > 0)) {
                 return true
             }
             val wireFrameBytes = (activeWireChannels * activeWireSubslotSize).coerceAtLeast(1)
@@ -1029,8 +1041,8 @@ class UsbDacAudioSink(
                 return true
             }
             if (pendingUsbConfig != null) {
-                if (pendingDrainCompleteRealtimeMs > 0L &&
-                    SystemClock.elapsedRealtime() < pendingDrainCompleteRealtimeMs
+                if ((pendingDrainCompleteRealtimeMs > 0L) &&
+                    (SystemClock.elapsedRealtime() < pendingDrainCompleteRealtimeMs)
                 ) {
                     return true
                 }
@@ -1063,11 +1075,15 @@ class UsbDacAudioSink(
     override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
         if (!usingUsbDirect) {
             if (!fallbackConfigured) return AudioSink.CURRENT_POSITION_NOT_SET
-            return fallbackSink.getCurrentPositionUs(sourceEnded)
+            val halPosUs = fallbackSink.getCurrentPositionUs(sourceEnded)
+            if ((halPosUs != AudioSink.CURRENT_POSITION_NOT_SET) && AudioReactiveAnalyzer.isHalTapActive()) {
+                AudioReactiveAnalyzer.updateHalPlaybackPosition(halPosUs)
+            }
+            return halPosUs
         }
         syncIfStreamReopenedAsync()
         refreshPipelineLatencyUs()
-        if (startPresentationTimeUs == C.TIME_UNSET || activeWireSampleRate <= 0) {
+        if ((startPresentationTimeUs == C.TIME_UNSET) || (activeWireSampleRate <= 0)) {
             return AudioSink.CURRENT_POSITION_NOT_SET
         }
 
@@ -1136,6 +1152,7 @@ class UsbDacAudioSink(
 
     override fun getSkipSilenceEnabled(): Boolean = !usingUsbDirect && fallbackSink.skipSilenceEnabled
 
+    @Suppress("UsePropertyAccessSyntax")
     override fun setAudioAttributes(audioAttributes: AudioAttributes) {
         this.audioAttributes = audioAttributes
         fallbackSink.setAudioAttributes(audioAttributes)
@@ -1212,11 +1229,11 @@ class UsbDacAudioSink(
             val ringAvail = UsbDacNative.nativeGetRingBufferAvailableBytes()
             val alreadyFlushedIdle =
                 !playing &&
-                    ringAvail == 0 &&
-                    floatConvertPendingBytes == 0 &&
-                    startPresentationTimeUs == C.TIME_UNSET &&
+                    (ringAvail == 0) &&
+                    (floatConvertPendingBytes == 0) &&
+                    (startPresentationTimeUs == C.TIME_UNSET) &&
                     !handledEndOfStream &&
-                    pendingUsbConfig == null
+                    (pendingUsbConfig == null)
             if (alreadyFlushedIdle) {
                 return
             }
@@ -1240,20 +1257,32 @@ class UsbDacAudioSink(
             lastUnderrunReportMs = 0L
         } else {
             resetFallbackDsdBuffers()
+            AudioReactiveAnalyzer.resetHalBuffer()
             fallbackSink.flush()
         }
     }
 
     override fun reset() {
-        resetInternal(clearConfiguredFormat = true)
+        resetInternal(clearConfiguredFormat = true, deferUsbStreamClose = true)
     }
 
-    private fun resetInternal(clearConfiguredFormat: Boolean) {
+    private fun resetInternal(clearConfiguredFormat: Boolean, deferUsbStreamClose: Boolean = false) {
         playing = false
+        AudioReactiveAnalyzer.updatePlaybackState(isPlaying = false, isUsbDirect = false)
+        AudioReactiveAnalyzer.resetHalBuffer()
         UsbDacManager.setHalHiResPerfHint(active = false)
         if (usingUsbDirect) {
+            val nativeDisconnected = UsbDacNative.isLibraryLoaded && UsbDacNative.nativeIsDeviceDisconnected()
             UsbDacManager.setStreaming(streaming = false)
-            UsbDacManager.closeStream()
+            if (deferUsbStreamClose &&
+                !nativeDisconnected &&
+                UsbDacManager.isDirectReady(checkNativeDisconnect = false)
+            ) {
+                UsbDacNative.nativeFlush(0)
+                UsbDacManager.scheduleDeferredStreamClose()
+            } else {
+                UsbDacManager.closeStream()
+            }
             applyPlaybackThreadHighPerf(enabled = false)
             usingUsbDirect = false
             restoringFromFloat = false
@@ -1362,7 +1391,7 @@ class UsbDacAudioSink(
                 sampleRate = rate,
                 channelCount = ch,
                 hint = hint,
-                sourceLabel = "raw/${pcmEncodingName(format.pcmEncoding)}"
+                sourceLabel = "raw/${pcmEncodingName(format.pcmEncoding)}",
             )
         }
 
@@ -1370,12 +1399,12 @@ class UsbDacAudioSink(
             val bits = bitsPerSampleFromPcmEncoding(format.pcmEncoding)
                 .takeIf { it > 0 }
                 ?: parseFlacBitsPerSampleFromInitData(format.initializationData)
-            if (bits in 8..32) {
+            if (bits in (8..32)) {
                 return InBandSourceFormat(
                     sampleRate = rate,
                     channelCount = ch,
                     hint = SourceFormatHint(sourceBitsPerSample = bits, isSourceLossless = true, isSourceFloat = false),
-                    sourceLabel = "flac/${bits}bit"
+                    sourceLabel = "flac/${bits}bit",
                 )
             }
             return null
@@ -1385,12 +1414,12 @@ class UsbDacAudioSink(
             val bits = bitsPerSampleFromPcmEncoding(format.pcmEncoding)
                 .takeIf { it > 0 }
                 ?: parseAlacBitsPerSampleFromInitData(format.initializationData)
-            if (bits in 8..32) {
+            if (bits in (8..32)) {
                 return InBandSourceFormat(
                     sampleRate = rate,
                     channelCount = ch,
                     hint = SourceFormatHint(sourceBitsPerSample = bits, isSourceLossless = true, isSourceFloat = false),
-                    sourceLabel = "alac/${bits}bit"
+                    sourceLabel = "alac/${bits}bit",
                 )
             }
             return null
@@ -1401,30 +1430,30 @@ class UsbDacAudioSink(
                 sampleRate = rate,
                 channelCount = ch,
                 hint = SourceFormatHint(sourceBitsPerSample = 1, isSourceLossless = true, isSourceFloat = false),
-                sourceLabel = "dsd"
+                sourceLabel = "dsd",
             )
         }
 
-        if (mime == MimeTypes.AUDIO_MPEG ||
-            mime == MimeTypes.AUDIO_MPEG_L1 ||
-            mime == MimeTypes.AUDIO_MPEG_L2 ||
-            mime == MimeTypes.AUDIO_AAC ||
-            mime == MimeTypes.AUDIO_OPUS ||
-            mime == MimeTypes.AUDIO_VORBIS ||
-            mime == MimeTypes.AUDIO_AC3 ||
-            mime == MimeTypes.AUDIO_E_AC3 ||
-            mime == MimeTypes.AUDIO_E_AC3_JOC ||
-            mime == MimeTypes.AUDIO_AC4 ||
-            mime == MimeTypes.AUDIO_DTS ||
-            mime == MimeTypes.AUDIO_DTS_HD ||
-            mime == MimeTypes.AUDIO_AMR_NB ||
-            mime == MimeTypes.AUDIO_AMR_WB
+        if ((mime == MimeTypes.AUDIO_MPEG) ||
+            (mime == MimeTypes.AUDIO_MPEG_L1) ||
+            (mime == MimeTypes.AUDIO_MPEG_L2) ||
+            (mime == MimeTypes.AUDIO_AAC) ||
+            (mime == MimeTypes.AUDIO_OPUS) ||
+            (mime == MimeTypes.AUDIO_VORBIS) ||
+            (mime == MimeTypes.AUDIO_AC3) ||
+            (mime == MimeTypes.AUDIO_E_AC3) ||
+            (mime == MimeTypes.AUDIO_E_AC3_JOC) ||
+            (mime == MimeTypes.AUDIO_AC4) ||
+            (mime == MimeTypes.AUDIO_DTS) ||
+            (mime == MimeTypes.AUDIO_DTS_HD) ||
+            (mime == MimeTypes.AUDIO_AMR_NB) ||
+            (mime == MimeTypes.AUDIO_AMR_WB)
         ) {
             return InBandSourceFormat(
                 sampleRate = rate,
                 channelCount = ch,
                 hint = SourceFormatHint(sourceBitsPerSample = 0, isSourceLossless = false, isSourceFloat = false),
-                sourceLabel = "lossy/$mime"
+                sourceLabel = "lossy/$mime",
             )
         }
 
@@ -1442,11 +1471,11 @@ class UsbDacAudioSink(
     private fun parseFlacBitsPerSampleFromInitData(initData: List<ByteArray>): Int {
         for (csd in initData) {
             val streamInfoOffset = when {
-                csd.size >= 42 &&
-                    csd[0] == 'f'.code.toByte() &&
-                    csd[1] == 'L'.code.toByte() &&
-                    csd[2] == 'a'.code.toByte() &&
-                    csd[3] == 'C'.code.toByte() -> 8
+                (csd.size >= 42) &&
+                    (csd[0] == 'f'.code.toByte()) &&
+                    (csd[1] == 'L'.code.toByte()) &&
+                    (csd[2] == 'a'.code.toByte()) &&
+                    (csd[3] == 'C'.code.toByte()) -> 8
                 csd.size >= 34 -> 0
                 else -> -1
             }
@@ -1454,7 +1483,7 @@ class UsbDacAudioSink(
                 val b12 = csd[streamInfoOffset + 12].toInt() and 0xFF
                 val b13 = csd[streamInfoOffset + 13].toInt() and 0xFF
                 val bps = (((b12 and 0x01) shl 4) or ((b13 ushr 4) and 0x0F)) + 1
-                if (bps in 8..32) return bps
+                if (bps in (8..32)) return bps
             }
         }
         return 0
@@ -1464,16 +1493,16 @@ class UsbDacAudioSink(
         for (csd in initData) {
             // Standard 24-byte ALACSpecificConfig puts bitDepth at offset 5;
             // FullBox-wrapped 28-byte config (4-byte version/flags prefix) puts it at offset 9.
-            if (csd.size >= 28 &&
-                csd[0].toInt() == 0 && csd[1].toInt() == 0 &&
-                csd[2].toInt() == 0 && csd[3].toInt() == 0
+            if ((csd.size >= 28) &&
+                (csd[0].toInt() == 0) && (csd[1].toInt() == 0) &&
+                (csd[2].toInt() == 0) && (csd[3].toInt() == 0)
             ) {
                 val bps = csd[9].toInt() and 0xFF
-                if (bps in 8..32) return bps
+                if (bps in (8..32)) return bps
             }
             if (csd.size >= 24) {
                 val bps = csd[5].toInt() and 0xFF
-                if (bps in 8..32) return bps
+                if (bps in (8..32)) return bps
             }
         }
         return 0
@@ -1485,8 +1514,8 @@ class UsbDacAudioSink(
         }
         if (source.isSourceLossless) {
             return when {
-                source.sourceBitsPerSample in 1..16 -> UsbDacNative.ENCODING_PCM_16BIT to 16
-                source.sourceBitsPerSample in 17..24 -> UsbDacNative.ENCODING_PCM_24BIT to 24
+                source.sourceBitsPerSample in (1..16) -> UsbDacNative.ENCODING_PCM_16BIT to 16
+                source.sourceBitsPerSample in (17..24) -> UsbDacNative.ENCODING_PCM_24BIT to 24
                 source.sourceBitsPerSample >= 32 -> UsbDacNative.ENCODING_PCM_32BIT to 32
                 else -> UsbDacNative.ENCODING_PCM_FLOAT to 32
             }
@@ -1507,12 +1536,12 @@ class UsbDacAudioSink(
 
     private fun ensureFloatConvertBuffer(minBytes: Int): ByteBuffer {
         val existing = floatConvertBuffer
-        if (existing != null && existing.capacity() >= minBytes) {
+        if ((existing != null) && (existing.capacity() >= minBytes)) {
             return existing
         }
         val alignedCap = maxOf(
             INITIAL_FLOAT_CONVERT_BUFFER_BYTES,
-            ((minBytes + CONVERT_BUFFER_ALIGN_BYTES - 1) / CONVERT_BUFFER_ALIGN_BYTES) * CONVERT_BUFFER_ALIGN_BYTES
+            (((minBytes + CONVERT_BUFFER_ALIGN_BYTES) - 1) / CONVERT_BUFFER_ALIGN_BYTES) * CONVERT_BUFFER_ALIGN_BYTES,
         )
         return ByteBuffer.allocateDirect(alignedCap).order(ByteOrder.LITTLE_ENDIAN).also {
             floatConvertBuffer = it
@@ -1524,7 +1553,7 @@ class UsbDacAudioSink(
         srcOffset: Int,
         sampleCount: Int,
         targetEncoding: Int,
-        dst: ByteBuffer
+        dst: ByteBuffer,
     ) {
         dst.clear()
         val isLittleEndian = src.order() == ByteOrder.LITTLE_ENDIAN
@@ -1534,7 +1563,7 @@ class UsbDacAudioSink(
                 srcOffset = srcOffset,
                 sampleCount = sampleCount,
                 targetEncoding = targetEncoding,
-                dstDirectBuffer = dst
+                dstDirectBuffer = dst,
             )
             if (producedBytes > 0) {
                 dst.position(0)
@@ -1604,7 +1633,7 @@ class UsbDacAudioSink(
     private fun syncIfStreamReopenedAsync() {
         if (!usingUsbDirect || !UsbDacNative.isLibraryLoaded) return
         val currentGen = UsbDacNative.nativeGetStreamGeneration()
-        if (currentGen <= 0L || currentGen == activeStreamGeneration) return
+        if ((currentGen <= 0L) || (currentGen == activeStreamGeneration)) return
 
         activeStreamGeneration = currentGen
         val newWireRate = UsbDacNative.nativeGetActiveSampleRate()
@@ -1634,7 +1663,7 @@ class UsbDacAudioSink(
             PDLog.USB_DAC,
             "SINK_GEN_REANCHOR",
             "gen=$currentGen wire=${activeWireSampleRate}Hz/${activeWireBitDepth}b/${activeWireChannels}ch " +
-                "mode=${formatDirectModeHeader(activeOutputMode)} dsp=0x${activeDspFlags.toString(16)}"
+                "mode=${formatDirectModeHeader(activeOutputMode)} dsp=0x${activeDspFlags.toString(16)}",
         )
     }
 
@@ -1655,7 +1684,7 @@ class UsbDacAudioSink(
     }
 
     private fun maybeReportUnderrun() {
-        if (!playing || handledEndOfStream || activeWireSampleRate <= 0) return
+        if (!playing || handledEndOfStream || (activeWireSampleRate <= 0)) return
         val writtenSinceStart = UsbDacNative.nativeGetFramesWritten() - baseFramesWritten
         if (writtenSinceStart <= 0L) return
 
@@ -1670,7 +1699,7 @@ class UsbDacAudioSink(
         }
 
         val nowMs = SystemClock.elapsedRealtime()
-        if (lastFeedRealtimeMs <= 0L || (nowMs - lastUnderrunReportMs) < UNDERRUN_REPORT_COOLDOWN_MS) {
+        if ((lastFeedRealtimeMs <= 0L) || ((nowMs - lastUnderrunReportMs) < UNDERRUN_REPORT_COOLDOWN_MS)) {
             return
         }
         val elapsedSinceFeedMs = (nowMs - lastFeedRealtimeMs).coerceAtLeast(1L)
@@ -1690,16 +1719,16 @@ class UsbDacAudioSink(
      */
     fun getBufferSizeInBytes(
         format: Format,
-        targetDurationMs: Long = TARGET_BUFFER_DURATION_MS
+        targetDurationMs: Long = TARGET_BUFFER_DURATION_MS,
     ): Int {
         val clampedMs = targetDurationMs.coerceIn(MIN_BUFFER_DURATION_MS, MAX_BUFFER_DURATION_MS)
-        if (usingUsbDirect && activeWireSampleRate > 0 && activeWireChannels > 0) {
+        if (usingUsbDirect && (activeWireSampleRate > 0) && (activeWireChannels > 0)) {
             val wireSubslot = activeWireSubslotSize.takeIf { it > 0 }
                 ?: ((activeWireBitDepth.coerceAtLeast(16) + 7) / 8)
             val wireFrameBytes = activeWireChannels * wireSubslot
             val wireByteRate = activeWireSampleRate.toLong() * wireFrameBytes.toLong()
             val rawBytes = (wireByteRate * clampedMs) / MILLIS_PER_SECOND
-            val aligned = ((rawBytes + wireFrameBytes - 1L) / wireFrameBytes) * wireFrameBytes
+            val aligned = (((rawBytes + wireFrameBytes) - 1L) / wireFrameBytes) * wireFrameBytes
             return aligned.coerceIn(wireFrameBytes.toLong(), Int.MAX_VALUE.toLong()).toInt()
         }
 
@@ -1709,7 +1738,7 @@ class UsbDacAudioSink(
             val dsdByteRate = (rate.toLong() * channels.toLong()) / 8L
             val rawBytes = (dsdByteRate * clampedMs) / MILLIS_PER_SECOND
             val align = channels * 4
-            val aligned = ((rawBytes + align - 1L) / align) * align
+            val aligned = (((rawBytes + align) - 1L) / align) * align
             return aligned.coerceIn(align.toLong(), Int.MAX_VALUE.toLong()).toInt()
         }
 
@@ -1722,21 +1751,21 @@ class UsbDacAudioSink(
         val frameBytes = channels * bytesPerSample
         val pcmByteRate = rate.toLong() * frameBytes.toLong()
         val rawBytes = (pcmByteRate * clampedMs) / MILLIS_PER_SECOND
-        val aligned = ((rawBytes + frameBytes - 1L) / frameBytes) * frameBytes
+        val aligned = (((rawBytes + frameBytes) - 1L) / frameBytes) * frameBytes
         return aligned.coerceIn(frameBytes.toLong(), Int.MAX_VALUE.toLong()).toInt()
     }
 
     private fun computeActiveWireByteRate(): Long {
         val subslotBytes = activeWireSubslotSize.takeIf { it > 0 }
             ?: ((activeWireBitDepth.coerceAtLeast(16) + 7) / 8)
-        if (activeOutputMode == UsbDacNative.OUTPUT_MODE_PCM_BIT_PERFECT ||
-            activeOutputMode == UsbDacNative.OUTPUT_MODE_PCM_DSP
+        if ((activeOutputMode == UsbDacNative.OUTPUT_MODE_PCM_BIT_PERFECT) ||
+            (activeOutputMode == UsbDacNative.OUTPUT_MODE_PCM_DSP)
         ) {
             return activeWireSampleRate.toLong() * activeWireChannels.toLong() * subslotBytes.toLong()
         }
         if (activeOutputMode == UsbDacNative.OUTPUT_MODE_NATIVE_DSD) {
             val fmt = lastConfiguredFormat
-            if (fmt != null && !isRawPcmFormat(fmt) && isDsdFormat(fmt) && fmt.sampleRate > 0 && fmt.channelCount > 0) {
+            if ((fmt != null) && !isRawPcmFormat(fmt) && isDsdFormat(fmt) && (fmt.sampleRate > 0) && (fmt.channelCount > 0)) {
                 return (fmt.sampleRate.toLong() * fmt.channelCount.toLong()) / 8L
             }
         }
@@ -1750,7 +1779,7 @@ class UsbDacAudioSink(
             inputFormat = fmt,
             specifiedBufferSize = lastSpecifiedBufferSize,
             outputChannels = lastOutputChannels,
-            fallbackReason = fallbackReason ?: describeFallbackReason(fmt)
+            fallbackReason = fallbackReason ?: describeFallbackReason(fmt),
         )
         return true
     }
@@ -1759,35 +1788,36 @@ class UsbDacAudioSink(
         inputFormat: Format,
         specifiedBufferSize: Int,
         outputChannels: IntArray?,
-        fallbackReason: String
+        fallbackReason: String,
     ) {
         if (isDsdFormat(inputFormat)) {
-            val dsdPlan = resolveFallbackDsdPlan(inputFormat)
+            val (nativeDsdEncoding, pcmFormat) = resolveFallbackDsdPlan(inputFormat)
                 ?: throw AudioSink.ConfigurationException(
                     "Unsupported DSD fallback format: rate=${inputFormat.sampleRate}Hz ch=${inputFormat.channelCount}",
-                    inputFormat
+                    inputFormat,
                 )
             val gainDb = UsbDacManager.state.value.dsdGainCompensationDb
-            val outputFloat = dsdPlan.pcmFormat.pcmEncoding == C.ENCODING_PCM_FLOAT
+            val outputFloat = pcmFormat.pcmEncoding == C.ENCODING_PCM_FLOAT
             val configured = UsbDacNative.isLibraryLoaded && UsbDacNative.nativeFallbackDsdConfigure(
                 dsdBitRate = inputFormat.sampleRate,
-                targetPcmRate = dsdPlan.pcmFormat.sampleRate,
+                targetPcmRate = pcmFormat.sampleRate,
                 inputChannels = inputFormat.channelCount,
-                outputChannels = dsdPlan.pcmFormat.channelCount,
+                outputChannels = pcmFormat.channelCount,
                 outputFloat = outputFloat,
-                gainDb = gainDb
+                gainDb = gainDb,
             )
             if (!configured) {
                 throw AudioSink.ConfigurationException(
                     "Failed to initialize native DSD-to-PCM FIR fallback: rate=${inputFormat.sampleRate}Hz ch=${inputFormat.channelCount}",
-                    inputFormat
+                    inputFormat,
                 )
             }
             val sampleBytes = if (outputFloat) 4 else 2
-            val outFrameBytes = dsdPlan.pcmFormat.channelCount * sampleBytes
-            fallbackDsdInputEncoding = dsdPlan.nativeDsdEncoding
-            fallbackDsdOutputSampleRate = dsdPlan.pcmFormat.sampleRate
+            val outFrameBytes = pcmFormat.channelCount * sampleBytes
+            fallbackDsdInputEncoding = nativeDsdEncoding
+            fallbackDsdOutputSampleRate = pcmFormat.sampleRate
             fallbackDsdOutputFrameBytes = outFrameBytes
+            fallbackDsdOutputFormat = pcmFormat
             fallbackDsdOutBuffer = ByteBuffer.allocateDirect(FALLBACK_DSD_MAX_OUT_FRAMES * outFrameBytes)
                 .order(ByteOrder.LITTLE_ENDIAN)
                 .apply { limit(0) }
@@ -1798,24 +1828,24 @@ class UsbDacAudioSink(
 
             val dsdSourceBufBytes = getBufferSizeInBytes(inputFormat)
             val pcmFallbackBufBytes = minOf(
-                getBufferSizeInBytes(dsdPlan.pcmFormat),
-                HAL_FALLBACK_MAX_BUFFER_BYTES
+                getBufferSizeInBytes(pcmFormat),
+                HAL_FALLBACK_MAX_BUFFER_BYTES,
             )
-            val decFactor = inputFormat.sampleRate / dsdPlan.pcmFormat.sampleRate
+            val decFactor = inputFormat.sampleRate / pcmFormat.sampleRate
             PDLog.i(
                 PDLog.USB_DAC,
                 "SINK_FALLBACK_DSD_PCM",
                 "reason=$fallbackReason in=${inputFormat.sampleRate}Hz/${inputFormat.channelCount}ch " +
-                    "out=${dsdPlan.pcmFormat.sampleRate}Hz/${dsdPlan.pcmFormat.channelCount}ch/" +
-                    "${pcmEncodingName(dsdPlan.pcmFormat.pcmEncoding)} dec=$decFactor:1 " +
-                    "dsdBufB=$dsdSourceBufBytes pcmBufB=$pcmFallbackBufBytes"
+                    "out=${pcmFormat.sampleRate}Hz/${pcmFormat.channelCount}ch/" +
+                    "${pcmEncodingName(pcmFormat.pcmEncoding)} dec=$decFactor:1 " +
+                    "dsdBufB=$dsdSourceBufBytes pcmBufB=$pcmFallbackBufBytes",
             )
             AppLogManager.updateSinkState(
                 mode = "ANDROID_FALLBACK (Native DSD->PCM FIR / $fallbackReason)",
-                directDetail = "${dsdPlan.pcmFormat.sampleRate}Hz / ${pcmEncodingName(dsdPlan.pcmFormat.pcmEncoding)} " +
-                    "(in=${inputFormat.sampleRate}Hz DSD)"
+                directDetail = "${pcmFormat.sampleRate}Hz / ${pcmEncodingName(pcmFormat.pcmEncoding)} " +
+                    "(in=${inputFormat.sampleRate}Hz DSD)",
             )
-            fallbackSink.configure(dsdPlan.pcmFormat, pcmFallbackBufBytes, outputChannels)
+            fallbackSink.configure(pcmFormat, pcmFallbackBufBytes, outputChannels)
             fallbackConfigured = true
             return
         }
@@ -1825,11 +1855,11 @@ class UsbDacAudioSink(
             PDLog.USB_DAC,
             "SINK_FALLBACK_HAL",
             "reason=$fallbackReason mime=${inputFormat.sampleMimeType} rate=${inputFormat.sampleRate} " +
-                "ch=${inputFormat.channelCount} enc=${pcmEncodingName(inputFormat.pcmEncoding)} bufB=$specifiedBufferSize"
+                "ch=${inputFormat.channelCount} enc=${pcmEncodingName(inputFormat.pcmEncoding)} bufB=$specifiedBufferSize",
         )
         AppLogManager.updateSinkState(
             mode = "ANDROID_FALLBACK ($fallbackReason)",
-            directDetail = "Inactive (${inputFormat.sampleRate}Hz / ${pcmEncodingName(inputFormat.pcmEncoding)})"
+            directDetail = "Inactive (${inputFormat.sampleRate}Hz / ${pcmEncodingName(inputFormat.pcmEncoding)})",
         )
         fallbackSink.configure(inputFormat, specifiedBufferSize, outputChannels)
         fallbackConfigured = true
@@ -1837,15 +1867,15 @@ class UsbDacAudioSink(
 
     private fun handleFallbackDsdBuffer(
         buffer: ByteBuffer,
-        presentationTimeUs: Long
+        presentationTimeUs: Long,
     ): Boolean {
         val outBuf = fallbackDsdOutBuffer ?: return false
         val frameBytes = fallbackDsdOutputFrameBytes
-        if (!UsbDacNative.isLibraryLoaded || frameBytes <= 0) return false
+        if (!UsbDacNative.isLibraryLoaded || (frameBytes <= 0)) return false
 
         // Drain any pending decimated PCM bytes left over from an earlier backpressure return first.
         if (outBuf.hasRemaining()) {
-            val drained = fallbackSink.handleBuffer(outBuf, fallbackDsdOutPtsUs, 1)
+            val drained = forwardToFallbackSink(outBuf, fallbackDsdOutPtsUs, 1, fallbackDsdOutputFormat)
             if (!drained || outBuf.hasRemaining()) return false
         }
 
@@ -1868,7 +1898,7 @@ class UsbDacAudioSink(
                     srcBytes = avail,
                     inputEncoding = fallbackDsdInputEncoding,
                     dstBuffer = outBuf,
-                    dstCapacityBytes = outBuf.capacity()
+                    dstCapacityBytes = outBuf.capacity(),
                 )
             } else {
                 val staging = ensureFallbackDsdStagingBuffer(minOf(avail, FALLBACK_DSD_STAGING_BYTES))
@@ -1887,7 +1917,7 @@ class UsbDacAudioSink(
                     srcBytes = copyLen,
                     inputEncoding = fallbackDsdInputEncoding,
                     dstBuffer = outBuf,
-                    dstCapacityBytes = outBuf.capacity()
+                    dstCapacityBytes = outBuf.capacity(),
                 )
             }
 
@@ -1906,9 +1936,10 @@ class UsbDacAudioSink(
             val producedFrames = producedDst / frameBytes
             fallbackDsdOutPtsUs = chunkPtsUs
             if (fallbackDsdOutputSampleRate > 0) {
-                fallbackDsdNextPtsUs = chunkPtsUs + (producedFrames.toLong() * MICROS_PER_SECOND) / fallbackDsdOutputSampleRate
+                fallbackDsdNextPtsUs =
+                    chunkPtsUs + ((producedFrames.toLong() * MICROS_PER_SECOND) / fallbackDsdOutputSampleRate)
             }
-            val handled = fallbackSink.handleBuffer(outBuf, fallbackDsdOutPtsUs, 1)
+            val handled = forwardToFallbackSink(outBuf, fallbackDsdOutPtsUs, 1, fallbackDsdOutputFormat)
             if (!handled || outBuf.hasRemaining()) {
                 return false
             }
@@ -1917,9 +1948,36 @@ class UsbDacAudioSink(
         return !buffer.hasRemaining() && !outBuf.hasRemaining()
     }
 
+    private fun forwardToFallbackSink(
+        buffer: ByteBuffer,
+        presentationTimeUs: Long,
+        encodedAccessUnitCount: Int,
+        pcmFormat: Format?,
+    ): Boolean {
+        val shouldTap = AudioReactiveAnalyzer.isHalTapActive() && (pcmFormat != null)
+        val tapPos = if (shouldTap) buffer.position() else 0
+        val tapRemaining = if (shouldTap) buffer.remaining() else 0
+        val handled = fallbackSink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        if (shouldTap && (tapRemaining > 0)) {
+            val consumedBytes = if (handled) tapRemaining else (buffer.position() - tapPos)
+            if (consumedBytes > 0) {
+                AudioReactiveAnalyzer.offerHalPcmWindow(
+                    buffer = buffer,
+                    offset = tapPos,
+                    byteCount = consumedBytes,
+                    pcmEncoding = pcmFormat.pcmEncoding,
+                    sampleRate = pcmFormat.sampleRate,
+                    channelCount = pcmFormat.channelCount,
+                    presentationTimeUs = presentationTimeUs,
+                )
+            }
+        }
+        return handled
+    }
+
     private fun ensureFallbackDsdStagingBuffer(minBytes: Int): ByteBuffer {
         val existing = fallbackDsdStagingBuffer
-        if (existing != null && existing.capacity() >= minBytes) {
+        if ((existing != null) && (existing.capacity() >= minBytes)) {
             return existing
         }
         val cap = maxOf(minBytes, FALLBACK_DSD_STAGING_BYTES)
@@ -1946,6 +2004,7 @@ class UsbDacAudioSink(
         fallbackDsdInputEncoding = 0
         fallbackDsdOutputSampleRate = 0
         fallbackDsdOutputFrameBytes = 0
+        fallbackDsdOutputFormat = null
         fallbackDsdOutPtsUs = C.TIME_UNSET
         lastFallbackDsdInputPtsUs = C.TIME_UNSET
         fallbackDsdNextPtsUs = C.TIME_UNSET
@@ -1961,30 +2020,29 @@ class UsbDacAudioSink(
 
     private fun canHandleUsbDirectPcm(format: Format): Boolean =
         UsbDacManager.isDirectReady() &&
-            format.sampleRate > 0 &&
-            format.channelCount > 0 &&
-            mapPcmToNativeEncoding(format) != 0
+            (format.sampleRate > 0) &&
+            (format.channelCount > 0) &&
+            (mapPcmToNativeEncoding(format) != 0)
 
     private fun canHandleUsbDirectDsd(format: Format): Boolean =
         UsbDacManager.isDirectReady() &&
-            format.sampleRate > 0 &&
-            format.channelCount > 0 &&
-            mapDsdToNativeEncoding(format) != 0
+            (format.sampleRate > 0) &&
+            (format.channelCount > 0) &&
+            (mapDsdToNativeEncoding(format) != 0)
 
-    private fun canHandleFallbackDsd(format: Format): Boolean {
-        if (isRawPcmFormat(format) || !UsbDacNative.isLibraryLoaded) return false
-        return isDsdFormat(format) && resolveFallbackDsdPlan(format) != null
-    }
+    private fun canHandleFallbackDsd(format: Format): Boolean =
+        !isRawPcmFormat(format) &&
+            UsbDacNative.isLibraryLoaded &&
+            isDsdFormat(format) &&
+            (resolveFallbackDsdPlan(format) != null)
 
-    private fun isDsdFormat(format: Format): Boolean {
-        if (isRawPcmFormat(format)) return false
-        return isNativeDsdEncoding(mapDsdToNativeEncoding(format))
-    }
+    private fun isDsdFormat(format: Format): Boolean =
+        !isRawPcmFormat(format) && isNativeDsdEncoding(mapDsdToNativeEncoding(format))
 
     private fun isNativeDsdEncoding(nativeEncoding: Int): Boolean =
-        nativeEncoding == UsbDacNative.ENCODING_DSD_U8 ||
-            nativeEncoding == UsbDacNative.ENCODING_DSD_U32_BE ||
-            nativeEncoding == UsbDacNative.ENCODING_DSD_U32_LE
+        (nativeEncoding == UsbDacNative.ENCODING_DSD_U8) ||
+            (nativeEncoding == UsbDacNative.ENCODING_DSD_U32_BE) ||
+            (nativeEncoding == UsbDacNative.ENCODING_DSD_U32_LE)
 
     private fun resolveFallbackDsdPlan(format: Format): FallbackDsdPlan? {
         if (isRawPcmFormat(format)) return null
@@ -1992,7 +2050,7 @@ class UsbDacAudioSink(
         if (!isNativeDsdEncoding(nativeEnc)) return null
         val dsdRate = format.sampleRate
         val inChannels = format.channelCount
-        if (dsdRate <= 0 || inChannels !in 1..8) return null
+        if ((dsdRate <= 0) || (inChannels !in (1..8))) return null
 
         val candidateChannelCounts = if (inChannels <= 2) {
             intArrayOf(inChannels)
@@ -2002,9 +2060,9 @@ class UsbDacAudioSink(
         val candidateEncodings = intArrayOf(C.ENCODING_PCM_FLOAT, C.ENCODING_PCM_16BIT)
 
         for (targetRate in FALLBACK_DSD_PREFERRED_RATES) {
-            if (dsdRate % targetRate != 0) continue
+            if ((dsdRate % targetRate) != 0) continue
             val decimation = dsdRate / targetRate
-            if (decimation < 8 || (decimation and (decimation - 1)) != 0) continue
+            if ((decimation < 8) || ((decimation and (decimation - 1)) != 0)) continue
 
             for (outCh in candidateChannelCounts) {
                 for (pcmEnc in candidateEncodings) {
@@ -2017,7 +2075,7 @@ class UsbDacAudioSink(
                     if (fallbackSink.supportsFormat(candidate)) {
                         return FallbackDsdPlan(
                             nativeDsdEncoding = nativeEnc,
-                            pcmFormat = candidate
+                            pcmFormat = candidate,
                         )
                     }
                 }
@@ -2050,7 +2108,7 @@ class UsbDacAudioSink(
     private fun applyPlaybackThreadHighPerf(enabled: Boolean) {
         runCatching {
             Process.setThreadPriority(
-                if (enabled) Process.THREAD_PRIORITY_URGENT_AUDIO else Process.THREAD_PRIORITY_AUDIO
+                if (enabled) Process.THREAD_PRIORITY_URGENT_AUDIO else Process.THREAD_PRIORITY_AUDIO,
             )
         }
         if (UsbDacNative.isLibraryLoaded) {
@@ -2105,7 +2163,8 @@ class UsbDacAudioSink(
         UsbDacNative.ENCODING_PCM_32BIT, UsbDacNative.ENCODING_PCM_FLOAT -> 32
         UsbDacNative.ENCODING_DSD_U8,
         UsbDacNative.ENCODING_DSD_U32_BE,
-        UsbDacNative.ENCODING_DSD_U32_LE -> 32
+        UsbDacNative.ENCODING_DSD_U32_LE,
+        -> 32
         else -> when (format.pcmEncoding) {
             C.ENCODING_PCM_16BIT -> 16
             C.ENCODING_PCM_24BIT -> 24
@@ -2128,11 +2187,10 @@ class UsbDacAudioSink(
         }
     }
 
-    private fun describeFallbackReason(format: Format): String {
-        val st = UsbDacManager.state.value
-        return when {
-            !st.directEnabled -> "usb_direct_disabled"
-            !UsbDacManager.isDirectReady() -> "usb_status_${st.status}"
+    private fun describeFallbackReason(format: Format): String = with(UsbDacManager.state.value) {
+        when {
+            !directEnabled -> "usb_direct_disabled"
+            !UsbDacManager.isDirectReady() -> "usb_status_$status"
             mapToNativeEncoding(format) == 0 -> "unsupported_mime_${format.sampleMimeType ?: "null"}_enc_${format.pcmEncoding}"
             format.sampleRate <= 0 -> "invalid_rate_${format.sampleRate}"
             format.channelCount <= 0 -> "invalid_ch_${format.channelCount}"
@@ -2186,6 +2244,6 @@ class UsbDacAudioSink(
     // ═══ Fallback DSD-to-PCM Plan ═══
     private data class FallbackDsdPlan(
         val nativeDsdEncoding: Int,
-        val pcmFormat: Format
+        val pcmFormat: Format,
     )
 }

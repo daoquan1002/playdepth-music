@@ -15,9 +15,8 @@
  * filters). Pins strictly to `TYPE_BUILTIN_SPEAKER` and monitors `OnRoutingChangedListener` to
  * abort immediately if AudioFlinger ever routes onto `TYPE_USB_HEADSET`/`TYPE_USB_DEVICE`.
  *
- * @see OemPowerPolicy
  * @see UsbDacManager
- * @see com.quandot.musicplayer.service.PlaybackService
+ * @see PlaybackService
  */
 package com.quandot.musicplayer.core.audio
 
@@ -299,7 +298,7 @@ class SilentAudioKeepAlive(context: Context) {
             }
         }
 
-        if (thread != null && thread !== Thread.currentThread()) {
+        if ((thread != null) && (thread !== Thread.currentThread())) {
             runCatching {
                 thread.interrupt()
                 thread.join(WRITER_JOIN_TIMEOUT_MS)
@@ -316,11 +315,11 @@ class SilentAudioKeepAlive(context: Context) {
     private fun findBuiltinSpeakerDevice(): AudioDeviceInfo? {
         val am = audioManager ?: return null
         return am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            .firstOrNull { it.isSink && it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+            .firstOrNull { it.isSink && (it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) }
     }
 
     private fun isUsbOutputDevice(device: AudioDeviceInfo): Boolean =
-        device.type == AudioDeviceInfo.TYPE_USB_HEADSET || device.type == AudioDeviceInfo.TYPE_USB_DEVICE
+        (device.type == AudioDeviceInfo.TYPE_USB_HEADSET) || (device.type == AudioDeviceInfo.TYPE_USB_DEVICE)
 
     /**
      * Generates 5 contiguous 200 ms PCM16 slices totaling 1.0 second of dual-infrasonic

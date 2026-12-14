@@ -15,6 +15,7 @@ package com.quandot.musicplayer.core.network.webdav
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -224,7 +225,7 @@ class WebDavAccountRepository private constructor(
     @SuppressLint("ApplySharedPref")
     private fun persistAccountsLocked(list: List<WebDavAccount>) {
         val encoded = json.encodeToString(list)
-        prefs.edit().putString(KEY_ACCOUNTS_JSON, encoded).commit()
+        prefs.edit(commit = true) { putString(KEY_ACCOUNTS_JSON, encoded) }
         _accounts.value = list
     }
 }

@@ -13,12 +13,12 @@ package com.quandot.musicplayer.feature.nowplaying.ui.components
 
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,6 +54,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -67,7 +68,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,6 +88,7 @@ import com.quandot.musicplayer.core.designsystem.theme.M3Motion
 import com.quandot.musicplayer.core.designsystem.theme.collectWhenActive
 import com.quandot.musicplayer.core.common.localizedArtistName
 import com.quandot.musicplayer.core.common.localizedQueueSource
+import com.quandot.musicplayer.core.common.resolveQueueDisplayPosition
 import com.quandot.musicplayer.core.designsystem.components.AlbumArtImage
 import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_PROPERTIES
 import com.quandot.musicplayer.core.designsystem.components.appDialogWidth
@@ -140,6 +141,8 @@ internal fun TabletInlineQueuePanel(
     edgeFadeBottomColor: Color? = null,
 ) {
     val currentQueueIdx = viewModel?.currentQueueIndex?.collectWhenActive(isActive)?.value ?: 0
+    val queueShuffleVersion = viewModel?.queueShuffleVersion?.collectWhenActive(isActive)?.value
+        ?: if (isShuffle) 1L else 0L
     val isUiForeground = LocalIsUiForeground.current.value
     val motionConfigState = LocalMotionConfig.current
     val animationsEnabled = motionConfigState.value.animationsEnabled
@@ -226,55 +229,64 @@ internal fun TabletInlineQueuePanel(
         if (isTargetFullyVisible) return@LaunchedEffect
 
         val wasOldIndexVisible = (oldIndex in queue.indices) && visibleItems.any { it.index == oldIndex }
-        val isAdjacentStep = (oldIndex >= 0) && (abs(currentSongIndex - oldIndex) == 1)
+        val isAdjacentForward = (oldIndex >= 0) && ((currentSongIndex - oldIndex) == 1)
 
-        if (wasOldIndexVisible && isAdjacentStep) {
-            if (currentSongIndex > oldIndex) {
-                // Stepped forward past the bottom edge: scroll smoothly just enough to reveal the row
-                val scrollDelta = if (targetItem != null) {
-                    ((targetItem.offset + targetItem.size) - viewportBottom).coerceAtLeast(0)
-                } else {
-                    val lastItem = visibleItems.last()
-                    val overflowPastBottom = ((lastItem.offset + lastItem.size) - viewportBottom).coerceAtLeast(0)
-                    overflowPastBottom + lastItem.size + layoutInfo.mainAxisItemSpacing
-                }
+        when {
+            (targetItem != null) && ((targetItem.offset + targetItem.size) > viewportBottom) -> {
+                // Partially clipped at the bottom edge: reveal cleanly at the bottom without jumping to top
+                val scrollDelta = ((targetItem.offset + targetItem.size) - viewportBottom).coerceAtLeast(0)
                 if (scrollDelta > 0) {
-                    if (motionConfigState.value.animationsEnabled) {
-                        queueListState.animateScrollBy(
-                            value = scrollDelta.toFloat(),
-                            animationSpec = M3Motion.spatialSpring(
-                                stiffness = Spring.StiffnessMediumLow,
-                                visibilityThreshold = 1f,
-                            ),
-                        )
-                    } else {
-                        queueListState.scrollToItem(currentSongIndex, 0)
-                    }
+                    queueListState.scrollBy(scrollDelta.toFloat())
                 }
-            } else {
-                // Stepped backward past the top edge: reveal smoothly at top
-                if (motionConfigState.value.animationsEnabled) {
-                    queueListState.animateScrollToItem(currentSongIndex, 0)
+            }
+            wasOldIndexVisible && isAdjacentForward -> {
+                // Advanced to the next track right below the bottom edge: keep active track anchored at bottom
+                val lastItem = visibleItems.last()
+                val overflowPastBottom = ((lastItem.offset + lastItem.size) - viewportBottom).coerceAtLeast(0)
+                val scrollDelta = overflowPastBottom + lastItem.size + layoutInfo.mainAxisItemSpacing
+                if (scrollDelta > 0) {
+                    queueListState.scrollBy(scrollDelta.toFloat())
                 } else {
                     queueListState.scrollToItem(currentSongIndex, 0)
                 }
             }
-        } else {
-            // User scrolled elsewhere or jumped tracks: bring the newly playing track to the top
-            if (motionConfigState.value.animationsEnabled && (abs(currentSongIndex - queueListState.firstVisibleItemIndex) <= 12)) {
-                queueListState.animateScrollToItem(currentSongIndex, 0)
-            } else {
+            else -> {
                 queueListState.scrollToItem(currentSongIndex, 0)
             }
         }
     }
 
-    var prevShuffleState by remember { mutableStateOf(isShuffle) }
-    LaunchedEffect(isShuffle) {
-        if (prevShuffleState != isShuffle) {
-            prevShuffleState = isShuffle
-            if (isActive && (currentSongIndex in queue.indices)) {
-                queueListState.scrollToItem(currentSongIndex, 0)
+    val listRefreshAlpha = remember { Animatable(1f) }
+    var lastHandledShuffleVersion by remember { mutableLongStateOf(queueShuffleVersion) }
+    var wasActiveOnShuffleCheck by remember { mutableStateOf(isActive) }
+    LaunchedEffect(isActive, queueShuffleVersion) {
+        if (!isActive) {
+            wasActiveOnShuffleCheck = false
+            if (listRefreshAlpha.value != 1f) {
+                listRefreshAlpha.stop()
+                listRefreshAlpha.snapTo(1f)
+            }
+            return@LaunchedEffect
+        }
+        val shouldPinOnShuffle = queueShuffleVersion != lastHandledShuffleVersion
+        val isLivePanelShuffle = shouldPinOnShuffle && wasActiveOnShuffleCheck
+        wasActiveOnShuffleCheck = true
+        if (shouldPinOnShuffle) {
+            lastHandledShuffleVersion = queueShuffleVersion
+            if (currentSongIndex in queue.indices) {
+                if (isLivePanelShuffle && animationsEnabled) {
+                    listRefreshAlpha.stop()
+                    listRefreshAlpha.snapTo(0.18f)
+                    queueListState.scrollToItem(currentSongIndex, 0)
+                    listRefreshAlpha.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = 160, easing = M3Motion.StandardDecelerate),
+                    )
+                } else {
+                    listRefreshAlpha.stop()
+                    listRefreshAlpha.snapTo(1f)
+                    queueListState.scrollToItem(currentSongIndex, 0)
+                }
             }
         }
     }
@@ -349,20 +361,21 @@ internal fun TabletInlineQueuePanel(
                         color = rowSecondaryInk,
                     )
                     Spacer(modifier = Modifier.height(if (isCompactRows) 0.dp else 2.dp))
+                    val currentDisplayPosition = resolveQueueDisplayPosition(currentSongIndex, queue.size)
                     MarqueeFadingText(
-                        text = pluralStringResource(
-                            R.plurals.queue_header,
-                            queue.size,
+                        text = stringResource(
+                            R.string.queue_header,
                             localizedQueueSource(queueSource),
+                            currentDisplayPosition,
                             queue.size,
                         ),
                         style = if (isCompactRows) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = rowPrimaryInk,
-                        marqueeIterations = if (isActive && isUiForeground && isPlaying) Int.MAX_VALUE else 0,
+                        marqueeIterations = if (isActive && isUiForeground && isPlaying && !com.quandot.musicplayer.core.designsystem.theme.LocalIsMotionTransitioning.current.value) Int.MAX_VALUE else 0,
                         repeatDelayMillis = TABLET_MARQUEE_REPEAT_DELAY_MS,
                         initialDelayMillis = TABLET_MARQUEE_INITIAL_DELAY_MS,
-                        edgeFadeWidth = 12.dp,
+                        edgeFadeWidth = 18.dp,
                         fadeOverlayColor = null,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -405,21 +418,12 @@ internal fun TabletInlineQueuePanel(
                 bottomExtraPadding
             }
             CompositionLocalProvider(LocalFastScrollingState provides isQueueFastScrolling) {
-                val queueItemKeys = remember(queue) {
-                    val seen = HashSet<Any>(queue.size)
-                    ArrayList<Any>(queue.size).apply {
-                        for (idx in queue.indices) {
-                            val instId = queue[idx].instanceId
-                            val base: Any = if (instId > 0L) instId else "${queue[idx].id}_$idx"
-                            add(if (seen.add(base)) base else "${base}_dup_$idx")
-                        }
-                    }
-                }
                 LazyColumn(
                     state = queueListState,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                        .graphicsLayer { alpha = listRefreshAlpha.value }
                         .then(
                             if (fadeVerticalEdges) {
                                 Modifier.fadingVerticalEdges(
@@ -442,16 +446,24 @@ internal fun TabletInlineQueuePanel(
                 ) {
                     items(
                         count = queue.size,
-                        key = { index -> queueItemKeys[index] },
+                        key = { index ->
+                            val s = queue[index]
+                            if (s.instanceId > 0L) s.instanceId else "${s.id}_$index"
+                        },
                         contentType = { "tablet_queue_song" },
                     ) { index ->
                         val queueSong = queue[index]
-                        val songKey = queueItemKeys[index]
+                        val songKey: Any = if (queueSong.instanceId > 0L) queueSong.instanceId else "${queueSong.id}_$index"
                         val isCurrent = index == currentSongIndex
 
                         ReorderableItem(
                             state = reorderableLazyListState,
                             key = songKey,
+                            animateItemModifier = if (reorderableLazyListState.isAnyItemDragging) {
+                                Modifier.animateItem()
+                            } else {
+                                Modifier
+                            },
                         ) { isDragging ->
                             val rowBg = when {
                                 isDragging -> draggingRowBg
@@ -461,7 +473,7 @@ internal fun TabletInlineQueuePanel(
                             val titleColor = if (isCurrent) rowAccentInk else rowPrimaryInk
                             var hasDragged by remember { mutableStateOf(value = false) }
                             if (isDragging) hasDragged = true
-                            val dragScale = if (hasDragged) {
+                            val dragScaleAnim = if (hasDragged) {
                                 remember { Animatable(1f) }.also { anim ->
                                     LaunchedEffect(isDragging) {
                                         val target = if (isDragging) 1.025f else 1f
@@ -476,9 +488,9 @@ internal fun TabletInlineQueuePanel(
                                             }
                                         }
                                     }
-                                }.value
+                                }
                             } else {
-                                1f
+                                null
                             }
                             val onRowClick = remember(onSelectSongFromQueue, queueSong) {
                                 { onSelectSongFromQueue(queueSong) }
@@ -495,8 +507,9 @@ internal fun TabletInlineQueuePanel(
                                     .fillMaxWidth()
                                     // Consolidate drag scale and row corner clip into one RenderNode
                                     .graphicsLayer {
-                                        scaleX = dragScale
-                                        scaleY = dragScale
+                                        val scale = dragScaleAnim?.value ?: 1f
+                                        scaleX = scale
+                                        scaleY = scale
                                         shape = QUEUE_ROW_SHAPE
                                         clip = true
                                     }

@@ -46,7 +46,6 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -164,7 +163,7 @@ fun MiniPlayer(
                     if (activeSongSlot != null) {
                         MiniPlayerMetadata(
                             song = activeSongSlot,
-                            isMarqueeActive = isActive && LocalIsUiForeground.current.value && activePlayingSlot,
+                            isMarqueeActive = isActive && activePlayingSlot && LocalIsUiForeground.current.value,
                             cardBgColor = cardBgColor,
                             modifier = Modifier.weight(1f),
                         )
@@ -257,8 +256,9 @@ private fun MiniPlayerMetadata(
             marqueeIterations = marqueeIterations,
             repeatDelayMillis = MINI_MARQUEE_REPEAT_DELAY_MS,
             initialDelayMillis = MINI_MARQUEE_INITIAL_DELAY_MS,
-            edgeFadeWidth = 10.dp,
+            edgeFadeWidth = 18.dp,
             fadeOverlayColor = cardBgColor,
+            resetKey = song.instanceId,
             modifier = Modifier.fillMaxWidth(),
         )
         MarqueeFadingText(
@@ -268,8 +268,9 @@ private fun MiniPlayerMetadata(
             marqueeIterations = marqueeIterations,
             repeatDelayMillis = MINI_MARQUEE_REPEAT_DELAY_MS,
             initialDelayMillis = MINI_MARQUEE_INITIAL_DELAY_MS,
-            edgeFadeWidth = 10.dp,
+            edgeFadeWidth = 18.dp,
             fadeOverlayColor = cardBgColor,
+            resetKey = song.instanceId,
             modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -357,11 +358,17 @@ private fun MiniPlayerProgressIndicator(
     hasActiveSong: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val progress by progressFlow.collectWhenActive(isActive)
-    val safeProgress = if (progress.isFinite()) progress.coerceIn(0f, 1f) else 0f
+    val progressState = progressFlow.collectWhenActive(isActive)
     val colorScheme = MaterialTheme.colorScheme
     LinearProgressIndicator(
-        progress = { if (hasActiveSong) safeProgress else 0f },
+        progress = {
+            if (!hasActiveSong) {
+                0f
+            } else {
+                val raw = progressState.value
+                if (raw.isFinite()) raw.coerceIn(0f, 1f) else 0f
+            }
+        },
         modifier = modifier,
         color = colorScheme.primary,
         trackColor = colorScheme.surfaceVariant,

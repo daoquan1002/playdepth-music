@@ -141,9 +141,9 @@ fun WebDavBrowserView(
     var showSortMenu by remember { mutableStateOf(false) }
     var actionTarget by remember { mutableStateOf<Pair<WebDavEntry, Song>?>(null) }
 
-    val currentSong by viewModel.currentSong.collectWhenActive(isActiveOnTop)
+    val currentSongState = viewModel.currentSong.collectWhenActive(isActiveOnTop)
     val allSongsById by viewModel.songsByIdMap.collectWhenActive(isActiveOnTop)
-    val isPlaying by viewModel.isPlaying.collectWhenActive(isActiveOnTop)
+    val isPlayingState = viewModel.isPlaying.collectWhenActive(isActiveOnTop)
     val isSyncingCurrentAccount by produceState(
         initialValue = false,
         account.id,
@@ -470,20 +470,28 @@ fun WebDavBrowserView(
                         ?: (emptyList<WebDavEntry>() to emptyList())
                     // Search strictly within audio files inside the current directory (never subfolders)
                     val directories = if (isSearching) emptyList() else sortedDirectories
-                    val audioItems = remember(sortedAudioItems, trimmedQuery, allSongsById, account) {
-                        if (trimmedQuery.isEmpty()) {
+                    val audioItems by produceState(
+                        initialValue = if (trimmedQuery.isEmpty()) sortedAudioItems else emptyList(),
+                        sortedAudioItems,
+                        trimmedQuery,
+                        allSongsById,
+                        account,
+                    ) {
+                        value = if (trimmedQuery.isEmpty()) {
                             sortedAudioItems
                         } else {
-                            sortedAudioItems.filter { item ->
-                                val resolvedSong = allSongsById[item.songId]
-                                    ?: viewModel.buildWebDavSongForBrowse(account, item.entry)
-                                matchesFileBrowserTrackFields(
-                                    title = resolvedSong.title,
-                                    artist = resolvedSong.artist,
-                                    album = resolvedSong.album,
-                                    fileName = item.entry.name,
-                                    query = trimmedQuery,
-                                )
+                            withContext(AppDispatchers.backgroundWorker) {
+                                sortedAudioItems.filter { item ->
+                                    val resolvedSong = allSongsById[item.songId]
+                                        ?: viewModel.buildWebDavSongForBrowse(account, item.entry)
+                                    matchesFileBrowserTrackFields(
+                                        title = resolvedSong.title,
+                                        artist = resolvedSong.artist,
+                                        album = resolvedSong.album,
+                                        fileName = item.entry.name,
+                                        query = trimmedQuery,
+                                    )
+                                }
                             }
                         }
                     }
@@ -551,8 +559,15 @@ fun WebDavBrowserView(
                                         ) { audioItem ->
                                             val fileEntry = audioItem.entry
                                             val songId = audioItem.songId
-                                            val isCurrent = currentSong?.id == songId
-                                            val activeCurrentSong = if (isCurrent) currentSong else null
+                                            val isCurrent by remember(songId, currentSongState) {
+                                                derivedStateOf { currentSongState.value?.id == songId }
+                                            }
+                                            val isCurrentPlaying by remember(songId, currentSongState, isPlayingState) {
+                                                derivedStateOf { (currentSongState.value?.id == songId) && isPlayingState.value }
+                                            }
+                                            val activeCurrentSong by remember(songId, currentSongState) {
+                                                derivedStateOf { currentSongState.value?.takeIf { it.id == songId } }
+                                            }
                                             val mappedSong = allSongsById[songId]
                                             val songObj = remember(fileEntry.remotePath, activeCurrentSong, mappedSong, account) {
                                                 activeCurrentSong
@@ -576,7 +591,7 @@ fun WebDavBrowserView(
                                                 displayTitle = songObj.title,
                                                 subtitle = subtitleText,
                                                 isCurrent = isCurrent,
-                                                isCurrentPlaying = isCurrent && isPlaying,
+                                                isCurrentPlaying = isCurrentPlaying,
                                                 maxRowWidth = maxRowWidth,
                                                 titleStyle = songTitleStyle,
                                                 titleCurrentStyle = songTitleCurrentStyle,

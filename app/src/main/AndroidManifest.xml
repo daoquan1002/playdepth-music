@@ -6,14 +6,18 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" /> <!-- Permissions for Offline Music Access -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission
+        android:name="android.permission.READ_MEDIA_IMAGES"
+        tools:ignore="SelectedPhotoAccess" />
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29" />
-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" /> <!-- USB Host for Bit-Perfect USB DAC Driver -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" /> <!-- USB Host for Bit-Perfect USB DAC Driver -->
     <uses-feature
         android:name="android.hardware.usb.host"
         android:required="false" /> <!-- Foreground Service & WakeLock Permissions for Background Bit-Perfect Playback -->
@@ -37,7 +41,8 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.MusicPlayer">
+        android:theme="@style/Theme.MusicPlayer"
+        tools:ignore="DataExtractionRules,UnusedAttribute,UnusedTranslation">
         <profileable
             android:enabled="true"
             android:shell="true"
@@ -78,7 +83,8 @@
         <service
             android:name=".core.audio.PlaybackService"
             android:exported="true"
-            android:foregroundServiceType="mediaPlayback|connectedDevice">
+            android:foregroundServiceType="mediaPlayback|connectedDevice"
+            tools:ignore="ExportedService">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>

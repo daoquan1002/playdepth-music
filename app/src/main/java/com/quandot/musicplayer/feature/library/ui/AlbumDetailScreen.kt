@@ -63,6 +63,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -133,7 +134,6 @@ import com.quandot.musicplayer.feature.library.ui.components.SongDurationColumn
 
 // ═══ Constants & Processed State ═══
 private const val ALBUM_SYNC_FILTER_THRESHOLD = 250
-private const val ALBUM_ASYNC_SORT_THRESHOLD = 200
 
 private val ALBUM_SORT_MENU_SHAPE = RoundedCornerShape(20.dp)
 private val ALBUM_ARTIST_CHIP_SHAPE = RoundedCornerShape(8.dp)
@@ -169,53 +169,41 @@ fun AlbumDetailScreen(
 ) {
     val isScreenVisible = LocalScreenVisible.current
     val allSongs by viewModel.allSongs.collectWhenActive(isScreenVisible)
-    val currentSong by viewModel.currentSong.collectWhenActive(isScreenVisible)
-    val isPlaying by viewModel.isPlaying.collectWhenActive(isScreenVisible)
+    val currentSongState = viewModel.currentSong.collectWhenActive(isScreenVisible)
+    val isPlayingState = viewModel.isPlaying.collectWhenActive(isScreenVisible)
 
     var showSortMenu by remember { mutableStateOf(false) }
     var selectedSongForAction by remember { mutableStateOf<Song?>(null) }
     var userSortOption by rememberSaveable(album.id) { mutableStateOf<AlbumSortOption?>(null) }
 
-    val syncFilterMeta = remember(allSongs, album) {
-        if (allSongs.size <= ALBUM_SYNC_FILTER_THRESHOLD) buildAlbumFilterMeta(allSongs, album) else null
-    }
-    val asyncFilterMeta by produceState(
-        initialValue = AlbumFilterMeta(),
-        allSongs,
-        album,
-        syncFilterMeta,
-    ) {
-        if (syncFilterMeta == null) {
-            value = withContext(AppDispatchers.backgroundWorker) {
-                buildAlbumFilterMeta(allSongs, album)
-            }
-        }
-    }
-    val albumMeta = syncFilterMeta ?: asyncFilterMeta
-    val availableSortOptions = albumMeta.availableSortOptions
-    val defaultSortOption = albumMeta.defaultSortOption
-    val sortOption = userSortOption?.takeIf { it in availableSortOptions } ?: defaultSortOption
-
-    val syncSortedSongs = remember(albumMeta.songs, sortOption) {
-        if (albumMeta.songs.size < ALBUM_ASYNC_SORT_THRESHOLD) {
-            sortAlbumSongs(albumMeta.songs, sortOption)
+    val syncResolvedPair = remember(allSongs, album, userSortOption) {
+        if (allSongs.size <= ALBUM_SYNC_FILTER_THRESHOLD) {
+            val meta = buildAlbumFilterMeta(allSongs, album)
+            val resolvedSort = userSortOption?.takeIf { it in meta.availableSortOptions } ?: meta.defaultSortOption
+            meta to sortAlbumSongs(meta.songs, resolvedSort)
         } else {
             null
         }
     }
-    val asyncSortedSongs by produceState(
-        initialValue = emptyList(),
-        albumMeta.songs,
-        sortOption,
-        syncSortedSongs,
+    val asyncResolvedPair by produceState<Pair<AlbumFilterMeta, List<Song>>?>(
+        initialValue = null,
+        allSongs,
+        album,
+        userSortOption,
+        syncResolvedPair,
     ) {
-        if (syncSortedSongs == null) {
+        if (syncResolvedPair == null) {
             value = withContext(AppDispatchers.backgroundWorker) {
-                sortAlbumSongs(albumMeta.songs, sortOption)
+                val meta = buildAlbumFilterMeta(allSongs, album)
+                val resolvedSort = userSortOption?.takeIf { it in meta.availableSortOptions } ?: meta.defaultSortOption
+                meta to sortAlbumSongs(meta.songs, resolvedSort)
             }
         }
     }
-    val sortedSongs = syncSortedSongs ?: asyncSortedSongs
+    val (albumMeta, sortedSongs) = syncResolvedPair ?: asyncResolvedPair ?: (AlbumFilterMeta() to emptyList())
+    val availableSortOptions = albumMeta.availableSortOptions
+    val defaultSortOption = albumMeta.defaultSortOption
+    val sortOption = userSortOption?.takeIf { it in availableSortOptions } ?: defaultSortOption
 
     val formattedTotalDuration = localizedTotalDuration(albumMeta.totalDurationMs)
     val displaySongCount = if (albumMeta.isResolved) sortedSongs.size else album.songCount
@@ -225,7 +213,6 @@ fun AlbumDetailScreen(
     val layout = rememberAdaptiveLayoutInfo()
     val bottomPadding = LocalBottomContentPadding.current
     val moreDesc = stringResource(R.string.action_more)
-    val currentSongId = currentSong?.id
 
     val albumSortControl: @Composable (Boolean) -> Unit = { iconOnly ->
         Box {
@@ -523,11 +510,16 @@ fun AlbumDetailScreen(
             key = { song -> if (constrainWidth) "tablet_album_${song.id}" else song.id },
             contentType = { "album_song_item" },
         ) { song ->
-            val isCurrent = currentSongId == song.id
+            val isCurrent by remember(song.id, currentSongState) {
+                derivedStateOf { currentSongState.value?.id == song.id }
+            }
+            val isCurrentPlaying by remember(song.id, currentSongState, isPlayingState) {
+                derivedStateOf { (currentSongState.value?.id == song.id) && isPlayingState.value }
+            }
             AlbumSongRow(
                 song = song,
                 isCurrent = isCurrent,
-                isCurrentPlaying = isCurrent && isPlaying,
+                isCurrentPlaying = isCurrentPlaying,
                 moreDesc = moreDesc,
                 constrainWidth = constrainWidth,
                 maxListContentWidth = layout.maxListContentWidth,

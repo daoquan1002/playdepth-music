@@ -11,6 +11,7 @@ package com.quandot.musicplayer.core.designsystem.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -105,43 +106,7 @@ fun MusicPlayerTheme(
             darkTheme -> DARK_COLOR_SCHEME
             else -> LIGHT_COLOR_SCHEME
         }
-        if (!amoledMode) {
-            baseScheme
-        } else if (darkTheme) {
-            baseScheme.copy(
-                background = Color.Black,
-                onBackground = Color.White,
-                surface = Color.Black,
-                onSurface = Color.White,
-                surfaceDim = Color.Black,
-                surfaceBright = Color(0xFF1A1A1A),
-                surfaceContainerLowest = Color.Black,
-                surfaceContainerLow = Color(0xFF0A0A0A),
-                surfaceContainer = Color(0xFF111111),
-                surfaceContainerHigh = Color(0xFF181818),
-                surfaceContainerHighest = Color(0xFF222222),
-                surfaceVariant = Color(0xFF1E1E1E),
-                onSurfaceVariant = Color(0xFFDADADA),
-                outlineVariant = Color(0xFF2E2E2E)
-            )
-        } else {
-            baseScheme.copy(
-                background = Color.White,
-                onBackground = Color.Black,
-                surface = Color.White,
-                onSurface = Color.Black,
-                surfaceDim = Color(0xFFF2F2F2),
-                surfaceBright = Color.White,
-                surfaceContainerLowest = Color.White,
-                surfaceContainerLow = Color(0xFFFAFAFA),
-                surfaceContainer = Color(0xFFF4F4F4),
-                surfaceContainerHigh = Color(0xFFEEEEEE),
-                surfaceContainerHighest = Color(0xFFE6E6E6),
-                surfaceVariant = Color(0xFFEAEAEA),
-                onSurfaceVariant = Color(0xFF262626),
-                outlineVariant = Color(0xFFD0D0D0)
-            )
-        }
+        applyAmoledOverrides(baseScheme, darkTheme, amoledMode)
     }
 
     val motionConfigState = rememberMotionConfigState()
@@ -159,6 +124,80 @@ fun MusicPlayerTheme(
     }
 }
 
+private fun applyAmoledOverrides(
+    baseScheme: ColorScheme,
+    darkTheme: Boolean,
+    amoledMode: Boolean,
+): ColorScheme {
+    if (!amoledMode) return baseScheme
+    return if (darkTheme) {
+        baseScheme.copy(
+            background = Color.Black,
+            onBackground = Color.White,
+            surface = Color.Black,
+            onSurface = Color.White,
+            surfaceDim = Color.Black,
+            surfaceBright = Color(0xFF1A1A1A),
+            surfaceContainerLowest = Color.Black,
+            surfaceContainerLow = Color(0xFF0A0A0A),
+            surfaceContainer = Color(0xFF111111),
+            surfaceContainerHigh = Color(0xFF181818),
+            surfaceContainerHighest = Color(0xFF222222),
+            surfaceVariant = Color(0xFF1E1E1E),
+            onSurfaceVariant = Color(0xFFDADADA),
+            outlineVariant = Color(0xFF2E2E2E)
+        )
+    } else {
+        baseScheme.copy(
+            background = Color.White,
+            onBackground = Color.Black,
+            surface = Color.White,
+            onSurface = Color.Black,
+            surfaceDim = Color(0xFFF2F2F2),
+            surfaceBright = Color.White,
+            surfaceContainerLowest = Color.White,
+            surfaceContainerLow = Color(0xFFFAFAFA),
+            surfaceContainer = Color(0xFFF4F4F4),
+            surfaceContainerHigh = Color(0xFFEEEEEE),
+            surfaceContainerHighest = Color(0xFFE6E6E6),
+            surfaceVariant = Color(0xFFEAEAEA),
+            onSurfaceVariant = Color(0xFF262626),
+            outlineVariant = Color(0xFFD0D0D0)
+        )
+    }
+}
+
+// ═══ Inactive Subtree Theme Isolation ═══
+
+/**
+ * Freezes [MaterialTheme.colorScheme] to its last active reference while [active] is `false`.
+ *
+ * @remarks
+ * Dynamic song colors update the root [MaterialTheme] after track switches. Without freezing
+ * off-screen/covered subtrees (hidden library tabs, covered detail underlays, pre-warmed
+ * Now Playing), Compose recomposes every mounted subtree in a single frame. Holding the last
+ * active `ColorScheme` reference lets Compose skip hidden subtrees in O(1) while preserving
+ * their nodes and scroll states, then adopt the latest scheme immediately on reactivation.
+ */
+@Composable
+internal fun FreezeMaterialThemeWhenInactive(
+    active: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val liveScheme = MaterialTheme.colorScheme
+    val frozenSchemeRef = remember { arrayOf(liveScheme) }
+    if (active) {
+        frozenSchemeRef[0] = liveScheme
+    }
+    val effectiveScheme = if (active) liveScheme else frozenSchemeRef[0]
+    MaterialTheme(
+        colorScheme = effectiveScheme,
+        typography = MaterialTheme.typography,
+        shapes = MaterialTheme.shapes,
+        content = content,
+    )
+}
+
 // ═══ State Collection Helpers ═══
 
 /**
@@ -167,12 +206,14 @@ fun MusicPlayerTheme(
  */
 @Composable
 internal fun <T> StateFlow<T>.collectWhenActive(active: Boolean): State<T> {
-    val state = remember(this, active) { mutableStateOf(value) }
+    val state = remember(this) { mutableStateOf(value) }
     if (!active) return state
 
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(this, lifecycleOwner) {
-        state.value = value
+        if (state.value != value) {
+            state.value = value
+        }
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             collect { state.value = it }
         }

@@ -345,11 +345,13 @@ void parseFeatureUnit(
     fu.sourceId = desc[4];
     recordUnitParents(unitParents, fu.unitId, { fu.sourceId });
 
-    if (uacVersion >= UAC_VERSION_2_0) {
-        // UAC 2.0 ends with a 1-byte iFeature index; UAC 3.0 Feature Units omit string trailers (bLength = 5 + 4*(ch+1))
-        const size_t trailerBytes = (uacVersion >= UAC_VERSION_3_0) ? 0u : 1u;
+    if (uacVersion >= UAC_VERSION_2_0 && bLength >= 9u) {
+        // UAC 2.0 normally ends with a 1-byte iFeature index (bLength = 5 + 4*(ch+1) + 1);
+        // non-compliant descriptors that omit iFeature have (bLength - 5) % 4 == 0.
+        const size_t rawCtrlLen = static_cast<size_t>(bLength) - 5u;
+        const size_t trailerBytes = (uacVersion >= UAC_VERSION_3_0 || (rawCtrlLen % 4u == 0u)) ? 0u : 1u;
         if (bLength >= 5u + 4u + trailerBytes) {
-            const size_t ctrlBytes = static_cast<size_t>(bLength) - 5u - trailerBytes;
+            const size_t ctrlBytes = rawCtrlLen - trailerBytes;
             const size_t numEntries = ctrlBytes / 4u;
             if (numEntries >= 1u) {
                 fu.masterControls = readU32(desc + 5);

@@ -33,8 +33,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
+import com.quandot.musicplayer.core.designsystem.components.AsyncResourceImage
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -290,14 +289,6 @@ internal fun LyricsDelaySeekbarRow(
 internal fun AboutHeaderCard(
     onClick: () -> Unit
 ) {
-    val context = LocalContext.current
-    val logoRequest = remember(context) {
-        ImageRequest.Builder(context)
-            .data(R.drawable.ic_splash_logo)
-            .dispatcher(AppDispatchers.backgroundWorker)
-            .crossfade(false)
-            .build()
-    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -313,8 +304,8 @@ internal fun AboutHeaderCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-            AsyncImage(
-                model = logoRequest,
+            AsyncResourceImage(
+                resId = R.drawable.ic_splash_logo,
                 contentDescription = stringResource(R.string.app_name),
                 contentScale = ContentScale.Fit,
                 modifier = Modifier

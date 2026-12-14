@@ -58,6 +58,10 @@ class SettingsPreferencesRepository(context: Context) {
         prefs[KEY_NOW_PLAYING_SHOW_TRACK_BADGES] ?: true
     }
 
+    val nowPlayingAudioReactiveBg: Flow<Boolean> = safePreferencesFlow.map { prefs ->
+        prefs[KEY_NOW_PLAYING_AUDIO_REACTIVE_BG] ?: true
+    }
+
     val appWallpaperPath: Flow<String?> = safePreferencesFlow.map { prefs ->
         prefs[KEY_APP_WALLPAPER_PATH]?.takeIf { it.isNotBlank() }
     }
@@ -94,6 +98,12 @@ class SettingsPreferencesRepository(context: Context) {
         }
     }
 
+    suspend fun setNowPlayingAudioReactiveBg(enabled: Boolean) {
+        safeEdit { prefs ->
+            prefs[KEY_NOW_PLAYING_AUDIO_REACTIVE_BG] = enabled
+        }
+    }
+
     suspend fun setAppWallpaperPath(path: String?) {
         safeEdit { prefs ->
             if (path.isNullOrBlank()) {
@@ -125,6 +135,7 @@ class SettingsPreferencesRepository(context: Context) {
         nowPlayingBlendStyle: NowPlayingBlendStyle? = null,
         nowPlayingSeekbarStyle: NowPlayingSeekbarStyle? = null,
         nowPlayingShowTrackBadges: Boolean? = null,
+        nowPlayingAudioReactiveBg: Boolean? = null,
         appWallpaperPath: String? = null,
         appWallpaperEnabled: Boolean? = null,
         appWallpaperTransparency: Float? = null,
@@ -134,6 +145,7 @@ class SettingsPreferencesRepository(context: Context) {
             nowPlayingBlendStyle?.let { prefs[KEY_NOW_PLAYING_BLEND_STYLE] = it.name }
             nowPlayingSeekbarStyle?.let { prefs[KEY_NOW_PLAYING_SEEKBAR_STYLE] = it.name }
             nowPlayingShowTrackBadges?.let { prefs[KEY_NOW_PLAYING_SHOW_TRACK_BADGES] = it }
+            nowPlayingAudioReactiveBg?.let { prefs[KEY_NOW_PLAYING_AUDIO_REACTIVE_BG] = it }
             appWallpaperPath?.takeIf { it.isNotBlank() }?.let { prefs[KEY_APP_WALLPAPER_PATH] = it }
             appWallpaperEnabled?.let { prefs[KEY_APP_WALLPAPER_ENABLED] = it }
             appWallpaperTransparency?.let {
@@ -157,6 +169,7 @@ class SettingsPreferencesRepository(context: Context) {
         private val KEY_NOW_PLAYING_BLEND_STYLE = stringPreferencesKey("now_playing_blend_style")
         private val KEY_NOW_PLAYING_SEEKBAR_STYLE = stringPreferencesKey("now_playing_seekbar_style")
         private val KEY_NOW_PLAYING_SHOW_TRACK_BADGES = booleanPreferencesKey("now_playing_show_track_badges")
+        private val KEY_NOW_PLAYING_AUDIO_REACTIVE_BG = booleanPreferencesKey("now_playing_audio_reactive_bg")
         private val KEY_APP_WALLPAPER_PATH = stringPreferencesKey("app_wallpaper_path")
         private val KEY_APP_WALLPAPER_ENABLED = booleanPreferencesKey("app_wallpaper_enabled")
         private val KEY_APP_WALLPAPER_TRANSPARENCY = floatPreferencesKey("app_wallpaper_transparency")

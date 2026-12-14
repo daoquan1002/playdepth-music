@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -200,7 +201,7 @@ internal fun NowPlayingTopBar(
             repeatDelayMillis = MARQUEE_REPEAT_DELAY_MS,
             initialDelayMillis = MARQUEE_INITIAL_DELAY_MS,
             centered = true,
-            edgeFadeWidth = 14.dp,
+            edgeFadeWidth = 20.dp,
             fadeOverlayColor = fadeOverlayColor,
             modifier = Modifier
                 .weight(1f)
@@ -255,11 +256,12 @@ internal fun NowPlayingMetadataBlock(
             marqueeIterations = marqueeIterations,
             repeatDelayMillis = MARQUEE_REPEAT_DELAY_MS,
             initialDelayMillis = MARQUEE_INITIAL_DELAY_MS,
-            edgeFadeWidth = 12.dp,
+            edgeFadeWidth = 24.dp,
             fadeOverlayColor = fadeOverlayColor,
+            resetKey = song.instanceId,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(titleSlotHeight),
+                .heightIn(min = titleSlotHeight),
         )
         Spacer(modifier = Modifier.height(if (isCompact) 1.dp else 2.dp))
         MarqueeFadingText(
@@ -269,11 +271,12 @@ internal fun NowPlayingMetadataBlock(
             marqueeIterations = marqueeIterations,
             repeatDelayMillis = MARQUEE_REPEAT_DELAY_MS,
             initialDelayMillis = MARQUEE_INITIAL_DELAY_MS,
-            edgeFadeWidth = 12.dp,
+            edgeFadeWidth = 22.dp,
             fadeOverlayColor = fadeOverlayColor,
+            resetKey = song.instanceId,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(artistSlotHeight),
+                .heightIn(min = artistSlotHeight),
         )
     }
 }

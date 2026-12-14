@@ -14,6 +14,7 @@
 package com.quandot.musicplayer.core.designsystem.theme
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.material3.ColorScheme
@@ -24,6 +25,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.scale
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cbrt
@@ -54,10 +56,23 @@ object MaterialYouColorEngine {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, ColorScheme>?): Boolean =
             size > SCHEME_CACHE_MAX_ENTRIES
     }
+    private data class ModernControlSchemeKey(
+        val seedColorArgb: Int?,
+        val opaqueBgArgb: Int,
+        val useWallpaperDynamic: Boolean,
+        val nightModeMask: Int,
+    )
+    private val modernControlSchemeCache = object : LinkedHashMap<ModernControlSchemeKey, ColorScheme>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ModernControlSchemeKey, ColorScheme>?): Boolean =
+            size > SCHEME_CACHE_MAX_ENTRIES
+    }
+
+    private val seedExtractionLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
 
     /**
      * Thread-safe cached variant of [extractSeedColorArgb] keyed by artwork cache version + album key,
-     * avoiding duplicate OKLCH pixel scans across [MusicViewModel] and [NowPlayingSheet].
+     * avoiding duplicate OKLCH pixel scans across [com.quandot.musicplayer.core.audio.MusicViewModel]
+     * and [com.quandot.musicplayer.feature.nowplaying.ui.NowPlayingSheet].
      */
     fun getCachedSeedColorArgb(cacheKey: String): Int? = synchronized(seedColorCache) {
         seedColorCache[cacheKey]
@@ -65,11 +80,25 @@ object MaterialYouColorEngine {
 
     fun extractSeedColorArgbCached(cacheKey: String, bitmap: Bitmap): Int? {
         getCachedSeedColorArgb(cacheKey)?.let { return it }
-        val extracted = extractSeedColorArgb(bitmap) ?: return null
-        synchronized(seedColorCache) {
-            seedColorCache[cacheKey] = extracted
+        val lock = seedExtractionLocks.computeIfAbsent(cacheKey) { Any() }
+        return try {
+            synchronized(lock) {
+                getCachedSeedColorArgb(cacheKey)?.let { return@synchronized it }
+                val extracted = extractSeedColorArgb(bitmap) ?: return@synchronized null
+                synchronized(seedColorCache) {
+                    seedColorCache[cacheKey] = extracted
+                }
+                extracted
+            }
+        } finally {
+            seedExtractionLocks.remove(cacheKey, lock)
         }
-        return extracted
+    }
+
+    fun clearCaches() {
+        synchronized(seedColorCache) { seedColorCache.clear() }
+        synchronized(colorSchemeCache) { colorSchemeCache.clear() }
+        synchronized(modernControlSchemeCache) { modernControlSchemeCache.clear() }
     }
 
     /**
@@ -84,7 +113,7 @@ object MaterialYouColorEngine {
      * theme reflects black-and-white covers gracefully. Must be called off the main thread.
      */
     fun extractSeedColorArgb(bitmap: Bitmap): Int? {
-        if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return null
+        if (bitmap.isRecycled || (bitmap.width <= 0) || (bitmap.height <= 0)) return null
 
         var softwareCopy: Bitmap? = null
         var scaled: Bitmap? = null
@@ -95,8 +124,8 @@ object MaterialYouColorEngine {
                 bitmap
             }
 
-            val sampleBitmap = if (readable.width > SAMPLE_SIZE_PX || readable.height > SAMPLE_SIZE_PX) {
-                Bitmap.createScaledBitmap(readable, SAMPLE_SIZE_PX, SAMPLE_SIZE_PX, true).also {
+            val sampleBitmap = if ((readable.width > SAMPLE_SIZE_PX) || (readable.height > SAMPLE_SIZE_PX)) {
+                readable.scale(SAMPLE_SIZE_PX, SAMPLE_SIZE_PX).also {
                     if (it !== readable) scaled = it
                 }
             } else {
@@ -199,13 +228,26 @@ object MaterialYouColorEngine {
         seedColorArgb: Int?,
         backgroundArgb: Int,
         useWallpaperDynamic: Boolean,
-        context: Context
+        context: Context,
     ): ColorScheme {
         val opaqueBgArgb = backgroundArgb or (0xFF shl 24)
+        val nightModeMask = if (seedColorArgb == null && useWallpaperDynamic) {
+            context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        } else {
+            0
+        }
+        val cacheKey = ModernControlSchemeKey(
+            seedColorArgb = seedColorArgb,
+            opaqueBgArgb = opaqueBgArgb,
+            useWallpaperDynamic = useWallpaperDynamic,
+            nightModeMask = nightModeMask,
+        )
+        synchronized(modernControlSchemeCache) { modernControlSchemeCache[cacheKey] }?.let { return it }
+
         val bgLum = ColorUtils.calculateLuminance(opaqueBgArgb)
         val isLightBg = bgLum > 0.45
 
-        if (seedColorArgb == null) {
+        val resolved = if (seedColorArgb == null) {
             val baseFallback = when {
                 useWallpaperDynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
                     if (isLightBg) dynamicLightColorScheme(context) else dynamicDarkColorScheme(context)
@@ -215,45 +257,49 @@ object MaterialYouColorEngine {
             }
             val fallbackContrast = ColorUtils.calculateContrast(baseFallback.primary.toArgb(), opaqueBgArgb)
             if (fallbackContrast >= 3.0) {
-                return baseFallback
+                baseFallback
+            } else {
+                val fallbackLch = FloatArray(3)
+                argbToOklch(baseFallback.primary.toArgb(), fallbackLch)
+                if (fallbackLch[1] < 0.025f) {
+                    baseFallback
+                } else {
+                    val (adjPrimary, adjOnPrimary) = resolveContrastPrimaryInOklch(
+                        hue = fallbackLch[2],
+                        primaryChroma = fallbackLch[1].coerceIn(0.10f, 0.165f),
+                        backgroundArgb = opaqueBgArgb,
+                        preferLight = !isLightBg,
+                    )
+                    baseFallback.copy(primary = adjPrimary, onPrimary = adjOnPrimary)
+                }
             }
-            val fallbackLch = FloatArray(3)
-            argbToOklch(baseFallback.primary.toArgb(), fallbackLch)
-            if (fallbackLch[1] < 0.025f) {
-                return baseFallback
+        } else {
+            val seedLch = FloatArray(3)
+            argbToOklch(seedColorArgb, seedLch)
+            if (seedLch[1] < 0.025f) {
+                if (isLightBg) LIGHT_COLOR_SCHEME else DARK_COLOR_SCHEME
+            } else {
+                val baseScheme = buildColorScheme(seedColorArgb, darkTheme = !isLightBg)
+                val baseContrast = ColorUtils.calculateContrast(baseScheme.primary.toArgb(), opaqueBgArgb)
+                if (baseContrast >= 3.0) {
+                    baseScheme
+                } else {
+                    // Mid-tone ambient background: adjust OKLCH lightness while keeping exact album hue & chroma
+                    val (adjPrimary, adjOnPrimary) = resolveContrastPrimaryInOklch(
+                        hue = seedLch[2],
+                        primaryChroma = seedLch[1].coerceIn(0.10f, 0.165f),
+                        backgroundArgb = opaqueBgArgb,
+                        preferLight = !isLightBg
+                    )
+                    baseScheme.copy(
+                        primary = adjPrimary,
+                        onPrimary = adjOnPrimary
+                    )
+                }
             }
-            val (adjPrimary, adjOnPrimary) = resolveContrastPrimaryInOklch(
-                hue = fallbackLch[2],
-                primaryChroma = fallbackLch[1].coerceIn(0.10f, 0.165f),
-                backgroundArgb = opaqueBgArgb,
-                preferLight = !isLightBg
-            )
-            return baseFallback.copy(primary = adjPrimary, onPrimary = adjOnPrimary)
         }
-
-        val seedLch = FloatArray(3)
-        argbToOklch(seedColorArgb, seedLch)
-        if (seedLch[1] < 0.025f) {
-            return if (isLightBg) LIGHT_COLOR_SCHEME else DARK_COLOR_SCHEME
-        }
-
-        val baseScheme = buildColorScheme(seedColorArgb, darkTheme = !isLightBg)
-        val baseContrast = ColorUtils.calculateContrast(baseScheme.primary.toArgb(), opaqueBgArgb)
-        if (baseContrast >= 3.0) {
-            return baseScheme
-        }
-
-        // Mid-tone ambient background: adjust OKLCH lightness while keeping exact album hue & chroma
-        val (adjPrimary, adjOnPrimary) = resolveContrastPrimaryInOklch(
-            hue = seedLch[2],
-            primaryChroma = seedLch[1].coerceIn(0.10f, 0.165f),
-            backgroundArgb = opaqueBgArgb,
-            preferLight = !isLightBg
-        )
-        return baseScheme.copy(
-            primary = adjPrimary,
-            onPrimary = adjOnPrimary
-        )
+        synchronized(modernControlSchemeCache) { modernControlSchemeCache[cacheKey] = resolved }
+        return resolved
     }
 
     private fun resolveContrastPrimaryInOklch(

@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 // Internal modules
 import com.quandot.musicplayer.core.database.lyrics.LyricsFetchOptions
+import com.quandot.musicplayer.core.model.LyricsEnhancementConfig
 import com.quandot.musicplayer.core.model.NowPlayingBlendStyle
 import com.quandot.musicplayer.core.model.NowPlayingSeekbarStyle
 import com.quandot.musicplayer.core.model.Song
@@ -112,6 +113,7 @@ internal fun TabletPortraitNowPlaying(
     lyricsDelayConfig: LyricsDelayConfig?,
     songLyricsDelayMs: Int = 0,
     lyricsFetchOptions: LyricsFetchOptions,
+    lyricsEnhancementConfig: LyricsEnhancementConfig = LyricsEnhancementConfig(),
     lyricsCacheVersion: Int,
     marqueeIterations: Int,
     isSheetActive: Boolean,
@@ -234,12 +236,6 @@ internal fun TabletPortraitNowPlaying(
         val isCompactPortrait = effectiveUsableH < 760.dp
         val horizontalPad = (usableW * 0.055f).coerceIn(22.dp, 48.dp)
         val maxContentWidth = minOf((usableW - (horizontalPad * 2)).coerceAtLeast(0.dp), 580.dp)
-        val onLyricsCacheUpdated = remember(viewModel) {
-            {
-                viewModel?.refreshLyricsCacheSize()
-                Unit
-            }
-        }
         val portraitQueuePalette = remember(isModernStyle, palette, lyricsPrimaryColor, lyricsSecondaryColor) {
             if (isModernStyle) {
                 palette.copy(
@@ -305,7 +301,7 @@ internal fun TabletPortraitNowPlaying(
                             onDismissRequest = onDismissRequest,
                             onMoreClick = onMoreClick,
                             compact = isCompactPortrait,
-                            fadeOverlayColor = lyricsEdgeFadeTopColor,
+                            fadeOverlayColor = null,
                         )
                     }
                 }
@@ -386,6 +382,7 @@ internal fun TabletPortraitNowPlaying(
                             lyricsDelayConfig = lyricsDelayConfig,
                             songLyricsDelayMs = songLyricsDelayMs,
                             lyricsFetchOptions = lyricsFetchOptions,
+                            lyricsEnhancementConfig = lyricsEnhancementConfig,
                             lyricsCacheVersion = lyricsCacheVersion,
                             palette = palette,
                             queuePalette = portraitQueuePalette,
@@ -397,7 +394,7 @@ internal fun TabletPortraitNowPlaying(
                             queueBackState = queueBackState,
                             viewModel = viewModel,
                             onSeekToMs = onSeekToMs,
-                            onLyricsCacheUpdated = onLyricsCacheUpdated,
+                            onLyricsCacheUpdated = {},
                             onSongLyricsDelayChange = onSongLyricsDelayChange,
                             onSelectSongFromQueue = onSelectSongFromQueue,
                             onReorderQueue = onReorderQueue,
@@ -591,6 +588,7 @@ private fun TabletPortraitOverlayPanels(
     lyricsDelayConfig: LyricsDelayConfig?,
     songLyricsDelayMs: Int,
     lyricsFetchOptions: LyricsFetchOptions,
+    lyricsEnhancementConfig: LyricsEnhancementConfig = LyricsEnhancementConfig(),
     lyricsCacheVersion: Int,
     palette: NowPlayingPalette,
     queuePalette: NowPlayingPalette,
@@ -636,6 +634,7 @@ private fun TabletPortraitOverlayPanels(
                 songSyncDelayMs = songLyricsDelayMs,
                 onSongSyncDelayChange = onSongLyricsDelayChange,
                 fetchOptions = lyricsFetchOptions,
+                enhancementConfig = lyricsEnhancementConfig,
                 lyricsCacheVersion = lyricsCacheVersion,
                 onLyricsCacheUpdated = onLyricsCacheUpdated,
                 primaryContentColor = lyricsPrimaryColor,

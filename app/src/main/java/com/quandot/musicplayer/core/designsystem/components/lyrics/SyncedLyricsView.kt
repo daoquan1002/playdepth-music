@@ -11,6 +11,7 @@
 package com.quandot.musicplayer.core.designsystem.components.lyrics
 
 // External SDK / Jetpack / third-party libraries
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -26,10 +27,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,10 +49,12 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,6 +77,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
 // Internal modules
 import com.quandot.musicplayer.R
@@ -83,9 +89,13 @@ import com.quandot.musicplayer.core.designsystem.theme.M3Motion
 // Domain models & theme tokens
 import com.quandot.musicplayer.core.model.LyricDocument
 import com.quandot.musicplayer.core.model.LyricLine
+import com.quandot.musicplayer.core.model.LyricsDisplayMode
 
 // ═══ Constants ═══
 private val SYNC_PILL_SHAPE = RoundedCornerShape(50)
+private const val WORD_SYNC_INTERPOLATION_CAP_MS = 280L
+private const val WORD_SYNC_SEEK_SNAP_THRESHOLD_MS = 250L
+private const val WORD_SYNC_BACKWARD_HOLD_TOLERANCE_MS = 80L
 
 // ═══ Synced (Line & Word-by-Word) Lyrics List Composable ═══
 
@@ -110,6 +120,13 @@ internal fun SyncedLyricsList(
     chipContentColor: Color,
     edgeFadeTopColor: Color? = null,
     edgeFadeBottomColor: Color? = null,
+    displayMode: LyricsDisplayMode = LyricsDisplayMode.ORIGINAL_ONLY,
+    canTransliterate: Boolean = lyrics.hasAnyTransliteration,
+    canTranslate: Boolean = lyrics.hasAnyTranslation,
+    isEnhancing: Boolean = false,
+    canUpgradeWithByok: Boolean = false,
+    onCycleDisplayMode: () -> Unit = {},
+    onUpgradeWithByok: () -> Unit = {},
     onSeekToMs: (Long) -> Unit,
     onOpenSyncDelayDialog: () -> Unit,
     onReloadLyrics: () -> Unit,
@@ -150,6 +167,13 @@ internal fun SyncedLyricsList(
             chipContentColor = chipContentColor,
             edgeFadeTopColor = edgeFadeTopColor,
             edgeFadeBottomColor = edgeFadeBottomColor,
+            displayMode = displayMode,
+            canTransliterate = canTransliterate,
+            canTranslate = canTranslate,
+            isEnhancing = isEnhancing,
+            canUpgradeWithByok = canUpgradeWithByok,
+            onCycleDisplayMode = onCycleDisplayMode,
+            onUpgradeWithByok = onUpgradeWithByok,
             onSeekToMs = onSeekToMs,
             onOpenSyncDelayDialog = onOpenSyncDelayDialog,
             onReloadLyrics = onReloadLyrics,
@@ -184,6 +208,13 @@ private fun SyncedLyricsContent(
     chipContentColor: Color,
     edgeFadeTopColor: Color? = null,
     edgeFadeBottomColor: Color? = null,
+    displayMode: LyricsDisplayMode = LyricsDisplayMode.ORIGINAL_ONLY,
+    canTransliterate: Boolean = lyrics.hasAnyTransliteration,
+    canTranslate: Boolean = lyrics.hasAnyTranslation,
+    isEnhancing: Boolean = false,
+    canUpgradeWithByok: Boolean = false,
+    onCycleDisplayMode: () -> Unit = {},
+    onUpgradeWithByok: () -> Unit = {},
     onSeekToMs: (Long) -> Unit,
     onOpenSyncDelayDialog: () -> Unit,
     onReloadLyrics: () -> Unit,
@@ -191,12 +222,15 @@ private fun SyncedLyricsContent(
     val isUiForeground = LocalIsUiForeground.current.value
     val isPanelActive = isActive && isUiForeground
     val wordSyncOffsetMs = -syncDelayMs.toLong()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
     val activeStateHolder: State<ActiveLyricState> = remember(
         songId,
         isPanelActive,
         currentPositionMsFlow,
         lyrics.lines,
         lyrics.blankTimestampsMs,
+        lyrics.isWordSynced,
         wordSyncOffsetMs,
     ) {
         mutableStateOf(
@@ -205,16 +239,19 @@ private fun SyncedLyricsContent(
                 positionMs = currentPositionMsFlow.value + wordSyncOffsetMs,
                 blankTimestampsMs = lyrics.blankTimestampsMs,
                 anticipationMs = SYNC_ANTICIPATION_MS,
+                isWordSynced = lyrics.isWordSynced,
             ),
         )
     }.also { holder ->
         if (isPanelActive) {
-            val lifecycleOwner = LocalLifecycleOwner.current
             LaunchedEffect(
+                songId,
+                holder,
                 currentPositionMsFlow,
                 lifecycleOwner,
                 lyrics.lines,
                 lyrics.blankTimestampsMs,
+                lyrics.isWordSynced,
                 wordSyncOffsetMs,
             ) {
                 lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -225,10 +262,81 @@ private fun SyncedLyricsContent(
                                 positionMs = pos + wordSyncOffsetMs,
                                 blankTimestampsMs = lyrics.blankTimestampsMs,
                                 anticipationMs = SYNC_ANTICIPATION_MS,
+                                isWordSynced = lyrics.isWordSynced,
                             )
                         }
                         if (holder.value != next) {
                             holder.value = next
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val smoothPositionMsState = remember(songId, lyrics) {
+        mutableLongStateOf(currentPositionMsFlow.value)
+    }
+    val anchorPosRef = remember(songId, lyrics) {
+        longArrayOf(currentPositionMsFlow.value, SystemClock.uptimeMillis())
+    }
+    val hasClockAdvancedRef = remember(songId, lyrics) {
+        booleanArrayOf(currentPositionMsFlow.value > 0L)
+    }
+    LaunchedEffect(
+        songId,
+        lyrics,
+        currentPositionMsFlow,
+        isPanelActive,
+        isPlaying,
+        animationsEnabled,
+        lifecycleOwner,
+    ) {
+        if (!isPanelActive || !lyrics.isWordSynced) {
+            smoothPositionMsState.longValue = currentPositionMsFlow.value
+            return@LaunchedEffect
+        }
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            launch {
+                currentPositionMsFlow.collect { pos ->
+                    val prevAnchor = anchorPosRef[0]
+                    if (pos > 0L) {
+                        hasClockAdvancedRef[0] = true
+                    } else if (prevAnchor > WORD_SYNC_SEEK_SNAP_THRESHOLD_MS) {
+                        hasClockAdvancedRef[0] = false
+                    }
+                    anchorPosRef[0] = pos
+                    anchorPosRef[1] = SystemClock.uptimeMillis()
+                    val curSmooth = smoothPositionMsState.longValue
+                    val delta = abs(pos - curSmooth)
+                    if (!isPlaying ||
+                        !animationsEnabled ||
+                        !hasClockAdvancedRef[0] ||
+                        (delta > WORD_SYNC_SEEK_SNAP_THRESHOLD_MS) ||
+                        (pos > curSmooth) ||
+                        ((curSmooth - pos) > WORD_SYNC_BACKWARD_HOLD_TOLERANCE_MS)
+                    ) {
+                        smoothPositionMsState.longValue = pos
+                    }
+                }
+            }
+            if (isPlaying && animationsEnabled) {
+                launch {
+                    while (true) {
+                        withFrameMillis {
+                            if (!hasClockAdvancedRef[0]) return@withFrameMillis
+                            val elapsed = (SystemClock.uptimeMillis() - anchorPosRef[1])
+                                .coerceIn(0L, WORD_SYNC_INTERPOLATION_CAP_MS)
+                            val nextPos = anchorPosRef[0] + elapsed
+                            val curSmooth = smoothPositionMsState.longValue
+                            val targetPos = when {
+                                nextPos >= curSmooth -> nextPos
+                                (curSmooth - nextPos) <= WORD_SYNC_BACKWARD_HOLD_TOLERANCE_MS -> curSmooth
+                                else -> nextPos
+                            }
+                            if (targetPos != curSmooth) {
+                                smoothPositionMsState.longValue = targetPos
+                            }
                         }
                     }
                 }
@@ -246,7 +354,6 @@ private fun SyncedLyricsContent(
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val motionConfigState = LocalMotionConfig.current
-    val animationsEnabled = motionConfigState.value.animationsEnabled
     val baseTitleStyle = MaterialTheme.typography.titleLarge
     val baseBodyStyle = MaterialTheme.typography.bodyMedium
 
@@ -288,16 +395,14 @@ private fun SyncedLyricsContent(
         baseBodyStyle.copy(
             fontSize = subSizeSp.sp,
             lineHeight = (subSizeSp * 1.38f).sp,
-            fontWeight = FontWeight.Normal,
-            fontStyle = FontStyle.Italic,
+            fontWeight = FontWeight.Medium,
         )
     }
     val bgRomanizationStyle = remember(baseBodyStyle, bgSubSizeSp) {
         baseBodyStyle.copy(
             fontSize = bgSubSizeSp.sp,
             lineHeight = (bgSubSizeSp * 1.38f).sp,
-            fontWeight = FontWeight.Normal,
-            fontStyle = FontStyle.Italic,
+            fontWeight = FontWeight.Medium,
         )
     }
     val translationStyle = remember(baseBodyStyle, subSizeSp) {
@@ -354,8 +459,23 @@ private fun SyncedLyricsContent(
             return@LaunchedEffect
         }
         snapshotFlow {
-            val (highlightIndex, anchorIndex) = activeStateHolder.value
-            val focusIdx = if (anchorIndex >= 0) anchorIndex else highlightIndex
+            val (highlightIndex, anchorIndex, activeIndices) = activeStateHolder.value
+            val focusIdx = when {
+                activeIndices.size > 1 -> {
+                    // Anchor scroll to the earliest non-background active line so overlapping vocal
+                    // clusters (e.g. main phrase + sustained harmony starting 60ms later) scroll once
+                    // smoothly instead of double-jumping.
+                    activeIndices
+                        .asSequence()
+                        .filter { idx -> (idx in lyrics.lines.indices) && !lyrics.lines[idx].isBackgroundVocal }
+                        .minOrNull()
+                        ?: activeIndices.minOrNull()
+                        ?: anchorIndex
+                }
+                activeIndices.size == 1 -> activeIndices.first()
+                anchorIndex >= 0 -> anchorIndex
+                else -> highlightIndex
+            }
             Triple(focusIdx, syncRequestNonce, isManualBrowsing)
         }
             .distinctUntilChanged()
@@ -492,10 +612,9 @@ private fun SyncedLyricsContent(
                     translationStyle = if (line.isBackgroundVocal) bgTranslationStyle else translationStyle,
                     alignmentMode = alignmentMode,
                     primaryContentColor = primaryContentColor,
-                    currentPositionMsFlow = currentPositionMsFlow,
-                    isActivePanel = isPanelActive,
-                    isPlaying = isPlaying,
+                    smoothPositionMsState = smoothPositionMsState,
                     effectiveAnticipationMs = wordSyncOffsetMs,
+                    displayMode = displayMode,
                     onLineClick = onSelectLine,
                 )
             }
@@ -519,59 +638,80 @@ private fun SyncedLyricsContent(
             enter = if (animationsEnabled) M3Motion.simpleFadeIn(160) else EnterTransition.None,
             exit = if (animationsEnabled) M3Motion.simpleFadeOut(120) else ExitTransition.None,
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 6.dp, bottom = syncButtonBottomPadding)
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(start = 6.dp, end = 6.dp, bottom = syncButtonBottomPadding)
                 .then(
                     if (syncButtonOffsetYPxProvider != null) {
-                        Modifier.offset { IntOffset(0, syncButtonOffsetYPxProvider().roundToInt()) }
+                        Modifier.graphicsLayer { translationY = syncButtonOffsetYPxProvider() }
                     } else {
                         Modifier
                     },
                 ),
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (canAdjustSyncDelay) {
+                LyricsEnhancementToolbar(
+                    displayMode = displayMode,
+                    canTransliterate = canTransliterate,
+                    canTranslate = canTranslate,
+                    isEnhancing = isEnhancing,
+                    canUpgradeWithByok = canUpgradeWithByok,
+                    primaryContentColor = primaryContentColor,
+                    chipContainerColor = chipContainerColor,
+                    chipContentColor = chipContentColor,
+                    onCycleDisplayMode = onCycleDisplayMode,
+                    onUpgradeWithByok = onUpgradeWithByok,
+                )
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (canAdjustSyncDelay) {
+                        FloatingLyricsIconButton(
+                            icon = Icons.Outlined.AvTimer,
+                            contentDescription = stringResource(R.string.lyrics_delay_action),
+                            onClick = onOpenSyncDelayDialog,
+                            primaryContentColor = primaryContentColor,
+                            chipContainerColor = chipContainerColor,
+                            chipContentColor = chipContentColor,
+                        )
+                    }
+
                     FloatingLyricsIconButton(
-                        icon = Icons.Outlined.AvTimer,
-                        contentDescription = stringResource(R.string.lyrics_delay_action),
-                        onClick = onOpenSyncDelayDialog,
+                        icon = Icons.Default.Refresh,
+                        contentDescription = stringResource(R.string.lyrics_reload_action),
+                        onClick = onReloadLyrics,
                         primaryContentColor = primaryContentColor,
                         chipContainerColor = chipContainerColor,
                         chipContentColor = chipContentColor,
                     )
-                }
 
-                FloatingLyricsIconButton(
-                    icon = Icons.Default.Refresh,
-                    contentDescription = stringResource(R.string.lyrics_reload_action),
-                    onClick = onReloadLyrics,
-                    primaryContentColor = primaryContentColor,
-                    chipContainerColor = chipContainerColor,
-                    chipContentColor = chipContentColor,
-                )
-
-                CompositionLocalProvider(LocalContentColor provides chipContentColor) {
-                    Box(
-                        modifier = Modifier
-                            .height(34.dp)
-                            .clip(SYNC_PILL_SHAPE)
-                            .background(chipContainerColor.copy(alpha = 0.86f))
-                            .border(1.dp, primaryContentColor.copy(alpha = 0.16f), SYNC_PILL_SHAPE)
-                            .clickable {
-                                isManualBrowsing = false
-                                syncRequestNonce++
-                            }
-                            .padding(horizontal = 14.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.lyrics_sync_action),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                    CompositionLocalProvider(LocalContentColor provides chipContentColor) {
+                        Box(
+                            modifier = Modifier
+                                .height(34.dp)
+                                .clip(SYNC_PILL_SHAPE)
+                                .background(chipContainerColor.copy(alpha = 0.86f))
+                                .border(1.dp, primaryContentColor.copy(alpha = 0.16f), SYNC_PILL_SHAPE)
+                                .clickable {
+                                    isManualBrowsing = false
+                                    syncRequestNonce++
+                                }
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.lyrics_sync_action),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                 }
             }

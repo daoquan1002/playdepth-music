@@ -22,19 +22,33 @@ import kotlinx.coroutines.ExecutorCoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
 
 // ═══ Constants ═══
-private const val BACKGROUND_WORKER_THREADS = 2
+private val BACKGROUND_WORKER_THREADS: Int =
+    (Runtime.getRuntime().availableProcessors() - 2).coerceIn(2, 4)
+private const val IO_WORKER_THREADS = 3
 
 // ═══ Dispatcher Registry ═══
 object AppDispatchers {
 
     /**
-     * Shared low-priority worker pool (`THREAD_PRIORITY_BACKGROUND`) for non-playback metadata
-     * parsing, audio specs lookup, and artwork palette extraction.
+     * Shared low-priority worker pool (`THREAD_PRIORITY_BACKGROUND`) for lightweight UI-supporting
+     * CPU work (palette extraction, library filtering/sorting, notification bitmap scaling).
      */
     val backgroundWorker: CoroutineDispatcher by lazy {
         newBackgroundDispatcher(
             threads = BACKGROUND_WORKER_THREADS,
             namePrefix = "PD-BgWorker",
+            priority = Process.THREAD_PRIORITY_BACKGROUND,
+        )
+    }
+
+    /**
+     * Dedicated low-priority I/O worker pool (`THREAD_PRIORITY_BACKGROUND`) for heavier disk and
+     * network tasks (lyrics loading/caching, queue persistence) so they never starve [backgroundWorker].
+     */
+    val ioWorker: CoroutineDispatcher by lazy {
+        newBackgroundDispatcher(
+            threads = IO_WORKER_THREADS,
+            namePrefix = "PD-IoWorker",
             priority = Process.THREAD_PRIORITY_BACKGROUND,
         )
     }

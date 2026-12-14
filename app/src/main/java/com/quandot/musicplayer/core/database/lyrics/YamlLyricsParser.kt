@@ -19,6 +19,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 // Domain models & theme tokens
+import com.quandot.musicplayer.core.model.EnhancementSource
 import com.quandot.musicplayer.core.model.LyricDocument
 import com.quandot.musicplayer.core.model.LyricLine
 import com.quandot.musicplayer.core.model.LyricMetadata
@@ -65,6 +66,7 @@ internal data class YamlLyricLineDto(
     @SerialName("is_background_vocal")
     val isBackgroundVocal: Boolean = false,
     val translation: String? = null,
+    val transliteration: String? = null,
     val romanization: String? = null,
     val words: List<YamlLyricWordDto> = emptyList()
 )
@@ -124,13 +126,17 @@ object YamlLyricsParser {
                 continue
             }
 
-            val lineEndMs = if (isAllStaticUnset) {
-                0L
+            val nextLineStart = if (isAllStaticUnset) {
+                null
             } else {
-                val nextLineStart = (i + 1 until rawLines.size)
+                (i + 1 until rawLines.size)
                     .asSequence()
                     .map { rawLines[it].startMs }
                     .firstOrNull { it > startMs }
+            }
+            val rawLineEndMs = if (isAllStaticUnset) {
+                0L
+            } else {
                 val lastWordEnd = wordDtos.maxOfOrNull { it.endMs ?: 0L }?.takeIf { it > startMs }
                 when {
                     item.endMs != null && item.endMs > startMs -> item.endMs
@@ -148,7 +154,7 @@ object YamlLyricsParser {
                 trimmedText.isNotEmpty() &&
                 nonEmptyWords.joinToString(" ") { it.text } == trimmedText
 
-            val parsedWords = if (nonEmptyWords.isEmpty()) {
+            val rawParsedWords = if (nonEmptyWords.isEmpty()) {
                 emptyList()
             } else {
                 nonEmptyWords.mapIndexed { wIdx, w ->
@@ -159,7 +165,7 @@ object YamlLyricsParser {
                         .firstOrNull { it > wStart }
                     val wEnd = w.endMs?.takeIf { it > wStart }
                         ?: nextWordStart
-                        ?: lineEndMs.coerceAtLeast(wStart)
+                        ?: rawLineEndMs.coerceAtLeast(wStart)
                     val wordText = if (needsSpaceInsertion && wIdx < nonEmptyWords.lastIndex) {
                         "${w.text} "
                     } else {
@@ -174,6 +180,12 @@ object YamlLyricsParser {
                 }
             }
 
+            val (parsedWords, lineEndMs) = if (!isAllStaticUnset) {
+                WordTimingSanitizer.sanitize(rawParsedWords, rawLineEndMs, nextLineStart)
+            } else {
+                rawParsedWords to rawLineEndMs
+            }
+
             resolvedLines.add(
                 LyricLine(
                     startMs = startMs,
@@ -183,7 +195,8 @@ object YamlLyricsParser {
                     agent = item.agent?.trim()?.takeIf { it.isNotEmpty() },
                     isBackgroundVocal = item.isBackgroundVocal,
                     translation = item.translation?.trim()?.takeIf { it.isNotEmpty() },
-                    romanization = item.romanization?.trim()?.takeIf { it.isNotEmpty() }
+                    romanization = item.transliteration?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: item.romanization?.trim()?.takeIf { it.isNotEmpty() }
                 )
             )
         }
@@ -237,6 +250,10 @@ object YamlLyricsParser {
             .sorted()
             .toList()
 
+        val hasEmbeddedEnhancement = resolvedLines.any {
+            !it.translation.isNullOrBlank() || !it.romanization.isNullOrBlank()
+        }
+
         return LyricDocument(
             lines = resolvedLines,
             source = source,
@@ -244,6 +261,7 @@ object YamlLyricsParser {
             isInstrumental = false,
             metadata = metadata,
             blankTimestampsMs = blankTimestampsMs,
+            enhancementSource = if (hasEmbeddedEnhancement) EnhancementSource.EMBEDDED else EnhancementSource.NONE,
         ).normalizedStatic()
     }
 
@@ -291,7 +309,7 @@ object YamlLyricsParser {
                 sb.append("    translation: ").appendLine(yamlQuote(line.translation))
             }
             if (!line.romanization.isNullOrBlank()) {
-                sb.append("    romanization: ").appendLine(yamlQuote(line.romanization))
+                sb.append("    transliteration: ").appendLine(yamlQuote(line.romanization))
             }
             if (includeTimings && line.words.isNotEmpty()) {
                 sb.appendLine("    words:")

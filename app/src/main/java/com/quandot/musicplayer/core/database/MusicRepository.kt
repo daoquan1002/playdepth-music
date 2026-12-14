@@ -281,6 +281,10 @@ class MusicRepository(private val context: Context) {
         db.recordSongPlay(songId)
     }
 
+    suspend fun getHistorySongCount(): Int = withContext(Dispatchers.IO) {
+        db.getHistorySongCount()
+    }
+
     suspend fun clearPlaybackHistory(): Boolean = withContext(Dispatchers.IO) {
         db.clearPlaybackHistory()
     }
@@ -461,4 +465,14 @@ class MusicRepository(private val context: Context) {
         }
         throw IllegalStateException("Cannot delete track from content provider")
     }
+
+    suspend fun savePlaybackQueues(currentIds: LongArray, originalIds: LongArray) =
+        withContext(Dispatchers.IO) {
+            db.savePlaybackQueues(currentIds, originalIds)
+        }
+
+    suspend fun loadPlaybackQueues(): Pair<List<Long>, List<Long>> =
+        withContext(Dispatchers.IO) {
+            db.loadPlaybackQueues()
+        }
 }

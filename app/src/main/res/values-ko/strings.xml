@@ -94,7 +94,6 @@
     <string name="empty_no_folders">음악 폴더를 찾을 수 없습니다</string>
     <string name="empty_no_playlists">재생목록을 찾을 수 없습니다</string>
     <string name="empty_no_files_or_folders">곡이나 폴더를 찾을 수 없습니다</string>
-    <string name="storage_root_label">저장 장치</string>
     <string name="storage_internal_name">내부 저장소</string>
     <string name="storage_sdcard_name">SD 카드</string>
     <string name="storage_external_name">USB OTG</string>
@@ -116,11 +115,6 @@
     <string name="notif_channel_scan_desc">로컬 오디오 스캔 진행 상태 알림</string>
     <string name="notif_scan_title">음악 라이브러리 스캔 중</string>
     <string name="notif_scan_done_title">라이브러리 스캔 완료</string>
-    <string name="service_shuffle_on">셔플: 켜짐</string>
-    <string name="service_shuffle_off">셔플: 꺼짐</string>
-    <string name="service_repeat_one">반복: 한 곡</string>
-    <string name="service_repeat_all">반복: 전체</string>
-    <string name="service_repeat_off">반복: 꺼짐</string>
 
     <!-- Detail Screens -->
     <string name="artist_summary_format">%1$s • %2$s</string>
@@ -356,7 +350,7 @@
     <string name="lyrics_sync_action">싱크</string>
     <string name="lyrics_reload_action">가사 다시 불러오기</string>
     <string name="lyrics_delay_action">싱크 오프셋 조정</string>
-    <string name="settings_lyrics_online_section_title">온라인 가사 (Beta)</string>
+    <string name="settings_lyrics_online_section_title">온라인 가사</string>
     <string name="settings_lyrics_auto_download_title">온라인 가사 자동 다운로드</string>
     <string name="settings_lyrics_auto_download_desc">활성화된 제공자에서 싱크 또는 일반 가사를 가져와 오프라인에 캐시합니다</string>
     <string name="settings_lyrics_providers_title">가사 제공자</string>
@@ -369,7 +363,7 @@
     <string name="settings_lyrics_wifi_only_title">Wi-Fi에서만 다운로드</string>
     <string name="settings_lyrics_wifi_only_desc">Wi-Fi 또는 무제한 네트워크에서만 온라인 제공자를 자동으로 조회합니다</string>
     <string name="settings_lyrics_clear_cache_title">가사 캐시 지우기</string>
-    <string name="settings_lyrics_clear_cache_desc">캐시된 크기: %1$s • 오프라인 가사 및 조회 캐시 포함</string>
+    <string name="settings_lyrics_clear_cache_desc">캐시된 크기: %1$s</string>
     <string name="toast_lyrics_cache_cleared">가사 캐시를 지웠습니다</string>
 
     <!-- Diagnostics & Debug Logs -->
@@ -404,16 +398,13 @@
     <string name="settings_backup_section_title">데이터 백업 &amp; 복원</string>
     <string name="settings_backup_info">앱 설정, 사용자 지정 재생목록, 즐겨찾는 트랙 및 감상 기록이 포함됩니다.</string>
     <string name="settings_backup_create_title">백업 파일 만들기</string>
-    <string name="settings_backup_create_desc">모든 설정, 재생목록, 즐겨찾기 및 기록을 .json 파일로 저장합니다</string>
     <string name="settings_backup_restore_title">백업에서 복원</string>
-    <string name="settings_backup_restore_desc">백업 파일에서 설정, 재생목록, 즐겨찾기 및 기록을 가져옵니다</string>
     <string name="toast_backup_saved">백업이 성공적으로 저장되었습니다</string>
     <string name="toast_backup_restored">백업 복원됨 (%1$s, %2$s)</string>
     <string name="toast_backup_error">백업 / 복원 실패: %1$s</string>
     <string name="settings_amoled_title">AMOLED 모드</string>
     <string name="settings_amoled_desc">다크 및 라이트 테마 전반에 순수 블랙 및 순수 화이트 대비를 적용합니다</string>
     <string name="settings_now_playing_style_title">지금 재생 스타일</string>
-    <string name="settings_now_playing_tablet_badge">태블릿</string>
     <string name="settings_now_playing_style_modern">모던</string>
     <string name="settings_now_playing_style_modern_desc">다이나믹 앰비언트 배경에 부드럽게 어우러지는 엣지 투 엣지 앨범 커버</string>
     <string name="settings_now_playing_style_modern_desc_tablet">플로팅 가로 HUD 및 인라인 가사·대기열이 포함된 다이나믹 앰비언트 배경 위의 둥근 앨범 커버</string>
@@ -434,6 +425,8 @@
     <string name="settings_now_playing_seekbar_wavy_desc">재생 중 물결 모양으로 움직이는 Material 3 Expressive 진행 막대</string>
     <string name="settings_now_playing_badges_title">트랙 정보 배지</string>
     <string name="settings_now_playing_badges_desc">지금 재생 화면에 오디오 형식, 샘플레이트 및 Hi-Res / USB DAC 배지를 표시합니다</string>
+    <string name="settings_now_playing_audio_reactive_bg_title">오디오 반응형 유체 배경</string>
+    <string name="settings_now_playing_audio_reactive_bg_desc">가로 모드 지금 재생 화면에서 곡의 에너지에 반응하는 유체 움직임 (빛에 민감하다면 끄세요)</string>
     <string name="settings_lyrics_delay_section_title">가사 싱크 오프셋 (ms)</string>
     <string name="settings_lyrics_delay_normal_title">일반 재생 (스피커 / 유선)</string>
     <string name="settings_lyrics_delay_bt_title">Bluetooth 재생</string>
@@ -494,9 +487,6 @@
     <plurals name="album_year_songs">
         <item quantity="other">%1$d • %2$d곡</item>
     </plurals>
-    <plurals name="queue_header">
-        <item quantity="other">%1$s • %2$d곡</item>
-    </plurals>
     <plurals name="notif_scan_progress">
         <item quantity="other">%1$d곡 찾음…</item>
     </plurals>
@@ -547,10 +537,6 @@
     <string name="webdav_saved_toast">서버가 저장되었습니다</string>
     <string name="webdav_delete_title">서버 제거</string>
     <string name="webdav_delete_confirm">\"%1$s\" 및 동기화된 트랙을 라이브러리에서 제거할까요?</string>
-    <string name="webdav_choose_folders">스캔 폴더</string>
-    <string name="webdav_pick_folders_title">폴더 선택 • %1$s</string>
-    <string name="webdav_sync_now">지금 동기화</string>
-    <string name="webdav_syncing">동기화 중…</string>
     <string name="webdav_scan_folders_none">라이브러리 동기화에 선택된 폴더 없음</string>
     <string name="webdav_scan_this_folder">라이브러리에 폴더 스캔</string>
     <string name="webdav_scan_included">라이브러리 포함</string>
@@ -579,4 +565,54 @@
     <plurals name="webdav_scan_folders_count">
         <item quantity="other">라이브러리 동기화에 %1$d개 폴더 선택됨</item>
     </plurals>
+
+    <!-- Lyrics Hybrid Transliteration & Translation -->
+    <string name="lyrics_mode_original">원문</string>
+    <string name="lyrics_mode_translit">+ 발음</string>
+    <string name="lyrics_mode_translate">+ 번역</string>
+    <string name="lyrics_mode_full">전체</string>
+    <string name="lyrics_retranslate_ai">AI 다시 번역</string>
+    <string name="settings_lyrics_enhance_section_title">발음 표기 및 번역</string>
+    <string name="settings_lyrics_auto_translit_title">자동 발음 표기</string>
+    <string name="settings_lyrics_auto_translit_desc">한국어·중국어·러시아어는 오프라인 우선, 일본어는 온라인</string>
+    <string name="settings_lyrics_pinyin_tones_title">병음 성조 표시</string>
+    <string name="settings_lyrics_pinyin_tones_desc">중국어 성조 기호 표시</string>
+    <string name="settings_lyrics_auto_translate_title">자동 번역</string>
+    <string name="settings_lyrics_auto_translate_desc">외국어 가사를 번역하여 로컬에 캐시</string>
+    <string name="settings_lyrics_target_lang_title">대상 언어</string>
+    <string name="settings_lyrics_lang_auto">시스템</string>
+    <string name="settings_lyrics_provider_mode_title">번역 모드</string>
+    <string name="settings_lyrics_provider_free">무료</string>
+    <string name="settings_lyrics_provider_byok">BYOK (AI)</string>
+    <string name="settings_lyrics_free_endpoint_label">사용자 지정 엔드포인트 (선택)</string>
+    <string name="settings_lyrics_free_endpoint_placeholder">기본값: Google 번역</string>
+    <string name="settings_lyrics_byok_provider_title">공급자</string>
+    <string name="settings_lyrics_byok_gemini">Gemini</string>
+    <string name="settings_lyrics_byok_openai">OpenAI 호환</string>
+    <string name="settings_lyrics_byok_deepl">DeepL</string>
+    <string name="settings_lyrics_byok_model_label">모델</string>
+    <string name="settings_lyrics_byok_base_url_label">Base URL</string>
+    <string name="settings_lyrics_byok_api_key_label">API 키</string>
+    <string name="settings_lyrics_byok_api_key_saved">API 키 저장됨</string>
+    <string name="settings_lyrics_byok_api_key_save">저장</string>
+    <string name="settings_lyrics_byok_api_key_clear">삭제</string>
+    <string name="settings_lyrics_test_connection">연결 테스트</string>
+    <string name="settings_lyrics_test_testing">테스트 중…</string>
+    <string name="settings_lyrics_test_success">연결됨 (%1$s)</string>
+    <string name="settings_lyrics_test_failed">실패: %1$s</string>
+    <string name="translation_providers_title">번역 및 AI</string>
+    <string name="translation_provider_add">공급자 추가</string>
+    <string name="translation_provider_edit">공급자 편집</string>
+    <string name="translation_provider_field_name">이름</string>
+    <string name="translation_provider_active_badge">사용 중</string>
+    <string name="translation_providers_empty_title">AI 공급자 없음</string>
+    <string name="translation_providers_empty_desc">문맥에 맞는 가사 번역을 위해 Gemini, OpenAI 호환 또는 DeepL 키를 추가하세요.</string>
+    <string name="translation_provider_saved_toast">공급자가 저장되었습니다</string>
+    <string name="translation_provider_delete_title">공급자 삭제</string>
+    <string name="translation_provider_delete_confirm">\"%1$s\" 및 API 키를 삭제할까요?</string>
+    <string name="settings_lyrics_target_lang_code_label">언어 코드 (예: ko, en, ja)</string>
+    <string name="settings_lyrics_target_lang_placeholder">자동 (%1$s)</string>
+    <string name="settings_lyrics_target_lang_device_hint">기기 언어 사용 중 (%1$s)</string>
+    <string name="settings_lyrics_target_lang_code_hint">2글자 ISO 코드. 비워 두면 기기 언어를 사용합니다.</string>
+    <string name="toast_lyrics_translate_failed">가사를 번역할 수 없습니다</string>
 </resources>

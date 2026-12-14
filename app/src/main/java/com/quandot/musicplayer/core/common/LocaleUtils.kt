@@ -11,6 +11,8 @@
  * @see MainActivity
  * @see ScanNotificationHelper
  */
+@file:Suppress("AppBundleLocaleChanges")
+
 package com.quandot.musicplayer.core.common
 
 // External SDK / Jetpack / third-party libraries

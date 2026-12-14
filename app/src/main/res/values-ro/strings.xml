@@ -93,7 +93,6 @@
     <string name="empty_no_folders">Nu s-au găsit foldere cu muzică</string>
     <string name="empty_no_playlists">Nu s-au găsit playlisturi</string>
     <string name="empty_no_files_or_folders">Nu s-au găsit melodii sau foldere</string>
-    <string name="storage_root_label">Dispozitive de stocare</string>
     <string name="storage_internal_name">Stocare internă</string>
     <string name="storage_sdcard_name">Card SD</string>
     <string name="storage_external_name">USB OTG</string>
@@ -115,11 +114,6 @@
     <string name="notif_channel_scan_desc">Notificări privind progresul scanării audio locale</string>
     <string name="notif_scan_title">Se scanează biblioteca muzicală</string>
     <string name="notif_scan_done_title">Scanarea bibliotecii este completă</string>
-    <string name="service_shuffle_on">Aleatoriu: Activat</string>
-    <string name="service_shuffle_off">Aleatoriu: Dezactivat</string>
-    <string name="service_repeat_one">Repetare: Una</string>
-    <string name="service_repeat_all">Repetare: Toate</string>
-    <string name="service_repeat_off">Repetare: Dezactivată</string>
 
     <!-- Detail Screens -->
     <string name="artist_summary_format">%1$s • %2$s</string>
@@ -355,7 +349,7 @@
     <string name="lyrics_sync_action">Sincronizează</string>
     <string name="lyrics_reload_action">Reîncarcă versurile</string>
     <string name="lyrics_delay_action">Ajustează decalajul de sincronizare</string>
-    <string name="settings_lyrics_online_section_title">Versuri online (Beta)</string>
+    <string name="settings_lyrics_online_section_title">Versuri online</string>
     <string name="settings_lyrics_auto_download_title">Descarcă automat versurile online</string>
     <string name="settings_lyrics_auto_download_desc">Preia versuri sincronizate sau simple de la furnizorii activați și salvează-le în cache offline</string>
     <string name="settings_lyrics_providers_title">Furnizori de versuri</string>
@@ -368,7 +362,7 @@
     <string name="settings_lyrics_wifi_only_title">Descarcă doar prin Wi-Fi</string>
     <string name="settings_lyrics_wifi_only_desc">Interoghează automat furnizorii online doar prin Wi-Fi sau rețele nelimitate</string>
     <string name="settings_lyrics_clear_cache_title">Golește cache-ul de versuri</string>
-    <string name="settings_lyrics_clear_cache_desc">Dimensiune cache: %1$s • Include versurile offline și cache-ul de căutare</string>
+    <string name="settings_lyrics_clear_cache_desc">Dimensiune cache: %1$s</string>
     <string name="toast_lyrics_cache_cleared">Cache-ul de versuri a fost golit</string>
 
     <!-- Diagnostics & Debug Logs -->
@@ -403,16 +397,13 @@
     <string name="settings_backup_section_title">Backup &amp; restaurare date</string>
     <string name="settings_backup_info">Include setările aplicației, playlisturile personalizate, piesele favorite și istoricul de ascultare.</string>
     <string name="settings_backup_create_title">Creează fișier de backup</string>
-    <string name="settings_backup_create_desc">Salvează toate setările, playlisturile, favoritele și istoricul într-un fișier .json</string>
     <string name="settings_backup_restore_title">Restaurează din backup</string>
-    <string name="settings_backup_restore_desc">Importă setările, playlisturile, favoritele și istoricul dintr-un fișier de backup</string>
     <string name="toast_backup_saved">Backup salvat cu succes</string>
     <string name="toast_backup_restored">Backup restaurat (%1$s, %2$s)</string>
     <string name="toast_backup_error">Backup / restaurare eșuată: %1$s</string>
     <string name="settings_amoled_title">Mod AMOLED</string>
     <string name="settings_amoled_desc">Contrast negru pur și alb pur în temele întunecată și luminoasă</string>
     <string name="settings_now_playing_style_title">Stil Redare curentă</string>
-    <string name="settings_now_playing_tablet_badge">Tabletă</string>
     <string name="settings_now_playing_style_modern">Modern</string>
     <string name="settings_now_playing_style_modern_desc">Copertă de album extinsă până la margini, îmbinată lin într-un fundal ambiental dinamic</string>
     <string name="settings_now_playing_style_modern_desc_tablet">Copertă de album rotunjită pe un fundal ambiental dinamic cu HUD plutitor în mod peisaj și versuri &amp; coadă integrate</string>
@@ -433,6 +424,8 @@
     <string name="settings_now_playing_seekbar_wavy_desc">Bară de progres ondulată animată Material 3 Expressive în timpul redării</string>
     <string name="settings_now_playing_badges_title">Insigne informații piesă</string>
     <string name="settings_now_playing_badges_desc">Afișează formatul audio, rata de eșantionare și insignele Hi-Res / USB DAC pe ecranul Redare curentă</string>
+    <string name="settings_now_playing_audio_reactive_bg_title">Fundal fluid reactiv la sunet</string>
+    <string name="settings_now_playing_audio_reactive_bg_desc">Mișcare fluidă ghidată de energia piesei pe ecranul Redare curentă în mod peisaj (Dezactivează dacă ești sensibil la lumină)</string>
     <string name="settings_lyrics_delay_section_title">Decalaj sincronizare versuri (ms)</string>
     <string name="settings_lyrics_delay_normal_title">Redare normală (Difuzor / Cablu)</string>
     <string name="settings_lyrics_delay_bt_title">Redare Bluetooth</string>
@@ -507,11 +500,6 @@
         <item quantity="few">%1$d • %2$d melodii</item>
         <item quantity="other">%1$d • %2$d de melodii</item>
     </plurals>
-    <plurals name="queue_header">
-        <item quantity="one">%1$s • %2$d melodie</item>
-        <item quantity="few">%1$s • %2$d melodii</item>
-        <item quantity="other">%1$s • %2$d de melodii</item>
-    </plurals>
     <plurals name="notif_scan_progress">
         <item quantity="one">S-a găsit %1$d melodie…</item>
         <item quantity="few">S-au găsit %1$d melodii…</item>
@@ -580,10 +568,6 @@
     <string name="webdav_saved_toast">Server salvat</string>
     <string name="webdav_delete_title">Elimină server</string>
     <string name="webdav_delete_confirm">Elimini \"%1$s\" și piesele sincronizate din bibliotecă?</string>
-    <string name="webdav_choose_folders">Foldere de scanat</string>
-    <string name="webdav_pick_folders_title">Selectează foldere • %1$s</string>
-    <string name="webdav_sync_now">Sincronizează</string>
-    <string name="webdav_syncing">Se sincronizează…</string>
     <string name="webdav_scan_folders_none">Niciun folder selectat pentru sincronizare</string>
     <string name="webdav_scan_this_folder">Scanează folderul în bibliotecă</string>
     <string name="webdav_scan_included">În bibliotecă</string>
@@ -616,4 +600,54 @@
         <item quantity="few">%1$d foldere selectate pentru sincronizare</item>
         <item quantity="other">%1$d de foldere selectate pentru sincronizare</item>
     </plurals>
+
+    <!-- Lyrics Hybrid Transliteration & Translation -->
+    <string name="lyrics_mode_original">Original</string>
+    <string name="lyrics_mode_translit">+ Transliterare</string>
+    <string name="lyrics_mode_translate">+ Traducere</string>
+    <string name="lyrics_mode_full">Complet</string>
+    <string name="lyrics_retranslate_ai">Retraducere AI</string>
+    <string name="settings_lyrics_enhance_section_title">Transliterare și traducere</string>
+    <string name="settings_lyrics_auto_translit_title">Transliterare automată</string>
+    <string name="settings_lyrics_auto_translit_desc">Offline pentru coreeană, chineză, rusă; online pentru japoneză</string>
+    <string name="settings_lyrics_pinyin_tones_title">Tonuri Pinyin</string>
+    <string name="settings_lyrics_pinyin_tones_desc">Afișează semnele tonale pentru chineză</string>
+    <string name="settings_lyrics_auto_translate_title">Traducere automată</string>
+    <string name="settings_lyrics_auto_translate_desc">Traduce versurile străine cu cache local</string>
+    <string name="settings_lyrics_target_lang_title">Limba țintă</string>
+    <string name="settings_lyrics_lang_auto">Sistem</string>
+    <string name="settings_lyrics_provider_mode_title">Mod traducere</string>
+    <string name="settings_lyrics_provider_free">Gratuit</string>
+    <string name="settings_lyrics_provider_byok">BYOK (AI)</string>
+    <string name="settings_lyrics_free_endpoint_label">Endpoint personalizat (opțional)</string>
+    <string name="settings_lyrics_free_endpoint_placeholder">Implicit: Google Translate</string>
+    <string name="settings_lyrics_byok_provider_title">Furnizor</string>
+    <string name="settings_lyrics_byok_gemini">Gemini</string>
+    <string name="settings_lyrics_byok_openai">Compatibil OpenAI</string>
+    <string name="settings_lyrics_byok_deepl">DeepL</string>
+    <string name="settings_lyrics_byok_model_label">Model</string>
+    <string name="settings_lyrics_byok_base_url_label">Base URL</string>
+    <string name="settings_lyrics_byok_api_key_label">Cheie API</string>
+    <string name="settings_lyrics_byok_api_key_saved">Cheie API salvată</string>
+    <string name="settings_lyrics_byok_api_key_save">Salvează</string>
+    <string name="settings_lyrics_byok_api_key_clear">Șterge</string>
+    <string name="settings_lyrics_test_connection">Testează conexiunea</string>
+    <string name="settings_lyrics_test_testing">Se testează…</string>
+    <string name="settings_lyrics_test_success">Conectat (%1$s)</string>
+    <string name="settings_lyrics_test_failed">Eșuat: %1$s</string>
+    <string name="translation_providers_title">Traducere și AI</string>
+    <string name="translation_provider_add">Adaugă furnizor</string>
+    <string name="translation_provider_edit">Editează furnizor</string>
+    <string name="translation_provider_field_name">Nume</string>
+    <string name="translation_provider_active_badge">Activ</string>
+    <string name="translation_providers_empty_title">Niciun furnizor AI</string>
+    <string name="translation_providers_empty_desc">Adaugă o cheie Gemini, compatibilă OpenAI sau DeepL pentru traducere contextuală.</string>
+    <string name="translation_provider_saved_toast">Furnizor salvat</string>
+    <string name="translation_provider_delete_title">Elimină furnizor</string>
+    <string name="translation_provider_delete_confirm">Elimini \"%1$s\" și cheia API?</string>
+    <string name="settings_lyrics_target_lang_code_label">Cod limbă (ex. ro, en, ja)</string>
+    <string name="settings_lyrics_target_lang_placeholder">Auto (%1$s)</string>
+    <string name="settings_lyrics_target_lang_device_hint">Folosește limba dispozitivului (%1$s)</string>
+    <string name="settings_lyrics_target_lang_code_hint">Cod ISO de 2 litere. Gol pentru dispozitiv.</string>
+    <string name="toast_lyrics_translate_failed">Nu s-au putut traduce versurile</string>
 </resources>

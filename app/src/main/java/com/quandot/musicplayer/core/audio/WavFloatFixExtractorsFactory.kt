@@ -16,7 +16,7 @@
  * @see DsdExtractor
  * @see AiffExtractor
  * @see UsbDacAudioSink
- * @see com.quandot.musicplayer.service.PlaybackService
+ * @see PlaybackService
  */
 package com.quandot.musicplayer.core.audio
 
@@ -82,7 +82,7 @@ class WavFloatFixExtractorsFactory(
 // ═══ WavExtractor Wrapper ═══
 @OptIn(UnstableApi::class)
 private class WavFloatFixExtractor(
-    private val delegate: WavExtractor
+    private val delegate: WavExtractor,
 ) : Extractor {
 
     private var isExtensibleFloat32 = false
@@ -132,28 +132,28 @@ private class WavFloatFixExtractor(
 
             var scannedBytes = 12L
             val chunkHeader = ByteArray(8)
-            while (scannedBytes + 8 <= MAX_HEADER_SCAN_BYTES) {
+            while ((scannedBytes + 8) <= MAX_HEADER_SCAN_BYTES) {
                 if (!input.peekFully(chunkHeader, 0, 8, true)) return false
                 scannedBytes += 8
 
                 val chunkSize = readLeU32(chunkHeader)
-                val isFmt = chunkHeader[0] == 'f'.code.toByte() &&
-                    chunkHeader[1] == 'm'.code.toByte() &&
-                    chunkHeader[2] == 't'.code.toByte() &&
-                    chunkHeader[3] == ' '.code.toByte()
-                val isData = chunkHeader[0] == 'd'.code.toByte() &&
-                    chunkHeader[1] == 'a'.code.toByte() &&
-                    chunkHeader[2] == 't'.code.toByte() &&
-                    chunkHeader[3] == 'a'.code.toByte()
+                val isFmt = (chunkHeader[0] == 'f'.code.toByte()) &&
+                    (chunkHeader[1] == 'm'.code.toByte()) &&
+                    (chunkHeader[2] == 't'.code.toByte()) &&
+                    (chunkHeader[3] == ' '.code.toByte())
+                val isData = (chunkHeader[0] == 'd'.code.toByte()) &&
+                    (chunkHeader[1] == 'a'.code.toByte()) &&
+                    (chunkHeader[2] == 't'.code.toByte()) &&
+                    (chunkHeader[3] == 'a'.code.toByte())
 
                 if (isFmt) {
-                    if (chunkSize !in FMT_EXTENSIBLE_MIN_SIZE..4096L) return false
+                    if (chunkSize !in (FMT_EXTENSIBLE_MIN_SIZE..4096L)) return false
                     val fmtData = ByteArray(FMT_EXTENSIBLE_MIN_SIZE)
                     if (!input.peekFully(fmtData, 0, FMT_EXTENSIBLE_MIN_SIZE, true)) return false
 
                     val formatTag = readLeU16(fmtData, 0)
                     val bitsPerSample = readLeU16(fmtData, 14)
-                    if (formatTag != WAVE_FORMAT_EXTENSIBLE || bitsPerSample != 32) return false
+                    if ((formatTag != WAVE_FORMAT_EXTENSIBLE) || (bitsPerSample != 32)) return false
 
                     for (i in SUBFORMAT_IEEE_FLOAT.indices) {
                         if (fmtData[24 + i] != SUBFORMAT_IEEE_FLOAT[i]) return false
@@ -165,7 +165,7 @@ private class WavFloatFixExtractor(
 
                 // RIFF chunks are 2-byte aligned; advance peek position past this chunk
                 val paddedSize = chunkSize + (chunkSize and 1L)
-                if (paddedSize < 0L || paddedSize > MAX_HEADER_SCAN_BYTES - scannedBytes) return false
+                if ((paddedSize < 0L) || (paddedSize > (MAX_HEADER_SCAN_BYTES - scannedBytes))) return false
                 if (paddedSize > 0L) {
                     input.advancePeekPosition(paddedSize.toInt())
                     scannedBytes += paddedSize
@@ -190,7 +190,7 @@ private class WavFloatFixExtractor(
 
     // ─── Output Interception ───
     private inner class FloatFixExtractorOutput(
-        private val delegate: ExtractorOutput
+        private val delegate: ExtractorOutput,
     ) : ExtractorOutput {
         override fun track(id: Int, type: Int): TrackOutput =
             FloatFixTrackOutput(delegate.track(id, type))
@@ -201,20 +201,20 @@ private class WavFloatFixExtractor(
     }
 
     private inner class FloatFixTrackOutput(
-        private val delegate: TrackOutput
+        private val delegate: TrackOutput,
     ) : TrackOutput {
         override fun format(format: Format) {
             val fixedFormat = when {
                 isExtensibleFloat32 &&
-                    format.sampleMimeType == MimeTypes.AUDIO_RAW &&
-                    format.pcmEncoding == C.ENCODING_PCM_32BIT -> {
+                    (format.sampleMimeType == MimeTypes.AUDIO_RAW) &&
+                    (format.pcmEncoding == C.ENCODING_PCM_32BIT) -> {
                     format.buildUpon()
                         .setPcmEncoding(C.ENCODING_PCM_FLOAT)
                         .setCustomData(RawPcmFloatFormatMarker)
                         .build()
                 }
-                format.sampleMimeType == MimeTypes.AUDIO_RAW &&
-                    format.pcmEncoding == C.ENCODING_PCM_FLOAT -> {
+                (format.sampleMimeType == MimeTypes.AUDIO_RAW) &&
+                    (format.pcmEncoding == C.ENCODING_PCM_FLOAT) -> {
                     format.buildUpon()
                         .setCustomData(RawPcmFloatFormatMarker)
                         .build()
@@ -228,13 +228,13 @@ private class WavFloatFixExtractor(
             input: DataReader,
             length: Int,
             allowEndOfInput: Boolean,
-            sampleDataPart: Int
+            sampleDataPart: Int,
         ): Int = delegate.sampleData(input, length, allowEndOfInput, sampleDataPart)
 
         override fun sampleData(
             data: ParsableByteArray,
             length: Int,
-            sampleDataPart: Int
+            sampleDataPart: Int,
         ) = delegate.sampleData(data, length, sampleDataPart)
 
         override fun sampleMetadata(
@@ -242,7 +242,7 @@ private class WavFloatFixExtractor(
             flags: Int,
             size: Int,
             offset: Int,
-            cryptoData: TrackOutput.CryptoData?
+            cryptoData: TrackOutput.CryptoData?,
         ) = delegate.sampleMetadata(timeUs, flags, size, offset, cryptoData)
     }
 }

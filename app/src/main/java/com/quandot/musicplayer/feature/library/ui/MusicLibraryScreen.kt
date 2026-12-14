@@ -55,9 +55,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import com.quandot.musicplayer.core.designsystem.components.AsyncResourceImage
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.invisibleToUser
@@ -90,6 +91,7 @@ import com.quandot.musicplayer.core.common.isUnknownGenreName
 
 // Domain models & theme tokens (last)
 import com.quandot.musicplayer.core.model.*
+import com.quandot.musicplayer.core.designsystem.theme.FreezeMaterialThemeWhenInactive
 import com.quandot.musicplayer.core.designsystem.theme.LocalAppWallpaperState
 import com.quandot.musicplayer.core.designsystem.theme.LocalBottomContentPadding
 import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
@@ -160,8 +162,11 @@ internal fun KeepAliveSlot(
             }
             .fillMaxSize()
     ) {
-        CompositionLocalProvider(LocalScreenVisible provides (parentVisible && visible)) {
-            content()
+        val isSlotActive = parentVisible && visible
+        CompositionLocalProvider(LocalScreenVisible provides isSlotActive) {
+            FreezeMaterialThemeWhenInactive(active = isSlotActive) {
+                content()
+            }
         }
     }
 }
@@ -254,8 +259,8 @@ fun MusicLibraryScreen(
     val webDavAccounts by viewModel.webDavAccounts.collectWhenActive(isActiveOnTop)
     val searchQuery by viewModel.searchQuery.collectWhenActive(isActiveOnTop)
     val sortOption by viewModel.sortOption.collectWhenActive(isActiveOnTop)
-    val currentSong by viewModel.currentSong.collectWhenActive(isActiveOnTop)
-    val isPlaying by viewModel.isPlaying.collectWhenActive(isActiveOnTop)
+    val currentSongState = viewModel.currentSong.collectWhenActive(isActiveOnTop)
+    val isPlayingState = viewModel.isPlaying.collectWhenActive(isActiveOnTop)
 
     val unknownAlbumLabel = stringResource(R.string.unknown_album)
     val unknownArtistLabel = stringResource(R.string.unknown_artist)
@@ -296,8 +301,10 @@ fun MusicLibraryScreen(
         )
     }
 
+    val isPlaylistsTabSelected = selectedTabIndex == TAB_PLAYLISTS
     LaunchedEffect(
         isActiveOnTop,
+        isPlaylistsTabSelected,
         allSongs,
         albums,
         artists,
@@ -335,10 +342,10 @@ fun MusicLibraryScreen(
             playlists, query, playlistSortMode, favoritesPlaylistLabel, historyPlaylistLabel
         )
 
-        if (
-            !songsDirty && !albumsDirty && !albumBadgesDirty && !artistsDirty &&
-            !genresDirty && !yearsDirty && !foldersDirty && !playlistsDirty
-        ) {
+        val anyNonPlaylistDirty = songsDirty || albumsDirty || albumBadgesDirty || artistsDirty ||
+            genresDirty || yearsDirty || foldersDirty
+        // Defer playlist-only count updates (e.g., History increment 300ms after track switch) while viewing other tabs
+        if (!anyNonPlaylistDirty && (!playlistsDirty || (!isPlaylistsTabSelected && isBlankQuery))) {
             return@LaunchedEffect
         }
 
@@ -546,8 +553,8 @@ fun MusicLibraryScreen(
                             .clipToBounds(),
                         contentAlignment = Alignment.Center
                     ) {
-                        Image(
-                            painter = painterResource(id = R.mipmap.ic_launcher_monochrome),
+                        AsyncResourceImage(
+                            resId = R.mipmap.ic_launcher_monochrome,
                             contentDescription = stringResource(R.string.app_name),
                             colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary),
                             contentScale = ContentScale.Fit,
@@ -822,9 +829,6 @@ fun MusicLibraryScreen(
                         }
                     )
 
-                    var hasMountedGrid by remember { mutableStateOf(isGridView) }
-                    var hasMountedList by remember { mutableStateOf(!isGridView) }
-                    if (isGridView) hasMountedGrid = true else hasMountedList = true
                     val gridAlphaState = animateFloatAsState(
                         targetValue = if (isGridView) 1f else 0f,
                         animationSpec = M3Motion.effectTween(
@@ -834,23 +838,18 @@ fun MusicLibraryScreen(
                         ),
                         label = "SongsGridAlpha"
                     )
+                    val showList by remember(isGridView, gridAlphaState) {
+                        derivedStateOf { !isGridView || (1f - gridAlphaState.value) > 0.001f }
+                    }
+                    val showGrid by remember(isGridView, gridAlphaState) {
+                        derivedStateOf { isGridView || gridAlphaState.value > 0.001f }
+                    }
                     Box(modifier = Modifier.fillMaxSize()) {
-                        if (hasMountedList) {
+                        if (showList) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .zIndex(if (!isGridView) 1f else 0f)
-                                    .layout { measurable, constraints ->
-                                        val listAlpha = 1f - gridAlphaState.value
-                                        if (!isGridView || listAlpha > 0.001f) {
-                                            val placeable = measurable.measure(constraints)
-                                            layout(placeable.width, placeable.height) {
-                                                placeable.place(0, 0)
-                                            }
-                                        } else {
-                                            layout(0, 0) {}
-                                        }
-                                    }
                                     .graphicsLayer { alpha = 1f - gridAlphaState.value }
                             ) {
                                 Spacer(modifier = Modifier.height(listActionBuffer))
@@ -858,29 +857,18 @@ fun MusicLibraryScreen(
                                     songs = sortedSongs,
                                     onSongClick = onSongClick,
                                     onSongMoreClick = onSongMoreClick,
-                                    currentSongId = currentSong?.id,
-                                    isPlaying = isPlaying,
+                                    currentSongState = currentSongState,
+                                    isPlayingState = isPlayingState,
                                     listState = songsListState,
                                     getBubbleText = songsBubbleProvider
                                 )
                             }
                         }
-                        if (hasMountedGrid) {
+                        if (showGrid) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .zIndex(if (isGridView) 1f else 0f)
-                                    .layout { measurable, constraints ->
-                                        val gridAlpha = gridAlphaState.value
-                                        if (isGridView || gridAlpha > 0.001f) {
-                                            val placeable = measurable.measure(constraints)
-                                            layout(placeable.width, placeable.height) {
-                                                placeable.place(0, 0)
-                                            }
-                                        } else {
-                                            layout(0, 0) {}
-                                        }
-                                    }
                                     .graphicsLayer { alpha = gridAlphaState.value }
                             ) {
                                 Spacer(modifier = Modifier.height(sectionGap))
@@ -888,8 +876,8 @@ fun MusicLibraryScreen(
                                     songs = sortedSongs,
                                     onSongClick = onSongClick,
                                     onSongMoreClick = onSongMoreClick,
-                                    currentSongId = currentSong?.id,
-                                    isPlaying = isPlaying,
+                                    currentSongState = currentSongState,
+                                    isPlayingState = isPlayingState,
                                     gridState = songsGridState,
                                     getBubbleText = songsBubbleProvider
                                 )
@@ -1150,8 +1138,8 @@ fun MusicLibraryScreen(
                         matched?.let(onArtistClick)
                     },
                     onOpenCloudSettings = onNavigateToCloudSettings,
-                    currentSongId = currentSong?.id,
-                    isPlaying = isPlaying,
+                    currentSongState = currentSongState,
+                    isPlayingState = isPlayingState,
                     isActiveOnTop = isActiveOnTop && selectedTabIndex == TAB_FILES,
                     preloadedStorageVolumes = storageVolumesState,
                 )

@@ -94,7 +94,6 @@
     <string name="empty_no_folders">未找到音乐文件夹</string>
     <string name="empty_no_playlists">未找到播放列表</string>
     <string name="empty_no_files_or_folders">未找到歌曲或文件夹</string>
-    <string name="storage_root_label">存储设备</string>
     <string name="storage_internal_name">内部存储</string>
     <string name="storage_sdcard_name">SD 卡</string>
     <string name="storage_external_name">USB OTG</string>
@@ -116,11 +115,6 @@
     <string name="notif_channel_scan_desc">本地音频扫描进度通知</string>
     <string name="notif_scan_title">正在扫描音乐库</string>
     <string name="notif_scan_done_title">媒体库扫描完成</string>
-    <string name="service_shuffle_on">随机播放：开启</string>
-    <string name="service_shuffle_off">随机播放：关闭</string>
-    <string name="service_repeat_one">循环：单曲循环</string>
-    <string name="service_repeat_all">循环：全部循环</string>
-    <string name="service_repeat_off">循环：关闭</string>
 
     <!-- Detail Screens -->
     <string name="artist_summary_format">%1$s • %2$s</string>
@@ -356,7 +350,7 @@
     <string name="lyrics_sync_action">同步</string>
     <string name="lyrics_reload_action">重新加载歌词</string>
     <string name="lyrics_delay_action">调整同步偏移</string>
-    <string name="settings_lyrics_online_section_title">在线歌词 (Beta)</string>
+    <string name="settings_lyrics_online_section_title">在线歌词</string>
     <string name="settings_lyrics_auto_download_title">自动下载在线歌词</string>
     <string name="settings_lyrics_auto_download_desc">从已启用的提供商获取同步或纯文本歌词并离线缓存</string>
     <string name="settings_lyrics_providers_title">歌词提供商</string>
@@ -369,7 +363,7 @@
     <string name="settings_lyrics_wifi_only_title">仅通过 Wi-Fi 下载</string>
     <string name="settings_lyrics_wifi_only_desc">仅在 Wi-Fi 或不按流量计费的网络下自动查询在线提供商</string>
     <string name="settings_lyrics_clear_cache_title">清除歌词缓存</string>
-    <string name="settings_lyrics_clear_cache_desc">已缓存大小：%1$s • 包含离线歌词和查询缓存</string>
+    <string name="settings_lyrics_clear_cache_desc">已缓存大小：%1$s</string>
     <string name="toast_lyrics_cache_cleared">歌词缓存已清除</string>
 
     <!-- Diagnostics & Debug Logs -->
@@ -404,16 +398,13 @@
     <string name="settings_backup_section_title">数据备份与恢复</string>
     <string name="settings_backup_info">包含应用设置、自定义播放列表、收藏曲目和收听历史。</string>
     <string name="settings_backup_create_title">创建备份文件</string>
-    <string name="settings_backup_create_desc">将所有设置、播放列表、收藏和历史记录保存为 .json 文件</string>
     <string name="settings_backup_restore_title">从备份恢复</string>
-    <string name="settings_backup_restore_desc">从备份文件导入设置、播放列表、收藏和历史记录</string>
     <string name="toast_backup_saved">备份保存成功</string>
     <string name="toast_backup_restored">备份已恢复 (%1$s, %2$s)</string>
     <string name="toast_backup_error">备份 / 恢复失败：%1$s</string>
     <string name="settings_amoled_title">AMOLED 模式</string>
     <string name="settings_amoled_desc">在深色和浅色主题中使用纯黑和纯白高对比度</string>
     <string name="settings_now_playing_style_title">正在播放界面样式</string>
-    <string name="settings_now_playing_tablet_badge">平板</string>
     <string name="settings_now_playing_style_modern">现代</string>
     <string name="settings_now_playing_style_modern_desc">无边框专辑封面平滑融入动态环境背景</string>
     <string name="settings_now_playing_style_modern_desc_tablet">动态环境背景上的圆角专辑封面，配以悬浮横屏 HUD 与内联歌词和队列</string>
@@ -434,6 +425,8 @@
     <string name="settings_now_playing_seekbar_wavy_desc">播放时呈现波浪动画的 Material 3 Expressive 进度条</string>
     <string name="settings_now_playing_badges_title">曲目信息徽章</string>
     <string name="settings_now_playing_badges_desc">在“正在播放”界面显示音频格式、采样率以及 Hi-Res / USB DAC 徽章</string>
+    <string name="settings_now_playing_audio_reactive_bg_title">音频响应流体背景</string>
+    <string name="settings_now_playing_audio_reactive_bg_desc">横屏“正在播放”界面随歌曲能量律动的流体动效（若您对光线敏感请关闭）</string>
     <string name="settings_lyrics_delay_section_title">歌词同步偏移 (ms)</string>
     <string name="settings_lyrics_delay_normal_title">普通播放（扬声器 / 有线）</string>
     <string name="settings_lyrics_delay_bt_title">蓝牙播放</string>
@@ -494,9 +487,6 @@
     <plurals name="album_year_songs">
         <item quantity="other">%1$d • %2$d 首歌曲</item>
     </plurals>
-    <plurals name="queue_header">
-        <item quantity="other">%1$s • %2$d 首歌曲</item>
-    </plurals>
     <plurals name="notif_scan_progress">
         <item quantity="other">已找到 %1$d 首歌曲…</item>
     </plurals>
@@ -547,10 +537,6 @@
     <string name="webdav_saved_toast">已保存服务器</string>
     <string name="webdav_delete_title">移除服务器</string>
     <string name="webdav_delete_confirm">从音乐库中移除“%1$s”及其同步的曲目？</string>
-    <string name="webdav_choose_folders">扫描文件夹</string>
-    <string name="webdav_pick_folders_title">选择文件夹 • %1$s</string>
-    <string name="webdav_sync_now">立即同步</string>
-    <string name="webdav_syncing">正在同步…</string>
     <string name="webdav_scan_folders_none">未选择用于音乐库同步的文件夹</string>
     <string name="webdav_scan_this_folder">将此文件夹扫描到音乐库</string>
     <string name="webdav_scan_included">已在库中</string>
@@ -579,4 +565,54 @@
     <plurals name="webdav_scan_folders_count">
         <item quantity="other">已选择 %1$d 个文件夹进行音乐库同步</item>
     </plurals>
+
+    <!-- Lyrics Hybrid Transliteration & Translation -->
+    <string name="lyrics_mode_original">原文</string>
+    <string name="lyrics_mode_translit">+ 音译</string>
+    <string name="lyrics_mode_translate">+ 翻译</string>
+    <string name="lyrics_mode_full">完整</string>
+    <string name="lyrics_retranslate_ai">AI 重新翻译</string>
+    <string name="settings_lyrics_enhance_section_title">音译与翻译</string>
+    <string name="settings_lyrics_auto_translit_title">自动音译</string>
+    <string name="settings_lyrics_auto_translit_desc">韩语、中文、俄语离线优先；日语在线音译</string>
+    <string name="settings_lyrics_pinyin_tones_title">拼音声调</string>
+    <string name="settings_lyrics_pinyin_tones_desc">显示中文声调符号</string>
+    <string name="settings_lyrics_auto_translate_title">自动翻译</string>
+    <string name="settings_lyrics_auto_translate_desc">翻译外语歌词并本地缓存</string>
+    <string name="settings_lyrics_target_lang_title">目标语言</string>
+    <string name="settings_lyrics_lang_auto">系统</string>
+    <string name="settings_lyrics_provider_mode_title">翻译模式</string>
+    <string name="settings_lyrics_provider_free">免费</string>
+    <string name="settings_lyrics_provider_byok">BYOK (AI)</string>
+    <string name="settings_lyrics_free_endpoint_label">自定义接口（可选）</string>
+    <string name="settings_lyrics_free_endpoint_placeholder">默认：Google 翻译</string>
+    <string name="settings_lyrics_byok_provider_title">服务商</string>
+    <string name="settings_lyrics_byok_gemini">Gemini</string>
+    <string name="settings_lyrics_byok_openai">OpenAI 兼容</string>
+    <string name="settings_lyrics_byok_deepl">DeepL</string>
+    <string name="settings_lyrics_byok_model_label">模型</string>
+    <string name="settings_lyrics_byok_base_url_label">Base URL</string>
+    <string name="settings_lyrics_byok_api_key_label">API 密钥</string>
+    <string name="settings_lyrics_byok_api_key_saved">API 密钥已保存</string>
+    <string name="settings_lyrics_byok_api_key_save">保存</string>
+    <string name="settings_lyrics_byok_api_key_clear">清除</string>
+    <string name="settings_lyrics_test_connection">测试连接</string>
+    <string name="settings_lyrics_test_testing">测试中…</string>
+    <string name="settings_lyrics_test_success">已连接 (%1$s)</string>
+    <string name="settings_lyrics_test_failed">失败：%1$s</string>
+    <string name="translation_providers_title">翻译与 AI</string>
+    <string name="translation_provider_add">添加服务商</string>
+    <string name="translation_provider_edit">编辑服务商</string>
+    <string name="translation_provider_field_name">名称</string>
+    <string name="translation_provider_active_badge">使用中</string>
+    <string name="translation_providers_empty_title">暂无 AI 服务商</string>
+    <string name="translation_providers_empty_desc">添加 Gemini、OpenAI 兼容或 DeepL 密钥以启用语境翻译。</string>
+    <string name="translation_provider_saved_toast">服务商已保存</string>
+    <string name="translation_provider_delete_title">删除服务商</string>
+    <string name="translation_provider_delete_confirm">删除“%1$s”及其 API 密钥？</string>
+    <string name="settings_lyrics_target_lang_code_label">语言代码（如 zh、en、ja）</string>
+    <string name="settings_lyrics_target_lang_placeholder">自动 (%1$s)</string>
+    <string name="settings_lyrics_target_lang_device_hint">跟随设备语言 (%1$s)</string>
+    <string name="settings_lyrics_target_lang_code_hint">2 位 ISO 代码，留空跟随设备语言。</string>
+    <string name="toast_lyrics_translate_failed">无法翻译歌词</string>
 </resources>

@@ -13,6 +13,7 @@ package com.quandot.musicplayer.core.designsystem.theme
 
 import android.graphics.Bitmap
 import androidx.compose.runtime.Immutable
+import androidx.core.graphics.scale
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -28,7 +29,7 @@ data class ArtworkEdgePalette(
     val bottomLeftArgb: Int,
     val bottomRightArgb: Int,
     val horizontalMidArgb: Int,
-    val unifiedArgb: Int
+    val unifiedArgb: Int,
 )
 
 object ArtworkEdgeColorSampler {
@@ -56,7 +57,7 @@ object ArtworkEdgeColorSampler {
         val sLin = floatArrayOf(
             srgbByteToLinear((startArgb ushr 16) and 0xFF),
             srgbByteToLinear((startArgb ushr 8) and 0xFF),
-            srgbByteToLinear(startArgb and 0xFF)
+            srgbByteToLinear(startArgb and 0xFF),
         )
         val eLin = floatArrayOf(
             srgbByteToLinear((endArgb ushr 16) and 0xFF),
@@ -90,7 +91,7 @@ object ArtworkEdgeColorSampler {
      * corner segments of [bitmap]. Must be called off the main thread.
      */
     fun extractFourEdgeColors(bitmap: Bitmap): ArtworkEdgePalette? {
-        if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return null
+        if (bitmap.isRecycled || (bitmap.width <= 0) || (bitmap.height <= 0)) return null
 
         var softwareCopy: Bitmap? = null
         var scaled: Bitmap? = null
@@ -101,11 +102,11 @@ object ArtworkEdgeColorSampler {
                 bitmap
             }
 
-            val sampleBitmap = if (readable.width > SAMPLE_SIZE_PX || readable.height > SAMPLE_SIZE_PX) {
+            val sampleBitmap = if ((readable.width > SAMPLE_SIZE_PX) || (readable.height > SAMPLE_SIZE_PX)) {
                 val scale = SAMPLE_SIZE_PX.toFloat() / max(readable.width, readable.height).toFloat()
                 val dstW = (readable.width * scale).roundToInt().coerceAtLeast(1)
                 val dstH = (readable.height * scale).roundToInt().coerceAtLeast(1)
-                Bitmap.createScaledBitmap(readable, dstW, dstH, true).also {
+                readable.scale(dstW, dstH).also {
                     if (it !== readable) scaled = it
                 }
             } else {

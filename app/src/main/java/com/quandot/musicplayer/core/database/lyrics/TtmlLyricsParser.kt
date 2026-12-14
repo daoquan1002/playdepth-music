@@ -20,6 +20,7 @@ import java.io.StringReader
 import kotlin.math.roundToLong
 
 // Domain models & theme tokens
+import com.quandot.musicplayer.core.model.EnhancementSource
 import com.quandot.musicplayer.core.model.LyricDocument
 import com.quandot.musicplayer.core.model.LyricLine
 import com.quandot.musicplayer.core.model.LyricMetadata
@@ -136,6 +137,10 @@ object TtmlLyricsParser {
             }
             val hasMetadata = title != null || artists.isNotEmpty() || album != null || songParts.isNotEmpty()
 
+            val hasEmbeddedEnhancement = finalized.any {
+                !it.translation.isNullOrBlank() || !it.romanization.isNullOrBlank()
+            }
+
             LyricDocument(
                 lines = finalized,
                 source = source,
@@ -152,6 +157,7 @@ object TtmlLyricsParser {
                     null
                 },
                 blankTimestampsMs = blankTimestampsMs,
+                enhancementSource = if (hasEmbeddedEnhancement) EnhancementSource.EMBEDDED else EnhancementSource.NONE,
             ).normalizedStatic()
         }.getOrNull()
     }
@@ -287,7 +293,11 @@ object TtmlLyricsParser {
                 }
                 val joined = words.joinToString("") { it.text }.trim()
                 if (joined.isEmpty()) return null
-                val resolvedStart = startMs ?: words.first().startMs.coerceAtLeast(fallbackStartMs)
+                val resolvedStart = startMs ?: if (isBackgroundVocal) {
+                    words.first().startMs
+                } else {
+                    words.first().startMs.coerceAtLeast(fallbackStartMs)
+                }
                 val resolvedEnd = endMs ?: words.last().endMs.coerceAtLeast(resolvedStart)
                 return LyricLine(
                     startMs = resolvedStart,
@@ -505,13 +515,13 @@ object TtmlLyricsParser {
     private fun finalizeLineEndTimes(lines: List<LyricLine>, trackDurationMs: Long): List<LyricLine> {
         if (lines.isEmpty()) return lines
         return lines.mapIndexed { idx, line ->
+            val nextStart = (idx + 1 until lines.size)
+                .asSequence()
+                .map { lines[it].startMs }
+                .firstOrNull { it > line.startMs }
             val resolvedEnd = if (line.endMs > line.startMs) {
                 line.endMs
             } else {
-                val nextStart = (idx + 1 until lines.size)
-                    .asSequence()
-                    .map { lines[it].startMs }
-                    .firstOrNull { it > line.startMs }
                 when {
                     nextStart != null -> nextStart
                     trackDurationMs > line.startMs -> trackDurationMs
@@ -534,8 +544,13 @@ object TtmlLyricsParser {
                     if (wEnd != w.endMs) w.copy(endMs = wEnd) else w
                 }
             }
-            if (resolvedEnd != line.endMs || fixedWords != line.words) {
-                line.copy(endMs = resolvedEnd, words = fixedWords)
+            val (sanitizedWords, finalEndMs) = WordTimingSanitizer.sanitize(
+                words = fixedWords,
+                lineEndMs = resolvedEnd,
+                nextLineStartMs = nextStart,
+            )
+            if (finalEndMs != line.endMs || sanitizedWords != line.words) {
+                line.copy(endMs = finalEndMs, words = sanitizedWords)
             } else {
                 line
             }

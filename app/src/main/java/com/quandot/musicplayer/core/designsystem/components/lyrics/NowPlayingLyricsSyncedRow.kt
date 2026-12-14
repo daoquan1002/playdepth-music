@@ -9,7 +9,6 @@
  */
 package com.quandot.musicplayer.core.designsystem.components.lyrics
 
-import android.os.SystemClock
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,13 +18,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,16 +38,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
 
 // Domain models & theme tokens
 import com.quandot.musicplayer.core.model.LyricLine
-import com.quandot.musicplayer.core.designsystem.theme.LocalIsUiForeground
-import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
+import com.quandot.musicplayer.core.model.LyricsDisplayMode
 import com.quandot.musicplayer.core.designsystem.theme.M3Motion
 
-private const val INTERPOLATION_CAP_MS = 120L
 private val LYRIC_ROW_SHAPE_COMPACT = RoundedCornerShape(12.dp)
 
 @Composable
@@ -66,10 +58,9 @@ internal fun SyncedLyricRow(
     translationStyle: TextStyle,
     alignmentMode: String,
     primaryContentColor: Color,
-    currentPositionMsFlow: StateFlow<Long>,
-    isActivePanel: Boolean,
-    isPlaying: Boolean,
+    smoothPositionMsState: State<Long>,
     effectiveAnticipationMs: Long,
+    displayMode: LyricsDisplayMode = LyricsDisplayMode.FULL,
     onLineClick: (LyricLine) -> Unit,
 ) {
     val isCentered = alignmentMode == "center"
@@ -123,35 +114,56 @@ internal fun SyncedLyricRow(
         label = "LyricRowAlpha",
     )
 
+    val showTr = (displayMode == LyricsDisplayMode.WITH_TRANSLITERATION) || (displayMode == LyricsDisplayMode.FULL)
+    val showTl = (displayMode == LyricsDisplayMode.WITH_TRANSLATION) || (displayMode == LyricsDisplayMode.FULL)
+    val trText = if (showTr) line.transliteration?.takeIf { it.isNotBlank() } else null
+    val tlText = if (showTl) line.translation?.takeIf { it.isNotBlank() } else null
+    val topSecondaryText = trText ?: tlText
+    val topSecondaryStyle = if (trText != null) romanizationStyle else translationStyle
+    val bottomTranslationText = if (trText != null) tlText else null
+    val secondaryColor = primaryContentColor.copy(alpha = 0.65f)
+
+    val wordSweepAlpha = if (line.isBackgroundVocal) 0.84f else 1.0f
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = bgIndentStart, end = bgIndentEnd)
             .clip(LYRIC_ROW_SHAPE_COMPACT)
             .graphicsLayer {
-                // Use Auto when child renders an Offscreen DstIn/SrcIn layer so alpha compositing never bleeds
+                // Keep outer Column at alpha=1f during active word-sync sweep so background vocals
+                // do not allocate an extra Offscreen saveLayer FBO around WordSyncedLyricText.
                 compositingStrategy = if (useWordSyncSweep) {
                     CompositingStrategy.Auto
                 } else {
                     CompositingStrategy.ModulateAlpha
                 }
-                alpha = animatedAlphaState.value
+                alpha = if (useWordSyncSweep) 1.0f else animatedAlphaState.value
             }
             .clickable(interactionSource = null, indication = null, onClick = rowClick)
             .padding(horizontal = 4.dp, vertical = 4.dp),
         horizontalAlignment = rowAlignment,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
+        if (topSecondaryText != null) {
+            Text(
+                text = topSecondaryText,
+                style = topSecondaryStyle,
+                textAlign = textAlign,
+                color = secondaryColor,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 2.dp),
+            )
+        }
+
         if (useWordSyncSweep) {
             WordSyncedLyricText(
                 line = line,
-                currentPositionMsFlow = currentPositionMsFlow,
-                isActivePanel = isActivePanel,
-                isPlaying = isPlaying,
+                smoothPositionMsState = smoothPositionMsState,
                 effectiveAnticipationMs = effectiveAnticipationMs,
                 style = mainStyle,
                 textAlign = textAlign,
                 primaryContentColor = primaryContentColor,
+                contentAlpha = wordSweepAlpha,
                 modifier = Modifier.fillMaxWidth(),
             )
         } else {
@@ -164,43 +176,17 @@ internal fun SyncedLyricRow(
             )
         }
 
-        LyricSubLines(
-            line = line,
-            isCurrent = isCurrent,
-            romanizationStyle = romanizationStyle,
-            translationStyle = translationStyle,
-            textAlign = textAlign,
-            baseColor = primaryContentColor,
-        )
-    }
-}
-
-@Composable
-private fun LyricSubLines(
-    line: LyricLine,
-    isCurrent: Boolean,
-    romanizationStyle: TextStyle,
-    translationStyle: TextStyle,
-    textAlign: TextAlign,
-    baseColor: Color,
-) {
-    if (!line.romanization.isNullOrBlank()) {
-        Text(
-            text = line.romanization,
-            style = romanizationStyle,
-            textAlign = textAlign,
-            color = baseColor.copy(alpha = if (isCurrent) 0.72f else 0.62f),
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-    if (!line.translation.isNullOrBlank()) {
-        Text(
-            text = line.translation,
-            style = translationStyle,
-            textAlign = textAlign,
-            color = baseColor.copy(alpha = if (isCurrent) 0.78f else 0.68f),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        if (bottomTranslationText != null) {
+            Text(
+                text = bottomTranslationText,
+                style = translationStyle,
+                textAlign = textAlign,
+                color = secondaryColor,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+            )
+        }
     }
 }
 
@@ -214,13 +200,12 @@ private fun LyricSubLines(
 @Composable
 private fun WordSyncedLyricText(
     line: LyricLine,
-    currentPositionMsFlow: StateFlow<Long>,
-    isActivePanel: Boolean,
-    isPlaying: Boolean,
+    smoothPositionMsState: State<Long>,
     effectiveAnticipationMs: Long,
     style: TextStyle,
     textAlign: TextAlign,
     primaryContentColor: Color,
+    contentAlpha: Float,
     modifier: Modifier = Modifier,
 ) {
     val (displayText, wordRanges) = remember(line.words) {
@@ -244,71 +229,21 @@ private fun WordSyncedLyricText(
         trimmed to clampedRanges
     }
 
-    val isUiForeground = LocalIsUiForeground.current.value
-    val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
-    val (firstWordStartMs, lastWordEndMs) = remember(line.words, line.startMs, line.endMs) {
-        if (line.words.isEmpty()) {
-            line.startMs to line.endMs
-        } else {
-            var minStart = Long.MAX_VALUE
-            var maxEnd = Long.MIN_VALUE
-            for ((wStartMs, wEndMs) in line.words) {
-                if (wStartMs < minStart) minStart = wStartMs
-                if (wEndMs > maxEnd) maxEnd = wEndMs
-            }
-            minStart to maxEnd
-        }
-    }
-    val livePosMsState = remember(line) { mutableLongStateOf(currentPositionMsFlow.value) }
-    val anchorPosRef = remember(line) { longArrayOf(currentPositionMsFlow.value, SystemClock.uptimeMillis()) }
-
-    // Combine flow collection + vsync interpolation into a single LaunchedEffect;
-    // freeze only during panel hide, backgrounding, pause, or reduced motion.
-    LaunchedEffect(
-        currentPositionMsFlow,
-        isActivePanel,
-        isPlaying,
-        isUiForeground,
-        animationsEnabled,
-        line,
-    ) {
-        if (!isActivePanel || !isUiForeground) {
-            livePosMsState.longValue = currentPositionMsFlow.value
-            return@LaunchedEffect
-        }
-        launch {
-            currentPositionMsFlow.collect { pos ->
-                anchorPosRef[0] = pos
-                anchorPosRef[1] = SystemClock.uptimeMillis()
-                livePosMsState.longValue = pos
-            }
-        }
-        if (isPlaying && animationsEnabled) {
-            launch {
-                val windowStart = firstWordStartMs - INTERPOLATION_CAP_MS
-                val windowEnd = maxOf(lastWordEndMs, line.endMs) + INTERPOLATION_CAP_MS
-                while (true) {
-                    withFrameMillis {
-                        val elapsed = (SystemClock.uptimeMillis() - anchorPosRef[1]).coerceIn(0L, INTERPOLATION_CAP_MS)
-                        val nextPos = anchorPosRef[0] + elapsed
-                        val effectiveNext = nextPos + effectiveAnticipationMs
-                        if ((nextPos != livePosMsState.longValue) && (effectiveNext in (windowStart..windowEnd))) {
-                            livePosMsState.longValue = nextPos
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     val layoutCache = remember(displayText, wordRanges) { WordLayoutCacheHolder() }
-    val dimColor = remember(primaryContentColor) { primaryContentColor.copy(alpha = 0.44f) }
+    val activeInk = remember(primaryContentColor, contentAlpha) {
+        if (contentAlpha >= 0.999f) {
+            primaryContentColor
+        } else {
+            primaryContentColor.copy(alpha = primaryContentColor.alpha * contentAlpha)
+        }
+    }
+    val dimColor = remember(activeInk) { activeInk.copy(alpha = activeInk.alpha * 0.44f) }
 
     Text(
         text = displayText,
         style = style,
         textAlign = textAlign,
-        color = primaryContentColor,
+        color = activeInk,
         onTextLayout = { layout ->
             if (layoutCache.sourceLayout !== layout) {
                 layoutCache.sourceLayout = layout
@@ -322,12 +257,12 @@ private fun WordSyncedLyricText(
                 // Cache horizontal gradient shaders once; per-frame sweep translates the canvas by frontierX
                 val halfFeather = 5.dp.toPx()
                 val ltrBrush = Brush.horizontalGradient(
-                    colors = listOf(primaryContentColor, dimColor),
+                    colors = listOf(activeInk, dimColor),
                     startX = -halfFeather,
                     endX = halfFeather,
                 )
                 val rtlBrush = Brush.horizontalGradient(
-                    colors = listOf(dimColor, primaryContentColor),
+                    colors = listOf(dimColor, activeInk),
                     startX = -halfFeather,
                     endX = halfFeather,
                 )
@@ -335,7 +270,7 @@ private fun WordSyncedLyricText(
                     drawContent()
                     val visualLines = layoutCache.visualLines
                     if (visualLines.isEmpty()) return@onDrawWithContent
-                    val effectivePosMs = livePosMsState.longValue + effectiveAnticipationMs
+                    val effectivePosMs = smoothPositionMsState.value + effectiveAnticipationMs
                     val hasOverlappingTimings = layoutCache.hasOverlappingTimings
 
                     if (hasOverlappingTimings) {
@@ -347,7 +282,7 @@ private fun WordSyncedLyricText(
 
                             val segments = vLine.segments
                             if (segments.isEmpty()) {
-                                val color = if (effectivePosMs >= line.endMs) primaryContentColor else dimColor
+                                val color = if (effectivePosMs >= line.endMs) activeInk else dimColor
                                 drawRect(
                                     color = color,
                                     topLeft = Offset(0f, topY),
@@ -383,7 +318,7 @@ private fun WordSyncedLyricText(
                                     }
                                     wordProgress >= 1f -> {
                                         drawRect(
-                                            color = primaryContentColor,
+                                            color = activeInk,
                                             topLeft = Offset(segLeft, topY),
                                             size = Size(segWidth, bandHeight),
                                             blendMode = BlendMode.SrcIn,
@@ -459,7 +394,7 @@ private fun WordSyncedLyricText(
                         when {
                             !hasAnyWordOnLine || allCompletedOnLine -> {
                                 val color = if (hasAnyWordOnLine || (effectivePosMs >= line.endMs)) {
-                                    primaryContentColor
+                                    activeInk
                                 } else {
                                     dimColor
                                 }

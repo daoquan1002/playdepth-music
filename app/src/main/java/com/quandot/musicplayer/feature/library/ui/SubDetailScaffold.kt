@@ -58,6 +58,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -148,8 +149,8 @@ internal fun SubDetailScaffold(
     modifier: Modifier = Modifier,
 ) {
     val isScreenVisible = LocalScreenVisible.current
-    val currentSong by viewModel.currentSong.collectWhenActive(isScreenVisible)
-    val isPlaying by viewModel.isPlaying.collectWhenActive(isScreenVisible)
+    val currentSongState = viewModel.currentSong.collectWhenActive(isScreenVisible)
+    val isPlayingState = viewModel.isPlaying.collectWhenActive(isScreenVisible)
 
     var userSortOption by rememberSaveable(title) { mutableStateOf<SongSortOption?>(null) }
     val sortOption = userSortOption?.takeIf { it in availableSortOptions } ?: defaultSortOption
@@ -189,7 +190,6 @@ internal fun SubDetailScaffold(
     val layout = rememberAdaptiveLayoutInfo()
     val bottomPadding = LocalBottomContentPadding.current
     val moreDesc = stringResource(R.string.action_more)
-    val currentSongId = currentSong?.id
     val typography = MaterialTheme.typography
     val songTitleStyle = remember(typography) {
         typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)
@@ -275,11 +275,16 @@ internal fun SubDetailScaffold(
             key = { _, song -> song.id },
             contentType = { _, _ -> "subdetail_song_item" },
         ) { _, song ->
-            val isCurrent = currentSongId == song.id
+            val isCurrent by remember(song.id, currentSongState) {
+                derivedStateOf { currentSongState.value?.id == song.id }
+            }
+            val isCurrentPlaying by remember(song.id, currentSongState, isPlayingState) {
+                derivedStateOf { (currentSongState.value?.id == song.id) && isPlayingState.value }
+            }
             SubDetailSongRow(
                 song = song,
                 isCurrent = isCurrent,
-                isCurrentPlaying = isCurrent && isPlaying,
+                isCurrentPlaying = isCurrentPlaying,
                 moreDesc = moreDesc,
                 songTitleStyle = songTitleStyle,
                 songTitleCurrentStyle = songTitleCurrentStyle,

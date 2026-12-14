@@ -202,7 +202,7 @@ class SourceFormatTrackingAudioRenderer(
     private class InterceptingSampleStream(
         private val delegate: SampleStream,
         private val onFormatRead: (Format) -> Unit,
-        private val state: ReinjectState
+        private val state: ReinjectState,
     ) : SampleStream {
 
         override fun isReady(): Boolean = delegate.isReady
@@ -214,7 +214,7 @@ class SourceFormatTrackingAudioRenderer(
         override fun readData(
             formatHolder: FormatHolder,
             buffer: DecoderInputBuffer,
-            readFlags: Int
+            readFlags: Int,
         ): Int {
             val last = state.lastFormat
             if (state.pending && (last != null)) {

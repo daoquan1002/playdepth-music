@@ -12,6 +12,7 @@
 package com.quandot.musicplayer.feature.library.domain
 
 // External SDK / Jetpack / third-party libraries
+import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
 import android.os.storage.StorageManager
@@ -94,6 +95,7 @@ internal data class BreadcrumbSegment(
 private fun normalizeDirectoryPath(rawPath: String): String =
     rawPath.replace('\\', '/').trimEnd('/').ifBlank { "/" }
 
+@SuppressLint("SdCardPath")
 private fun resolveStorageRoot(dirPath: String): Triple<String, String, StorageVolumeType> {
     val norm = normalizeDirectoryPath(dirPath)
     return when {

@@ -1,5 +1,5 @@
 /**
- * AlbumArtCache — Embedded artwork extractor, folder-cover resolver, and Coil disk-cache cleaner.
+ * AlbumArtCache — Embedded artwork extractor and folder-cover resolver.
  *
  * @remarks
  * Prioritizes direct file-path `MediaMetadataRetriever` access to avoid `ContentResolver` IPC
@@ -9,7 +9,7 @@
  * (`.mp3`, AIFF, WAV), Ogg/Opus Vorbis comments, and MP4/M4A `covr` atoms. Folder-cover discovery
  * ignores shared root and generic media directories so unrelated images do not bleed onto tracks.
  *
- * @see AudioCoverFetcher
+ * @see AlbumArtManager
  * @see com.quandot.musicplayer.MusicApplication
  */
 package com.quandot.musicplayer.core.artwork
@@ -20,8 +20,6 @@ import android.content.res.AssetFileDescriptor
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.Base64
-import coil.Coil
-import coil.annotation.ExperimentalCoilApi
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -170,9 +168,9 @@ class AlbumArtCache(private val context: Context) {
             if (targetImageFile == null) {
                 val imageFiles = parentDir.listFiles { f ->
                     val name = f.name.lowercase(Locale.ROOT)
-                    f.isFile && f.length() > 0 &&
-                        (name.endsWith(".jpg") || name.endsWith(".png") ||
-                            name.endsWith(".jpeg") || name.endsWith(".webp"))
+                    (name.endsWith(".jpg") || name.endsWith(".png") ||
+                        name.endsWith(".jpeg") || name.endsWith(".webp")) &&
+                        f.isFile && f.length() > 0
                 }
                 if (!imageFiles.isNullOrEmpty()) {
                     // Match standard cover names case-insensitively (e.g. Cover.JPG, FOLDER.PNG)
@@ -196,13 +194,9 @@ class AlbumArtCache(private val context: Context) {
         return String.format(Locale.US, "%.1f %s", value, units[digitGroups])
     }
 
-    @OptIn(ExperimentalCoilApi::class)
     fun clearCache() {
         try {
             AlbumArtManager.getInstance(context).clearAll()
-            val imageLoader = Coil.imageLoader(context)
-            imageLoader.memoryCache?.clear()
-            imageLoader.diskCache?.clear()
         } catch (e: Exception) {
             PDLog.e(PDLog.ART_CACHE, "ART_CACHE_CLEAR_ERR", "err=${e.message}", e)
         }
@@ -332,15 +326,19 @@ class AlbumArtCache(private val context: Context) {
         songPath: String?,
         type: SeekableContainerType
     ): ByteArray? {
+        var parsedCleanlyWithNoArt = false
         val localFile = songPath?.takeIf { it.isNotBlank() }?.let { File(it) }
         if (localFile != null && localFile.exists() && localFile.canRead()) {
             val result = runCatching {
                 FileInputStream(localFile).use { fis ->
                     val channel = fis.channel
-                    parseSeekableContainer(channel, channel.size(), type)
+                    val parsed = parseSeekableContainer(channel, channel.size(), type)
+                    parsedCleanlyWithNoArt = (parsed == null)
+                    parsed
                 }
             }.getOrNull()
             if (result != null) return result
+            if (parsedCleanlyWithNoArt) return null
         }
 
         if (contentUri != null) {
@@ -349,11 +347,18 @@ class AlbumArtCache(private val context: Context) {
                     FileInputStream(pfd.fileDescriptor).use { fis ->
                         val channel = fis.channel
                         val size = channel.size()
-                        if (size > 0L) parseSeekableContainer(channel, size, type) else null
+                        if (size > 0L) {
+                            val parsed = parseSeekableContainer(channel, size, type)
+                            parsedCleanlyWithNoArt = (parsed == null)
+                            parsed
+                        } else {
+                            null
+                        }
                     }
                 }
             }.getOrNull()
             if (pfdResult != null) return pfdResult
+            if (parsedCleanlyWithNoArt) return null
 
             // Never spool multi-hundred-MB DSF/DFF containers into cacheDir when non-seekable;
             // only fall back to bounded temp spooling for compact MP4/AIFF/WAV pipes.

@@ -13,6 +13,7 @@ package com.quandot.musicplayer.core.common
 // External SDK / Jetpack / third-party libraries
 import android.app.Application
 import android.content.Context
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
@@ -39,7 +40,7 @@ class SharedPrefsUpdatePreferencesStore(context: Context) : UpdatePreferencesSto
     override fun getSkippedVersionCode(): Int = prefs.getInt(KEY_SKIPPED_VERSION_CODE, NO_SKIPPED_VERSION)
 
     override fun setSkippedVersionCode(versionCode: Int) {
-        prefs.edit().putInt(KEY_SKIPPED_VERSION_CODE, versionCode).apply()
+        prefs.edit { putInt(KEY_SKIPPED_VERSION_CODE, versionCode) }
     }
 
     companion object {

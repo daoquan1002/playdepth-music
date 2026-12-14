@@ -131,4 +131,45 @@ class LyricsPlusDataSourceTest {
         assertEquals("LyricsPlus", found.document.metadata?.providerName)
         assertEquals("https://github.com/ibratabian17/LyricsPlus", found.document.metadata?.providerUrl)
     }
+
+    @Test
+    fun fetchLyrics_backgroundSyllables_splitsIntoSeparateBackgroundVocalLineWithoutOverlap() = runBlocking {
+        val body = """
+            {
+              "type": "Word",
+              "lyrics": [
+                {
+                  "time": 10000,
+                  "duration": 5000,
+                  "text": "Main line (ooh)",
+                  "syllabus": [
+                    {"time": 10000, "duration": 1000, "text": "Main "},
+                    {"time": 11000, "duration": 2000, "text": "line"},
+                    {"time": 11500, "duration": 1500, "text": "(ooh)", "isBackground": true}
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        server.enqueue(MockResponse().setResponseCode(200).setBody(body))
+
+        val query = LyricsTrackQuery(9003L, "Duet Song", "Artist", durationMs = 200_000L)
+        val outcome = dataSource.fetchLyrics(query)
+        assertTrue(outcome is LrcLibOutcome.Found)
+        val doc = (outcome as LrcLibOutcome.Found).document
+
+        assertTrue(doc.isWordSynced)
+        assertEquals(2, doc.lines.size)
+        val main = doc.lines[0]
+        assertFalse(main.isBackgroundVocal)
+        assertEquals("Main line", main.text)
+        assertEquals(2, main.words.size)
+
+        val bg = doc.lines[1]
+        assertTrue(bg.isBackgroundVocal)
+        assertEquals("(ooh)", bg.text)
+        assertEquals(11_500L, bg.startMs)
+        assertEquals(13_000L, bg.endMs)
+        assertEquals(1, bg.words.size)
+    }
 }

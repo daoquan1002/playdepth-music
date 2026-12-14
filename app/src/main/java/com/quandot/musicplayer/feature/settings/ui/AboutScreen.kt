@@ -5,7 +5,7 @@
  * Layered over [SettingsScreen] via [ParallaxSlideOverSlot] so hardware Back pops cleanly through
  * `LicenseDetailScreen -> OpenSourceLicensesScreen -> AboutScreen -> SettingsScreen`.
  * Raster PNG drawables (`ic_splash_logo`, `avatar_maintainer_quandot`) are decoded off the Main
- * thread via Coil `AsyncImage` on [AppDispatchers.backgroundWorker], and cards avoid nested
+ * thread via [AsyncResourceImage] on [AppDispatchers.backgroundWorker], and cards avoid nested
  * `Surface` stencil wrappers.
  *
  * @see SettingsScreen
@@ -82,8 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
+import com.quandot.musicplayer.core.designsystem.components.AsyncResourceImage
 import java.util.Calendar
 
 // Internal modules
@@ -128,7 +127,6 @@ fun AboutScreen(
     modifier: Modifier = Modifier,
     updateViewModel: UpdateViewModel = viewModel(),
 ) {
-    val context = LocalContext.current
     val updateUiState by updateViewModel.uiState.collectAsStateWithLifecycle()
     var showOpenSourceList by rememberSaveable { mutableStateOf(value = false) }
     var selectedLicenseId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -147,13 +145,6 @@ fun AboutScreen(
     val openSourceSlideState = rememberParallaxSlideOverState(initialOpen = showOpenSourceList)
     val licenseSlideState = rememberParallaxSlideOverState(initialOpen = selectedLicense != null)
 
-    val splashLogoRequest = remember(context) {
-        ImageRequest.Builder(context)
-            .data(R.drawable.ic_splash_logo)
-            .dispatcher(AppDispatchers.backgroundWorker)
-            .crossfade(false)
-            .build()
-    }
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val dividerColor = colorScheme.outlineVariant.copy(alpha = 0.25f)
@@ -216,8 +207,8 @@ fun AboutScreen(
                 ) {
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    AsyncImage(
-                        model = splashLogoRequest,
+                    AsyncResourceImage(
+                        resId = R.drawable.ic_splash_logo,
                         contentDescription = stringResource(R.string.app_name),
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.size(88.dp),
@@ -435,16 +426,8 @@ private fun AboutMaintainerRow(
     handle: String,
     onClick: () -> Unit,
 ) {
-    val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
-    val avatarRequest = remember(context) {
-        ImageRequest.Builder(context)
-            .data(R.drawable.avatar_maintainer_quandot)
-            .dispatcher(AppDispatchers.backgroundWorker)
-            .crossfade(false)
-            .build()
-    }
 
     Row(
         modifier = Modifier
@@ -454,8 +437,8 @@ private fun AboutMaintainerRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        AsyncImage(
-            model = avatarRequest,
+        AsyncResourceImage(
+            resId = R.drawable.avatar_maintainer_quandot,
             contentDescription = name,
             contentScale = ContentScale.Crop,
             modifier = Modifier

@@ -59,14 +59,6 @@ fun parseUniqueMediaId(mediaId: String?): Pair<Long?, Long?> {
 // ═══ Queue Index Math ═══
 
 /**
- * Finds the index of a target [Song] in a queue using instance-aware matching.
- */
-fun findIndexOfSongInQueue(queue: List<Song>, targetSong: Song?): Int {
-    if (targetSong == null || queue.isEmpty()) return -1
-    return queue.indexOfFirst { isSameSongInstance(it, targetSong) }
-}
-
-/**
  * Calculates the updated position of the currently active song index when reordering queue items.
  */
 fun calculateReorderedCurrentIndex(
@@ -79,3 +71,12 @@ fun calculateReorderedCurrentIndex(
     in toIndex..<fromIndex -> currentIndex + 1
     else -> currentIndex
 }
+
+/**
+ * Converts a 0-based active queue index into a 1-based display position, returning `0` when
+ * the queue is empty or the index is out of bounds.
+ */
+fun resolveQueueDisplayPosition(
+    currentIndex: Int,
+    totalCount: Int,
+): Int = if (totalCount > 0 && currentIndex in 0 until totalCount) currentIndex + 1 else 0

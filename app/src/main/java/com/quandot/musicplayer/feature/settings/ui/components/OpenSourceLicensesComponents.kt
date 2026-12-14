@@ -254,9 +254,7 @@ internal fun LicenseDetailScreen(
         OpenSourceLicenses.getCachedLicenseParagraphs(credit)
     }
     val licenseParagraphs by produceState(
-        initialValue = cachedParagraphs ?: remember(credit.id) {
-            OpenSourceLicenses.getHeaderLicenseParagraphs(credit)
-        },
+        initialValue = cachedParagraphs ?: emptyList(),
         key1 = credit.id,
     ) {
         if (cachedParagraphs == null) {

@@ -94,7 +94,6 @@
     <string name="empty_no_folders">لم يتم العثور على مجلدات موسيقى</string>
     <string name="empty_no_playlists">لم يتم العثور على قوائم تشغيل</string>
     <string name="empty_no_files_or_folders">لم يتم العثور على أغاني أو مجلدات</string>
-    <string name="storage_root_label">أجهزة التخزين</string>
     <string name="storage_internal_name">التخزين الداخلي</string>
     <string name="storage_sdcard_name">بطاقة SD</string>
     <string name="storage_external_name">USB OTG</string>
@@ -116,11 +115,6 @@
     <string name="notif_channel_scan_desc">إشعارات تقدم فحص الصوت المحلي</string>
     <string name="notif_scan_title">جارٍ فحص مكتبة الموسيقى</string>
     <string name="notif_scan_done_title">اكتمل فحص المكتبة</string>
-    <string name="service_shuffle_on">التشغيل العشوائي: مفعّل</string>
-    <string name="service_shuffle_off">التشغيل العشوائي: متوقف</string>
-    <string name="service_repeat_one">التكرار: مقطع واحد</string>
-    <string name="service_repeat_all">التكرار: الكل</string>
-    <string name="service_repeat_off">التكرار: متوقف</string>
 
     <!-- Detail Screens -->
     <string name="artist_summary_format">%1$s • %2$s</string>
@@ -356,7 +350,7 @@
     <string name="lyrics_sync_action">مزامنة</string>
     <string name="lyrics_reload_action">إعادة تحميل الكلمات</string>
     <string name="lyrics_delay_action">ضبط إزاحة المزامنة</string>
-    <string name="settings_lyrics_online_section_title">الكلمات عبر الإنترنت (Beta)</string>
+    <string name="settings_lyrics_online_section_title">الكلمات عبر الإنترنت</string>
     <string name="settings_lyrics_auto_download_title">تنزيل الكلمات تلقائياً عبر الإنترنت</string>
     <string name="settings_lyrics_auto_download_desc">جلب الكلمات المتزامنة أو العادية من المزودين المفعّلين وحفظها دون اتصال</string>
     <string name="settings_lyrics_providers_title">مزودو الكلمات</string>
@@ -369,7 +363,7 @@
     <string name="settings_lyrics_wifi_only_title">التنزيل عبر Wi-Fi فقط</string>
     <string name="settings_lyrics_wifi_only_desc">الاستعلام من المزودين عبر الإنترنت تلقائياً عبر Wi-Fi أو الشبكات غير المحدودة فقط</string>
     <string name="settings_lyrics_clear_cache_title">مسح ذاكرة الكلمات المؤقتة</string>
-    <string name="settings_lyrics_clear_cache_desc">الحجم المخزن مؤقتاً: %1$s • يشمل الكلمات غير المتصلة وذاكرة البحث</string>
+    <string name="settings_lyrics_clear_cache_desc">الحجم المخزن مؤقتاً: %1$s</string>
     <string name="toast_lyrics_cache_cleared">تم مسح ذاكرة الكلمات المؤقتة</string>
 
     <!-- Diagnostics & Debug Logs -->
@@ -404,16 +398,13 @@
     <string name="settings_backup_section_title">النسخ الاحتياطي للبيانات واستعادتها</string>
     <string name="settings_backup_info">يشمل إعدادات التطبيق وقوائم التشغيل المخصصة والمقاطع المفضلة وسجل الاستماع.</string>
     <string name="settings_backup_create_title">إنشاء ملف نسخ احتياطي</string>
-    <string name="settings_backup_create_desc">حفظ جميع الإعدادات وقوائم التشغيل والمفضلة والسجل في ملف .json</string>
     <string name="settings_backup_restore_title">الاستعادة من نسخة احتياطية</string>
-    <string name="settings_backup_restore_desc">استيراد الإعدادات وقوائم التشغيل والمفضلة والسجل من ملف نسخة احتياطية</string>
     <string name="toast_backup_saved">تم حفظ النسخة الاحتياطية بنجاح</string>
     <string name="toast_backup_restored">تمت استعادة النسخة الاحتياطية (%1$s، %2$s)</string>
     <string name="toast_backup_error">فشل النسخ الاحتياطي / الاستعادة: %1$s</string>
     <string name="settings_amoled_title">وضع AMOLED</string>
     <string name="settings_amoled_desc">تباين أسود نقي وأبيض نقي عبر السمات الداكنة والفاتحة</string>
     <string name="settings_now_playing_style_title">نمط شاشة «قيد التشغيل الآن»</string>
-    <string name="settings_now_playing_tablet_badge">جهاز لوحي</string>
     <string name="settings_now_playing_style_modern">حديث</string>
     <string name="settings_now_playing_style_modern_desc">غلاف ألبوم ممتد للحواف يندمج بسلاسة في خلفية محيطة ديناميكية</string>
     <string name="settings_now_playing_style_modern_desc_tablet">غلاف ألبوم دائري الزوايا على خلفية محيطة ديناميكية مع واجهة عائمة وكلمات وقائمة انتظار مدمجة</string>
@@ -434,6 +425,8 @@
     <string name="settings_now_playing_seekbar_wavy_desc">شريط تقدم متموج متحرك من Material 3 Expressive أثناء التشغيل</string>
     <string name="settings_now_playing_badges_title">شارات معلومات المقطع</string>
     <string name="settings_now_playing_badges_desc">عرض تنسيق الصوت ومعدل العينات وشارات Hi-Res / USB DAC على شاشة «قيد التشغيل الآن»</string>
+    <string name="settings_now_playing_audio_reactive_bg_title">خلفية سائلة متفاعلة مع الموسيقى</string>
+    <string name="settings_now_playing_audio_reactive_bg_desc">حركة سائلة مدفوعة بطاقة الأغنية على شاشة «قيد التشغيل الآن» بالوضع الأفقي (قم بإيقاف تشغيلها إذا كنت حساسًا للضوء)</string>
     <string name="settings_lyrics_delay_section_title">إزاحة مزامنة الكلمات (مللي ثانية)</string>
     <string name="settings_lyrics_delay_normal_title">التشغيل العادي (مكبر الصوت / السلكي)</string>
     <string name="settings_lyrics_delay_bt_title">التشغيل عبر Bluetooth</string>
@@ -528,14 +521,6 @@
         <item quantity="few">%1$d • %2$d أغانٍ</item>
         <item quantity="many">%1$d • %2$d أغنية</item>
         <item quantity="other">%1$d • %2$d أغنية</item>
-    </plurals>
-    <plurals name="queue_header">
-        <item quantity="zero">%1$s • %2$d أغنية</item>
-        <item quantity="one">%1$s • أغنية واحدة (%2$d)</item>
-        <item quantity="two">%1$s • أغنيتان (%2$d)</item>
-        <item quantity="few">%1$s • %2$d أغانٍ</item>
-        <item quantity="many">%1$s • %2$d أغنية</item>
-        <item quantity="other">%1$s • %2$d أغنية</item>
     </plurals>
     <plurals name="notif_scan_progress">
         <item quantity="zero">تم العثور على %1$d أغنية…</item>
@@ -632,10 +617,6 @@
     <string name="webdav_saved_toast">تم حفظ الخادم</string>
     <string name="webdav_delete_title">إزالة الخادم</string>
     <string name="webdav_delete_confirm">هل تريد إزالة \"%1$s\" ومساراته المتزامنة من مكتبتك؟</string>
-    <string name="webdav_choose_folders">مجلدات الفحص</string>
-    <string name="webdav_pick_folders_title">تحديد المجلدات • %1$s</string>
-    <string name="webdav_sync_now">مزامنة الآن</string>
-    <string name="webdav_syncing">جارٍ المزامنة…</string>
     <string name="webdav_scan_folders_none">لم يتم تحديد مجلدات لمزامنة المكتبة</string>
     <string name="webdav_scan_this_folder">فحص المجلد في المكتبة</string>
     <string name="webdav_scan_included">في المكتبة</string>
@@ -674,4 +655,54 @@
         <item quantity="many">تم تحديد %1$d مجلداً لمزامنة المكتبة</item>
         <item quantity="other">تم تحديد %1$d مجلد لمزامنة المكتبة</item>
     </plurals>
+
+    <!-- Lyrics Hybrid Transliteration & Translation -->
+    <string name="lyrics_mode_original">الأصلية</string>
+    <string name="lyrics_mode_translit">+ نطق</string>
+    <string name="lyrics_mode_translate">+ ترجمة</string>
+    <string name="lyrics_mode_full">كامل</string>
+    <string name="lyrics_retranslate_ai">إعادة الترجمة بالذكاء الاصطناعي</string>
+    <string name="settings_lyrics_enhance_section_title">النطق والترجمة</string>
+    <string name="settings_lyrics_auto_translit_title">نطق تلقائي</string>
+    <string name="settings_lyrics_auto_translit_desc">دون إنترنت للكورية والصينية والروسية؛ عبر الإنترنت لليابانية</string>
+    <string name="settings_lyrics_pinyin_tones_title">علامات نغمات Pinyin</string>
+    <string name="settings_lyrics_pinyin_tones_desc">إظهار علامات النغمات للصينية</string>
+    <string name="settings_lyrics_auto_translate_title">ترجمة تلقائية</string>
+    <string name="settings_lyrics_auto_translate_desc">ترجمة الكلمات الأجنبية وحفظها محليًا</string>
+    <string name="settings_lyrics_target_lang_title">اللغة المستهدفة</string>
+    <string name="settings_lyrics_lang_auto">النظام</string>
+    <string name="settings_lyrics_provider_mode_title">وضع الترجمة</string>
+    <string name="settings_lyrics_provider_free">مجاني</string>
+    <string name="settings_lyrics_provider_byok">BYOK (AI)</string>
+    <string name="settings_lyrics_free_endpoint_label">رابط مخصص (اختياري)</string>
+    <string name="settings_lyrics_free_endpoint_placeholder">الافتراضي: ترجمة Google</string>
+    <string name="settings_lyrics_byok_provider_title">المزود</string>
+    <string name="settings_lyrics_byok_gemini">Gemini</string>
+    <string name="settings_lyrics_byok_openai">متوافق مع OpenAI</string>
+    <string name="settings_lyrics_byok_deepl">DeepL</string>
+    <string name="settings_lyrics_byok_model_label">النموذج</string>
+    <string name="settings_lyrics_byok_base_url_label">Base URL</string>
+    <string name="settings_lyrics_byok_api_key_label">مفتاح API</string>
+    <string name="settings_lyrics_byok_api_key_saved">تم حفظ مفتاح API</string>
+    <string name="settings_lyrics_byok_api_key_save">حفظ</string>
+    <string name="settings_lyrics_byok_api_key_clear">مسح</string>
+    <string name="settings_lyrics_test_connection">اختبار الاتصال</string>
+    <string name="settings_lyrics_test_testing">جارٍ الاختبار…</string>
+    <string name="settings_lyrics_test_success">متصل (%1$s)</string>
+    <string name="settings_lyrics_test_failed">فشل: %1$s</string>
+    <string name="translation_providers_title">الترجمة والذكاء الاصطناعي</string>
+    <string name="translation_provider_add">إضافة مزود</string>
+    <string name="translation_provider_edit">تعديل المزود</string>
+    <string name="translation_provider_field_name">الاسم</string>
+    <string name="translation_provider_active_badge">نشط</string>
+    <string name="translation_providers_empty_title">لا يوجد مزودو ذكاء اصطناعي</string>
+    <string name="translation_providers_empty_desc">أضف مفتاح Gemini أو متوافق مع OpenAI أو DeepL للترجمة السياقية.</string>
+    <string name="translation_provider_saved_toast">تم حفظ المزود</string>
+    <string name="translation_provider_delete_title">حذف المزود</string>
+    <string name="translation_provider_delete_confirm">حذف \"%1$s\" ومفتاح API الخاص به؟</string>
+    <string name="settings_lyrics_target_lang_code_label">رمز اللغة (مثل ar، en، ja)</string>
+    <string name="settings_lyrics_target_lang_placeholder">تلقائي (%1$s)</string>
+    <string name="settings_lyrics_target_lang_device_hint">استخدام لغة الجهاز (%1$s)</string>
+    <string name="settings_lyrics_target_lang_code_hint">رمز ISO من حرفين. اتركه فارغًا للغة الجهاز.</string>
+    <string name="toast_lyrics_translate_failed">تعذرت ترجمة كلمات الأغنية</string>
 </resources>

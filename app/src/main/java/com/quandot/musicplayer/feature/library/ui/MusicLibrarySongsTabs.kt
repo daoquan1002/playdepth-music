@@ -46,6 +46,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,8 +104,8 @@ fun SongsListView(
     songs: List<Song>,
     onSongClick: (Song) -> Unit,
     onSongMoreClick: (Song) -> Unit = {},
-    currentSongId: Long? = null,
-    isPlaying: Boolean = false,
+    currentSongState: State<Song?> = remember { mutableStateOf(null) },
+    isPlayingState: State<Boolean> = remember { mutableStateOf(false) },
     listState: LazyListState = rememberLazyListState(),
     getBubbleText: ((Int) -> String)? = { idx -> songs.getOrNull(idx)?.indexLetter ?: DEFAULT_INDEX_BUBBLE },
 ) {
@@ -139,11 +143,16 @@ fun SongsListView(
                     key = { _, song -> song.id },
                     contentType = { _, _ -> "song" },
                 ) { _, song ->
-                    val isCurrent = currentSongId == song.id
+                    val isCurrent by remember(song.id, currentSongState) {
+                        derivedStateOf { currentSongState.value?.id == song.id }
+                    }
+                    val isCurrentPlaying by remember(song.id, currentSongState, isPlayingState) {
+                        derivedStateOf { (currentSongState.value?.id == song.id) && isPlayingState.value }
+                    }
                     SongListRow(
                         song = song,
                         isCurrent = isCurrent,
-                        isCurrentPlaying = isCurrent && isPlaying,
+                        isCurrentPlaying = isCurrentPlaying,
                         moreDesc = moreDesc,
                         modifier = rowWidthModifier,
                         onSongClick = onSongClick,
@@ -275,8 +284,8 @@ fun SongsGridView(
     songs: List<Song>,
     onSongClick: (Song) -> Unit,
     onSongMoreClick: (Song) -> Unit = {},
-    currentSongId: Long? = null,
-    isPlaying: Boolean = false,
+    currentSongState: State<Song?> = remember { mutableStateOf(null) },
+    isPlayingState: State<Boolean> = remember { mutableStateOf(false) },
     gridState: LazyGridState = rememberLazyGridState(),
     getBubbleText: ((Int) -> String)? = { idx -> songs.getOrNull(idx)?.indexLetter ?: DEFAULT_INDEX_BUBBLE },
 ) {
@@ -312,11 +321,16 @@ fun SongsGridView(
                     key = { _, song -> song.id },
                     contentType = { _, _ -> "song_grid" },
                 ) { _, song ->
-                    val isCurrent = currentSongId == song.id
+                    val isCurrent by remember(song.id, currentSongState) {
+                        derivedStateOf { currentSongState.value?.id == song.id }
+                    }
+                    val isCurrentPlaying by remember(song.id, currentSongState, isPlayingState) {
+                        derivedStateOf { (currentSongState.value?.id == song.id) && isPlayingState.value }
+                    }
                     SongGridCard(
                         song = song,
                         isCurrent = isCurrent,
-                        isCurrentPlaying = isCurrent && isPlaying,
+                        isCurrentPlaying = isCurrentPlaying,
                         coverShape = coverShape,
                         moreDesc = moreDesc,
                         onSongClick = onSongClick,

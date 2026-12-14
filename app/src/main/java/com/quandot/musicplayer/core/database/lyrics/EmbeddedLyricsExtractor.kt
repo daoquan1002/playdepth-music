@@ -33,7 +33,10 @@ import com.quandot.musicplayer.core.model.Song
 // ═══ Constants ═══
 private const val MAX_LYRICS_PAYLOAD_BYTES = 512 * 1024
 private const val MAX_VORBIS_COMMENT_BYTES = 10 * 1024 * 1024
-private const val MAX_OGG_SCAN_BYTES = 10 * 1024 * 1024
+private const val MAX_OGG_SCAN_BYTES = 2 * 1024 * 1024
+private const val MAX_OGG_TAG_DISCOVERY_BYTES = 256 * 1024L
+private const val READ_CACHE_WINDOW_BYTES = 8 * 1024
+private const val READ_CACHE_MAX_ITEM_BYTES = 4 * 1024
 private const val MAX_ID3_FRAME_BYTES = 256 * 1024
 private const val MAX_MP4_ATOM_BYTES = 256 * 1024
 private const val MAX_CONTAINER_WALK_STEPS = 2048
@@ -42,6 +45,13 @@ private val YAML_FRONT_KEY_REGEX = Regex("""(?m)^\s*(version|lines)\s*:""")
 
 // ═══ Embedded Extractor ═══
 object EmbeddedLyricsExtractor {
+    private class ChannelReadWindow(val channel: FileChannel) {
+        val data = ByteArray(READ_CACHE_WINDOW_BYTES)
+        var startPos = -1L
+        var validLen = 0
+    }
+
+    private val channelWindowTl = ThreadLocal<ChannelReadWindow?>()
 
     /**
      * Extracts embedded lyrics from [song] using `ContentResolver` PFD first and direct file path
@@ -181,6 +191,7 @@ object EmbeddedLyricsExtractor {
         val vorbisMagic = byteArrayOf(0x03, 'v'.code.toByte(), 'o'.code.toByte(), 'r'.code.toByte(), 'b'.code.toByte(), 'i'.code.toByte(), 's'.code.toByte())
 
         while (offset <= fileSize - 27L && offset < MAX_OGG_SCAN_BYTES && steps < MAX_CONTAINER_WALK_STEPS) {
+            if (!foundTags && offset > MAX_OGG_TAG_DISCOVERY_BYTES) break
             steps++
             val pageHeader = readChannelBytes(channel, offset, 27) ?: break
             if (!isAscii(pageHeader, 0, "OggS")) break
@@ -569,6 +580,33 @@ object EmbeddedLyricsExtractor {
 
     private fun readChannelBytes(channel: FileChannel, position: Long, length: Int): ByteArray? {
         if (position < 0L || length <= 0) return null
+        if (length <= READ_CACHE_MAX_ITEM_BYTES) {
+            var window = channelWindowTl.get()
+            if (window == null || window.channel !== channel) {
+                window = ChannelReadWindow(channel)
+                channelWindowTl.set(window)
+            }
+            val endPos = position + length
+            if (window.startPos >= 0L && position >= window.startPos && endPos <= window.startPos + window.validLen) {
+                val rel = (position - window.startPos).toInt()
+                return window.data.copyOfRange(rel, rel + length)
+            }
+            // Refill 8 KB window starting at position to coalesce sequential header pread64 calls
+            val buf = ByteBuffer.wrap(window.data)
+            var filled = 0
+            while (filled < READ_CACHE_WINDOW_BYTES) {
+                val read = channel.read(buf, position + filled)
+                if (read <= 0) break
+                filled += read
+            }
+            window.startPos = position
+            window.validLen = filled
+            if (filled >= length) {
+                return window.data.copyOfRange(0, length)
+            }
+            return null
+        }
+
         val buf = ByteBuffer.allocate(length)
         var total = 0
         while (total < length) {

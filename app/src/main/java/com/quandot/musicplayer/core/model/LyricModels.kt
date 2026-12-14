@@ -26,6 +26,74 @@ enum class LyricSource {
     LRCLIB_REMOTE
 }
 
+enum class EnhancementSource {
+    NONE,
+    EMBEDDED,
+    ICU_OFFLINE,
+    FREE_API,
+    BYOK,
+}
+
+enum class LyricsDisplayMode {
+    ORIGINAL_ONLY,
+    WITH_TRANSLITERATION,
+    WITH_TRANSLATION,
+    FULL,
+}
+
+enum class TranslationProviderMode {
+    FREE,
+    BYOK,
+}
+
+@Serializable
+enum class ByokProviderType(
+    val defaultModel: String,
+    val defaultBaseUrl: String,
+) {
+    GEMINI(
+        defaultModel = "gemini-4-hydrogen",
+        defaultBaseUrl = "https://generativelanguage.googleapis.com",
+    ),
+    OPENAI_COMPATIBLE(
+        defaultModel = "gpt-4.1-mini",
+        defaultBaseUrl = "https://api.openai.com/v1",
+    ),
+    DEEPL(
+        defaultModel = "",
+        defaultBaseUrl = "https://api-free.deepl.com",
+    ),
+}
+
+@Serializable
+@Immutable
+data class TranslationProviderProfile(
+    val id: String,
+    val alias: String,
+    val providerType: ByokProviderType,
+    val model: String = providerType.defaultModel,
+    val baseUrl: String = providerType.defaultBaseUrl,
+)
+
+@Immutable
+data class LyricsEnhancementConfig(
+    val autoTransliterate: Boolean = false,
+    val keepPinyinDiacritics: Boolean = true,
+    val autoTranslate: Boolean = false,
+    val targetLanguage: String = "", // Blank means follow device locale (fallback "vi")
+    val providerMode: TranslationProviderMode = TranslationProviderMode.FREE,
+    val freeCustomEndpoint: String = "",
+    val byokProvider: ByokProviderType = ByokProviderType.GEMINI,
+    val byokModel: String = ByokProviderType.GEMINI.defaultModel,
+    val byokBaseUrl: String = ByokProviderType.GEMINI.defaultBaseUrl,
+    val activeByokProfileId: String? = null,
+    val activeByokProfileName: String? = null,
+    val hasByokApiKey: Boolean = false,
+) {
+    val isAnyEnhancementEnabled: Boolean
+        get() = autoTransliterate || autoTranslate
+}
+
 // ═══ Unified Lyric Document Models ═══
 
 @Immutable
@@ -57,7 +125,11 @@ data class LyricLine(
     val isBackgroundVocal: Boolean = false,
     val translation: String? = null,
     val romanization: String? = null,
-)
+) {
+    /** Alias matching the unified transliteration/translation terminology without breaking legacy callers. */
+    val transliteration: String?
+        get() = romanization
+}
 
 @Immutable
 data class LyricDocument(
@@ -68,9 +140,16 @@ data class LyricDocument(
     val metadata: LyricMetadata? = null,
     val clearHighlightOnGaps: Boolean = false,
     val blankTimestampsMs: List<Long> = emptyList(),
+    val enhancementSource: EnhancementSource? = EnhancementSource.NONE,
 ) {
     val isEmpty: Boolean
         get() = lines.isEmpty() && !isInstrumental
+
+    val hasAnyTransliteration: Boolean
+        get() = lines.any { !it.romanization.isNullOrBlank() }
+
+    val hasAnyTranslation: Boolean
+        get() = lines.any { !it.translation.isNullOrBlank() }
 
     val isSynced: Boolean
         get() {
@@ -154,8 +233,8 @@ data class LyricsProviderConfig(
         )
 
         fun defaultList(): List<LyricsProviderConfig> = listOf(
-            defaultLrcLib(enabled = true),
             defaultLyricsPlus(enabled = true),
+            defaultLrcLib(enabled = true),
         )
     }
 }

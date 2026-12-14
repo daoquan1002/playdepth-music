@@ -94,7 +94,6 @@
     <string name="empty_no_folders">No music folders found</string>
     <string name="empty_no_playlists">No playlists found</string>
     <string name="empty_no_files_or_folders">No songs or folders found</string>
-    <string name="storage_root_label">Storage devices</string>
     <string name="storage_internal_name">Internal storage</string>
     <string name="storage_sdcard_name">SD Card</string>
     <string name="storage_external_name">USB OTG</string>
@@ -116,11 +115,6 @@
     <string name="notif_channel_scan_desc">Notifications for local audio scanning progress</string>
     <string name="notif_scan_title">Scanning music library</string>
     <string name="notif_scan_done_title">Library scan complete</string>
-    <string name="service_shuffle_on">Shuffle: On</string>
-    <string name="service_shuffle_off">Shuffle: Off</string>
-    <string name="service_repeat_one">Repeat: One</string>
-    <string name="service_repeat_all">Repeat: All</string>
-    <string name="service_repeat_off">Repeat: Off</string>
 
     <!-- Detail Screens -->
     <string name="artist_summary_format">%1$s • %2$s</string>
@@ -363,7 +357,7 @@
     <string name="lyrics_sync_action">Sync</string>
     <string name="lyrics_reload_action">Reload lyrics</string>
     <string name="lyrics_delay_action">Adjust sync offset</string>
-    <string name="settings_lyrics_online_section_title">Online lyrics (Beta)</string>
+    <string name="settings_lyrics_online_section_title">Online lyrics</string>
     <string name="settings_lyrics_auto_download_title">Auto-download online lyrics</string>
     <string name="settings_lyrics_auto_download_desc">Fetch synced or plain lyrics from enabled providers and cache them offline</string>
     <string name="settings_lyrics_providers_title">Lyrics providers</string>
@@ -376,7 +370,7 @@
     <string name="settings_lyrics_wifi_only_title">Download over Wi-Fi only</string>
     <string name="settings_lyrics_wifi_only_desc">Only query online providers automatically on Wi-Fi or unmetered networks</string>
     <string name="settings_lyrics_clear_cache_title">Clear lyrics cache</string>
-    <string name="settings_lyrics_clear_cache_desc">Cached size: %1$s • Includes offline lyrics and lookup cache</string>
+    <string name="settings_lyrics_clear_cache_desc">Cached size: %1$s</string>
     <string name="toast_lyrics_cache_cleared">Lyrics cache cleared</string>
     <string name="lyrics_attribution_provider" tools:ignore="MissingTranslation">Lyrics from %1$s</string>
     <string name="lyrics_attribution_submitter" tools:ignore="MissingTranslation">Curated by %1$s</string>
@@ -413,9 +407,7 @@
     <string name="settings_backup_section_title">Data backup &amp; restore</string>
     <string name="settings_backup_info">Includes app settings, WebDAV servers &amp; passwords, custom wallpaper, playlists, favorites, and listening history.</string>
     <string name="settings_backup_create_title">Create backup file</string>
-    <string name="settings_backup_create_desc">Save a backup file containing settings, WebDAV accounts, wallpaper, playlists, favorites, and history</string>
     <string name="settings_backup_restore_title">Restore from backup</string>
-    <string name="settings_backup_restore_desc">Import from a backup file or a legacy .json backup file</string>
     <string name="toast_backup_saved">Backup saved successfully</string>
     <string name="toast_backup_restored">Backup restored (%1$s, %2$s)</string>
     <string name="toast_backup_restored_with_webdav" tools:ignore="MissingTranslation">Backup restored (%1$s, %2$s, %3$s)</string>
@@ -426,7 +418,6 @@
     <string name="settings_amoled_title">AMOLED mode</string>
     <string name="settings_amoled_desc">Pure black and pure white contrast across dark and light themes</string>
     <string name="settings_now_playing_style_title">Now Playing style</string>
-    <string name="settings_now_playing_tablet_badge">Tablet</string>
     <string name="settings_now_playing_style_modern">Modern</string>
     <string name="settings_now_playing_style_modern_desc">Edge-to-edge album cover blended smoothly into a dynamic ambient background</string>
     <string name="settings_now_playing_style_modern_desc_tablet">Rounded album cover on a dynamic ambient background with floating landscape HUD and inline lyrics &amp; queue</string>
@@ -447,6 +438,9 @@
     <string name="settings_now_playing_seekbar_wavy_desc">Material 3 Expressive animated wavy progress bar while playing</string>
     <string name="settings_now_playing_badges_title">Track info badges</string>
     <string name="settings_now_playing_badges_desc">Display audio format, sample rate, and Hi-Res / USB DAC badges on the Now Playing screen</string>
+    <string name="settings_now_playing_audio_reactive_bg_title">Audio-reactive fluid background</string>
+    <string name="settings_now_playing_audio_reactive_bg_desc">Fluid motion driven by song energy on the landscape Now Playing screen (Turn it off if you are sensitive to light)</string>
+    <string name="settings_now_playing_audio_reactive_bg_reduced_motion" tools:ignore="MissingTranslation">Paused automatically because system Reduce Motion is enabled</string>
     <string name="settings_lyrics_delay_section_title">Lyrics sync offset (ms)</string>
     <string name="settings_lyrics_delay_normal_title">Normal playback (Speaker / Wired)</string>
     <string name="settings_lyrics_delay_bt_title">Bluetooth playback</string>
@@ -518,10 +512,7 @@
         <item quantity="one">%1$d • %2$d song</item>
         <item quantity="other">%1$d • %2$d songs</item>
     </plurals>
-    <plurals name="queue_header">
-        <item quantity="one">%1$s • %2$d song</item>
-        <item quantity="other">%1$s • %2$d songs</item>
-    </plurals>
+    <string name="queue_header" translatable="false">%1$s • %2$d/%3$d</string>
     <plurals name="notif_scan_progress">
         <item quantity="one">Found %1$d song…</item>
         <item quantity="other">Found %1$d songs…</item>
@@ -585,10 +576,6 @@
     <string name="webdav_saved_toast">Server saved</string>
     <string name="webdav_delete_title">Remove Server</string>
     <string name="webdav_delete_confirm">Remove \"%1$s\" and its synced tracks from your library?</string>
-    <string name="webdav_choose_folders">Scan Folders</string>
-    <string name="webdav_pick_folders_title">Select Folders • %1$s</string>
-    <string name="webdav_sync_now">Sync Now</string>
-    <string name="webdav_syncing">Syncing…</string>
     <string name="webdav_scan_folders_none">No folders selected for library sync</string>
     <plurals name="webdav_scan_folders_count">
         <item quantity="one">%1$d folder selected for library sync</item>
@@ -615,4 +602,54 @@
     <string name="webdav_offline_cache_limit_title">Maximum cache size</string>
     <string name="webdav_offline_cleared">Offline cache cleared</string>
     <string name="action_edit">Edit</string>
+
+    <!-- Lyrics Hybrid Transliteration & Translation -->
+    <string name="lyrics_mode_original">Original</string>
+    <string name="lyrics_mode_translit">+ Romanize</string>
+    <string name="lyrics_mode_translate">+ Translate</string>
+    <string name="lyrics_mode_full">Full</string>
+    <string name="lyrics_retranslate_ai">AI Re-translate</string>
+    <string name="settings_lyrics_enhance_section_title">Transliteration &amp; Translation</string>
+    <string name="settings_lyrics_auto_translit_title">Auto-transliterate</string>
+    <string name="settings_lyrics_auto_translit_desc">Offline-first for Korean, Chinese, and Russian; online for Japanese</string>
+    <string name="settings_lyrics_pinyin_tones_title">Pinyin tone marks</string>
+    <string name="settings_lyrics_pinyin_tones_desc">Show tone diacritics for Chinese</string>
+    <string name="settings_lyrics_auto_translate_title">Auto-translate</string>
+    <string name="settings_lyrics_auto_translate_desc">Translate foreign lyrics and cache locally</string>
+    <string name="settings_lyrics_target_lang_title">Target language</string>
+    <string name="settings_lyrics_lang_auto">System</string>
+    <string name="settings_lyrics_provider_mode_title">Translation mode</string>
+    <string name="settings_lyrics_provider_free">Free</string>
+    <string name="settings_lyrics_provider_byok">BYOK (AI)</string>
+    <string name="settings_lyrics_free_endpoint_label">Custom endpoint (optional)</string>
+    <string name="settings_lyrics_free_endpoint_placeholder">Default: Google Translate</string>
+    <string name="settings_lyrics_byok_provider_title">Provider</string>
+    <string name="settings_lyrics_byok_gemini">Gemini</string>
+    <string name="settings_lyrics_byok_openai">OpenAI-compatible</string>
+    <string name="settings_lyrics_byok_deepl">DeepL</string>
+    <string name="settings_lyrics_byok_model_label">Model</string>
+    <string name="settings_lyrics_byok_base_url_label">Base URL</string>
+    <string name="settings_lyrics_byok_api_key_label">API Key</string>
+    <string name="settings_lyrics_byok_api_key_saved" tools:ignore="UnusedResources">API key saved</string>
+    <string name="settings_lyrics_byok_api_key_save" tools:ignore="UnusedResources">Save</string>
+    <string name="settings_lyrics_byok_api_key_clear" tools:ignore="UnusedResources">Clear</string>
+    <string name="settings_lyrics_test_connection">Test Connection</string>
+    <string name="settings_lyrics_test_testing">Testing…</string>
+    <string name="settings_lyrics_test_success">Connected (%1$s)</string>
+    <string name="settings_lyrics_test_failed">Failed: %1$s</string>
+    <string name="translation_providers_title">Translation &amp; AI</string>
+    <string name="translation_provider_add">Add Provider</string>
+    <string name="translation_provider_edit">Edit Provider</string>
+    <string name="translation_provider_field_name">Name</string>
+    <string name="translation_provider_active_badge">Active</string>
+    <string name="translation_providers_empty_title">No AI providers</string>
+    <string name="translation_providers_empty_desc">Add a Gemini, OpenAI-compatible, or DeepL key for contextual lyrics translation.</string>
+    <string name="translation_provider_saved_toast">Provider saved</string>
+    <string name="translation_provider_delete_title">Remove Provider</string>
+    <string name="translation_provider_delete_confirm">Remove \"%1$s\" and its API key?</string>
+    <string name="settings_lyrics_target_lang_code_label">Language code (e.g. en, vi, ja)</string>
+    <string name="settings_lyrics_target_lang_placeholder">Auto (%1$s)</string>
+    <string name="settings_lyrics_target_lang_device_hint">Using device language (%1$s)</string>
+    <string name="settings_lyrics_target_lang_code_hint">2-letter ISO code. Leave blank for device language.</string>
+    <string name="toast_lyrics_translate_failed">Unable to translate lyrics</string>
 </resources>

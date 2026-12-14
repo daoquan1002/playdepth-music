@@ -72,6 +72,7 @@ import com.quandot.musicplayer.core.common.isUnknownArtistName
 // Domain models & theme tokens (last)
 import com.quandot.musicplayer.core.model.*
 import com.quandot.musicplayer.core.designsystem.theme.AppWallpaperBackdrop
+import com.quandot.musicplayer.core.designsystem.theme.FreezeMaterialThemeWhenInactive
 import com.quandot.musicplayer.core.designsystem.theme.LocalBottomContentPadding
 import com.quandot.musicplayer.core.designsystem.theme.LocalHasLeftRail
 import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
@@ -116,7 +117,6 @@ private const val OFFSCREEN_TRANSLATION_PX = 100_000f
 @Composable
 fun MainScreen(
     viewModel: MusicViewModel,
-    onNowPlayingTransitioningChanged: (Boolean) -> Unit = {},
 ) {
     val resources = viewModel.getApplication<android.app.Application>().resources
     LaunchedEffect(viewModel) {
@@ -171,27 +171,28 @@ fun MainScreen(
     }
 
     var pendingSheetDismissAfterDetail by remember { mutableStateOf(value = false) }
-    val currentSongState = viewModel.currentSong.collectAsStateWithLifecycle()
-    val currentSong by currentSongState
-    val isPlaying by viewModel.isPlaying.collectAsStateWithLifecycle()
+    val hasCurrentSong by remember(viewModel) {
+        viewModel.currentSong.map { it != null }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = remember(viewModel) { viewModel.currentSong.value != null })
     val keepScreenOnInPlayer by viewModel.keepScreenOnInPlayer.collectAsStateWithLifecycle()
     val openNowPlayingRequest by viewModel.openNowPlayingRequest.collectAsStateWithLifecycle()
     val view = LocalView.current
 
-    val initialSheetVisible = showNowPlayingSheet && (currentSong != null)
+    val initialSheetVisible = showNowPlayingSheet && hasCurrentSong
     var settledSheetOpen by remember { mutableStateOf(initialSheetVisible) }
     var isSheetFullyCovering by remember { mutableStateOf(initialSheetVisible) }
     val nowPlayingAnim = remember { Animatable(if (initialSheetVisible) 1f else 0f) }
     val nowPlayingDragFractionState = remember { mutableFloatStateOf(0f) }
     val nowPlayingBackState = rememberPredictiveBackState()
     val motionConfigState = LocalMotionConfig.current
-    LaunchedEffect(currentSong, showNowPlayingSheet) {
-        if ((currentSong == null) && (showNowPlayingSheet || isSheetFullyCovering || settledSheetOpen)) {
+    LaunchedEffect(hasCurrentSong, showNowPlayingSheet) {
+        if (!hasCurrentSong && (showNowPlayingSheet || isSheetFullyCovering || settledSheetOpen)) {
             showNowPlayingSheet = false
             isSheetFullyCovering = false
             settledSheetOpen = false
             nowPlayingDragFractionState.floatValue = 0f
             nowPlayingBackState.reset()
+            nowPlayingAnim.snapTo(0f)
         }
     }
     LaunchedEffect(pendingSheetDismissAfterDetail) {
@@ -203,6 +204,7 @@ fun MainScreen(
     }
 
     LaunchedEffect(showNowPlayingSheet) {
+        viewModel.setNowPlayingExpanded(showNowPlayingSheet)
         val animationsEnabled = motionConfigState.value.animationsEnabled
         if (showNowPlayingSheet) {
             isSheetFullyCovering = false
@@ -252,7 +254,7 @@ fun MainScreen(
                 (1f - nowPlayingDragFractionState.floatValue) *
                 (1f - nowPlayingBackState.progress)
             val nowPlayingCovers = shouldHideBaseLayerForNowPlaying(
-                hasCurrentSong = currentSongState.value != null,
+                hasCurrentSong = hasCurrentSong,
                 isSheetFullyCovering = isSheetFullyCovering,
                 dragFraction = nowPlayingDragFractionState.floatValue,
                 backProgress = nowPlayingBackState.progress,
@@ -264,21 +266,18 @@ fun MainScreen(
         }
     }
 
-    val isNowPlayingTransitioning by remember {
+    val isNowPlayingTransitioningState = remember {
         derivedStateOf {
             nowPlayingAnim.isRunning ||
                 (nowPlayingDragFractionState.floatValue > ACTIVE_ANIM_THRESHOLD) ||
                 (nowPlayingBackState.progress > ACTIVE_ANIM_THRESHOLD)
         }
     }
-    LaunchedEffect(isNowPlayingTransitioning) {
-        onNowPlayingTransitioningChanged(isNowPlayingTransitioning)
-    }
 
     // Wait for currentSong to hydrate (e.g. cold-start MediaController reconnect on notification tap)
     // before setting showNowPlayingSheet = true so the base layer never gets hidden under a null sheet.
-    LaunchedEffect(openNowPlayingRequest, currentSong) {
-        if (openNowPlayingRequest && (currentSong != null)) {
+    LaunchedEffect(openNowPlayingRequest, hasCurrentSong) {
+        if (openNowPlayingRequest && hasCurrentSong) {
             if (showSettingsScreen) {
                 showSettingsScreen = false
                 settingsSlideState.snapClosed()
@@ -365,24 +364,27 @@ fun MainScreen(
                         { targetUid: Int -> detailStack = detailStack.filterNot { (uid) -> uid == targetUid } }
                     }
 
-                    CompositionLocalProvider(LocalScreenVisible provides (isLibraryVisible && !isAnyDetailOpen)) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .parallaxUnderlay(isRtl = isRtl) { detailParallax.baseUnderlayProgress },
-                        ) {
-                            MusicLibraryScreen(
-                                viewModel = viewModel,
-                                onAlbumClick = onAlbumClick,
-                                onArtistClick = onArtistClick,
-                                onFolderClick = onFolderClick,
-                                onGenreClick = onGenreClick,
-                                onYearClick = onYearClick,
-                                onPlaylistClick = onPlaylistClick,
-                                onNavigateToSettings = onNavigateToSettings,
-                                onNavigateToCloudSettings = onNavigateToCloudSettings,
-                                isActiveOnTop = !showNowPlayingSheet && !showSettingsScreen && !showWebDavManagementScreen && !isAnyDetailOpen,
-                            )
+                    val isLibraryOnTop = isLibraryVisible && !isAnyDetailOpen
+                    CompositionLocalProvider(LocalScreenVisible provides isLibraryOnTop) {
+                        FreezeMaterialThemeWhenInactive(active = isLibraryOnTop) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .parallaxUnderlay(isRtl = isRtl) { detailParallax.baseUnderlayProgress },
+                            ) {
+                                MusicLibraryScreen(
+                                    viewModel = viewModel,
+                                    onAlbumClick = onAlbumClick,
+                                    onArtistClick = onArtistClick,
+                                    onFolderClick = onFolderClick,
+                                    onGenreClick = onGenreClick,
+                                    onYearClick = onYearClick,
+                                    onPlaylistClick = onPlaylistClick,
+                                    onNavigateToSettings = onNavigateToSettings,
+                                    onNavigateToCloudSettings = onNavigateToCloudSettings,
+                                    isActiveOnTop = !showNowPlayingSheet && !showSettingsScreen && !showWebDavManagementScreen && !isAnyDetailOpen,
+                                )
+                            }
                         }
                     }
                     CompositionLocalProvider(LocalScreenVisible provides isLibraryVisible) {
@@ -417,23 +419,13 @@ fun MainScreen(
                     )
                 }
 
-                val onMiniTogglePlay = remember(viewModel) { { viewModel.togglePlayPause() } }
-                val onMiniStopAndReset = remember(viewModel) { { viewModel.stopAndReset() } }
-                val onMiniPrevious = remember(viewModel) { { viewModel.skipPrevious() } }
-                val onMiniNext = remember(viewModel) { { viewModel.skipNext() } }
                 val onMiniClick = remember {
-                    { if ((currentSong != null) && !showNowPlayingSheet) showNowPlayingSheet = true }
+                    { if (hasCurrentSong && !showNowPlayingSheet) showNowPlayingSheet = true }
                 }
 
                 // Floating MiniPlayer card anchored above the system navigation bar
-                MiniPlayer(
-                    song = currentSong,
-                    isPlaying = isPlaying,
-                    progressFlow = viewModel.playbackProgress,
-                    onTogglePlay = onMiniTogglePlay,
-                    onStopAndReset = onMiniStopAndReset,
-                    onPrevious = onMiniPrevious,
-                    onNext = onMiniNext,
+                MiniPlayerHost(
+                    viewModel = viewModel,
                     onClick = onMiniClick,
                     isActive = !isBaseLayerHidden,
                     showPreviousButton = isTabletOrExpanded,
@@ -448,24 +440,23 @@ fun MainScreen(
 
         // Lazy-mount NowPlaying once and keep it alive offscreen so subsequent opens skip tree composition;
         // derivedStateOf + graphicsLayer prevent per-frame recomposition. Also pre-warm after startup idle.
-        val activeSheetSong = currentSong
         val isSheetActive by remember {
             derivedStateOf { showNowPlayingSheet || (nowPlayingAnim.value > ACTIVE_ANIM_THRESHOLD) }
         }
         var hasMountedNowPlaying by remember { mutableStateOf(showNowPlayingSheet) }
-        if (isSheetActive && (activeSheetSong != null)) {
+        if (isSheetActive && hasCurrentSong) {
             hasMountedNowPlaying = true
-        } else if (activeSheetSong == null) {
+        } else if (!hasCurrentSong) {
             hasMountedNowPlaying = false
         }
-        LaunchedEffect(activeSheetSong != null) {
-            if ((activeSheetSong == null) || hasMountedNowPlaying) return@LaunchedEffect
+        LaunchedEffect(hasCurrentSong) {
+            if (!hasCurrentSong || hasMountedNowPlaying) return@LaunchedEffect
             delay(1_200L.milliseconds)
-            if ((currentSongState.value != null) && !hasMountedNowPlaying) {
+            if ((viewModel.currentSong.value != null) && !hasMountedNowPlaying) {
                 hasMountedNowPlaying = true
             }
         }
-        if (hasMountedNowPlaying && (activeSheetSong != null)) {
+        if (hasMountedNowPlaying && hasCurrentSong) {
             if (isSheetActive) {
                 PredictiveBackEffect(
                     enabled = showNowPlayingSheet && !showSettingsScreen && !showWebDavManagementScreen,
@@ -552,19 +543,24 @@ fun MainScreen(
                             }
                         }
                     }
-                    NowPlayingOverlaySlot(
-                        song = activeSheetSong,
-                        isPlaying = isPlaying,
-                        isSheetActive = isSheetActive,
-                        isSheetOpen = showNowPlayingSheet,
-                        isSheetSettled = settledSheetOpen,
-                        viewModel = viewModel,
-                        onDragDismissFractionChanged = onDragDismissFractionChanged,
-                        onSystemBarsDarkOverrideChanged = onSystemBarsDarkOverrideChanged,
-                        onDismissRequest = onDismissSheetRequest,
-                        onNavigateToAlbum = onNavigateToAlbum,
-                        onNavigateToArtist = onNavigateToArtist,
-                    )
+                    CompositionLocalProvider(
+                        LocalScreenVisible provides isSheetActive,
+                        com.quandot.musicplayer.core.designsystem.theme.LocalIsMotionTransitioning provides isNowPlayingTransitioningState,
+                    ) {
+                        FreezeMaterialThemeWhenInactive(active = isSheetActive) {
+                            NowPlayingOverlaySlot(
+                                isSheetActive = isSheetActive,
+                                isSheetOpen = showNowPlayingSheet,
+                                isSheetSettled = settledSheetOpen,
+                                viewModel = viewModel,
+                                onDragDismissFractionChanged = onDragDismissFractionChanged,
+                                onSystemBarsDarkOverrideChanged = onSystemBarsDarkOverrideChanged,
+                                onDismissRequest = onDismissSheetRequest,
+                                onNavigateToAlbum = onNavigateToAlbum,
+                                onNavigateToArtist = onNavigateToArtist,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -793,11 +789,9 @@ private fun DetailStackOverlay(
 ) {
     val mountedEntries = remember { mutableStateListOf<DetailStackEntry>().apply { addAll(stack) } }
     val initialUids = remember { stack.asSequence().map { (uid) -> uid }.toSet() }
-    LaunchedEffect(stack) {
-        for (entry in stack) {
-            if (mountedEntries.none { (uid) -> uid == entry.uid }) {
-                mountedEntries.add(entry)
-            }
+    for (entry in stack) {
+        if (mountedEntries.none { (uid) -> uid == entry.uid }) {
+            mountedEntries.add(entry)
         }
     }
 
@@ -891,6 +885,7 @@ private fun DetailStackSlot(
     val isDetailVisibleOnTop = LocalScreenVisible.current && isTop
 
     CompositionLocalProvider(LocalScreenVisible provides isDetailVisibleOnTop) {
+    FreezeMaterialThemeWhenInactive(active = isDetailVisibleOnTop) {
     when (val route = entry.route) {
         is DetailRoute.Album -> {
             val selectedAlbum = if (isInStack) {
@@ -1047,12 +1042,43 @@ private fun DetailStackSlot(
         }
     }
     }
+    }
+}
+
+@Composable
+private fun MiniPlayerHost(
+    viewModel: MusicViewModel,
+    onClick: () -> Unit,
+    isActive: Boolean,
+    showPreviousButton: Boolean,
+    contentWindowInsets: WindowInsets,
+    modifier: Modifier = Modifier,
+) {
+    val song by viewModel.currentSong.collectWhenActive(isActive)
+    val isPlaying by viewModel.isPlaying.collectWhenActive(isActive)
+    val onTogglePlay = remember(viewModel) { { viewModel.togglePlayPause() } }
+    val onStopAndReset = remember(viewModel) { { viewModel.stopAndReset() } }
+    val onPrevious = remember(viewModel) { { viewModel.skipPrevious() } }
+    val onNext = remember(viewModel) { { viewModel.skipNext() } }
+
+    MiniPlayer(
+        song = song,
+        isPlaying = isPlaying,
+        progressFlow = viewModel.playbackProgress,
+        onTogglePlay = onTogglePlay,
+        onStopAndReset = onStopAndReset,
+        onPrevious = onPrevious,
+        onNext = onNext,
+        onClick = onClick,
+        isActive = isActive,
+        showPreviousButton = showPreviousButton,
+        contentWindowInsets = contentWindowInsets,
+        modifier = modifier,
+    )
 }
 
 @Composable
 private fun NowPlayingOverlaySlot(
-    song: Song,
-    isPlaying: Boolean,
     isSheetActive: Boolean,
     isSheetOpen: Boolean,
     isSheetSettled: Boolean,
@@ -1065,13 +1091,16 @@ private fun NowPlayingOverlaySlot(
 ) {
     // Freeze offscreen snapshot and collection while NowPlayingSheet is hidden so MiniPlayer skips
     // or notification toggles never trigger offscreen palette/cover recompositions.
-    val frozenSongRef = remember { arrayOf(song) }
+    val song by viewModel.currentSong.collectWhenActive(isSheetActive)
+    val isPlaying by viewModel.isPlaying.collectWhenActive(isSheetActive)
+    val current = song ?: return
+    val frozenSongRef = remember { arrayOf(current) }
     val frozenPlayingRef = remember { booleanArrayOf(isPlaying) }
-    val activeSong = if (isSheetActive) song else frozenSongRef[0]
+    val activeSong = if (isSheetActive) current else frozenSongRef[0]
     val activeIsPlaying = if (isSheetActive) isPlaying else frozenPlayingRef[0]
     SideEffect {
         if (isSheetActive) {
-            frozenSongRef[0] = song
+            frozenSongRef[0] = current
             frozenPlayingRef[0] = isPlaying
         }
     }

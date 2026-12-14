@@ -254,11 +254,12 @@ fun PlaylistsListView(
                                         tint = colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                FastDropdownMenu(
-                                    expanded = showMenu,
-                                    onDismissRequest = { showMenu = false },
-                                    shape = PLAYLIST_MENU_SHAPE,
-                                ) {
+                                if (showMenu) {
+                                    FastDropdownMenu(
+                                        expanded = showMenu,
+                                        onDismissRequest = { showMenu = false },
+                                        shape = PLAYLIST_MENU_SHAPE,
+                                    ) {
                                     FastDropdownMenuItem(
                                         text = { Text(stringResource(R.string.action_rename)) },
                                         leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
@@ -275,6 +276,7 @@ fun PlaylistsListView(
                                             playlistToDelete = pl
                                         },
                                     )
+                                    }
                                 }
                             }
                         }

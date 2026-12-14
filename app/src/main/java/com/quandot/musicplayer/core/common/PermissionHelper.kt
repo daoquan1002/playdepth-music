@@ -24,6 +24,7 @@ import android.os.Environment
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 
 // ═══ Constants ═══
 private const val PREFS_NAME = "music_playback_prefs"
@@ -63,7 +64,7 @@ object PermissionHelper {
 
     fun markWelcomeCompleted(context: Context) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(PREF_WELCOME_COMPLETED, true).apply()
+        prefs.edit { putBoolean(PREF_WELCOME_COMPLETED, true) }
     }
 
     fun canEnterMainActivity(context: Context): Boolean =
@@ -95,7 +96,7 @@ object PermissionHelper {
     fun evaluateStoragePermissions(context: Context): StoragePermissionStatus {
         val sdkInt = Build.VERSION.SDK_INT
         val legacyRead = isGranted(context, Manifest.permission.READ_EXTERNAL_STORAGE)
-        val readAudio = if (sdkInt >= Build.VERSION_CODES.TIRAMISU) {
+        val readAudio = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             isGranted(context, Manifest.permission.READ_MEDIA_AUDIO)
         } else {
             false

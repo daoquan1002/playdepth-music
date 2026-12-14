@@ -107,7 +107,7 @@ class FastScrollerEngineTest {
                 observedHeaderSizes = observedHeaders,
             )
             val scrollY = starts[target.index] + target.offsetPx
-            val (firstIdx, firstOffset, lastIdx, lastOffset) = findVisibleBounds(
+            val bounds = findVisibleBounds(
                 itemSizes = itemSizes,
                 itemStarts = starts,
                 scrollY = scrollY,
@@ -115,11 +115,11 @@ class FastScrollerEngineTest {
                 viewportEndOffset = viewportEndOffset,
             )
             val passive = computeListPassiveFraction(
-                firstIndex = firstIdx,
-                firstOffset = firstOffset,
-                lastIndex = lastIdx,
-                lastOffset = lastOffset,
-                lastSize = itemSizes[lastIdx],
+                firstIndex = bounds.firstIndex,
+                firstOffset = bounds.firstOffset,
+                lastIndex = bounds.lastIndex,
+                lastOffset = bounds.lastOffset,
+                lastSize = itemSizes[bounds.lastIndex],
                 totalItemsCount = itemSizes.size,
                 mainAxisItemSpacing = spacing,
                 afterContentPadding = afterPad,

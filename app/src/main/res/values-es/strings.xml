@@ -93,7 +93,6 @@
     <string name="empty_no_folders">No se encontraron carpetas de música</string>
     <string name="empty_no_playlists">No se encontraron listas</string>
     <string name="empty_no_files_or_folders">No se encontraron canciones ni carpetas</string>
-    <string name="storage_root_label">Dispositivos de almacenamiento</string>
     <string name="storage_internal_name">Almacenamiento interno</string>
     <string name="storage_sdcard_name">Tarjeta SD</string>
     <string name="storage_external_name">USB OTG</string>
@@ -115,11 +114,6 @@
     <string name="notif_channel_scan_desc">Notificaciones del progreso del escaneo de audio local</string>
     <string name="notif_scan_title">Escaneando biblioteca de música</string>
     <string name="notif_scan_done_title">Escaneo de biblioteca completado</string>
-    <string name="service_shuffle_on">Aleatorio: Activado</string>
-    <string name="service_shuffle_off">Aleatorio: Desactivado</string>
-    <string name="service_repeat_one">Repetir: Una</string>
-    <string name="service_repeat_all">Repetir: Todas</string>
-    <string name="service_repeat_off">Repetir: Desactivado</string>
 
     <!-- Detail Screens -->
     <string name="artist_summary_format">%1$s • %2$s</string>
@@ -355,7 +349,7 @@
     <string name="lyrics_sync_action">Sincronizar</string>
     <string name="lyrics_reload_action">Recargar letras</string>
     <string name="lyrics_delay_action">Ajustar desfase de sincronización</string>
-    <string name="settings_lyrics_online_section_title">Letras en línea (Beta)</string>
+    <string name="settings_lyrics_online_section_title">Letras en línea</string>
     <string name="settings_lyrics_auto_download_title">Descargar letras en línea automáticamente</string>
     <string name="settings_lyrics_auto_download_desc">Obtener letras sincronizadas o simples de proveedores habilitados y guardarlas sin conexión</string>
     <string name="settings_lyrics_providers_title">Proveedores de letras</string>
@@ -368,7 +362,7 @@
     <string name="settings_lyrics_wifi_only_title">Descargar solo por Wi-Fi</string>
     <string name="settings_lyrics_wifi_only_desc">Consultar proveedores en línea automáticamente solo en Wi-Fi o redes sin límite</string>
     <string name="settings_lyrics_clear_cache_title">Limpiar caché de letras</string>
-    <string name="settings_lyrics_clear_cache_desc">Tamaño en caché: %1$s • Incluye letras sin conexión y caché de búsqueda</string>
+    <string name="settings_lyrics_clear_cache_desc">Tamaño en caché: %1$s</string>
     <string name="toast_lyrics_cache_cleared">Caché de letras limpiada</string>
 
     <!-- Diagnostics & Debug Logs -->
@@ -403,16 +397,13 @@
     <string name="settings_backup_section_title">Copia de seguridad y restauración de datos</string>
     <string name="settings_backup_info">Incluye ajustes de la app, listas personalizadas, pistas favoritas e historial de escucha.</string>
     <string name="settings_backup_create_title">Crear archivo de copia de seguridad</string>
-    <string name="settings_backup_create_desc">Guardar todos los ajustes, listas, favoritos e historial en un archivo .json</string>
     <string name="settings_backup_restore_title">Restaurar desde copia de seguridad</string>
-    <string name="settings_backup_restore_desc">Importar ajustes, listas, favoritos e historial desde un archivo de copia de seguridad</string>
     <string name="toast_backup_saved">Copia de seguridad guardada correctamente</string>
     <string name="toast_backup_restored">Copia de seguridad restaurada (%1$s, %2$s)</string>
     <string name="toast_backup_error">Error al hacer copia / restaurar: %1$s</string>
     <string name="settings_amoled_title">Modo AMOLED</string>
     <string name="settings_amoled_desc">Contraste en negro puro y blanco puro en temas oscuros y claros</string>
     <string name="settings_now_playing_style_title">Estilo de Reproduciendo ahora</string>
-    <string name="settings_now_playing_tablet_badge">Tableta</string>
     <string name="settings_now_playing_style_modern">Moderno</string>
     <string name="settings_now_playing_style_modern_desc">Carátula de borde a borde fundida suavemente en un fondo ambiental dinámico</string>
     <string name="settings_now_playing_style_modern_desc_tablet">Carátula redondeada sobre fondo ambiental dinámico con HUD flotante en horizontal y letras y cola integradas</string>
@@ -433,6 +424,8 @@
     <string name="settings_now_playing_seekbar_wavy_desc">Barra de progreso ondulada animada de Material 3 Expressive durante la reproducción</string>
     <string name="settings_now_playing_badges_title">Insignias de información de pista</string>
     <string name="settings_now_playing_badges_desc">Mostrar insignias de formato de audio, frecuencia de muestreo y Hi-Res / USB DAC en Reproduciendo ahora</string>
+    <string name="settings_now_playing_audio_reactive_bg_title">Fondo fluido reactivo al audio</string>
+    <string name="settings_now_playing_audio_reactive_bg_desc">Movimiento fluido impulsado por la energía de la canción en la pantalla horizontal de Reproduciendo ahora (Desactívalo si eres sensible a la luz)</string>
     <string name="settings_lyrics_delay_section_title">Desfase de sincronización de letras (ms)</string>
     <string name="settings_lyrics_delay_normal_title">Reproducción normal (Altavoz / Cable)</string>
     <string name="settings_lyrics_delay_bt_title">Reproducción Bluetooth</string>
@@ -474,70 +467,82 @@
     <!-- Plurals -->
     <plurals name="song_count">
         <item quantity="one">%1$d canción</item>
+        <item quantity="many">%1$d canciones</item>
         <item quantity="other">%1$d canciones</item>
     </plurals>
     <plurals name="album_count">
         <item quantity="one">%1$d álbum</item>
+        <item quantity="many">%1$d álbumes</item>
         <item quantity="other">%1$d álbumes</item>
     </plurals>
     <plurals name="folder_count">
         <item quantity="one">%1$d carpeta</item>
+        <item quantity="many">%1$d carpetas</item>
         <item quantity="other">%1$d carpetas</item>
     </plurals>
     <plurals name="playlist_count">
         <item quantity="one">%1$d lista</item>
+        <item quantity="many">%1$d listas</item>
         <item quantity="other">%1$d listas</item>
     </plurals>
     <plurals name="favorite_count">
         <item quantity="one">%1$d favorita</item>
+        <item quantity="many">%1$d favoritas</item>
         <item quantity="other">%1$d favoritas</item>
     </plurals>
     <plurals name="album_card_subtitle">
         <item quantity="one">%1$s • %2$d canción</item>
+        <item quantity="many">%1$s • %2$d canciones</item>
         <item quantity="other">%1$s • %2$d canciones</item>
     </plurals>
     <plurals name="album_year_songs">
         <item quantity="one">%1$d • %2$d canción</item>
+        <item quantity="many">%1$d • %2$d canciones</item>
         <item quantity="other">%1$d • %2$d canciones</item>
-    </plurals>
-    <plurals name="queue_header">
-        <item quantity="one">%1$s • %2$d canción</item>
-        <item quantity="other">%1$s • %2$d canciones</item>
     </plurals>
     <plurals name="notif_scan_progress">
         <item quantity="one">Se encontró %1$d canción…</item>
+        <item quantity="many">Se encontraron %1$d canciones…</item>
         <item quantity="other">Se encontraron %1$d canciones…</item>
     </plurals>
     <plurals name="notif_scan_done_text">
         <item quantity="one">%1$d canción sincronizada en la biblioteca</item>
+        <item quantity="many">%1$d canciones sincronizadas en la biblioteca</item>
         <item quantity="other">%1$d canciones sincronizadas en la biblioteca</item>
     </plurals>
     <plurals name="about_open_source_subtitle">
         <item quantity="one">%1$d proyecto de código abierto acreditado</item>
+        <item quantity="many">%1$d proyectos de código abierto acreditados</item>
         <item quantity="other">%1$d proyectos de código abierto acreditados</item>
     </plurals>
     <plurals name="settings_song_badge">
         <item quantity="one">%1$d canción</item>
+        <item quantity="many">%1$d canciones</item>
         <item quantity="other">%1$d canciones</item>
     </plurals>
     <plurals name="settings_logs_toggle_desc_on">
         <item quantity="one">Grabando • %1$d línea (%2$s)</item>
+        <item quantity="many">Grabando • %1$d líneas (%2$s)</item>
         <item quantity="other">Grabando • %1$d líneas (%2$s)</item>
     </plurals>
     <plurals name="settings_logs_toggle_desc_off">
         <item quantity="one">Desactivado • %1$d línea (%2$s)</item>
+        <item quantity="many">Desactivado • %1$d líneas (%2$s)</item>
         <item quantity="other">Desactivado • %1$d líneas (%2$s)</item>
     </plurals>
     <plurals name="settings_excluded_folders_desc_count">
         <item quantity="one">%1$d carpeta excluida • Toca para gestionar</item>
+        <item quantity="many">%1$d carpetas excluidas • Toca para gestionar</item>
         <item quantity="other">%1$d carpetas excluidas • Toca para gestionar</item>
     </plurals>
     <plurals name="settings_custom_scan_folders_desc_count">
         <item quantity="one">%1$d carpeta añadida • Toca para gestionar</item>
+        <item quantity="many">%1$d carpetas añadidas • Toca para gestionar</item>
         <item quantity="other">%1$d carpetas añadidas • Toca para gestionar</item>
     </plurals>
     <plurals name="settings_rescan_progress">
         <item quantity="one">Escaneando %1$d / %2$d canción…</item>
+        <item quantity="many">Escaneando %1$d / %2$d canciones…</item>
         <item quantity="other">Escaneando %1$d / %2$d canciones…</item>
     </plurals>
 
@@ -563,10 +568,6 @@
     <string name="webdav_saved_toast">Servidor guardado</string>
     <string name="webdav_delete_title">Eliminar servidor</string>
     <string name="webdav_delete_confirm">¿Eliminar \"%1$s\" y sus pistas sincronizadas de tu biblioteca?</string>
-    <string name="webdav_choose_folders">Carpetas de escaneo</string>
-    <string name="webdav_pick_folders_title">Seleccionar carpetas • %1$s</string>
-    <string name="webdav_sync_now">Sincronizar ahora</string>
-    <string name="webdav_syncing">Sincronizando…</string>
     <string name="webdav_scan_folders_none">No hay carpetas seleccionadas para sincronizar</string>
     <string name="webdav_scan_this_folder">Escanear carpeta en la biblioteca</string>
     <string name="webdav_scan_included">En biblioteca</string>
@@ -591,10 +592,62 @@
     <string name="action_edit">Editar</string>
     <plurals name="webdav_settings_desc_count">
         <item quantity="one">%1$d servidor configurado • Toca para gestionar</item>
+        <item quantity="many">%1$d servidores configurados • Toca para gestionar</item>
         <item quantity="other">%1$d servidores configurados • Toca para gestionar</item>
     </plurals>
     <plurals name="webdav_scan_folders_count">
         <item quantity="one">%1$d carpeta seleccionada para sincronizar</item>
+        <item quantity="many">%1$d carpetas seleccionadas para sincronizar</item>
         <item quantity="other">%1$d carpetas seleccionadas para sincronizar</item>
     </plurals>
+
+    <!-- Lyrics Hybrid Transliteration & Translation -->
+    <string name="lyrics_mode_original">Original</string>
+    <string name="lyrics_mode_translit">+ Romanizar</string>
+    <string name="lyrics_mode_translate">+ Traducir</string>
+    <string name="lyrics_mode_full">Completo</string>
+    <string name="lyrics_retranslate_ai">Retraducir con IA</string>
+    <string name="settings_lyrics_enhance_section_title">Transliteración y traducción</string>
+    <string name="settings_lyrics_auto_translit_title">Transliteración automática</string>
+    <string name="settings_lyrics_auto_translit_desc">Sin conexión para coreano, chino y ruso; en línea para japonés</string>
+    <string name="settings_lyrics_pinyin_tones_title">Tonos Pinyin</string>
+    <string name="settings_lyrics_pinyin_tones_desc">Mostrar marcas tonales para chino</string>
+    <string name="settings_lyrics_auto_translate_title">Traducción automática</string>
+    <string name="settings_lyrics_auto_translate_desc">Traduce letras extranjeras y guarda caché local</string>
+    <string name="settings_lyrics_target_lang_title">Idioma de destino</string>
+    <string name="settings_lyrics_lang_auto">Sistema</string>
+    <string name="settings_lyrics_provider_mode_title">Modo de traducción</string>
+    <string name="settings_lyrics_provider_free">Gratis</string>
+    <string name="settings_lyrics_provider_byok">BYOK (AI)</string>
+    <string name="settings_lyrics_free_endpoint_label">Endpoint personalizado (opcional)</string>
+    <string name="settings_lyrics_free_endpoint_placeholder">Predeterminado: Google Traductor</string>
+    <string name="settings_lyrics_byok_provider_title">Proveedor</string>
+    <string name="settings_lyrics_byok_gemini">Gemini</string>
+    <string name="settings_lyrics_byok_openai">Compatible OpenAI</string>
+    <string name="settings_lyrics_byok_deepl">DeepL</string>
+    <string name="settings_lyrics_byok_model_label">Modelo</string>
+    <string name="settings_lyrics_byok_base_url_label">Base URL</string>
+    <string name="settings_lyrics_byok_api_key_label">Clave API</string>
+    <string name="settings_lyrics_byok_api_key_saved">Clave API guardada</string>
+    <string name="settings_lyrics_byok_api_key_save">Guardar</string>
+    <string name="settings_lyrics_byok_api_key_clear">Borrar</string>
+    <string name="settings_lyrics_test_connection">Probar conexión</string>
+    <string name="settings_lyrics_test_testing">Probando…</string>
+    <string name="settings_lyrics_test_success">Conectado (%1$s)</string>
+    <string name="settings_lyrics_test_failed">Error: %1$s</string>
+    <string name="translation_providers_title">Traducción e IA</string>
+    <string name="translation_provider_add">Añadir proveedor</string>
+    <string name="translation_provider_edit">Editar proveedor</string>
+    <string name="translation_provider_field_name">Nombre</string>
+    <string name="translation_provider_active_badge">Activo</string>
+    <string name="translation_providers_empty_title">Sin proveedores de IA</string>
+    <string name="translation_providers_empty_desc">Añade una clave de Gemini, compatible con OpenAI o DeepL para traducción contextual.</string>
+    <string name="translation_provider_saved_toast">Proveedor guardado</string>
+    <string name="translation_provider_delete_title">Eliminar proveedor</string>
+    <string name="translation_provider_delete_confirm">¿Eliminar \"%1$s\" y su clave API?</string>
+    <string name="settings_lyrics_target_lang_code_label">Código de idioma (ej. es, en, ja)</string>
+    <string name="settings_lyrics_target_lang_placeholder">Auto (%1$s)</string>
+    <string name="settings_lyrics_target_lang_device_hint">Usando el idioma del dispositivo (%1$s)</string>
+    <string name="settings_lyrics_target_lang_code_hint">Código ISO de 2 letras. Déjalo vacío para el dispositivo.</string>
+    <string name="toast_lyrics_translate_failed">No se pudo traducir la letra</string>
 </resources>

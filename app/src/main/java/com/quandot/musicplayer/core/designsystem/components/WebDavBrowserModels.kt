@@ -110,6 +110,15 @@ internal fun sortWebDavEntries(
 
     val rawDirs = entries.filter { it.isDirectory }
     val rawAudio = entries.filter { it.isAudio }
+    val resolvedSongs = if (sortMode == WebDavSortMode.DEFAULT || sortMode == WebDavSortMode.DATE_MODIFIED) {
+        HashMap<String, Song?>(rawAudio.size).apply {
+            for (entry in rawAudio) {
+                put(entry.remotePath, songFor(entry))
+            }
+        }
+    } else {
+        emptyMap()
+    }
 
     val sortedDirs = when (sortMode) {
         WebDavSortMode.DEFAULT, WebDavSortMode.NAME_AZ, WebDavSortMode.FILE_SIZE ->
@@ -126,9 +135,9 @@ internal fun sortWebDavEntries(
     val sortedAudio = when (sortMode) {
         WebDavSortMode.DEFAULT ->
             rawAudio.sortedWith(
-                compareBy<WebDavEntry> { songFor(it)?.let { s -> if (s.trackNumber > 0) 0 else 1 } ?: 1 }
-                    .thenBy { songFor(it)?.discNumber?.takeIf { d -> d > 0 } ?: 0 }
-                    .thenBy { songFor(it)?.trackNumber?.takeIf { t -> t > 0 } ?: Int.MAX_VALUE }
+                compareBy<WebDavEntry> { resolvedSongs[it.remotePath]?.let { s -> if (s.trackNumber > 0) 0 else 1 } ?: 1 }
+                    .thenBy { resolvedSongs[it.remotePath]?.discNumber?.takeIf { d -> d > 0 } ?: 0 }
+                    .thenBy { resolvedSongs[it.remotePath]?.trackNumber?.takeIf { t -> t > 0 } ?: Int.MAX_VALUE }
                     .thenBy(NATURAL_TEXT_COMPARATOR) { it.name },
             )
         WebDavSortMode.NAME_AZ ->
@@ -137,7 +146,7 @@ internal fun sortWebDavEntries(
             rawAudio.sortedWith(compareByDescending<WebDavEntry, String>(NATURAL_TEXT_COMPARATOR) { it.name })
         WebDavSortMode.DATE_MODIFIED ->
             rawAudio.sortedWith(
-                compareByDescending<WebDavEntry> { maxOf(it.lastModifiedSec, songFor(it)?.dateModified ?: 0L) }
+                compareByDescending<WebDavEntry> { maxOf(it.lastModifiedSec, resolvedSongs[it.remotePath]?.dateModified ?: 0L) }
                     .thenBy(NATURAL_TEXT_COMPARATOR) { it.name },
             )
         WebDavSortMode.FILE_SIZE ->

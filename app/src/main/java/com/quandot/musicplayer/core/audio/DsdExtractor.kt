@@ -215,7 +215,7 @@ class DsdExtractor : Extractor {
         } else if (channels > 0) {
             val clampedOffset = (position - dataStartPosition).coerceIn(0L, effectiveDataSize)
             val frameIndex = clampedOffset / channels.toLong()
-            val alignedBytePos = dataStartPosition + frameIndex * channels.toLong()
+            val alignedBytePos = dataStartPosition + (frameIndex * channels.toLong())
             currentByteFrame = frameIndex.coerceAtMost(totalByteFrames)
             pendingSeekBytePosition = alignedBytePos
         } else {
@@ -253,7 +253,7 @@ class DsdExtractor : Extractor {
             throw ParserException.createForMalformedContainer("Missing DSF fmt chunk", null)
         }
         val fmtChunkSize = readLeU64(chunkHdrBuf, 4)
-        if (fmtChunkSize !in DSF_FMT_CHUNK_MIN_BYTES..DSF_MAX_HEADER_CHUNK_BYTES) {
+        if (fmtChunkSize !in (DSF_FMT_CHUNK_MIN_BYTES..DSF_MAX_HEADER_CHUNK_BYTES)) {
             throw ParserException.createForMalformedContainer("Invalid DSF fmt chunk size: $fmtChunkSize", null)
         }
         val fmtBody = ByteArray(40)
@@ -271,18 +271,18 @@ class DsdExtractor : Extractor {
         val sampleCount = readLeU64(fmtBody, 24)
         val blockSizeRaw = readLeU32(fmtBody, 32)
 
-        if (formatVersionRaw != DSF_FORMAT_VERSION_1.toLong() || formatIdRaw != DSF_FORMAT_ID_RAW.toLong()) {
+        if ((formatVersionRaw != DSF_FORMAT_VERSION_1.toLong()) || (formatIdRaw != DSF_FORMAT_ID_RAW.toLong())) {
             throw ParserException.createForUnsupportedContainerFeature(
                 "Unsupported DSF format: version=$formatVersionRaw, id=$formatIdRaw",
             )
         }
-        if (channelsRaw !in 1L..MAX_CHANNELS.toLong() || sampleRateRaw !in MIN_DSD_SAMPLE_RATE_HZ.toLong()..MAX_DSD_SAMPLE_RATE_HZ.toLong()) {
+        if ((channelsRaw !in (1L..MAX_CHANNELS.toLong())) || (sampleRateRaw !in (MIN_DSD_SAMPLE_RATE_HZ.toLong()..MAX_DSD_SAMPLE_RATE_HZ.toLong()))) {
             throw ParserException.createForMalformedContainer(
                 "Invalid DSF stream parameters: ch=$channelsRaw rate=$sampleRateRaw",
-                null
+                null,
             )
         }
-        if (blockSizeRaw <= 0L || blockSizeRaw > DSF_MAX_BLOCK_SIZE_BYTES.toLong()) {
+        if ((blockSizeRaw <= 0L) || (blockSizeRaw > DSF_MAX_BLOCK_SIZE_BYTES.toLong())) {
             throw ParserException.createForMalformedContainer(
                 "Invalid DSF block size per channel: $blockSizeRaw",
                 null,
@@ -298,7 +298,7 @@ class DsdExtractor : Extractor {
             DSF_BITS_LSB_FIRST -> true
             DSF_BITS_MSB_FIRST -> false
             else -> throw ParserException.createForUnsupportedContainerFeature(
-                "Unsupported DSF bits-per-sample: $bitsPerSample"
+                "Unsupported DSF bits-per-sample: $bitsPerSample",
             )
         }
 
@@ -318,7 +318,7 @@ class DsdExtractor : Extractor {
             availablePayload = minOf(availablePayload, metadataOffset - dataStartPosition)
         }
         val inputLength = input.length
-        if (inputLength != C.LENGTH_UNSET.toLong() && inputLength > dataStartPosition) {
+        if ((inputLength != C.LENGTH_UNSET.toLong()) && (inputLength > dataStartPosition)) {
             availablePayload = minOf(availablePayload, inputLength - dataStartPosition)
         }
         availablePayload = availablePayload.coerceAtLeast(0L)
@@ -336,7 +336,7 @@ class DsdExtractor : Extractor {
         }
 
         val requiredBlocks = if (totalByteFrames > 0L) {
-            (totalByteFrames + blockSizePerChannel.toLong() - 1L) / blockSizePerChannel.toLong()
+            ((totalByteFrames + blockSizePerChannel.toLong()) - 1L) / blockSizePerChannel.toLong()
         } else {
             0L
         }
@@ -344,7 +344,7 @@ class DsdExtractor : Extractor {
         dataEndPosition = dataStartPosition + effectiveDataSize
 
         byteFrameRate = sampleRate / 8L
-        streamDurationUs = if (totalByteFrames > 0L && byteFrameRate > 0L) {
+        streamDurationUs = if ((totalByteFrames > 0L) && (byteFrameRate > 0L)) {
             Util.scaleLargeTimestamp(totalByteFrames, C.MICROS_PER_SECOND, byteFrameRate)
         } else {
             C.TIME_UNSET
@@ -354,7 +354,8 @@ class DsdExtractor : Extractor {
         dsfBlocksPerBatch = (DSF_BATCH_TARGET_BYTES / superBlockBytes).coerceAtLeast(1)
         val batchBytes = dsfBlocksPerBatch * superBlockBytes
         dsfBatchBuf = ByteArray(batchBytes)
-        dsfInterleavedBuf = ByteArray(minOf(batchBytes, MAX_EMIT_BYTES) + channels * DFF_SEEK_WORD_FRAMES.toInt())
+        dsfInterleavedBuf =
+            ByteArray(minOf(batchBytes, MAX_EMIT_BYTES) + (channels * DFF_SEEK_WORD_FRAMES.toInt()))
     }
 
     // ═══ DFF (DSDIFF) Header Parser ═══
@@ -370,7 +371,7 @@ class DsdExtractor : Extractor {
         var rawDsdDataSize = 0L
         var chunksWalked = 0
 
-        while (chunksWalked < MAX_CHUNKS_WALKED && !(propParsed && dsdDataParsed)) {
+        while ((chunksWalked < MAX_CHUNKS_WALKED) && !(propParsed && dsdDataParsed)) {
             chunksWalked++
             if (!input.readFully(chunkHdrBuf, 0, DFF_CHUNK_HEADER_BYTES, true)) {
                 break
@@ -408,7 +409,7 @@ class DsdExtractor : Extractor {
                 }
                 "DST " -> {
                     throw ParserException.createForUnsupportedContainerFeature(
-                        "DST-compressed DSDIFF streams are not supported"
+                        "DST-compressed DSDIFF streams are not supported",
                     )
                 }
                 else -> {
@@ -423,7 +424,7 @@ class DsdExtractor : Extractor {
         if (!propParsed || !dsdDataParsed) {
             throw ParserException.createForMalformedContainer(
                 "Incomplete DSDIFF container (prop=$propParsed, dsd=$dsdDataParsed)",
-                null
+                null,
             )
         }
 
@@ -431,7 +432,7 @@ class DsdExtractor : Extractor {
         reverseBits = false
 
         val inputLength = input.length
-        val boundedPayload = if (inputLength != C.LENGTH_UNSET.toLong() && inputLength > dataStartPosition) {
+        val boundedPayload = if ((inputLength != C.LENGTH_UNSET.toLong()) && (inputLength > dataStartPosition)) {
             minOf(rawDsdDataSize, inputLength - dataStartPosition)
         } else {
             rawDsdDataSize
@@ -441,24 +442,24 @@ class DsdExtractor : Extractor {
         effectiveDataSize = totalByteFrames * channels.toLong()
         dataEndPosition = dataStartPosition + effectiveDataSize
         byteFrameRate = sampleRate / 8L
-        streamDurationUs = if (totalByteFrames > 0L && byteFrameRate > 0L) {
+        streamDurationUs = if ((totalByteFrames > 0L) && (byteFrameRate > 0L)) {
             Util.scaleLargeTimestamp(totalByteFrames, C.MICROS_PER_SECOND, byteFrameRate)
         } else {
             C.TIME_UNSET
         }
-        dffReadBuf = ByteArray(TARGET_READ_BYTES + channels * DFF_SEEK_WORD_FRAMES.toInt())
+        dffReadBuf = ByteArray(TARGET_READ_BYTES + (channels * DFF_SEEK_WORD_FRAMES.toInt()))
     }
 
     private fun parseDffSoundProperties(input: ExtractorInput, propPayloadSize: Long) {
         val propEndPosition = input.position + propPayloadSize
         var subChunksWalked = 0
 
-        while (input.position + DFF_CHUNK_HEADER_BYTES <= propEndPosition && subChunksWalked < 64) {
+        while (((input.position + DFF_CHUNK_HEADER_BYTES) <= propEndPosition) && (subChunksWalked < 64)) {
             subChunksWalked++
             input.readFully(chunkHdrBuf, 0, DFF_CHUNK_HEADER_BYTES)
             val subId = String(chunkHdrBuf, 0, 4, Charsets.ISO_8859_1)
             val subSize = readBeU64(chunkHdrBuf)
-            if (subSize < 0L || subSize > propEndPosition - input.position) {
+            if ((subSize < 0L) || (subSize > (propEndPosition - input.position))) {
                 break
             }
             val subPad = subSize and 1L
@@ -492,7 +493,7 @@ class DsdExtractor : Extractor {
                         val cmprId = String(cmprBuf, 0, 4, Charsets.ISO_8859_1)
                         if (cmprId != "DSD ") {
                             throw ParserException.createForUnsupportedContainerFeature(
-                                "Unsupported DSDIFF compression type: $cmprId"
+                                "Unsupported DSDIFF compression type: $cmprId",
                             )
                         }
                     }
@@ -512,13 +513,13 @@ class DsdExtractor : Extractor {
     }
 
     private fun validateDsdStreamParameters() {
-        if (channels !in 1..MAX_CHANNELS ||
-            sampleRate !in MIN_DSD_SAMPLE_RATE_HZ..MAX_DSD_SAMPLE_RATE_HZ ||
-            (sampleRate % 8) != 0
+        if ((channels !in (1..MAX_CHANNELS)) ||
+            (sampleRate !in (MIN_DSD_SAMPLE_RATE_HZ..MAX_DSD_SAMPLE_RATE_HZ)) ||
+            ((sampleRate % 8) != 0)
         ) {
             throw ParserException.createForMalformedContainer(
                 "Unsupported DSD stream parameters: ch=$channels, rate=$sampleRate",
-                null
+                null,
             )
         }
     }
@@ -556,8 +557,8 @@ class DsdExtractor : Extractor {
                 dataStartPosition = dataStartPosition,
                 channels = channels,
                 isDsf = containerType == CONTAINER_DSF,
-                blockSizePerChannel = blockSizePerChannel
-            )
+                blockSizePerChannel = blockSizePerChannel,
+            ),
         )
     }
 
@@ -565,12 +566,13 @@ class DsdExtractor : Extractor {
     private fun readDsfSamples(input: ExtractorInput): Int {
         val track = trackOutput ?: return Extractor.RESULT_END_OF_INPUT
         val remainingFramesTotal = totalByteFrames - currentByteFrame
-        if (remainingFramesTotal <= 0L || input.position >= dataEndPosition) {
+        if ((remainingFramesTotal <= 0L) || (input.position >= dataEndPosition)) {
             return Extractor.RESULT_END_OF_INPUT
         }
 
         val remainingBlocksInFile = (dataEndPosition - input.position) / superBlockBytes.toLong()
-        val neededBlocks = (remainingFramesTotal + blockSizePerChannel.toLong() - 1L) / blockSizePerChannel.toLong()
+        val neededBlocks =
+            ((remainingFramesTotal + blockSizePerChannel.toLong()) - 1L) / blockSizePerChannel.toLong()
         val blocksToRead = minOf(dsfBlocksPerBatch.toLong(), remainingBlocksInFile, neededBlocks).toInt()
         if (blocksToRead <= 0) return Extractor.RESULT_END_OF_INPUT
 
@@ -583,7 +585,7 @@ class DsdExtractor : Extractor {
         val totalValidFramesInBatch = minOf(blocksToRead.toLong() * blockSizePerChannel.toLong(), remainingFramesTotal).toInt()
         val totalOutBytes = totalValidFramesInBatch * channels
         val wordAlignBytes = channels * DFF_SEEK_WORD_FRAMES.toInt()
-        if (totalOutBytes + wordAlignBytes <= dsfInterleavedBuf.size) {
+        if ((totalOutBytes + wordAlignBytes) <= dsfInterleavedBuf.size) {
             var dstOffset = 0
             var framesLeft = totalValidFramesInBatch
             for (b in 0 until blocksToRead) {
@@ -595,7 +597,7 @@ class DsdExtractor : Extractor {
                     dstInterleaved = dsfInterleavedBuf,
                     dstByteOffset = dstOffset,
                     startFrameInBlock = 0,
-                    frameCount = blockFrames
+                    frameCount = blockFrames,
                 )
                 dstOffset += blockFrames * channels
                 framesLeft -= blockFrames
@@ -636,7 +638,7 @@ class DsdExtractor : Extractor {
                     dstInterleaved = dsfInterleavedBuf,
                     dstByteOffset = 0,
                     startFrameInBlock = frameOffset,
-                    frameCount = sliceFrames
+                    frameCount = sliceFrames,
                 )
                 val remBytes = sliceBytes % wordAlignBytes
                 if (remBytes != 0) {
@@ -665,7 +667,7 @@ class DsdExtractor : Extractor {
         dstInterleaved: ByteArray,
         dstByteOffset: Int,
         startFrameInBlock: Int,
-        frameCount: Int
+        frameCount: Int,
     ) {
         val stride = blockSizePerChannel
         var dst = dstByteOffset
@@ -693,14 +695,14 @@ class DsdExtractor : Extractor {
             for (i in 0 until frameCount) {
                 val idx = frameBase + i
                 for (ch in 0 until channels) {
-                    dstInterleaved[dst++] = lut[srcPlanar[ch * stride + idx].toInt() and 0xFF]
+                    dstInterleaved[dst++] = lut[srcPlanar[(ch * stride) + idx].toInt() and 0xFF]
                 }
             }
         } else {
             for (i in 0 until frameCount) {
                 val idx = frameBase + i
                 for (ch in 0 until channels) {
-                    dstInterleaved[dst++] = srcPlanar[ch * stride + idx]
+                    dstInterleaved[dst++] = srcPlanar[(ch * stride) + idx]
                 }
             }
         }
@@ -709,7 +711,7 @@ class DsdExtractor : Extractor {
     private fun readDffSamples(input: ExtractorInput): Int {
         val track = trackOutput ?: return Extractor.RESULT_END_OF_INPUT
         val remainingInChunk = (dataEndPosition - input.position).coerceAtLeast(0L)
-        if (remainingInChunk == 0L && pendingDffBytes < channels) {
+        if ((remainingInChunk == 0L) && (pendingDffBytes < channels)) {
             return Extractor.RESULT_END_OF_INPUT
         }
 
@@ -730,7 +732,7 @@ class DsdExtractor : Extractor {
 
         // Keep emissions aligned to 4-byte-frame (32-bit DSD word) boundaries so DoP (2 bytes/ch)
         // and Native DSD U32 (4 bytes/ch) never stall on unaligned trailing EOF bytes.
-        val isAtChunkEnd = hitEof || (dataEndPosition - input.position) <= 0L
+        val isAtChunkEnd = hitEof || ((dataEndPosition - input.position) <= 0L)
         val wordAlignBytes = channels * DFF_SEEK_WORD_FRAMES.toInt()
         val alignedBytes = (pendingDffBytes / wordAlignBytes) * wordAlignBytes
         val bytesConsumed = if (alignedBytes > 0) {
@@ -751,7 +753,7 @@ class DsdExtractor : Extractor {
 
         val leftover = pendingDffBytes - bytesConsumed
         var emitBytes = bytesConsumed
-        if (isAtChunkEnd && leftover == 0) {
+        if (isAtChunkEnd && (leftover == 0)) {
             val remBytes = emitBytes % wordAlignBytes
             if (remBytes != 0) {
                 val padBytes = wordAlignBytes - remBytes
@@ -780,14 +782,14 @@ class DsdExtractor : Extractor {
         private val dataStartPosition: Long,
         private val channels: Int,
         private val isDsf: Boolean,
-        private val blockSizePerChannel: Int
+        private val blockSizePerChannel: Int,
     ) : SeekMap {
-        override fun isSeekable(): Boolean = totalByteFrames > 0L && byteFrameRate > 0L
+        override fun isSeekable(): Boolean = (totalByteFrames > 0L) && (byteFrameRate > 0L)
 
         override fun getDurationUs(): Long = streamDurationUs
 
         override fun getSeekPoints(timeUs: Long): SeekMap.SeekPoints {
-            if (totalByteFrames <= 0L || byteFrameRate <= 0L) {
+            if ((totalByteFrames <= 0L) || (byteFrameRate <= 0L)) {
                 return SeekMap.SeekPoints(SeekPoint(0L, dataStartPosition))
             }
             val maxTimeUs = if (streamDurationUs != C.TIME_UNSET) streamDurationUs else 0L
@@ -797,13 +799,13 @@ class DsdExtractor : Extractor {
 
             val alignedByteFrame: Long
             val bytePos: Long
-            if (isDsf && blockSizePerChannel > 0) {
+            if (isDsf && (blockSizePerChannel > 0)) {
                 val blockIndex = targetByteFrame / blockSizePerChannel.toLong()
                 alignedByteFrame = blockIndex * blockSizePerChannel.toLong()
-                bytePos = dataStartPosition + blockIndex * channels.toLong() * blockSizePerChannel.toLong()
+                bytePos = dataStartPosition + (blockIndex * channels.toLong() * blockSizePerChannel.toLong())
             } else {
                 alignedByteFrame = (targetByteFrame / DFF_SEEK_WORD_FRAMES) * DFF_SEEK_WORD_FRAMES
-                bytePos = dataStartPosition + alignedByteFrame * channels.toLong()
+                bytePos = dataStartPosition + (alignedByteFrame * channels.toLong())
             }
 
             val actualTimeUs = Util.scaleLargeTimestamp(alignedByteFrame, C.MICROS_PER_SECOND, byteFrameRate)
@@ -822,7 +824,7 @@ class DsdExtractor : Extractor {
     }
 
     private fun isAscii(bytes: ByteArray, offset: Int, tag: String): Boolean {
-        if (offset + tag.length > bytes.size) return false
+        if ((offset + tag.length) > bytes.size) return false
         for (i in tag.indices) {
             if (bytes[offset + i] != tag[i].code.toByte()) return false
         }

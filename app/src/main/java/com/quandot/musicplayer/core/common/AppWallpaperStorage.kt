@@ -9,6 +9,8 @@
  *
  * @see SettingsPreferencesRepository
  */
+@file:Suppress("ExifInterface")
+
 package com.quandot.musicplayer.core.common
 
 // External SDK / Jetpack / third-party libraries
@@ -20,6 +22,7 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
+import androidx.core.graphics.scale
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.max
@@ -166,7 +169,7 @@ object AppWallpaperStorage {
         val scale = MAX_WALLPAPER_DIMENSION_PX.toFloat() / maxDim.toFloat()
         val targetW = (sampled.width * scale).roundToInt().coerceAtLeast(1)
         val targetH = (sampled.height * scale).roundToInt().coerceAtLeast(1)
-        val resized = Bitmap.createScaledBitmap(sampled, targetW, targetH, true)
+        val resized = sampled.scale(targetW, targetH)
         if (resized !== sampled) {
             sampled.recycle()
         }
@@ -222,7 +225,7 @@ object AppWallpaperStorage {
             val scale = MAX_WALLPAPER_DIMENSION_PX.toFloat() / maxDim.toFloat()
             val targetW = (sampled.width * scale).roundToInt().coerceAtLeast(1)
             val targetH = (sampled.height * scale).roundToInt().coerceAtLeast(1)
-            val resized = Bitmap.createScaledBitmap(sampled, targetW, targetH, true)
+            val resized = sampled.scale(targetW, targetH)
             if (resized !== sampled) {
                 sampled.recycle()
             }

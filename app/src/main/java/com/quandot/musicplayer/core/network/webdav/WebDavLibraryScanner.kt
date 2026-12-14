@@ -16,7 +16,7 @@
 package com.quandot.musicplayer.core.network.webdav
 
 // External SDK / Jetpack / third-party libraries
-import android.net.Uri
+import androidx.core.net.toUri
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -517,7 +517,7 @@ class WebDavLibraryScanner(
             val (gradStart, gradEnd) = WEBDAV_GRADIENT_PAIRS[gradIdx]
 
             val resolvedCodec = meta?.codec?.takeIf { it.isNotBlank() } ?: ext.uppercase(Locale.ROOT)
-            val uri = Uri.parse(internalUri)
+            val uri = internalUri.toUri()
 
             return Song(
                 id = songId,

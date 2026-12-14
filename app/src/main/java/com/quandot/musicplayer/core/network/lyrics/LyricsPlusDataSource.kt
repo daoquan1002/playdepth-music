@@ -147,7 +147,8 @@ class LyricsPlusDataSource(
             val agent = obj.stringField("agent") ?: elementObj?.stringField("singer")
 
             val sylArr = (obj["syllabus"] as? JsonArray) ?: (obj["syllables"] as? JsonArray)
-            val words = ArrayList<LyricWord>()
+            val mainWords = ArrayList<LyricWord>()
+            val bgWords = ArrayList<LyricWord>()
             if (sylArr != null && sylArr.isNotEmpty()) {
                 for (sItem in sylArr) {
                     val sObj = sItem as? JsonObject ?: continue
@@ -157,34 +158,75 @@ class LyricsPlusDataSource(
                     val wDur = sObj.longField("duration")
                     val wEnd = sObj.longField("endTime", "end_ms")
                         ?: if (wDur != null && wDur > 0L) wStart + wDur else wStart
-                    words.add(
-                        LyricWord(
-                            startMs = wStart.coerceAtLeast(0L),
-                            endMs = wEnd.coerceAtLeast(wStart.coerceAtLeast(0L)),
-                            text = wText
-                        )
+                    val wElem = sObj["element"] as? JsonObject
+                    val sylIsBg = sObj.boolField("isBackground", "is_background_vocal")
+                        ?: wElem?.boolField("isBackground")
+                        ?: false
+                    val word = LyricWord(
+                        startMs = wStart.coerceAtLeast(0L),
+                        endMs = wEnd.coerceAtLeast(wStart.coerceAtLeast(0L)),
+                        text = wText
                     )
+                    if (!isBg && sylIsBg) {
+                        bgWords.add(word)
+                    } else {
+                        mainWords.add(word)
+                    }
                 }
             }
 
-            val rawText = rawLineText?.trim()
-                ?: words.joinToString("") { it.text }.trim()
-            if (rawText.isEmpty() && words.isEmpty()) {
+            val rawText = if (bgWords.isNotEmpty() && mainWords.isNotEmpty()) {
+                mainWords.joinToString("") { it.text }.trim()
+            } else {
+                rawLineText?.trim()
+                    ?: mainWords.joinToString("") { it.text }.trim()
+            }
+            if (rawText.isEmpty() && mainWords.isEmpty() && bgWords.isEmpty()) {
                 rawBlankTimestamps.add(startMs.coerceAtLeast(0L))
                 continue
             }
 
-            val sortedWords = if (words.size > 1) words.sortedBy { it.startMs } else words
-            lines.add(
-                LyricLine(
-                    startMs = startMs.coerceAtLeast(0L),
-                    endMs = endMs.coerceAtLeast(startMs.coerceAtLeast(0L)),
-                    text = rawText,
-                    words = sortedWords,
-                    agent = agent?.takeIf { it.isNotBlank() },
-                    isBackgroundVocal = isBg
+            if (mainWords.isNotEmpty() || rawText.isNotEmpty()) {
+                val sortedWords = if (mainWords.size > 1) mainWords.sortedBy { it.startMs } else mainWords
+                val mainStart = if (bgWords.isNotEmpty() && sortedWords.isNotEmpty()) {
+                    sortedWords.first().startMs
+                } else {
+                    startMs.coerceAtLeast(0L)
+                }
+                val mainEnd = if (bgWords.isNotEmpty() && sortedWords.isNotEmpty()) {
+                    maxOf(mainStart, sortedWords.maxOf { it.endMs })
+                } else {
+                    endMs.coerceAtLeast(mainStart)
+                }
+                lines.add(
+                    LyricLine(
+                        startMs = mainStart,
+                        endMs = mainEnd,
+                        text = rawText.ifEmpty { sortedWords.joinToString("") { it.text }.trim() },
+                        words = sortedWords,
+                        agent = agent?.takeIf { it.isNotBlank() },
+                        isBackgroundVocal = isBg
+                    )
                 )
-            )
+            }
+            if (bgWords.isNotEmpty()) {
+                val sortedBgWords = if (bgWords.size > 1) bgWords.sortedBy { it.startMs } else bgWords
+                val bgText = sortedBgWords.joinToString("") { it.text }.trim()
+                if (bgText.isNotEmpty()) {
+                    val bgStart = sortedBgWords.first().startMs
+                    val bgEnd = maxOf(bgStart, sortedBgWords.maxOf { it.endMs })
+                    lines.add(
+                        LyricLine(
+                            startMs = bgStart,
+                            endMs = bgEnd,
+                            text = bgText,
+                            words = sortedBgWords,
+                            agent = agent?.takeIf { it.isNotBlank() },
+                            isBackgroundVocal = true
+                        )
+                    )
+                }
+            }
         }
 
         if (lines.isEmpty()) return null

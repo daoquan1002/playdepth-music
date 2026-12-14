@@ -29,8 +29,8 @@ android {
         applicationId = "com.quandot.playdepth.music"
         minSdk = 26
         targetSdk = 36
-        versionCode = 120
-        versionName = "1.3.2-stable"
+        versionCode = 121
+        versionName = "1.3.3-stable"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -177,8 +177,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
-    // Image Loading & Preferences
-    implementation("io.coil-kt:coil-compose:2.7.0")
+    // Preferences
     implementation("androidx.datastore:datastore-preferences:1.1.1")
 
     // Media3 (ExoPlayer + MediaSession + FFmpeg SW Decoder)

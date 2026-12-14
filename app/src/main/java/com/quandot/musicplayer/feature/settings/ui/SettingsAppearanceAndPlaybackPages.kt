@@ -306,8 +306,7 @@ private fun AppearanceThemeAndColorCard(viewModel: MusicViewModel) {
             title = stringResource(R.string.settings_amoled_title),
             subtitle = stringResource(R.string.settings_amoled_desc),
             checked = amoledMode,
-            onCheckedChange = { viewModel.setAmoledMode(it) },
-        )
+        ) { viewModel.setAmoledMode(it) }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             HorizontalDivider(
@@ -333,13 +332,12 @@ private fun AppearanceThemeAndColorCard(viewModel: MusicViewModel) {
                         tint = colorScheme.onSurfaceVariant,
                     )
                 },
-                onClick = {
-                    val intent = Intent(Settings.ACTION_APP_LOCALE_SETTINGS).apply {
-                        data = Uri.fromParts("package", context.packageName, null)
-                    }
-                    runCatching { context.startActivity(intent) }
-                },
-            )
+            ) {
+                val intent = Intent(Settings.ACTION_APP_LOCALE_SETTINGS).apply {
+                    data = Uri.fromParts("package", context.packageName, null)
+                }
+                runCatching { context.startActivity(intent) }
+            }
         }
     }
 }
@@ -353,6 +351,7 @@ private fun NowPlayingStyleCard(
     val nowPlayingBlendStyle by viewModel.nowPlayingBlendStyle.collectAsStateWithLifecycle()
     val nowPlayingSeekbarStyle by viewModel.nowPlayingSeekbarStyle.collectAsStateWithLifecycle()
     val nowPlayingShowTrackBadges by viewModel.nowPlayingShowTrackBadges.collectAsStateWithLifecycle()
+    val nowPlayingAudioReactiveBg by viewModel.nowPlayingAudioReactiveBg.collectAsStateWithLifecycle()
 
     val colorScheme = MaterialTheme.colorScheme
     val dividerColor = colorScheme.outlineVariant.copy(alpha = 0.28f)
@@ -488,8 +487,34 @@ private fun NowPlayingStyleCard(
             title = stringResource(R.string.settings_now_playing_badges_title),
             subtitle = stringResource(R.string.settings_now_playing_badges_desc),
             checked = nowPlayingShowTrackBadges,
-            onCheckedChange = { viewModel.setNowPlayingShowTrackBadges(it) },
-        )
+        ) { viewModel.setNowPlayingShowTrackBadges(it) }
+
+        AnimatedVisibility(
+            visible = nowPlayingStyle == NowPlayingStyle.MODERN,
+            enter = M3Motion.simpleFadeIn(110, animationsEnabled),
+            exit = M3Motion.simpleFadeOut(85, animationsEnabled),
+        ) {
+            Column {
+                HorizontalDivider(
+                    color = dividerColor,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+
+                SettingsSwitchRow(
+                    icon = null,
+                    title = stringResource(R.string.settings_now_playing_audio_reactive_bg_title),
+                    subtitle = stringResource(
+                        if (animationsEnabled) {
+                            R.string.settings_now_playing_audio_reactive_bg_desc
+                        } else {
+                            R.string.settings_now_playing_audio_reactive_bg_reduced_motion
+                        },
+                    ),
+                    checked = nowPlayingAudioReactiveBg && animationsEnabled,
+                    enabled = animationsEnabled,
+                ) { viewModel.setNowPlayingAudioReactiveBg(it) }
+            }
+        }
     }
 }
 

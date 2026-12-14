@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -273,10 +274,11 @@ internal fun TabletCenteredHeroInfo(
                 repeatDelayMillis = TABLET_MARQUEE_REPEAT_DELAY_MS,
                 initialDelayMillis = TABLET_MARQUEE_INITIAL_DELAY_MS,
                 centered = true,
-                edgeFadeWidth = 16.dp,
+                edgeFadeWidth = 24.dp,
+                resetKey = song.instanceId,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(titleSlotHeight),
+                    .heightIn(min = titleSlotHeight),
             )
             Spacer(modifier = Modifier.height(2.dp))
             MarqueeFadingText(
@@ -291,10 +293,11 @@ internal fun TabletCenteredHeroInfo(
                 repeatDelayMillis = TABLET_MARQUEE_REPEAT_DELAY_MS,
                 initialDelayMillis = TABLET_MARQUEE_INITIAL_DELAY_MS,
                 centered = true,
-                edgeFadeWidth = 16.dp,
+                edgeFadeWidth = 20.dp,
+                resetKey = song.instanceId,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(artistSlotHeight),
+                    .heightIn(min = artistSlotHeight),
             )
         }
     }

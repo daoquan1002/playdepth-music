@@ -14,6 +14,11 @@
 package com.quandot.musicplayer.core.database.lyrics
 
 // External SDK / Jetpack / third-party libraries
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -22,6 +27,7 @@ import java.security.MessageDigest
 import java.util.Locale
 
 // Internal modules
+import com.quandot.musicplayer.core.common.AppDispatchers
 import com.quandot.musicplayer.core.common.isUnknownAlbumName
 import com.quandot.musicplayer.core.common.isUnknownArtistName
 
@@ -66,7 +72,8 @@ internal data class LyricsCacheIndexEntry(
     val format: String? = null,
     val fileName: String? = null,
     val fetchedAtMs: Long,
-    val metadata: LyricsCacheMetadataDto? = null
+    val metadata: LyricsCacheMetadataDto? = null,
+    val userSelected: Boolean = false,
 )
 
 @Serializable
@@ -83,7 +90,8 @@ sealed interface CachedLookupResult {
 // ═══ Persistent Disk Cache ═══
 class LyricsCacheStore(
     private val cacheDir: File,
-    private val clockMs: () -> Long = { System.currentTimeMillis() }
+    private val clockMs: () -> Long = { System.currentTimeMillis() },
+    private val persistDebounceMs: Long = 0L,
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -92,6 +100,8 @@ class LyricsCacheStore(
 
     private val lock = Any()
     private val persistLock = Any()
+    private val persistScope by lazy { CoroutineScope(SupervisorJob() + AppDispatchers.ioWorker) }
+    private var persistJob: Job? = null
     private var loaded = false
     private var indexRevision = 0L
     private val entries = HashMap<String, LyricsCacheIndexEntry>()
@@ -115,6 +125,22 @@ class LyricsCacheStore(
                 append(HEX_CHARS[v and 0x0F])
             }
         }
+    }
+
+    /**
+     * Returns the cached [LyricDocument] only when the user explicitly selected it for [query]
+     * (e.g. via cycling providers/candidates), so explicit user choices take precedence over
+     * embedded or sidecar lyrics across app restarts.
+     */
+    fun lookupUserSelected(query: LyricsTrackQuery): LyricDocument? {
+        val key = computeCacheKey(query)
+        val isSelected = synchronized(lock) {
+            ensureLoadedLocked()
+            val entry = entries[key]
+            entry != null && entry.userSelected && entry.status == CacheRecordStatus.FOUND.name
+        }
+        if (!isSelected) return null
+        return (lookup(query, allowNegativeCache = false) as? CachedLookupResult.Hit)?.document
     }
 
     /**
@@ -202,7 +228,9 @@ class LyricsCacheStore(
         query: LyricsTrackQuery,
         rawContent: String,
         format: CachedLyricFormat,
-        metadata: LyricMetadata? = null
+        metadata: LyricMetadata? = null,
+        userSelected: Boolean = false,
+        flushImmediately: Boolean = false,
     ) {
         if (rawContent.isBlank()) return
         val key = computeCacheKey(query)
@@ -213,29 +241,33 @@ class LyricsCacheStore(
             explicitMetadata = metadata
         )
         val fileName = "$key.${effectiveFormat.extension}"
-        val (snapshot, revision) = synchronized(lock) {
+        if (!cacheDir.exists()) cacheDir.mkdirs()
+        writeCacheFileAtomic(fileName, effectiveContent)
+
+        val (oldFileName, snapshot, revision) = synchronized(lock) {
             ensureLoadedLocked()
-            if (!cacheDir.exists()) cacheDir.mkdirs()
-
-            // Remove any prior cached file with a different extension for this key
-            val oldFileName = entries[key]?.fileName
-            if (!oldFileName.isNullOrBlank() && oldFileName != fileName) {
-                runCatching { File(cacheDir, oldFileName).delete() }
-            }
-
-            writeCacheFileAtomic(fileName, effectiveContent)
-
+            val prevFileName = entries[key]?.fileName?.takeIf { it.isNotBlank() && it != fileName }
             entries[key] = LyricsCacheIndexEntry(
                 key = key,
                 status = CacheRecordStatus.FOUND.name,
                 format = effectiveFormat.name,
                 fileName = fileName,
                 fetchedAtMs = clockMs(),
-                metadata = effectiveMeta?.toCacheDto()
+                metadata = effectiveMeta?.toCacheDto(),
+                userSelected = userSelected,
             )
-            entries.toMap() to ++indexRevision
+            Triple(prevFileName, entries.toMap(), ++indexRevision)
         }
-        persistIndexSnapshot(snapshot, revision)
+        if (oldFileName != null) {
+            runCatching { File(cacheDir, oldFileName).delete() }
+        }
+        if (flushImmediately || userSelected) {
+            persistJob?.cancel()
+            persistJob = null
+            persistIndexSnapshot(snapshot, revision)
+        } else {
+            schedulePersistIndexSnapshot(snapshot, revision)
+        }
     }
 
     /**
@@ -251,13 +283,9 @@ class LyricsCacheStore(
 
     private fun putNegativeStatus(query: LyricsTrackQuery, status: CacheRecordStatus) {
         val key = computeCacheKey(query)
-        val (snapshot, revision) = synchronized(lock) {
+        val (oldFileName, snapshot, revision) = synchronized(lock) {
             ensureLoadedLocked()
-            if (!cacheDir.exists()) cacheDir.mkdirs()
-            val oldFileName = entries[key]?.fileName
-            if (!oldFileName.isNullOrBlank()) {
-                runCatching { File(cacheDir, oldFileName).delete() }
-            }
+            val prevFileName = entries[key]?.fileName?.takeIf { it.isNotBlank() }
             entries[key] = LyricsCacheIndexEntry(
                 key = key,
                 status = status.name,
@@ -265,9 +293,12 @@ class LyricsCacheStore(
                 fileName = null,
                 fetchedAtMs = clockMs()
             )
-            entries.toMap() to ++indexRevision
+            Triple(prevFileName, entries.toMap(), ++indexRevision)
         }
-        persistIndexSnapshot(snapshot, revision)
+        if (oldFileName != null) {
+            runCatching { File(cacheDir, oldFileName).delete() }
+        }
+        schedulePersistIndexSnapshot(snapshot, revision)
     }
 
     /**
@@ -309,14 +340,16 @@ class LyricsCacheStore(
      * Deletes all cached lyric files and clears the persistent index.
      */
     fun clearAll() {
+        persistJob?.cancel()
+        persistJob = null
         synchronized(lock) {
             entries.clear()
             loaded = true
             indexRevision++
-            if (cacheDir.exists() && cacheDir.isDirectory) {
-                cacheDir.listFiles()?.forEach { file ->
-                    runCatching { file.delete() }
-                }
+        }
+        if (cacheDir.exists() && cacheDir.isDirectory) {
+            cacheDir.listFiles()?.forEach { file ->
+                runCatching { file.delete() }
             }
         }
     }
@@ -362,29 +395,31 @@ class LyricsCacheStore(
     ) {
         val (staticPayload, staticFormat) = serializeStaticDocument(staticDoc)
         val newFileName = "$key.${staticFormat.extension}"
+        if (!cacheDir.exists()) cacheDir.mkdirs()
+        writeCacheFileAtomic(newFileName, staticPayload)
+
         val pendingPersist = synchronized(lock) {
             val current = entries[key]
             if (current == null || current.fileName != expectedFileName) {
                 null
             } else {
-                if (!cacheDir.exists()) cacheDir.mkdirs()
-                writeCacheFileAtomic(newFileName, staticPayload)
-                if (!expectedFileName.isNullOrBlank() && expectedFileName != newFileName) {
-                    runCatching { File(cacheDir, expectedFileName).delete() }
-                }
                 entries[key] = LyricsCacheIndexEntry(
                     key = key,
                     status = CacheRecordStatus.FOUND.name,
                     format = staticFormat.name,
                     fileName = newFileName,
                     fetchedAtMs = fetchedAtMs,
-                    metadata = staticDoc.metadata?.toCacheDto()
+                    metadata = staticDoc.metadata?.toCacheDto(),
+                    userSelected = current.userSelected,
                 )
                 entries.toMap() to ++indexRevision
             }
         }
         if (pendingPersist != null) {
-            persistIndexSnapshot(pendingPersist.first, pendingPersist.second)
+            if (!expectedFileName.isNullOrBlank() && expectedFileName != newFileName) {
+                runCatching { File(cacheDir, expectedFileName).delete() }
+            }
+            schedulePersistIndexSnapshot(pendingPersist.first, pendingPersist.second)
         }
     }
 
@@ -470,15 +505,30 @@ class LyricsCacheStore(
     }
 
     private fun removeEntry(key: String) {
-        val (snapshot, revision) = synchronized(lock) {
+        val (removedFile, snapshot, revision) = synchronized(lock) {
             ensureLoadedLocked()
             val removed = entries.remove(key)
-            if (removed?.fileName != null) {
-                runCatching { File(cacheDir, removed.fileName).delete() }
-            }
-            entries.toMap() to ++indexRevision
+            Triple(removed?.fileName, entries.toMap(), ++indexRevision)
         }
-        persistIndexSnapshot(snapshot, revision)
+        if (removedFile != null) {
+            runCatching { File(cacheDir, removedFile).delete() }
+        }
+        schedulePersistIndexSnapshot(snapshot, revision)
+    }
+
+    private fun schedulePersistIndexSnapshot(
+        snapshot: Map<String, LyricsCacheIndexEntry>,
+        revision: Long,
+    ) {
+        if (persistDebounceMs <= 0L) {
+            persistIndexSnapshot(snapshot, revision)
+            return
+        }
+        persistJob?.cancel()
+        persistJob = persistScope.launch {
+            delay(persistDebounceMs)
+            persistIndexSnapshot(snapshot, revision)
+        }
     }
 
     private fun ensureLoadedLocked() {

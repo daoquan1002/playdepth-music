@@ -25,12 +25,15 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.provider.MediaStore
+import androidx.core.net.toUri
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -59,7 +62,8 @@ import com.quandot.musicplayer.core.network.lyrics.LyricsTrackQuery
 import com.quandot.musicplayer.core.network.lyrics.toLyricsQuery
 
 // ═══ Constants ═══
-private const val MEMORY_CACHE_CAPACITY = 64
+private const val MEMORY_CACHE_CAPACITY = 256
+private const val LYRICS_INDEX_PERSIST_DEBOUNCE_MS = 2_000L
 private const val NEGATIVE_MEMORY_TTL_MS = 10L * 60L * 1000L
 private const val MAX_LYRICS_FILE_BYTES = 512 * 1024
 private const val LYRICS_CACHE_DIR_NAME = "lyrics_cache"
@@ -127,9 +131,18 @@ class LyricsRepository(
     private val customHttpDataSource by lazy { CustomHttpLyricsDataSource(client = sharedHttpClient) }
     private val lyricsPlusDataSource by lazy { LyricsPlusDataSource(client = sharedHttpClient) }
     private val lrcLibMirrorClients = ConcurrentHashMap<String, LrcLibDataSource>()
-    private val remoteCandidatesCache = ConcurrentHashMap<Long, List<LrcLibOutcome.Found>>()
-    private val inFlightScope = CoroutineScope(SupervisorJob() + AppDispatchers.backgroundWorker)
-    private val inFlightLoads = ConcurrentHashMap<InFlightKey, Deferred<LyricDocument?>>()
+    private val remoteCandidatesLock = Any()
+    private val remoteCandidatesCache = object : LinkedHashMap<Long, List<LrcLibOutcome.Found>>(24, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, List<LrcLibOutcome.Found>>?): Boolean =
+            size > 24
+    }
+    private class InFlightLoad(
+        val deferred: Deferred<LyricDocument?>,
+        val waiters: AtomicInteger = AtomicInteger(0),
+    )
+
+    private val inFlightScope = CoroutineScope(SupervisorJob() + AppDispatchers.ioWorker)
+    private val inFlightLoads = ConcurrentHashMap<InFlightKey, InFlightLoad>()
     private val memoryLock = Any()
     private val memoryGeneration = AtomicInteger(0)
     private val memoryCache = object : LinkedHashMap<Long, MemoryCacheEntry>(MEMORY_CACHE_CAPACITY, 0.75f, true) {
@@ -151,7 +164,7 @@ class LyricsRepository(
      */
     fun clearMemoryCache() {
         memoryGeneration.incrementAndGet()
-        remoteCandidatesCache.clear()
+        synchronized(remoteCandidatesLock) { remoteCandidatesCache.clear() }
         inFlightLoads.clear()
         synchronized(memoryLock) {
             memoryCache.clear()
@@ -165,6 +178,22 @@ class LyricsRepository(
         clearMemoryCache()
         cacheStore.clearAll()
     }
+
+    /**
+     * Exports [document] (including any transliteration and translation annotations) to a
+     * `.lyricsfile.yaml` sidecar alongside [song] on `Dispatchers.IO`.
+     */
+    suspend fun exportSidecarYaml(song: Song, document: LyricDocument): Boolean =
+        withContext(Dispatchers.IO) {
+            if (document.isEmpty || song.path.isBlank()) return@withContext false
+            val encoded = YamlLyricsParser.encode(document, includeTimings = document.isSynced)
+            writeAndroidSidecar(
+                audioPath = song.path,
+                rawContent = encoded,
+                format = CachedLyricFormat.YAML,
+                overwrite = true,
+            )
+        }
 
     /**
      * Clears volatile RAM cache and negative `NOT_FOUND` entries so newly added/enabled providers
@@ -198,22 +227,34 @@ class LyricsRepository(
             peekMemoryCache(query.songId)?.let { return it }
 
             val key = InFlightKey(query.songId, options)
-            inFlightLoads[key]?.let { return it.await() }
-
-            val newJob = inFlightScope.async(start = CoroutineStart.LAZY) {
-                loadLyricsInternal(query, options, forceRefresh = false, candidateIndex = 0)
+            var active = inFlightLoads[key]
+            if (active == null) {
+                val created = InFlightLoad(
+                    deferred = inFlightScope.async(start = CoroutineStart.LAZY) {
+                        loadLyricsInternal(query, options, forceRefresh = false, candidateIndex = 0)
+                    }
+                )
+                val existing = inFlightLoads.putIfAbsent(key, created)
+                if (existing == null) {
+                    active = created
+                    created.deferred.invokeOnCompletion { inFlightLoads.remove(key, created) }
+                    created.deferred.start()
+                } else {
+                    created.deferred.cancel()
+                    active = existing
+                }
             }
-            val active = inFlightLoads.putIfAbsent(key, newJob) ?: newJob
-            if (active === newJob) {
-                newJob.invokeOnCompletion { inFlightLoads.remove(key, newJob) }
-                newJob.start()
-            } else {
-                newJob.cancel()
+            active.waiters.incrementAndGet()
+            return try {
+                active.deferred.await()
+            } finally {
+                if ((active.waiters.decrementAndGet() <= 0) && inFlightLoads.remove(key, active)) {
+                    active.deferred.cancel()
+                }
             }
-            return active.await()
         }
 
-        return withContext(AppDispatchers.backgroundWorker) {
+        return withContext(AppDispatchers.ioWorker) {
             loadLyricsInternal(query, options, forceRefresh, candidateIndex)
         }
     }
@@ -249,7 +290,7 @@ class LyricsRepository(
             val enabledProviders = options.providers.filter { it.enabled }
             val canQueryNetwork = enabledProviders.isNotEmpty() && canPerformRemoteFetch(options, forceRefresh = true)
             if (canQueryNetwork) {
-                val cachedList = remoteCandidatesCache[query.songId]
+                val cachedList = synchronized(remoteCandidatesLock) { remoteCandidatesCache[query.songId] }
                 val candidates = if (!cachedList.isNullOrEmpty()) {
                     cachedList
                 } else {
@@ -257,13 +298,20 @@ class LyricsRepository(
                         fetchAllProviderCandidates(query, enabledProviders)
                     }
                     if (fetched.isNotEmpty()) {
-                        remoteCandidatesCache[query.songId] = fetched
+                        synchronized(remoteCandidatesLock) { remoteCandidatesCache[query.songId] = fetched }
                     }
                     fetched
                 }
                 if (candidates.isNotEmpty()) {
                     val chosen = candidates[candidateIndex % candidates.size]
-                    cacheStore.putFound(query, chosen.rawContent, chosen.format, chosen.document.metadata)
+                    cacheStore.putFound(
+                        query = query,
+                        rawContent = chosen.rawContent,
+                        format = chosen.format,
+                        metadata = chosen.document.metadata,
+                        userSelected = true,
+                        flushImmediately = true,
+                    )
                     if (options.saveSidecar) {
                         sidecarWriter.writeSidecar(query, chosen.rawContent, chosen.format)
                     }
@@ -273,7 +321,17 @@ class LyricsRepository(
             }
         }
 
-        // 1. Local sidecar files: .ttml -> .lyricsfile.yaml -> .yaml -> .lrc (single dir walk may also yield .txt)
+        currentCoroutineContext().ensureActive()
+
+        // 0. Explicit user-selected lyrics choice takes priority over embedded/sidecar across restarts
+        if (!forceRefresh) {
+            cacheStore.lookupUserSelected(query)?.let { pinned ->
+                storeInMemoryCache(query.songId, pinned, genBefore)
+                return pinned
+            }
+        }
+
+        // 1. Local sidecar files: .ttml -> .lyricsfile.yaml -> .yaml -> .lrc (direct candidate stat)
         var deferredTxtSidecar: Pair<String, String>? = null
         if (batchSidecarReader != null) {
             val batchHit = batchSidecarReader.invoke(query, SIDECAR_ALL_EXTENSIONS)
@@ -298,6 +356,8 @@ class LyricsRepository(
                 }
             }
         }
+
+        currentCoroutineContext().ensureActive()
 
         // 2. Embedded container tags (FLAC/Ogg Vorbis, ID3v2 SYLT/USLT/TXXX, MP4 ©lyr)
         embeddedReader.extract(query)?.let { embedded ->
@@ -324,6 +384,8 @@ class LyricsRepository(
                 return parsedTxt
             }
         }
+
+        currentCoroutineContext().ensureActive()
 
         // 4. Persistent local disk cache (skipped on explicit user reload)
         if (!forceRefresh) {
@@ -361,9 +423,17 @@ class LyricsRepository(
         var hadTransientError = false
 
         for (provider in enabledProviders) {
+            currentCoroutineContext().ensureActive()
             when (val outcome = withContext(Dispatchers.IO) { fetchFromProvider(query, provider) }) {
                 is LrcLibOutcome.Found -> {
-                    cacheStore.putFound(query, outcome.rawContent, outcome.format, outcome.document.metadata)
+                    cacheStore.putFound(
+                        query = query,
+                        rawContent = outcome.rawContent,
+                        format = outcome.format,
+                        metadata = outcome.document.metadata,
+                        userSelected = forceRefresh,
+                        flushImmediately = true,
+                    )
                     if (options.saveSidecar) {
                         sidecarWriter.writeSidecar(query, outcome.rawContent, outcome.format)
                     }
@@ -542,7 +612,10 @@ class LyricsRepository(
             val cacheDir = File(appContext.filesDir, LYRICS_CACHE_DIR_NAME)
             val sharedClient = LrcLibDataSource.defaultOkHttpClient()
             return LyricsRepository(
-                cacheStore = LyricsCacheStore(cacheDir),
+                cacheStore = LyricsCacheStore(
+                    cacheDir = cacheDir,
+                    persistDebounceMs = LYRICS_INDEX_PERSIST_DEBOUNCE_MS,
+                ),
                 lrcLibDataSource = LrcLibDataSource(client = sharedClient),
                 sidecarReader = SidecarLyricsReader { query, ext ->
                     findAndroidExternalSidecar(appContext, query.path, ext)
@@ -592,43 +665,21 @@ class LyricsRepository(
             val baseName = audioFile.nameWithoutExtension
             if (baseName.isBlank()) return null
 
-            if (parentDir != null) {
-                val dirEntries = runCatching { parentDir.listFiles() }.getOrNull()
-                if (dirEntries != null) {
-                    val parentByLower = HashMap<String, File>(dirEntries.size)
-                    var lyricsSubDir: File? = null
-                    for (entry in dirEntries) {
-                        val lower = entry.name.lowercase(Locale.ROOT)
-                        if (entry.isFile) {
-                            parentByLower[lower] = entry
-                        } else if (entry.isDirectory && lower == "lyrics" && lyricsSubDir == null) {
-                            lyricsSubDir = entry
+            if (parentDir != null && parentDir.isDirectory && parentDir.canRead()) {
+                // Direct candidate stat() avoids enumerating 1,000+ unrelated audio files via FUSE listFiles()
+                val lyricsSubDir = File(parentDir, "lyrics").takeIf { it.isDirectory }
+                for (ext in extensions) {
+                    val candidateName = "$baseName.$ext"
+                    val match = File(parentDir, candidateName).takeIf { it.isFile }
+                        ?: lyricsSubDir?.let { File(it, candidateName).takeIf { f -> f.isFile } }
+                    if (match != null) {
+                        val text = readSmallTextFile(match)
+                        if (!text.isNullOrBlank()) {
+                            return ext to (match.name to text)
                         }
                     }
-                    val subEntries = lyricsSubDir?.let { sub ->
-                        runCatching { sub.listFiles() }.getOrNull()
-                    }
-                    val subByLower = if (!subEntries.isNullOrEmpty()) {
-                        HashMap<String, File>(subEntries.size).apply {
-                            for (entry in subEntries) {
-                                if (entry.isFile) put(entry.name.lowercase(Locale.ROOT), entry)
-                            }
-                        }
-                    } else null
-
-                    val baseLower = baseName.lowercase(Locale.ROOT)
-                    for (ext in extensions) {
-                        val targetLower = "$baseLower.${ext.lowercase(Locale.ROOT)}"
-                        val match = parentByLower[targetLower] ?: subByLower?.get(targetLower)
-                        if (match != null) {
-                            val text = readSmallTextFile(match)
-                            if (!text.isNullOrBlank()) {
-                                return ext to (match.name to text)
-                            }
-                        }
-                    }
-                    return null
                 }
+                return null
             }
 
             return querySidecarBatchViaMediaStore(context, audioPath, baseName, extensions)
@@ -795,7 +846,7 @@ class LyricsRepository(
 
         private fun extractFromAndroidQuery(context: Context, query: LyricsTrackQuery): LyricDocument? {
             val trackUri = when {
-                query.contentUriString.isNotBlank() -> Uri.parse(query.contentUriString)
+                query.contentUriString.isNotBlank() -> query.contentUriString.toUri()
                 query.songId > 0L -> ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, query.songId)
                 else -> Uri.EMPTY
             }
@@ -816,7 +867,8 @@ class LyricsRepository(
         private fun writeAndroidSidecar(
             audioPath: String,
             rawContent: String,
-            format: CachedLyricFormat
+            format: CachedLyricFormat,
+            overwrite: Boolean = false,
         ): Boolean {
             if (audioPath.isBlank() || rawContent.isBlank()) return false
             return runCatching {
@@ -832,7 +884,7 @@ class LyricsRepository(
                     CachedLyricFormat.PLAIN -> "txt"
                 }
                 val targetFile = File(parentDir, "$baseName.$ext")
-                if (targetFile.exists()) return false
+                if (!overwrite && targetFile.exists()) return false
                 targetFile.writeText(rawContent, Charsets.UTF_8)
                 true
             }.onFailure { err ->

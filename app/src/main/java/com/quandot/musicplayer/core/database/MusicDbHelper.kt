@@ -20,6 +20,8 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
+import androidx.core.database.sqlite.transaction
+import androidx.core.net.toUri
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONArray
@@ -48,6 +50,14 @@ data class BackupLibraryImportResult(
     val seededWebDavTracksCount: Int = 0,
 )
 
+data class CachedLyricEnhancementRow(
+    val lyricSha256: String,
+    val targetLang: String,
+    val linesJson: String,
+    val sourceType: String,
+    val updatedAt: Long,
+)
+
 class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
 
     private val historyInsertCounter = AtomicInteger(0)
@@ -55,7 +65,7 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
     // ═══ Schema & Constants ═══
     companion object {
         const val DATABASE_NAME = "soopidoo_music.db"
-        const val DATABASE_VERSION = 9
+        const val DATABASE_VERSION = 11
         private const val PLAYBACK_HISTORY_MAX_ROWS = 5_000
         private const val PLAYBACK_HISTORY_PRUNE_INTERVAL = 50
 
@@ -117,6 +127,24 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
         const val FAVORITES_PLAYLIST_NAME = "Bài hát yêu thích"
         const val HISTORY_PLAYLIST_ID = -1L
         const val HISTORY_PLAYLIST_NAME = "Lịch sử nghe"
+
+        // Persisted playback queues (active & original unshuffled order)
+        const val TABLE_PLAYBACK_QUEUE = "playback_queue"
+        const val COL_PQ_TYPE = "queue_type"
+        const val COL_PQ_POS = "position"
+        const val COL_PQ_SONG_ID = "song_id"
+        const val QUEUE_TYPE_CURRENT = 0
+        const val QUEUE_TYPE_ORIGINAL = 1
+        private const val TABLE_PLAYBACK_QUEUE_BLOB = "playback_queue_blob"
+        private const val COL_PQ_BLOB = "ids_blob"
+
+        // Lyrics transliteration & translation enhancement cache
+        const val TABLE_LYRIC_ENHANCEMENTS = "lyric_enhancements"
+        const val COL_LE_SHA256 = "lyric_sha256"
+        const val COL_LE_TARGET_LANG = "target_lang"
+        const val COL_LE_LINES_JSON = "lines_json"
+        const val COL_LE_SOURCE_TYPE = "source_type"
+        const val COL_LE_UPDATED_AT = "updated_at"
     }
 
     // ═══ SQLiteOpenHelper Lifecycle ═══
@@ -227,6 +255,18 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
             VALUES ($FAVORITES_PLAYLIST_ID, '$FAVORITES_PLAYLIST_NAME', 1, ${System.currentTimeMillis()})
             """.trimIndent()
         )
+
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_PLAYBACK_QUEUE (
+                $COL_PQ_TYPE INTEGER NOT NULL,
+                $COL_PQ_POS INTEGER NOT NULL,
+                $COL_PQ_SONG_ID INTEGER NOT NULL,
+                PRIMARY KEY ($COL_PQ_TYPE, $COL_PQ_POS)
+            )
+            """.trimIndent()
+        )
+        createLyricEnhancementsTable(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -289,6 +329,36 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
                 )
             }
         }
+        if (oldVersion < 10) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS $TABLE_PLAYBACK_QUEUE (
+                    $COL_PQ_TYPE INTEGER NOT NULL,
+                    $COL_PQ_POS INTEGER NOT NULL,
+                    $COL_PQ_SONG_ID INTEGER NOT NULL,
+                    PRIMARY KEY ($COL_PQ_TYPE, $COL_PQ_POS)
+                )
+                """.trimIndent()
+            )
+        }
+        if (oldVersion < 11) {
+            createLyricEnhancementsTable(db)
+        }
+    }
+
+    private fun createLyricEnhancementsTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_LYRIC_ENHANCEMENTS (
+                $COL_LE_SHA256 TEXT NOT NULL,
+                $COL_LE_TARGET_LANG TEXT NOT NULL,
+                $COL_LE_LINES_JSON TEXT NOT NULL,
+                $COL_LE_SOURCE_TYPE TEXT NOT NULL,
+                $COL_LE_UPDATED_AT INTEGER NOT NULL,
+                PRIMARY KEY ($COL_LE_SHA256, $COL_LE_TARGET_LANG)
+            )
+            """.trimIndent()
+        )
     }
 
     private fun ensureV8Columns(db: SQLiteDatabase) {
@@ -393,14 +463,14 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
 
                 while (c.moveToNext()) {
                     val contentUriStr = c.getString(contentUriCol)
-                    val contentUri = if (contentUriStr.isNullOrEmpty()) Uri.EMPTY else Uri.parse(contentUriStr)
+                    val contentUri = if (contentUriStr.isNullOrEmpty()) Uri.EMPTY else contentUriStr.toUri()
                     val storedArtStr = c.getString(albumArtUriCol)
                     // Normalize legacy shared albumart URIs before Uri.parse to skip redundant allocations
                     val resolvedArtUri = when {
                         contentUri != Uri.EMPTY &&
                             (storedArtStr.isNullOrEmpty() || storedArtStr.contains("/audio/albumart")) -> contentUri
                         storedArtStr == contentUriStr -> contentUri
-                        !storedArtStr.isNullOrEmpty() -> Uri.parse(storedArtStr)
+                        !storedArtStr.isNullOrEmpty() -> storedArtStr.toUri()
                         else -> null
                     }
                     result.add(
@@ -464,7 +534,7 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
                             title = c.getString(titleCol),
                             artist = c.getString(artistCol),
                             songCount = c.getInt(songCountCol),
-                            albumArtUri = c.getString(albumArtUriCol)?.let { Uri.parse(it) },
+                            albumArtUri = c.getString(albumArtUriCol)?.toUri(),
                             colorStart = c.getLong(colorStartCol),
                             colorEnd = c.getLong(colorEndCol),
                             year = if (yearCol >= 0) c.getInt(yearCol) else 0
@@ -548,8 +618,7 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
     fun upsertSongsBatch(entries: List<SongUpsertEntry>) {
         if (entries.isEmpty()) return
         val db = writableDatabase
-        db.beginTransactionNonExclusive()
-        try {
+        db.transaction(exclusive = false) {
             val insertSql = """
                 INSERT OR IGNORE INTO $TABLE_SONGS (
                     $COL_ID, $COL_TITLE, $COL_ARTIST, $COL_ALBUM, $COL_DURATION, $COL_CONTENT_URI,
@@ -600,9 +669,6 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
                     }
                 }
             }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
         }
     }
 
@@ -625,14 +691,10 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
         if (songIds.isEmpty()) return
         val db = writableDatabase
         for (chunk in songIds.chunked(DB_BATCH_SIZE)) {
-            db.beginTransactionNonExclusive()
-            try {
+            db.transaction(exclusive = false) {
                 val placeholders = chunk.joinToString(",") { "?" }
                 val args = chunk.map { it.toString() }.toTypedArray()
                 db.delete(TABLE_SONGS, "$COL_ID IN ($placeholders)", args)
-                db.setTransactionSuccessful()
-            } finally {
-                db.endTransaction()
             }
         }
     }
@@ -643,8 +705,7 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
      */
     fun syncAlbumsFromSongs(albums: List<Album>) {
         val db = writableDatabase
-        db.beginTransactionNonExclusive()
-        try {
+        db.transaction(exclusive = false) {
             val activeIds = HashSet<Long>(albums.size.coerceAtLeast(16))
             val updateSql = """
                 UPDATE $TABLE_ALBUMS SET
@@ -711,10 +772,6 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
                 val args = chunk.map { it.toString() }.toTypedArray()
                 db.delete(TABLE_ALBUMS, "$COL_ID IN ($placeholders)", args)
             }
-
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
         }
     }
 
@@ -834,6 +891,8 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
         }
     }
 
+    fun getHistorySongCount(): Int = getHistorySongCount(readableDatabase)
+
     private fun getHistorySongCount(db: SQLiteDatabase): Int {
         return try {
             db.rawQuery(
@@ -946,14 +1005,10 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
         if (playlistId == FAVORITES_PLAYLIST_ID || playlistId == HISTORY_PLAYLIST_ID) return false
         val db = writableDatabase
         return try {
-            db.beginTransactionNonExclusive()
-            try {
+            db.transaction(exclusive = false) {
                 db.delete(TABLE_PLAYLIST_SONGS, "$COL_PS_PLAYLIST_ID = ?", arrayOf(playlistId.toString()))
                 db.delete(TABLE_PLAYLISTS, "$COL_PLAYLIST_ID = ?", arrayOf(playlistId.toString()))
-                db.setTransactionSuccessful()
                 true
-            } finally {
-                db.endTransaction()
             }
         } catch (e: Exception) {
             PDLog.e(PDLog.SCANNER, "DB_ERR", "op=deletePlaylist id=$playlistId", e)
@@ -1022,8 +1077,7 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
         if (playlistId == HISTORY_PLAYLIST_ID || songIds.isEmpty()) return false
         val db = writableDatabase
         return try {
-            db.beginTransactionNonExclusive()
-            try {
+            db.transaction(exclusive = false) {
                 val baseTime = System.currentTimeMillis()
                 // getPlaylistSongIds orders by added_at DESC, so decrementing timestamps preserves queue top-to-bottom order
                 val total = songIds.size
@@ -1035,10 +1089,7 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
                     }
                     db.insertWithOnConflict(TABLE_PLAYLIST_SONGS, null, values, SQLiteDatabase.CONFLICT_IGNORE)
                 }
-                db.setTransactionSuccessful()
                 true
-            } finally {
-                db.endTransaction()
             }
         } catch (e: Exception) {
             PDLog.e(PDLog.SCANNER, "DB_ERR", "op=addSongsToPlaylist pid=$playlistId count=${songIds.size}", e)
@@ -1110,37 +1161,35 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
 
     fun deleteSongById(songId: Long) {
         val db = writableDatabase
-        db.beginTransactionNonExclusive()
         try {
-            val idStr = songId.toString()
-            var affectedAlbumId: Long? = null
-            db.rawQuery(
-                "SELECT $COL_ALBUM_ID FROM $TABLE_SONGS WHERE $COL_ID = ? LIMIT 1",
-                arrayOf(idStr)
-            ).use { cursor ->
-                if (cursor.moveToFirst()) {
-                    affectedAlbumId = cursor.getLong(0)
+            db.transaction(exclusive = false) {
+                val idStr = songId.toString()
+                var affectedAlbumId: Long? = null
+                db.rawQuery(
+                    "SELECT $COL_ALBUM_ID FROM $TABLE_SONGS WHERE $COL_ID = ? LIMIT 1",
+                    arrayOf(idStr)
+                ).use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        affectedAlbumId = cursor.getLong(0)
+                    }
+                }
+                val deletedRows = db.delete(TABLE_SONGS, "$COL_ID = ?", arrayOf(idStr))
+                db.delete(TABLE_PLAYLIST_SONGS, "$COL_PS_SONG_ID = ?", arrayOf(idStr))
+                db.delete(TABLE_PLAYBACK_HISTORY, "$COL_HISTORY_SONG_ID = ?", arrayOf(idStr))
+                if (deletedRows > 0 && affectedAlbumId != null) {
+                    val albumIdArgs = arrayOf<Any>(affectedAlbumId!!)
+                    db.execSQL(
+                        "UPDATE $TABLE_ALBUMS SET $COL_SONG_COUNT = $COL_SONG_COUNT - 1 WHERE $COL_ID = ?",
+                        albumIdArgs
+                    )
+                    db.execSQL(
+                        "DELETE FROM $TABLE_ALBUMS WHERE $COL_ID = ? AND $COL_SONG_COUNT <= 0",
+                        albumIdArgs
+                    )
                 }
             }
-            val deletedRows = db.delete(TABLE_SONGS, "$COL_ID = ?", arrayOf(idStr))
-            db.delete(TABLE_PLAYLIST_SONGS, "$COL_PS_SONG_ID = ?", arrayOf(idStr))
-            db.delete(TABLE_PLAYBACK_HISTORY, "$COL_HISTORY_SONG_ID = ?", arrayOf(idStr))
-            if (deletedRows > 0 && affectedAlbumId != null) {
-                val albumIdArgs = arrayOf<Any>(affectedAlbumId!!)
-                db.execSQL(
-                    "UPDATE $TABLE_ALBUMS SET $COL_SONG_COUNT = $COL_SONG_COUNT - 1 WHERE $COL_ID = ?",
-                    albumIdArgs
-                )
-                db.execSQL(
-                    "DELETE FROM $TABLE_ALBUMS WHERE $COL_ID = ? AND $COL_SONG_COUNT <= 0",
-                    albumIdArgs
-                )
-            }
-            db.setTransactionSuccessful()
         } catch (e: Exception) {
             PDLog.e(PDLog.SCANNER, "DB_ERR", "op=deleteSongById sid=$songId", e)
-        } finally {
-            db.endTransaction()
         }
     }
 
@@ -1323,9 +1372,9 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
                     artist = obj.optString("artist", ""),
                     album = obj.optString("album", ""),
                     duration = obj.optLong("duration", 0L),
-                    contentUri = Uri.parse(resolvedInternalUri),
+                    contentUri = resolvedInternalUri.toUri(),
                     albumArtUri = resolvedArtStr?.let { rawArt ->
-                        if (isWebDavPath(rawArt)) Uri.parse(resolvedInternalUri) else Uri.parse(rawArt)
+                        if (isWebDavPath(rawArt)) resolvedInternalUri.toUri() else rawArt.toUri()
                     },
                     albumGradientColorStart = obj.optLong("gradStart", 0xFF667EEAL),
                     albumGradientColorEnd = obj.optLong("gradEnd", 0xFF764BA2L),
@@ -1416,8 +1465,7 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
         var restoredFavoritesCount = 0
         var restoredHistoryCount = 0
 
-        db.beginTransactionNonExclusive()
-        try {
+        db.transaction(exclusive = false) {
             // 1. Restore favorites
             val favArray = data.optJSONArray("favorites")
             if (favArray != null) {
@@ -1517,10 +1565,6 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
                     }
                 }
             }
-
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
         }
         return BackupLibraryImportResult(
             playlistsCount = restoredPlaylistsCount,
@@ -1528,5 +1572,173 @@ class MusicDbHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME,
             historyCount = restoredHistoryCount,
             seededWebDavTracksCount = seededWebDavTracksCount,
         )
+    }
+
+    fun savePlaybackQueues(currentSongIds: LongArray, originalSongIds: LongArray) {
+        val db = writableDatabase
+        db.transaction(exclusive = false) {
+            ensurePlaybackQueueBlobTable(db)
+            db.delete(TABLE_PLAYBACK_QUEUE, null, null)
+            val currentBlob = encodeLongArrayBlob(currentSongIds)
+            val isUnshuffled = currentSongIds.contentEquals(originalSongIds)
+            val stmt = db.compileStatement(
+                "INSERT OR REPLACE INTO $TABLE_PLAYBACK_QUEUE_BLOB ($COL_PQ_TYPE, $COL_PQ_BLOB) VALUES (?, ?)"
+            )
+            try {
+                stmt.bindLong(1, QUEUE_TYPE_CURRENT.toLong())
+                stmt.bindBlob(2, currentBlob)
+                stmt.executeInsert()
+
+                if (isUnshuffled) {
+                    db.delete(
+                        TABLE_PLAYBACK_QUEUE_BLOB,
+                        "$COL_PQ_TYPE = ?",
+                        arrayOf(QUEUE_TYPE_ORIGINAL.toString())
+                    )
+                } else {
+                    stmt.clearBindings()
+                    stmt.bindLong(1, QUEUE_TYPE_ORIGINAL.toLong())
+                    stmt.bindBlob(2, encodeLongArrayBlob(originalSongIds))
+                    stmt.executeInsert()
+                }
+            } finally {
+                stmt.close()
+            }
+        }
+    }
+
+    fun loadPlaybackQueues(): Pair<List<Long>, List<Long>> {
+        val db = readableDatabase
+        val blobExists = db.rawQuery(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+            arrayOf(TABLE_PLAYBACK_QUEUE_BLOB)
+        ).use { it.moveToFirst() }
+        if (blobExists) {
+            var currentBlob: ByteArray? = null
+            var originalBlob: ByteArray? = null
+            db.rawQuery(
+                "SELECT $COL_PQ_TYPE, $COL_PQ_BLOB FROM $TABLE_PLAYBACK_QUEUE_BLOB",
+                null
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val type = c.getInt(0)
+                    val blob = c.getBlob(1)
+                    if (type == QUEUE_TYPE_CURRENT) currentBlob = blob
+                    else if (type == QUEUE_TYPE_ORIGINAL) originalBlob = blob
+                }
+            }
+            if (currentBlob != null) {
+                val current = decodeLongArrayBlob(currentBlob)
+                val original = originalBlob?.let(::decodeLongArrayBlob) ?: current
+                return current to original
+            }
+        }
+
+        val current = ArrayList<Long>()
+        val original = ArrayList<Long>()
+        db.rawQuery(
+            "SELECT $COL_PQ_TYPE, $COL_PQ_SONG_ID FROM $TABLE_PLAYBACK_QUEUE ORDER BY $COL_PQ_TYPE ASC, $COL_PQ_POS ASC",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                val type = c.getInt(0)
+                val songId = c.getLong(1)
+                if (type == QUEUE_TYPE_CURRENT) {
+                    current.add(songId)
+                } else if (type == QUEUE_TYPE_ORIGINAL) {
+                    original.add(songId)
+                }
+            }
+        }
+        return current to original
+    }
+
+    private fun ensurePlaybackQueueBlobTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_PLAYBACK_QUEUE_BLOB (
+                $COL_PQ_TYPE INTEGER PRIMARY KEY,
+                $COL_PQ_BLOB BLOB NOT NULL
+            )
+            """.trimIndent()
+        )
+    }
+
+    private fun encodeLongArrayBlob(ids: LongArray): ByteArray {
+        if (ids.isEmpty()) return ByteArray(0)
+        val buf = java.nio.ByteBuffer.allocate(ids.size * 8).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        for (id in ids) buf.putLong(id)
+        return buf.array()
+    }
+
+    private fun decodeLongArrayBlob(blob: ByteArray): List<Long> {
+        if (blob.size < 8) return emptyList()
+        val count = blob.size / 8
+        val buf = java.nio.ByteBuffer.wrap(blob, 0, count * 8).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        return List(count) { buf.getLong() }
+    }
+
+    // ═══ Lyric Enhancements Cache ═══
+
+    fun getLyricEnhancement(lyricSha256: String, targetLang: String): CachedLyricEnhancementRow? {
+        return runCatching {
+            val db = readableDatabase
+            db.query(
+                TABLE_LYRIC_ENHANCEMENTS,
+                arrayOf(COL_LE_LINES_JSON, COL_LE_SOURCE_TYPE, COL_LE_UPDATED_AT),
+                "$COL_LE_SHA256 = ? AND $COL_LE_TARGET_LANG = ?",
+                arrayOf(lyricSha256, targetLang),
+                null,
+                null,
+                null,
+                "1",
+            ).use { c ->
+                if (!c.moveToFirst()) return@use null
+                CachedLyricEnhancementRow(
+                    lyricSha256 = lyricSha256,
+                    targetLang = targetLang,
+                    linesJson = c.getString(0),
+                    sourceType = c.getString(1),
+                    updatedAt = c.getLong(2),
+                )
+            }
+        }.onFailure { err ->
+            PDLog.w(PDLog.UI, "LYRIC_ENHANCE_DB_READ_ERR", "err=${err.message}")
+        }.getOrNull()
+    }
+
+    fun upsertLyricEnhancement(
+        lyricSha256: String,
+        targetLang: String,
+        linesJson: String,
+        sourceType: String,
+        updatedAt: Long = System.currentTimeMillis(),
+    ) {
+        runCatching {
+            val db = writableDatabase
+            val values = ContentValues(5).apply {
+                put(COL_LE_SHA256, lyricSha256)
+                put(COL_LE_TARGET_LANG, targetLang)
+                put(COL_LE_LINES_JSON, linesJson)
+                put(COL_LE_SOURCE_TYPE, sourceType)
+                put(COL_LE_UPDATED_AT, updatedAt)
+            }
+            db.insertWithOnConflict(
+                TABLE_LYRIC_ENHANCEMENTS,
+                null,
+                values,
+                SQLiteDatabase.CONFLICT_REPLACE,
+            )
+        }.onFailure { err ->
+            PDLog.w(PDLog.UI, "LYRIC_ENHANCE_DB_WRITE_ERR", "err=${err.message}")
+        }
+    }
+
+    fun clearLyricEnhancements() {
+        runCatching {
+            writableDatabase.delete(TABLE_LYRIC_ENHANCEMENTS, null, null)
+        }.onFailure { err ->
+            PDLog.w(PDLog.UI, "LYRIC_ENHANCE_DB_CLEAR_ERR", "err=${err.message}")
+        }
     }
 }

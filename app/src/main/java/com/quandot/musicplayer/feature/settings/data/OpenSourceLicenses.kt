@@ -16,6 +16,7 @@ package com.quandot.musicplayer.feature.settings.data
 // External SDK / Jetpack / third-party libraries
 import android.content.Context
 import androidx.annotation.RawRes
+import androidx.compose.runtime.Immutable
 import java.util.concurrent.ConcurrentHashMap
 
 // Internal modules
@@ -29,6 +30,7 @@ private val LICENSE_URL_REGEX: Regex = Regex("https?://[^\\s<>\"]+")
  * Precomputed URL link range within a [LicenseParagraph] so regex parsing runs at most once per
  * license document off the Main thread.
  */
+@Immutable
 data class LicenseLinkRange(
     val start: Int,
     val end: Int,
@@ -38,6 +40,7 @@ data class LicenseLinkRange(
 /**
  * Immutable license body paragraph paired with pre-parsed hyperlink spans.
  */
+@Immutable
 data class LicenseParagraph(
     val text: String,
     val links: List<LicenseLinkRange> = emptyList(),
@@ -50,6 +53,7 @@ data class LicenseParagraph(
  * prepended before the verbatim raw resource text loaded off the Main thread via
  * [OpenSourceLicenses.resolveLicenseParagraphs] or [OpenSourceLicenses.resolveLicenseText].
  */
+@Immutable
 data class OpenSourceCredit(
     val id: String,
     val name: String,
@@ -61,11 +65,10 @@ data class OpenSourceCredit(
     @param:RawRes val licenseRawRes: Int? = null,
     val additionalUrls: List<String> = emptyList()
 ) {
-    val allUrls: List<String>
-        get() = buildList {
-            if (url.isNotBlank()) add(url)
-            addAll(additionalUrls)
-        }
+    val allUrls: List<String> = buildList {
+        if (url.isNotBlank()) add(url)
+        addAll(additionalUrls)
+    }
 }
 
 // ═══ Standard License Texts ═══
@@ -168,20 +171,10 @@ object OpenSourceLicenses {
             licenseRawRes = R.raw.license_apache_2_0
         ),
         OpenSourceCredit(
-            id = "coil",
-            name = "Coil (Coroutine Image Loader)",
-            author = "Coil Contributors",
-            artifact = "io.coil-kt:coil-compose:2.7.0",
-            licenseName = "Apache-2.0",
-            url = "https://github.com/coil-kt/coil",
-            licenseText = "Copyright 2024 Coil Contributors",
-            licenseRawRes = R.raw.license_apache_2_0
-        ),
-        OpenSourceCredit(
             id = "okhttp_okio",
             name = "OkHttp & Okio",
             author = "Square, Inc.",
-            artifact = "com.squareup.okhttp3:okhttp / com.squareup.okio:okio (via Coil)",
+            artifact = "com.squareup.okhttp3:okhttp / com.squareup.okio:okio",
             licenseName = "Apache-2.0",
             url = "https://lysine.dev/okhttp/",
             additionalUrls = listOf("https://lysine.dev/okio"),
@@ -249,6 +242,16 @@ Source repository: https://github.com/ibratabian17/LyricsPlus""",
     private val rawParagraphsCache = ConcurrentHashMap<Int, List<LicenseParagraph>>()
     private val headerParagraphsCache = ConcurrentHashMap<String, List<LicenseParagraph>>()
     private val creditParagraphsCache = ConcurrentHashMap<String, List<LicenseParagraph>>()
+
+    /**
+     * Releases all cached raw and parsed license text bodies on memory trim or screen disposal.
+     */
+    fun clearCaches() {
+        rawTextCache.clear()
+        rawParagraphsCache.clear()
+        headerParagraphsCache.clear()
+        creditParagraphsCache.clear()
+    }
 
     /**
      * Returns cached parsed paragraphs for [credit] without performing APK resource I/O.

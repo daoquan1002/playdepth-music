@@ -76,6 +76,12 @@ object UsbDacNative {
     const val SYNC_MODE_SYNCHRONOUS = 3
     const val SYNC_MODE_WATCHDOG_FALLBACK = 4
 
+    // ─── Audio-Reactive Side-Tap Modes (ABI-Locked to usb_audio_driver.h) ───
+    const val REACTIVE_SNAPSHOT_NONE = 0
+    const val REACTIVE_SNAPSHOT_PCM = 1
+    const val REACTIVE_SNAPSHOT_DSD = 2
+    const val REACTIVE_PCM_WINDOW_SAMPLES = 512
+
     var isLibraryLoaded: Boolean = false
         private set
 
@@ -173,6 +179,8 @@ object UsbDacNative {
     external fun nativeGetStreamingTid(): Int
     external fun nativeGetRingBufferFreeBytes(): Int
     external fun nativeGetRingBufferAvailableBytes(): Int
+    external fun nativeSetReactiveTapEnabled(enabled: Boolean)
+    external fun nativeReadReactiveSnapshot(outData: FloatArray): Int
     external fun nativeHasPendingLogs(): Boolean
     external fun nativeDrainLogs(): Array<String>
     external fun nativeGetDiagnosticsSummary(): String
@@ -184,7 +192,7 @@ object UsbDacNative {
         inputChannels: Int,
         outputChannels: Int,
         outputFloat: Boolean,
-        gainDb: Float
+        gainDb: Float,
     ): Boolean
 
     external fun nativeFallbackDsdReset()
@@ -200,6 +208,6 @@ object UsbDacNative {
         srcBytes: Int,
         inputEncoding: Int,
         dstBuffer: ByteBuffer,
-        dstCapacityBytes: Int
+        dstCapacityBytes: Int,
     ): Long
 }

@@ -607,6 +607,31 @@ Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetRingBufferFreeByte
     return static_cast<jint>(gDriver.getRingBufferFreeBytes());
 }
 
+JNIEXPORT void JNICALL
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeSetReactiveTapEnabled(
+        JNIEnv* /* env */, jobject /* thiz */, jboolean enabled) {
+    gDriver.setReactiveTapEnabled(enabled == JNI_TRUE);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeReadReactiveSnapshot(
+        JNIEnv* env, jobject /* thiz */, jfloatArray outData) {
+    if (!outData) return REACTIVE_SNAPSHOT_NONE;
+    const jsize len = env->GetArrayLength(outData);
+    if (len < static_cast<jsize>(REACTIVE_PCM_TAP_WINDOW + 1u)) return REACTIVE_SNAPSHOT_NONE;
+
+    float scratch[REACTIVE_PCM_TAP_WINDOW + 1u]{};
+    int effectiveRate = 0;
+    const int kind = gDriver.readReactiveSnapshot(scratch, REACTIVE_PCM_TAP_WINDOW, effectiveRate);
+    if (kind == REACTIVE_SNAPSHOT_PCM) {
+        scratch[REACTIVE_PCM_TAP_WINDOW] = static_cast<float>(effectiveRate);
+        env->SetFloatArrayRegion(outData, 0, static_cast<jsize>(REACTIVE_PCM_TAP_WINDOW + 1u), scratch);
+    } else if (kind == REACTIVE_SNAPSHOT_DSD) {
+        env->SetFloatArrayRegion(outData, 0, 3, scratch);
+    }
+    return static_cast<jint>(kind);
+}
+
 JNIEXPORT jint JNICALL
 Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetRingBufferAvailableBytes(JNIEnv* /* env */, jobject /* thiz */) {
     return static_cast<jint>(gDriver.getRingBufferAvailableBytes());

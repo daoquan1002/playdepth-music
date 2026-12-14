@@ -175,4 +175,30 @@ class TtmlLyricsParserTest {
         assertEquals(2, doc.lines.size)
         assertEquals(listOf(15_000L), doc.blankTimestampsMs)
     }
+
+    @Test
+    fun parse_ttmlBackgroundVocalWithoutBeginAttr_usesFirstWordStartMs() {
+        val xml = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+              <body>
+                <div>
+                  <p begin="10.0s" end="15.0s">
+                    <span begin="10.0s" end="13.0s">Lead vocal</span>
+                    <span ttm:role="x-bg">
+                      <span begin="9.5s" end="11.0s">(early bg)</span>
+                    </span>
+                  </p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val doc = TtmlLyricsParser.parse(xml, LyricSource.SIDECAR_TTML)
+        assertNotNull(doc)
+        doc!!
+        assertEquals(2, doc.lines.size)
+        val bg = doc.lines.first { it.isBackgroundVocal }
+        assertEquals(9_500L, bg.startMs)
+        assertEquals(11_000L, bg.endMs)
+    }
 }

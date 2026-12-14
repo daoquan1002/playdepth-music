@@ -195,8 +195,8 @@ internal fun FoldersListView(
     onNavigateToAlbum: (Long) -> Unit = {},
     onNavigateToArtist: (String) -> Unit = {},
     onOpenCloudSettings: () -> Unit = {},
-    currentSongId: Long? = null,
-    isPlaying: Boolean = false,
+    currentSongState: State<Song?> = remember { mutableStateOf(null) },
+    isPlayingState: State<Boolean> = remember { mutableStateOf(false) },
     isActiveOnTop: Boolean = false,
     preloadedStorageVolumes: StorageVolumesUiState? = null,
 ) {
@@ -498,34 +498,33 @@ internal fun FoldersListView(
         val activeListState = remember(currentBrowsePath) {
             pathScrollStates.getOrPut(currentBrowsePath) { LazyListState() }
         }
-        key(currentBrowsePath) {
-            val isFolderFastScrolling = rememberIsFastScrolling(activeListState)
-            val volumeTitleStyle = remember(typography) {
-                typography.titleMedium.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            }
-            val volumeCountStyle = remember(typography) {
-                typography.bodySmall.copy(fontWeight = FontWeight.Medium)
-            }
-            val folderTitleStyle = remember(typography) {
-                typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            }
-            val songTitleStyle = remember(typography) {
-                typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            }
-            val songTitleCurrentStyle = remember(typography) {
-                typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            }
-            val songSubtitleStyle = remember(typography) {
-                typography.bodySmall.copy(fontSize = 12.sp)
-            }
-            val maxRowWidth = if (layout.isTabletOrExpanded) layout.maxListContentWidth else null
-            val moreDesc = stringResource(R.string.action_more)
+        val isFolderFastScrolling = rememberIsFastScrolling(activeListState)
+        val volumeTitleStyle = remember(typography) {
+            typography.titleMedium.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
+        val volumeCountStyle = remember(typography) {
+            typography.bodySmall.copy(fontWeight = FontWeight.Medium)
+        }
+        val folderTitleStyle = remember(typography) {
+            typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        }
+        val songTitleStyle = remember(typography) {
+            typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        }
+        val songTitleCurrentStyle = remember(typography) {
+            typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
+        val songSubtitleStyle = remember(typography) {
+            typography.bodySmall.copy(fontSize = 12.sp)
+        }
+        val maxRowWidth = if (layout.isTabletOrExpanded) layout.maxListContentWidth else null
+        val moreDesc = stringResource(R.string.action_more)
 
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
                 if (activeVolume != null &&
                     currentDirLevel != null &&
                     currentDirLevel.subDirectories.isEmpty() &&
@@ -686,19 +685,29 @@ internal fun FoldersListView(
                                         key = { _, song -> "file_${song.id}" },
                                         contentType = { _, _ -> "folder_song" }
                                     ) { _, song ->
-                                        val isCurrent = currentSongId == song.id
+                                        val isCurrent by remember(song.id, currentSongState) {
+                                            derivedStateOf { currentSongState.value?.id == song.id }
+                                        }
+                                        val isCurrentPlaying by remember(song.id, currentSongState, isPlayingState) {
+                                            derivedStateOf { (currentSongState.value?.id == song.id) && isPlayingState.value }
+                                        }
                                         val onRowClick = remember(song.id, currentDirLevel.directSongs, currentFolderDisplayName, onSongClick) {
                                             { onSongClick(song, currentDirLevel.directSongs, currentFolderDisplayName) }
                                         }
                                         val onMoreClick = remember(song.id, onSongMoreClick) {
                                             { onSongMoreClick(song) }
                                         }
+                                        val artistLabel = localizedArtistName(song.artist)
+                                        val albumLabel = localizedAlbumName(song.album)
+                                        val subtitle = remember(artistLabel, albumLabel) {
+                                            "$artistLabel • $albumLabel"
+                                        }
                                         FolderSongItemRow(
                                             song = song,
                                             displayTitle = song.title,
-                                            subtitle = "${localizedArtistName(song.artist)} • ${localizedAlbumName(song.album)}",
+                                            subtitle = subtitle,
                                             isCurrent = isCurrent,
-                                            isCurrentPlaying = isCurrent && isPlaying,
+                                            isCurrentPlaying = isCurrentPlaying,
                                             maxRowWidth = maxRowWidth,
                                             titleStyle = songTitleStyle,
                                             titleCurrentStyle = songTitleCurrentStyle,
@@ -720,7 +729,6 @@ internal fun FoldersListView(
                         modifier = Modifier.align(Alignment.TopEnd),
                         getBubbleText = null
                     )
-                }
             }
         }
     }

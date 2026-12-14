@@ -62,6 +62,8 @@ internal enum class PortraitCenterSlot {
 internal data class ModernArtworkColors(
     val edges: ArtworkEdgePalette?,
     val seedArgb: Int?,
+    val landscapeIsDarkAmbient: Boolean? = null,
+    val landscapeEdges: ArtworkEdgePalette? = null,
 )
 
 @Immutable
@@ -97,6 +99,10 @@ internal object ModernArtworkColorCache {
     fun put(key: String, value: ModernArtworkColors) {
         synchronized(map) { map[key] = value }
     }
+
+    fun clearCache() {
+        synchronized(map) { map.clear() }
+    }
 }
 
 /**
@@ -114,6 +120,10 @@ internal object PortraitBackdropBitmapCache {
 
     fun put(key: PortraitBackdropKey, value: ImageBitmap) {
         synchronized(map) { map[key] = value }
+    }
+
+    fun clearCache() {
+        synchronized(map) { map.clear() }
     }
 }
 
@@ -133,6 +143,17 @@ internal suspend fun getOrBakePortraitBackdropBitmap(key: PortraitBackdropKey): 
 internal fun buildModernColorKey(cacheVersion: Long, albumKey: String): String =
     "${cacheVersion}_$albumKey"
 
+internal fun createEmptyModernArtworkColors(): ModernArtworkColors {
+    val emptyEdges = ArtworkEdgeColorSampler.fromEmptyCover()
+    val emptyDark = isLandscapeAmbientDark(emptyEdges)
+    return ModernArtworkColors(
+        edges = emptyEdges,
+        seedArgb = MaterialYouColorEngine.extractEmptyCoverSeedArgb(),
+        landscapeIsDarkAmbient = emptyDark,
+        landscapeEdges = stabilizeEdgePaletteForLandscape(emptyEdges, emptyDark),
+    )
+}
+
 internal suspend fun resolveAndCacheModernColors(
     artManager: AlbumArtManager,
     song: Song,
@@ -144,18 +165,23 @@ internal suspend fun resolveAndCacheModernColors(
     val extracted = withContext(AppDispatchers.backgroundWorker) {
         val bitmap = artManager.loadBitmap(request, ArtResolutionBucket.THUMBNAIL)
         if (bitmap != null) {
+            val edges = ArtworkEdgeColorSampler.extractFourEdgeColors(bitmap)
+            val darkAmbient = edges?.let { isLandscapeAmbientDark(it) }
             ModernArtworkColors(
-                edges = ArtworkEdgeColorSampler.extractFourEdgeColors(bitmap),
+                edges = edges,
                 seedArgb = MaterialYouColorEngine.extractSeedColorArgbCached(
                     cacheKey = "${cacheVersion}_${request.albumKey}",
                     bitmap = bitmap,
                 ),
+                landscapeIsDarkAmbient = darkAmbient,
+                landscapeEdges = if ((edges != null) && (darkAmbient != null)) {
+                    stabilizeEdgePaletteForLandscape(edges, darkAmbient)
+                } else {
+                    null
+                },
             )
         } else {
-            ModernArtworkColors(
-                edges = ArtworkEdgeColorSampler.fromEmptyCover(),
-                seedArgb = MaterialYouColorEngine.extractEmptyCoverSeedArgb(),
-            )
+            createEmptyModernArtworkColors()
         }
     }
     ModernArtworkColorCache.put(key, extracted)

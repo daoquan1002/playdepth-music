@@ -16,6 +16,7 @@ package com.quandot.musicplayer.core.database.scanner
 
 // External SDK / Jetpack / third-party libraries
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
@@ -421,6 +422,7 @@ class MediaStoreAudioDataSource(private val context: Context) {
         return listOf(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI)
     }
 
+    @SuppressLint("InlinedApi")
     internal fun resolvePublicVolumePathMap(): Map<String, String> {
         val map = HashMap<String, String>()
         val primaryRoot = runCatching {
@@ -453,6 +455,7 @@ class MediaStoreAudioDataSource(private val context: Context) {
         return map
     }
 
+    @SuppressLint("InlinedApi")
     private fun resolveNormalizedPath(
         rawDataPath: String,
         relativePath: String,

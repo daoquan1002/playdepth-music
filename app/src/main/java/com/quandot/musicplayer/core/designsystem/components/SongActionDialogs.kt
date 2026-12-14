@@ -101,17 +101,17 @@ fun SongActionBottomSheet(
     val artists by viewModel.artists.collectAsStateWithLifecycle()
     val isTrackInLibrary = !isWebDavTrack || songsByIdMap.containsKey(song.id)
     val resolvedAlbumNav = onNavigateToAlbum?.takeIf {
-        song.albumId > 0L &&
+        (song.albumId > 0L) &&
             isTrackInLibrary &&
-            albums.any { it.id == song.albumId }
+            albums.any { (id) -> id == song.albumId }
     }
     val targetArtist = song.artist.trim()
     val resolvedArtistNav = onNavigateToArtist?.takeIf {
         targetArtist.isNotBlank() &&
             !isUnknownArtistName(targetArtist) &&
             isTrackInLibrary &&
-            artists.any {
-                it.name == targetArtist || (isUnknownArtistName(targetArtist) && isUnknownArtistName(it.name))
+            artists.any { (_, name) ->
+                (name == targetArtist) || (isUnknownArtistName(targetArtist) && isUnknownArtistName(name))
             }
     }
     val favoriteSongIds by viewModel.favoriteSongIds.collectAsStateWithLifecycle()

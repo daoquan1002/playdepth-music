@@ -183,4 +183,96 @@ class YamlLyricsParserTest {
         assertEquals(2, doc.lines.size)
         assertEquals(listOf(15_000L), doc.blankTimestampsMs)
     }
+
+    @Test
+    fun encodeAndParse_preservesTransliterationTranslationAndEmbeddedSource() {
+        val yaml = """
+            version: "1.0"
+            lines:
+              - text: "桜舞う"
+                start_ms: 1000
+                end_ms: 4000
+                transliteration: "Sakura mau"
+                translation: "Hoa anh đào bay"
+        """.trimIndent()
+
+        val parsed = YamlLyricsParser.parse(yaml, LyricSource.SIDECAR_YAML)
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals(com.quandot.musicplayer.core.model.EnhancementSource.EMBEDDED, parsed.enhancementSource)
+        assertEquals("Sakura mau", parsed.lines[0].transliteration)
+        assertEquals("Hoa anh đào bay", parsed.lines[0].translation)
+
+        val reEncoded = YamlLyricsParser.encode(parsed, includeTimings = true)
+        assertTrue(reEncoded.contains("transliteration: \"Sakura mau\""))
+        assertTrue(reEncoded.contains("translation: \"Hoa anh đào bay\""))
+
+        val roundTripped = YamlLyricsParser.parse(reEncoded, LyricSource.SIDECAR_YAML)
+        assertNotNull(roundTripped)
+        assertEquals("Sakura mau", roundTripped!!.lines[0].transliteration)
+        assertEquals("Hoa anh đào bay", roundTripped.lines[0].translation)
+    }
+
+    @Test
+    fun parse_sanitizesCompressedWordBurstAndZeroDurationTrailingWords() {
+        val yaml = """
+            version: '1.0'
+            lines:
+              - text: "bực tức à nà"
+                start_ms: 53863
+                end_ms: 54246
+                words:
+                  - text: "bực "
+                    start_ms: 53863
+                  - text: "tức "
+                    start_ms: 54113
+                  - text: "à "
+                    start_ms: 54246
+                  - text: "nà"
+                    start_ms: 54246
+              - text: "nên em không bận tâm tìm nơi để qua niềng"
+                start_ms: 96971
+                end_ms: 99259
+                words:
+                  - text: "nên "
+                    start_ms: 96971
+                  - text: "em "
+                    start_ms: 97338
+                  - text: "không "
+                    start_ms: 99007
+                  - text: "bận "
+                    start_ms: 99037
+                  - text: "tâm "
+                    start_ms: 99085
+                  - text: "tìm "
+                    start_ms: 99124
+                  - text: "nơi "
+                    start_ms: 99161
+                  - text: "để "
+                    start_ms: 99200
+                  - text: "qua "
+                    start_ms: 99224
+                  - text: "niềng"
+                    start_ms: 99244
+        """.trimIndent()
+
+        val doc = YamlLyricsParser.parse(yaml, LyricSource.SIDECAR_YAML)
+        assertNotNull(doc)
+        doc!!
+
+        // Line 0: duplicate 54246 words split sequentially and extended smoothly without overlapping line 1
+        val line0Words = doc.lines[0].words
+        assertTrue(line0Words[2].endMs > line0Words[2].startMs)
+        assertTrue(line0Words[3].startMs >= line0Words[2].endMs)
+        assertTrue(line0Words[3].endMs > line0Words[3].startMs)
+        assertTrue(line0Words[3].endMs <= doc.lines[1].startMs)
+
+        // Line 1: stalled "em " trimmed to ~300ms and 8 compressed words redistributed smoothly
+        val line1Words = doc.lines[1].words
+        assertEquals(300L, line1Words[1].endMs - line1Words[1].startMs)
+        for (k in 2 until line1Words.size) {
+            val dur = line1Words[k].endMs - line1Words[k].startMs
+            assertTrue("Expected word $k duration >= 100ms, got $dur", dur >= 100L)
+        }
+    }
 }

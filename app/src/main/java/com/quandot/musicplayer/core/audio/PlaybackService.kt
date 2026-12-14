@@ -25,7 +25,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
-import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -108,6 +107,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -124,13 +124,7 @@ import kotlin.time.Duration.Companion.milliseconds
 // Internal modules
 import com.quandot.musicplayer.MainActivity
 import com.quandot.musicplayer.R
-
-
-
-
-
-
-
+import com.quandot.musicplayer.core.database.MusicDbHelper
 import com.quandot.musicplayer.core.artwork.AlbumArtManager
 import com.quandot.musicplayer.core.artwork.AlbumArtRequest
 import com.quandot.musicplayer.core.artwork.ArtResolutionBucket
@@ -148,9 +142,9 @@ import com.quandot.musicplayer.core.common.AppLogManager
 import com.quandot.musicplayer.core.common.PDLog
 import com.quandot.musicplayer.core.common.PerfTrace
 import com.quandot.musicplayer.core.common.PlaybackDiagnosticsSnapshot
+import com.quandot.musicplayer.core.database.SettingsPreferencesRepository
 import com.quandot.musicplayer.core.model.isWebDavPath
 import com.quandot.musicplayer.core.model.isWebDavUri
-import com.quandot.musicplayer.core.common.LocaleUtils
 
 // ═══ Constants ═══
 private const val PREFS_NAME = "music_playback_prefs"
@@ -170,6 +164,9 @@ private const val HAL_PCM_BUFFER_MULTIPLICATION_FACTOR = 4
 private const val HAL_MAX_PCM_BUFFER_BYTES = 960 * 1024 // Cap under 1 MB AudioFlinger heap ceiling at 352.8-384 kHz
 
 private const val STARTUP_PLUG_SUPPRESSION_WINDOW_MS = 2_500L
+private const val REPEAT_ACTION_COALESCE_MS = 180L
+private const val REPEAT_SIDE_EFFECT_DEBOUNCE_MS = 120L
+private const val REPEAT_EOS_SAFETY_MARGIN_MS = 300L
 private const val MAIN_LOOPER_SNAPSHOT_TIMEOUT_MS = 500L
 private const val WAKE_LOCK_TIMEOUT_MS = 12 * 60 * 60 * 1000L
 private const val WAKE_LOCK_TAG = "PlayDepth:UsbDacWakeLock"
@@ -187,7 +184,8 @@ private const val EXTRA_ALBUM_ARTIST = "album_artist"
 private const val EXTRA_SONG_PATH = "song_path"
 private const val EXTRA_SOURCE_BIT_DEPTH = "source_bit_depth"
 private const val EXTRA_SOURCE_CODEC = "source_codec"
-private const val MAX_DIRECT_FILE_URI_MAP_ENTRIES = 1024
+private const val MAX_DIRECT_FILE_URI_MAP_ENTRIES = 4096
+private const val MIXER_ATTR_CONFIG_DEBOUNCE_MS = 120L
 
 // ═══ Playback Service ═══
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -218,6 +216,10 @@ class PlaybackService : MediaSessionService() {
     private var notificationArtPrefetchJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var mixerAttrConfigJob: Job? = null
+    private var lastAppliedMixerSampleRate: Int = -1
+    private var repeatActionCoalesceJob: Job? = null
+    private var repeatSideEffectJob: Job? = null
+    private var pendingActionRepeatMode: Int? = null
     private val screenInteractiveReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
@@ -226,12 +228,7 @@ class PlaybackService : MediaSessionService() {
             }
         }
     }
-    private val directFileUriMap: MutableMap<Uri, String> = Collections.synchronizedMap(
-        object : LinkedHashMap<Uri, String>(128, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Uri, String>?): Boolean =
-                size > MAX_DIRECT_FILE_URI_MAP_ENTRIES
-        },
-    )
+    private val directFileUriMap = ConcurrentHashMap<Uri, String>(256)
     private val notificationBitmapCache = LruCache<String, Bitmap>(NOTIFICATION_BITMAP_CACHE_MAX_ENTRIES)
     private val emptyCoverLock = Any()
     @Volatile
@@ -241,6 +238,8 @@ class PlaybackService : MediaSessionService() {
     @Volatile
     private var observedArtCacheVersion: Long = -1L
     private var serviceOriginalMediaItems: List<MediaItem> = emptyList()
+    private var timelinePrefetchJob: Job? = null
+    private var lastTimelinePrefetchKey: String? = null
     private val serviceJob = SupervisorJob()
     private val serviceExceptionHandler = CoroutineExceptionHandler { _, throwable ->
         PDLog.e(PDLog.PLAYBACK, "SVC_COROUTINE_ERR", "err=${throwable.message}", throwable)
@@ -248,8 +247,6 @@ class PlaybackService : MediaSessionService() {
     private val serviceScope = CoroutineScope(serviceJob + Dispatchers.IO + serviceExceptionHandler)
 
     companion object {
-        const val ACTION_SHUFFLE = "com.quandot.playdepth.music.ACTION_SHUFFLE"
-        const val ACTION_REPEAT = "com.quandot.playdepth.music.ACTION_REPEAT"
         const val ACTION_SET_SLEEP_TIMER = "com.quandot.playdepth.music.ACTION_SET_SLEEP_TIMER"
         const val EXTRA_SLEEP_TIMER_MODE = "sleep_timer_mode" // 0 = off, -1 = end of track, >0 = total seconds
         const val EXTRA_SLEEP_TIMER_TARGET_EPOCH_MS = "sleep_timer_target_epoch_ms"
@@ -277,10 +274,20 @@ class PlaybackService : MediaSessionService() {
         val sleepTimerTargetEpochMs: StateFlow<Long> = _sleepTimerTargetEpochMs.asStateFlow()
 
         @Volatile
-        var onNotificationShuffleToggle: (() -> Unit)? = null
+        private var audioReactiveBackgroundEnabled: Boolean = true
 
         @Volatile
         private var activeInstance: PlaybackService? = null
+
+        fun setAudioReactiveBackgroundEnabled(enabled: Boolean) {
+            if (audioReactiveBackgroundEnabled == enabled) return
+            audioReactiveBackgroundEnabled = enabled
+            activeInstance?.let { svc ->
+                Handler(Looper.getMainLooper()).post {
+                    svc.applyOffloadAndDirectSettings()
+                }
+            }
+        }
 
         /**
          * Configures or cancels the service-hosted sleep timer directly when a `MediaController`
@@ -327,7 +334,7 @@ class PlaybackService : MediaSessionService() {
         }
 
         /**
-         * Synchronizes physical queue-shuffle state between [com.quandot.musicplayer.ui.MusicViewModel] and the active
+         * Synchronizes physical queue-shuffle state between [MusicViewModel] and the active
          * MediaSession notification while keeping ExoPlayer's internal `shuffleModeEnabled` false.
          */
         fun setPhysicalShuffleState(
@@ -345,7 +352,6 @@ class PlaybackService : MediaSessionService() {
                     svc.getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit {
                         putBoolean(PREF_IS_SHUFFLE, enabled)
                     }
-                    svc.updateCustomLayout()
                 }
             }
         }
@@ -356,6 +362,7 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         PerfTrace.section("PD:Svc:OnCreate") {
+            @Suppress("UsePropertyAccessSyntax")
             setListener(
                 object : Listener {
                     override fun onForegroundServiceStartNotAllowedException() {
@@ -429,11 +436,18 @@ class PlaybackService : MediaSessionService() {
                 .setSessionActivity(sessionActivityPendingIntent)
                 .setCallback(createMediaSessionCallback(prefs))
                 .setBitmapLoader(createNotificationBitmapLoader())
-                .setCustomLayout(buildCustomLayout())
                 .build()
 
             observeUsbDacVolumeChanges(wrappedSessionPlayer)
             registerDiagnosticsSnapshotProvider()
+            serviceScope.launch {
+                SettingsPreferencesRepository(this@PlaybackService)
+                    .nowPlayingAudioReactiveBg
+                    .distinctUntilChanged()
+                    .collect { enabled ->
+                        setAudioReactiveBackgroundEnabled(enabled)
+                    }
+            }
 
             // Resume any pending sleep timer configured before PlaybackService finished binding
             val pendingMinutes = _sleepTimerMinutes.value
@@ -473,11 +487,6 @@ class PlaybackService : MediaSessionService() {
             stopSelf()
         }
         super.onTaskRemoved(rootIntent)
-    }
-
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        Handler(Looper.getMainLooper()).post { updateCustomLayout() }
     }
 
     @Suppress("DEPRECATION")
@@ -632,7 +641,7 @@ class PlaybackService : MediaSessionService() {
                     eventListener,
                     out,
                 )
-                val usbSink = audioSink as? UsbDacAudioSink ?: return
+                val usbSink = (audioSink as? UsbDacAudioSink) ?: return
                 for (i in startIdx until out.size) {
                     out[i] = SourceFormatTrackingAudioRenderer(out[i]) { inputFormat ->
                         usbSink.onDecoderInputFormat(inputFormat)
@@ -706,7 +715,7 @@ class PlaybackService : MediaSessionService() {
         return object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 PerfTrace.section("PD:Svc:OnPlaybackState") {
-                    if (playbackState == Player.STATE_BUFFERING && UsbDacManager.isDirectReady()) {
+                    if ((playbackState == Player.STATE_BUFFERING) && UsbDacManager.isDirectReady()) {
                         val p = player
                         val bufferedAheadMs = if (p != null) (p.bufferedPosition - p.currentPosition).coerceAtLeast(0L) else 0L
                         val ringAvail = runCatching { UsbDacNative.nativeGetRingBufferAvailableBytes() }.getOrDefault(0)
@@ -735,10 +744,10 @@ class PlaybackService : MediaSessionService() {
             override fun onPositionDiscontinuity(
                 oldPosition: Player.PositionInfo,
                 newPosition: Player.PositionInfo,
-                reason: Int
+                reason: Int,
             ) {
-                if (_sleepTimerMinutes.value == SLEEP_TIMER_END_OF_TRACK &&
-                    reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION
+                if ((_sleepTimerMinutes.value == SLEEP_TIMER_END_OF_TRACK) &&
+                    (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION)
                 ) {
                     PDLog.i(PDLog.PLAYBACK, "SLEEP_TIMER_FIRED", "mode=end_of_track trigger=auto_discontinuity")
                     player?.pause()
@@ -786,9 +795,9 @@ class PlaybackService : MediaSessionService() {
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 PDLog.d(PDLog.PLAYBACK, "TRACK_TRANSITION") { "mediaId=${mediaItem?.mediaId ?: "none"} reason=$reason" }
-                if (_sleepTimerMinutes.value == SLEEP_TIMER_END_OF_TRACK &&
-                    (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
-                        reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
+                if ((_sleepTimerMinutes.value == SLEEP_TIMER_END_OF_TRACK) &&
+                    ((reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) ||
+                        (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT))
                 ) {
                     PDLog.i(PDLog.PLAYBACK, "SLEEP_TIMER_FIRED", "mode=end_of_track trigger=transition($reason)")
                     player?.pause()
@@ -828,27 +837,49 @@ class PlaybackService : MediaSessionService() {
                     // External controllers (e.g. Bluetooth/Auto) toggled Player.shuffleModeEnabled;
                     // route through physical in-place queue shuffle instead of ExoPlayer's ShuffleOrder.
                     player?.shuffleModeEnabled = false
-                    val handler = onNotificationShuffleToggle
-                    if (handler != null) {
-                        handler.invoke()
-                    } else {
-                        player?.let { togglePhysicalShuffleInService(it, prefs) }
-                    }
+                    player?.let { togglePhysicalShuffleInService(it, prefs) }
                 }
             }
 
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
                 indexActiveQueueDirectFilePaths()
-                prefetchNextUsbSinkSourceFormat()
-                preloadNotificationArtworkNeighbors()
+                val p = player ?: return
+                val nextIdx = p.nextMediaItemIndex
+                val nextMediaId = if ((nextIdx != C.INDEX_UNSET) && (nextIdx in 0 until p.mediaItemCount)) {
+                    p.getMediaItemAt(nextIdx).mediaId
+                } else {
+                    null
+                }
+                val curMediaId = p.currentMediaItem?.mediaId
+                val prefetchKey = "$curMediaId|$nextMediaId|${p.repeatMode}"
+                if (prefetchKey == lastTimelinePrefetchKey) return
+
+                timelinePrefetchJob?.cancel()
+                if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
+                    timelinePrefetchJob = serviceScope.launch(Dispatchers.Main) {
+                        delay(180L)
+                        ensureActive()
+                        lastTimelinePrefetchKey = prefetchKey
+                        prefetchNextUsbSinkSourceFormat()
+                        preloadNotificationArtworkNeighbors()
+                    }
+                } else {
+                    lastTimelinePrefetchKey = prefetchKey
+                    prefetchNextUsbSinkSourceFormat()
+                    preloadNotificationArtworkNeighbors()
+                }
             }
 
             override fun onRepeatModeChanged(repeatMode: Int) {
                 prefs.edit { putInt(PREF_REPEAT_MODE, repeatMode) }
                 PDLog.d(PDLog.PLAYBACK, "REPEAT_MODE") { "mode=$repeatMode" }
-                updateCustomLayout()
-                prefetchNextUsbSinkSourceFormat()
-                preloadNotificationArtworkNeighbors()
+                repeatSideEffectJob?.cancel()
+                repeatSideEffectJob = serviceScope.launch(Dispatchers.Main) {
+                    delay(REPEAT_SIDE_EFFECT_DEBOUNCE_MS.milliseconds)
+                    ensureActive()
+                    prefetchNextUsbSinkSourceFormat()
+                    preloadNotificationArtworkNeighbors()
+                }
             }
         }
     }
@@ -860,7 +891,7 @@ class PlaybackService : MediaSessionService() {
                 eventTime: AnalyticsListener.EventTime,
                 decoderName: String,
                 initializedTimestampMs: Long,
-                initializationDurationMs: Long
+                initializationDurationMs: Long,
             ) {
                 PDLog.d(PDLog.PLAYBACK, "DECODER_INIT") { "name=$decoderName initMs=$initializationDurationMs" }
             }
@@ -868,13 +899,13 @@ class PlaybackService : MediaSessionService() {
             override fun onAudioInputFormatChanged(
                 eventTime: AnalyticsListener.EventTime,
                 format: Format,
-                decoderReuseEvaluation: DecoderReuseEvaluation?
+                decoderReuseEvaluation: DecoderReuseEvaluation?,
             ) {
                 PDLog.d(PDLog.PLAYBACK, "AUDIO_IN_FMT") { formatSummary(format) }
                 val p = player
-                if (p != null && eventTime.windowIndex == p.currentMediaItemIndex) {
+                if ((p != null) && (eventTime.windowIndex == p.currentMediaItemIndex)) {
                     val curItem = p.currentMediaItem
-                    if (curItem != null && lastResolvedSourceMediaId != curItem.mediaId) {
+                    if ((curItem != null) && (lastResolvedSourceMediaId != curItem.mediaId)) {
                         updateUsbSinkSourceFormat(curItem, format.sampleMimeType)
                     }
                     publishExoAudioFormat(format, curItem)
@@ -883,7 +914,7 @@ class PlaybackService : MediaSessionService() {
 
             override fun onAudioTrackInitialized(
                 eventTime: AnalyticsListener.EventTime,
-                audioTrackConfig: AudioSink.AudioTrackConfig
+                audioTrackConfig: AudioSink.AudioTrackConfig,
             ) {
                 val cfg = "rate=${audioTrackConfig.sampleRate}Hz enc=${audioTrackConfig.encoding} " +
                     "chCfg=0x${audioTrackConfig.channelConfig.toString(16)} " +
@@ -895,7 +926,7 @@ class PlaybackService : MediaSessionService() {
 
             override fun onAudioTrackReleased(
                 eventTime: AnalyticsListener.EventTime,
-                audioTrackConfig: AudioSink.AudioTrackConfig
+                audioTrackConfig: AudioSink.AudioTrackConfig,
             ) {
                 PDLog.d(PDLog.PLAYBACK, "AUDIOTRACK_RELEASE") {
                     "rate=${audioTrackConfig.sampleRate} offload=${audioTrackConfig.offload}"
@@ -906,18 +937,18 @@ class PlaybackService : MediaSessionService() {
                 eventTime: AnalyticsListener.EventTime,
                 bufferSize: Int,
                 bufferSizeMs: Long,
-                elapsedSinceLastFeedMs: Long
+                elapsedSinceLastFeedMs: Long,
             ) {
                 PDLog.w(
                     PDLog.PLAYBACK,
                     "AUDIOTRACK_UNDERRUN",
-                    "bufB=$bufferSize bufMs=$bufferSizeMs elapsedMs=$elapsedSinceLastFeedMs"
+                    "bufB=$bufferSize bufMs=$bufferSizeMs elapsedMs=$elapsedSinceLastFeedMs",
                 )
             }
 
             override fun onAudioSinkError(
                 eventTime: AnalyticsListener.EventTime,
-                audioSinkError: Exception
+                audioSinkError: Exception,
             ) {
                 AppLogManager.updateLastPlayerError("AudioSinkError: ${audioSinkError.message}")
                 PDLog.e(PDLog.PLAYBACK, "AUDIOSINK_ERR", "msg=${audioSinkError.message}", audioSinkError)
@@ -925,7 +956,7 @@ class PlaybackService : MediaSessionService() {
 
             override fun onAudioCodecError(
                 eventTime: AnalyticsListener.EventTime,
-                audioCodecError: Exception
+                audioCodecError: Exception,
             ) {
                 AppLogManager.updateLastPlayerError("AudioCodecError: ${audioCodecError.message}")
                 PDLog.e(PDLog.PLAYBACK, "AUDIOCODEC_ERR", "msg=${audioCodecError.message}", audioCodecError)
@@ -934,13 +965,14 @@ class PlaybackService : MediaSessionService() {
     }
 
     /**
-     * Scopes Android Audio HAL Offload cleanly: disabled when USB Direct owns the DAC so
-     * Media3 never negotiates offload against the USB sink, and gapless-enforced on HAL outputs.
+     * Scopes Android Audio HAL Offload cleanly: disabled when USB Direct owns the DAC or when
+     * Audio-Reactive Fluid Background needs decoded PCM frames on HAL outputs, and gapless-enforced
+     * when offload is active.
      */
     private fun applyOffloadAndDirectSettings() {
         val p = player ?: return
         val usbDirectActive = UsbDacManager.isDirectReady()
-        val offloadPrefs = if (usbDirectActive) {
+        val offloadPrefs = if (usbDirectActive || audioReactiveBackgroundEnabled) {
             TrackSelectionParameters.AudioOffloadPreferences.Builder()
                 .setAudioOffloadMode(TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED)
                 .build()
@@ -962,30 +994,19 @@ class PlaybackService : MediaSessionService() {
         return object : MediaSession.Callback {
             override fun onConnect(
                 session: MediaSession,
-                controller: MediaSession.ControllerInfo
+                controller: MediaSession.ControllerInfo,
             ): MediaSession.ConnectionResult {
                 val isOwnApp = controller.packageName == packageName
                 val isNotificationController = session.isMediaNotificationController(controller)
-                val sessionCommands = if (isOwnApp) {
-                    MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
-                        .add(SessionCommand(ACTION_SHUFFLE, Bundle.EMPTY))
-                        .add(SessionCommand(ACTION_REPEAT, Bundle.EMPTY))
+                val sessionCommands = when {
+                    isOwnApp -> MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                         .add(SessionCommand(ACTION_SET_SLEEP_TIMER, Bundle.EMPTY))
                         .build()
-                } else if (isNotificationController) {
-                    MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
-                        .add(SessionCommand(ACTION_SHUFFLE, Bundle.EMPTY))
-                        .add(SessionCommand(ACTION_REPEAT, Bundle.EMPTY))
-                        .build()
-                } else {
-                    SessionCommands.EMPTY.buildUpon()
-                        .add(SessionCommand(ACTION_SHUFFLE, Bundle.EMPTY))
-                        .add(SessionCommand(ACTION_REPEAT, Bundle.EMPTY))
-                        .build()
+                    isNotificationController -> MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
+                    else -> SessionCommands.EMPTY
                 }
                 val builder = MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                     .setAvailableSessionCommands(sessionCommands)
-                    .setCustomLayout(buildCustomLayout())
                 if (!isOwnApp) {
                     val restrictedPlayerCommands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
                         .remove(Player.COMMAND_SET_MEDIA_ITEM)
@@ -1000,30 +1021,12 @@ class PlaybackService : MediaSessionService() {
                 session: MediaSession,
                 controller: MediaSession.ControllerInfo,
                 customCommand: SessionCommand,
-                args: Bundle
+                args: Bundle,
             ): ListenableFuture<SessionResult> {
-                val p = player ?: return Futures.immediateFuture(
-                    SessionResult(SessionError.ERROR_SESSION_DISCONNECTED)
+                player ?: return Futures.immediateFuture(
+                    SessionResult(SessionError.ERROR_SESSION_DISCONNECTED),
                 )
                 when (customCommand.customAction) {
-                    ACTION_SHUFFLE -> {
-                        val handler = onNotificationShuffleToggle
-                        if (handler != null) {
-                            handler.invoke()
-                        } else {
-                            togglePhysicalShuffleInService(p, prefs)
-                        }
-                    }
-                    ACTION_REPEAT -> {
-                        val nextRepeat = when (p.repeatMode) {
-                            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-                            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-                            else -> Player.REPEAT_MODE_OFF
-                        }
-                        p.repeatMode = nextRepeat
-                        prefs.edit { putInt(PREF_REPEAT_MODE, nextRepeat) }
-                        updateCustomLayout()
-                    }
                     ACTION_SET_SLEEP_TIMER -> {
                         val payload = if (!args.isEmpty) args else customCommand.customExtras
                         val modeOrSec = payload.getLong(EXTRA_SLEEP_TIMER_MODE, 0L)
@@ -1031,7 +1034,7 @@ class PlaybackService : MediaSessionService() {
                         applySleepTimer(modeOrSec, targetEpoch)
                     }
                     else -> return Futures.immediateFuture(
-                        SessionResult(SessionError.ERROR_UNKNOWN)
+                        SessionResult(SessionError.ERROR_UNKNOWN),
                     )
                 }
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
@@ -1039,47 +1042,9 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    @androidx.annotation.OptIn(UnstableApi::class)
-    private fun buildCustomLayout(): List<CommandButton> {
-        val p = player ?: return emptyList()
-        val locContext = LocaleUtils.getLocalizedContext(this)
-        val isShuffled = _physicalShuffleEnabled.value
-        val shuffleIcon = if (isShuffled) R.drawable.ic_shuffle_on else R.drawable.ic_shuffle
-        val shuffleSemanticIcon = if (isShuffled) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF
-        val shuffleTitle = locContext.getString(
-            if (isShuffled) R.string.service_shuffle_on else R.string.service_shuffle_off
-        )
-
-        val (repeatIcon, repeatSemanticIcon, repeatTitleRes) = when (p.repeatMode) {
-            Player.REPEAT_MODE_ONE -> Triple(R.drawable.ic_repeat_one, CommandButton.ICON_REPEAT_ONE, R.string.service_repeat_one)
-            Player.REPEAT_MODE_ALL -> Triple(R.drawable.ic_repeat_all, CommandButton.ICON_REPEAT_ALL, R.string.service_repeat_all)
-            else -> Triple(R.drawable.ic_repeat, CommandButton.ICON_REPEAT_OFF, R.string.service_repeat_off)
-        }
-        val repeatTitle = locContext.getString(repeatTitleRes)
-
-        val shuffleButton = CommandButton.Builder(shuffleSemanticIcon)
-            .setDisplayName(shuffleTitle)
-            .setCustomIconResId(shuffleIcon)
-            .setSessionCommand(SessionCommand(ACTION_SHUFFLE, Bundle.EMPTY))
-            .build()
-
-        val repeatButton = CommandButton.Builder(repeatSemanticIcon)
-            .setDisplayName(repeatTitle)
-            .setCustomIconResId(repeatIcon)
-            .setSessionCommand(SessionCommand(ACTION_REPEAT, Bundle.EMPTY))
-            .build()
-
-        return listOf(shuffleButton, repeatButton)
-    }
-
-    private fun updateCustomLayout() {
-        val session = mediaSession ?: return
-        session.setCustomLayout(buildCustomLayout())
-    }
-
     /**
      * Fallback physical in-place queue shuffle used when the user taps Shuffle in the notification
-     * after the Activity / [com.quandot.musicplayer.ui.MusicViewModel] has been destroyed. Mutates items strictly around the
+     * after the Activity / [MusicViewModel] has been destroyed. Mutates items strictly around the
      * active [MediaItem] so playback and USB DAC streaming are never interrupted.
      */
     private fun togglePhysicalShuffleInService(p: ExoPlayer, prefs: SharedPreferences) {
@@ -1111,7 +1076,7 @@ class PlaybackService : MediaSessionService() {
                 if (origIdx >= 0) {
                     val before = serviceOriginalMediaItems.subList(0, origIdx)
                     val after = serviceOriginalMediaItems.subList(origIdx + 1, serviceOriginalMediaItems.size)
-                    if (curIdx + 1 < p.mediaItemCount) {
+                    if ((curIdx + 1) < p.mediaItemCount) {
                         if (after.isEmpty()) {
                             p.removeMediaItems(curIdx + 1, p.mediaItemCount)
                         } else {
@@ -1136,7 +1101,6 @@ class PlaybackService : MediaSessionService() {
         _physicalShuffleEnabled.value = newShuffle
         prefs.edit { putBoolean(PREF_IS_SHUFFLE, newShuffle) }
         PDLog.d(PDLog.PLAYBACK, "PHYSICAL_SHUFFLE") { "enabled=$newShuffle" }
-        updateCustomLayout()
     }
 
     private data class NotificationArtDescriptor(
@@ -1155,8 +1119,8 @@ class PlaybackService : MediaSessionService() {
 
         override fun hashCode(): Int {
             var result = cacheKey.hashCode()
-            result = 31 * result + artRequest.hashCode()
-            result = 31 * result + (fallbackArtworkData?.contentHashCode() ?: 0)
+            result = (31 * result) + artRequest.hashCode()
+            result = (31 * result) + (fallbackArtworkData?.contentHashCode() ?: 0)
             return result
         }
     }
@@ -1172,7 +1136,7 @@ class PlaybackService : MediaSessionService() {
                 val desc = NotificationArtDescriptor(
                     cacheKey = "bytes:${data.size}:${data.contentHashCode()}",
                     artRequest = null,
-                    fallbackArtworkData = data
+                    fallbackArtworkData = data,
                 )
                 return loadNotificationBitmap(desc)
             }
@@ -1180,7 +1144,7 @@ class PlaybackService : MediaSessionService() {
             override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
                 val cleanUri = stripQuery(uri)
                 val isSongMediaUri = cleanUri.toString().contains("/audio/media/") ||
-                    cleanUri.scheme == ContentResolver.SCHEME_FILE
+                    (cleanUri.scheme == ContentResolver.SCHEME_FILE)
                 val albumArtUri = cleanUri.takeIf { it.toString().contains("albumart") }
                 val parsedId = runCatching { ContentUris.parseId(cleanUri) }.getOrDefault(0L)
                 val albumId = if (albumArtUri != null) parsedId else 0L
@@ -1190,11 +1154,11 @@ class PlaybackService : MediaSessionService() {
                     albumId = albumId,
                     songContentUri = if (isSongMediaUri) cleanUri else null,
                     albumArtUri = albumArtUri,
-                    songPath = if (cleanUri.scheme == ContentResolver.SCHEME_FILE) cleanUri.path else null
+                    songPath = if (cleanUri.scheme == ContentResolver.SCHEME_FILE) cleanUri.path else null,
                 )
                 val desc = NotificationArtDescriptor(
                     cacheKey = "uri:$key",
-                    artRequest = request
+                    artRequest = request,
                 )
                 return loadNotificationBitmap(desc)
             }
@@ -1207,16 +1171,16 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun enrichMetadataWithCurrentItemIfNeeded(metadata: MediaMetadata): MediaMetadata {
-        if (metadata.extras != null && metadata.artworkUri != null) return metadata
+        if ((metadata.extras != null) && (metadata.artworkUri != null)) return metadata
         if (Looper.myLooper() != Looper.getMainLooper()) return metadata
         val itemMeta = player?.currentMediaItem?.mediaMetadata ?: return metadata
-        val sameTrack = metadata.title == null || itemMeta.title == null || metadata.title == itemMeta.title
+        val sameTrack = (metadata.title == null) || (itemMeta.title == null) || (metadata.title == itemMeta.title)
         if (!sameTrack) return metadata
         return metadata.buildUpon().apply {
-            if (metadata.extras == null && itemMeta.extras != null) {
+            if ((metadata.extras == null) && (itemMeta.extras != null)) {
                 setExtras(itemMeta.extras)
             }
-            if (metadata.artworkUri == null && itemMeta.artworkUri != null) {
+            if ((metadata.artworkUri == null) && (itemMeta.artworkUri != null)) {
                 setArtworkUri(itemMeta.artworkUri)
             }
             if (metadata.albumTitle.isNullOrEmpty() && !itemMeta.albumTitle.isNullOrEmpty()) {
@@ -1240,35 +1204,36 @@ class PlaybackService : MediaSessionService() {
         val cleanUri = metadata.artworkUri?.let { stripQuery(it) }
         val fallbackData = metadata.artworkData?.takeIf { it.isNotEmpty() }
 
-        val hasLocalSource = cleanUri != null || songId != 0L || albumId > 0L || !songPath.isNullOrBlank()
+        val hasLocalSource =
+            (cleanUri != null) || (songId != 0L) || (albumId > 0L) || !songPath.isNullOrBlank()
         if (!hasLocalSource) {
             return if (fallbackData != null) {
                 NotificationArtDescriptor(
                     cacheKey = "bytes:${fallbackData.size}:${fallbackData.contentHashCode()}",
                     artRequest = null,
-                    fallbackArtworkData = fallbackData
+                    fallbackArtworkData = fallbackData,
                 )
             } else {
                 NotificationArtDescriptor(
                     cacheKey = "empty_cover",
-                    artRequest = null
+                    artRequest = null,
                 )
             }
         }
 
         val uriStr = cleanUri?.toString().orEmpty()
         val isAlbumArtUri = uriStr.contains("albumart")
-        val isSongMediaUri = cleanUri != null &&
-            (uriStr.contains("/audio/media/") || cleanUri.scheme == ContentResolver.SCHEME_FILE)
+        val isSongMediaUri = (cleanUri != null) &&
+            (uriStr.contains("/audio/media/") || (cleanUri.scheme == ContentResolver.SCHEME_FILE))
         val resolvedPath = songPath ?: if (cleanUri?.scheme == ContentResolver.SCHEME_FILE) cleanUri.path else null
-        val isValidMediaStoreSongId = songId > 0L && (songId and SYNTHETIC_ANY_ID_MASK) == 0L
+        val isValidMediaStoreSongId = (songId > 0L) && ((songId and SYNTHETIC_ANY_ID_MASK) == 0L)
         val resolvedSongUri = when {
             isSongMediaUri -> cleanUri
             isValidMediaStoreSongId -> ContentUris.withAppendedId(
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                songId
+                songId,
             )
-            cleanUri != null && !isAlbumArtUri -> cleanUri
+            (cleanUri != null) && !isAlbumArtUri -> cleanUri
             else -> null
         }
 
@@ -1281,13 +1246,13 @@ class PlaybackService : MediaSessionService() {
         }
 
         val isolated = isStandaloneTrackAlbum(albumName, resolvedPath) &&
-            (effectiveSongId != 0L || !resolvedPath.isNullOrBlank() || resolvedSongUri != null)
+            ((effectiveSongId != 0L) || !resolvedPath.isNullOrBlank() || (resolvedSongUri != null))
 
         val request = if (isolated) {
             val trackKey = computeTrackArtKey(
                 songId = effectiveSongId,
                 songPath = resolvedPath,
-                contentUriStr = resolvedSongUri?.toString() ?: uriStr.takeIf { it.isNotEmpty() }
+                contentUriStr = resolvedSongUri?.toString() ?: uriStr.takeIf { it.isNotEmpty() },
             )
             AlbumArtRequest(
                 albumKey = trackKey,
@@ -1297,7 +1262,7 @@ class PlaybackService : MediaSessionService() {
                 songContentUri = resolvedSongUri,
                 albumArtUri = null,
                 songPath = resolvedPath,
-                isTrackIsolated = true
+                isTrackIsolated = true,
             )
         } else {
             val effectiveAlbumId = if (albumId > 0L) {
@@ -1307,7 +1272,8 @@ class PlaybackService : MediaSessionService() {
             } else {
                 0L
             }
-            val validMediaStoreAlbumId = effectiveAlbumId > 0L && (effectiveAlbumId and SYNTHETIC_ANY_ID_MASK) == 0L
+            val validMediaStoreAlbumId =
+                (effectiveAlbumId > 0L) && ((effectiveAlbumId and SYNTHETIC_ANY_ID_MASK) == 0L)
             val resolvedAlbumArtUri = when {
                 isAlbumArtUri -> cleanUri
                 validMediaStoreAlbumId -> ContentUris.withAppendedId(ALBUM_ART_BASE_URI.toUri(), effectiveAlbumId)
@@ -1317,7 +1283,7 @@ class PlaybackService : MediaSessionService() {
                 albumId = effectiveAlbumId,
                 albumName = albumName,
                 albumArtist = albumArtist,
-                fallbackUriOrPath = resolvedPath ?: resolvedSongUri?.toString() ?: uriStr.takeIf { it.isNotEmpty() }
+                fallbackUriOrPath = resolvedPath ?: resolvedSongUri?.toString() ?: uriStr.takeIf { it.isNotEmpty() },
             )
             AlbumArtRequest(
                 albumKey = albumKey,
@@ -1327,7 +1293,7 @@ class PlaybackService : MediaSessionService() {
                 songContentUri = resolvedSongUri,
                 albumArtUri = resolvedAlbumArtUri,
                 songPath = resolvedPath,
-                isTrackIsolated = false
+                isTrackIsolated = false,
             )
         }
 
@@ -1336,7 +1302,7 @@ class PlaybackService : MediaSessionService() {
         return NotificationArtDescriptor(
             cacheKey = "art:${request.albumKey}",
             artRequest = request,
-            fallbackArtworkData = fallbackData
+            fallbackArtworkData = fallbackData,
         )
     }
 
@@ -1352,7 +1318,8 @@ class PlaybackService : MediaSessionService() {
         val request = desc.artRequest
         if (request == null) {
             if (desc.fallbackArtworkData == null) {
-                return Futures.immediateFuture(getOrCreateEmptyCoverBitmap())
+                emptyCoverBitmap?.takeIf { !it.isRecycled }?.let { return Futures.immediateFuture(it) }
+                return createEmptyCoverBitmapAsync()
             }
             return loadNotificationBitmapAsync(desc, artManager)
         }
@@ -1361,40 +1328,81 @@ class PlaybackService : MediaSessionService() {
         val syncFullArt = artManager.getFromL1(request.albumKey, ArtResolutionBucket.CARD)?.bitmap
             ?: artManager.getFromL1(request.albumKey, ArtResolutionBucket.HIGH_RES)?.bitmap
             ?: artManager.getFromL1(request.albumKey, ArtResolutionBucket.ULTRA_RES)?.bitmap
-        if (syncFullArt != null && !syncFullArt.isRecycled) {
-            val ready = prepareNotificationBitmap(syncFullArt)
-            notificationBitmapCache.put(desc.cacheKey, ready)
-            return Futures.immediateFuture(ready)
+        if ((syncFullArt != null) && !syncFullArt.isRecycled) {
+            if (syncFullArt.config != Bitmap.Config.HARDWARE &&
+                max(syncFullArt.width, syncFullArt.height) <= NOTIFICATION_ARTWORK_SIZE_PX
+            ) {
+                notificationBitmapCache.put(desc.cacheKey, syncFullArt)
+                return Futures.immediateFuture(syncFullArt)
+            }
+            return prepareNotificationBitmapAsync(desc.cacheKey, syncFullArt)
         }
 
         // 3. Synchronous known-missing album fallback -> instant empty cover without null-art flash.
         //    Do not store fallbacks in notificationBitmapCache so later artworkData or recoveries still win.
-        if (artManager.isKnownMissing(request.albumKey) && desc.fallbackArtworkData == null) {
-            return Futures.immediateFuture(getOrCreateEmptyCoverBitmap())
+        if (artManager.isKnownMissing(request.albumKey) && (desc.fallbackArtworkData == null)) {
+            emptyCoverBitmap?.takeIf { !it.isRecycled }?.let { return Futures.immediateFuture(it) }
+            return createEmptyCoverBitmapAsync()
         }
 
         // 4. Synchronous L1 THUMBNAIL hit -> return immediately so SystemUI/Notification never flashes
         //    null/blank artwork when tapping a track from a list, while warming 512px CARD in background.
         val syncThumb = artManager.getFromL1(request.albumKey, ArtResolutionBucket.THUMBNAIL)?.bitmap
-        if (syncThumb != null && !syncThumb.isRecycled) {
+        if ((syncThumb != null) && !syncThumb.isRecycled) {
             warmNotificationBitmapInBackground(desc, artManager)
-            return Futures.immediateFuture(prepareNotificationBitmap(syncThumb))
+            if (syncThumb.config != Bitmap.Config.HARDWARE &&
+                max(syncThumb.width, syncThumb.height) <= NOTIFICATION_ARTWORK_SIZE_PX
+            ) {
+                return Futures.immediateFuture(syncThumb)
+            }
+            return prepareNotificationBitmapAsync(cacheKey = null, source = syncThumb)
         }
 
         // 5. True cold miss -> single-flight async decode on Dispatchers.IO
         return loadNotificationBitmapAsync(desc, artManager)
     }
 
+    private fun prepareNotificationBitmapAsync(
+        cacheKey: String?,
+        source: Bitmap,
+    ): ListenableFuture<Bitmap> {
+        val future = SettableFuture.create<Bitmap>()
+        serviceScope.launch(com.quandot.musicplayer.core.common.AppDispatchers.backgroundWorker) {
+            try {
+                val ready = prepareNotificationBitmap(source)
+                if (cacheKey != null) {
+                    notificationBitmapCache.put(cacheKey, ready)
+                }
+                future.set(ready)
+            } catch (_: Exception) {
+                future.set(getOrCreateEmptyCoverBitmap())
+            }
+        }
+        return future
+    }
+
+    private fun createEmptyCoverBitmapAsync(): ListenableFuture<Bitmap> {
+        val future = SettableFuture.create<Bitmap>()
+        serviceScope.launch(com.quandot.musicplayer.core.common.AppDispatchers.backgroundWorker) {
+            try {
+                future.set(getOrCreateEmptyCoverBitmap())
+            } catch (t: Throwable) {
+                future.setException(t)
+            }
+        }
+        return future
+    }
+
     private fun loadNotificationBitmapAsync(
         desc: NotificationArtDescriptor,
-        artManager: AlbumArtManager
+        artManager: AlbumArtManager,
     ): ListenableFuture<Bitmap> {
         inFlightNotificationArt[desc.cacheKey]?.let { existing ->
             if (!existing.isCancelled) return existing
         }
         val future = SettableFuture.create<Bitmap>()
         val previous = inFlightNotificationArt.putIfAbsent(desc.cacheKey, future)
-        if (previous != null && !previous.isCancelled) {
+        if ((previous != null) && !previous.isCancelled) {
             return previous
         }
         if (previous != null) {
@@ -1403,7 +1411,7 @@ class PlaybackService : MediaSessionService() {
         serviceScope.launch {
             try {
                 val resolved = resolveNotificationBitmapOnIo(desc, artManager)
-                if (resolved != null && !resolved.isRecycled) {
+                if ((resolved != null) && !resolved.isRecycled) {
                     notificationBitmapCache.put(desc.cacheKey, resolved)
                     future.set(resolved)
                 } else {
@@ -1424,7 +1432,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun warmNotificationBitmapInBackground(
         desc: NotificationArtDescriptor,
-        artManager: AlbumArtManager
+        artManager: AlbumArtManager,
     ) {
         if (notificationBitmapCache[desc.cacheKey] != null) return
         if (inFlightNotificationArt.containsKey(desc.cacheKey)) return
@@ -1433,7 +1441,7 @@ class PlaybackService : MediaSessionService() {
 
     private suspend fun resolveNotificationBitmapOnIo(
         desc: NotificationArtDescriptor,
-        artManager: AlbumArtManager
+        artManager: AlbumArtManager,
     ): Bitmap? {
         val loadedFromManager = desc.artRequest?.let { request ->
             try {
@@ -1474,14 +1482,14 @@ class PlaybackService : MediaSessionService() {
 
         val candidateIndices = LinkedHashSet<Int>(4)
         val curIdx = p.currentMediaItemIndex
-        if (curIdx in 0 until count) candidateIndices.add(curIdx)
+        if (curIdx in (0 until count)) candidateIndices.add(curIdx)
         val nextIdx = p.nextMediaItemIndex
-        if (nextIdx != C.INDEX_UNSET && nextIdx in 0 until count) candidateIndices.add(nextIdx)
+        if ((nextIdx != C.INDEX_UNSET) && (nextIdx in (0 until count))) candidateIndices.add(nextIdx)
         val prevIdx = p.previousMediaItemIndex
-        if (prevIdx != C.INDEX_UNSET && prevIdx in 0 until count) candidateIndices.add(prevIdx)
-        if (nextIdx != C.INDEX_UNSET && nextIdx + 1 in 0 until count) {
+        if ((prevIdx != C.INDEX_UNSET) && (prevIdx in (0 until count))) candidateIndices.add(prevIdx)
+        if ((nextIdx != C.INDEX_UNSET) && ((nextIdx + 1) in (0 until count))) {
             candidateIndices.add(nextIdx + 1)
-        } else if (p.repeatMode == Player.REPEAT_MODE_ALL && nextIdx == count - 1 && count > 1) {
+        } else if ((p.repeatMode == Player.REPEAT_MODE_ALL) && (nextIdx == (count - 1)) && (count > 1)) {
             candidateIndices.add(0)
         }
 
@@ -1490,32 +1498,43 @@ class PlaybackService : MediaSessionService() {
             val item = p.getMediaItemAt(idx)
             val desc = buildNotificationArtDescriptor(item.mediaMetadata)
             val req = desc.artRequest
-            if (req != null && artManager.isKnownMissing(req.albumKey) && desc.fallbackArtworkData == null) {
+            if ((req != null) && artManager.isKnownMissing(req.albumKey) && (desc.fallbackArtworkData == null)) {
                 continue
             }
             val cached = notificationBitmapCache[desc.cacheKey]
-            if (cached == null || cached.isRecycled) {
+            if ((cached == null) || cached.isRecycled) {
                 descriptors.putIfAbsent(desc.cacheKey, desc)
             }
         }
         if (descriptors.isEmpty()) return
 
         notificationArtPrefetchJob?.cancel()
-        notificationArtPrefetchJob = serviceScope.launch {
+        notificationArtPrefetchJob = serviceScope.launch(com.quandot.musicplayer.core.common.AppDispatchers.backgroundWorker) {
             for (desc in descriptors.values) {
                 ensureActive()
                 val alreadyCached = notificationBitmapCache[desc.cacheKey]
-                if (alreadyCached != null && !alreadyCached.isRecycled) continue
+                if ((alreadyCached != null) && !alreadyCached.isRecycled) continue
+                if (inFlightNotificationArt.containsKey(desc.cacheKey)) continue
+                val future = SettableFuture.create<Bitmap>()
+                val existing = inFlightNotificationArt.putIfAbsent(desc.cacheKey, future)
+                if ((existing != null) && !existing.isCancelled) continue
+                if (existing != null) inFlightNotificationArt[desc.cacheKey] = future
                 try {
                     val bitmap = resolveNotificationBitmapOnIo(desc, artManager)
                     ensureActive()
-                    if (bitmap != null && !bitmap.isRecycled) {
+                    if ((bitmap != null) && !bitmap.isRecycled) {
                         notificationBitmapCache.put(desc.cacheKey, bitmap)
+                        future.set(bitmap)
+                    } else {
+                        future.set(getOrCreateEmptyCoverBitmap())
                     }
                 } catch (ce: CancellationException) {
+                    future.cancel(false)
                     throw ce
                 } catch (_: Throwable) {
-                    // Best-effort prefetch; never cache a fallback gradient on transient failure
+                    future.set(getOrCreateEmptyCoverBitmap())
+                } finally {
+                    inFlightNotificationArt.remove(desc.cacheKey, future)
                 }
             }
         }
@@ -1557,12 +1576,12 @@ class PlaybackService : MediaSessionService() {
         return runCatching {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            if ((bounds.outWidth <= 0) || (bounds.outHeight <= 0)) return null
             var inSampleSize = 1
-            if (bounds.outHeight > maxSizePx || bounds.outWidth > maxSizePx) {
+            if ((bounds.outHeight > maxSizePx) || (bounds.outWidth > maxSizePx)) {
                 val halfH = bounds.outHeight / 2
                 val halfW = bounds.outWidth / 2
-                while ((halfH / inSampleSize) >= maxSizePx && (halfW / inSampleSize) >= maxSizePx) {
+                while (((halfH / inSampleSize) >= maxSizePx) && ((halfW / inSampleSize) >= maxSizePx)) {
                     inSampleSize *= 2
                 }
             }
@@ -1604,46 +1623,74 @@ class PlaybackService : MediaSessionService() {
     private fun observeUsbDacVolumeChanges(wrappedSessionPlayer: UsbDacSessionPlayer) {
         // Mirror USB DAC readiness, discrete UAC step/mute changes, KeepAlive, and WakeLock transitions
         serviceScope.launch(Dispatchers.Main) {
-            var prevReady = UsbDacManager.isDirectReady()
-            var prevMax = UsbDacManager.state.value.maxVolumeSteps
-            var prevStep = UsbDacManager.state.value.volumeStep
-            var prevMuted = UsbDacManager.state.value.isMuted
-            var prevStatus = UsbDacManager.state.value.status
-            var prevDirectEnabled = UsbDacManager.state.value.directEnabled
-            var prevKeepAlive = UsbDacManager.state.value.keepAliveAudioEnabled
-            UsbDacManager.state.collect { st ->
-                val ready = UsbDacManager.isDirectReady()
-                val maxSteps = st.maxVolumeSteps
-                val step = st.volumeStep
-                val muted = st.isMuted
-                if (st.status != prevStatus || st.directEnabled != prevDirectEnabled || st.keepAliveAudioEnabled != prevKeepAlive) {
-                    val statusChanged = st.status != prevStatus
-                    prevStatus = st.status
-                    prevDirectEnabled = st.directEnabled
-                    prevKeepAlive = st.keepAliveAudioEnabled
-                    updateSilentKeepAlive()
-                    if (statusChanged) {
-                        updateCpuWakeLock()
-                    }
-                }
-                if (ready != prevReady || maxSteps != prevMax) {
-                    if (ready && !prevReady) {
-                        connectedDeviceFgsDenied = false
-                    }
-                    prevReady = ready
-                    prevMax = maxSteps
-                    prevStep = step
-                    prevMuted = muted
-                    applyOffloadAndDirectSettings()
-                    syncForegroundServiceType()
-                    wrappedSessionPlayer.notifyDeviceVolumeConfigChanged()
-                } else if (step != prevStep || muted != prevMuted) {
-                    prevStep = step
-                    prevMuted = muted
-                    wrappedSessionPlayer.notifyDeviceVolumeChanged()
-                }
+            var tracker = UsbStateChangeTracker(
+                prevReady = UsbDacManager.isDirectReady(),
+                prevMax = UsbDacManager.state.value.maxVolumeSteps,
+                prevStep = UsbDacManager.state.value.volumeStep,
+                prevMuted = UsbDacManager.state.value.isMuted,
+                prevStatus = UsbDacManager.state.value.status,
+                prevDirectEnabled = UsbDacManager.state.value.directEnabled,
+                prevKeepAlive = UsbDacManager.state.value.keepAliveAudioEnabled,
+            )
+            UsbDacManager.state.collect { state ->
+                tracker = handleUsbDacStateUpdate(state, tracker, wrappedSessionPlayer)
             }
         }
+    }
+
+    private data class UsbStateChangeTracker(
+        val prevReady: Boolean,
+        val prevMax: Int,
+        val prevStep: Int,
+        val prevMuted: Boolean,
+        val prevStatus: UsbDacStatus,
+        val prevDirectEnabled: Boolean,
+        val prevKeepAlive: Boolean,
+    )
+
+    private fun handleUsbDacStateUpdate(
+        st: UsbDacState,
+        prev: UsbStateChangeTracker,
+        wrappedSessionPlayer: UsbDacSessionPlayer,
+    ): UsbStateChangeTracker {
+        var next = prev
+        val ready = UsbDacManager.isDirectReady()
+        val maxSteps = st.maxVolumeSteps
+        val step = st.volumeStep
+        val muted = st.isMuted
+        if ((st.status != next.prevStatus) ||
+            (st.directEnabled != next.prevDirectEnabled) ||
+            (st.keepAliveAudioEnabled != next.prevKeepAlive)
+        ) {
+            val statusChanged = st.status != next.prevStatus
+            next = next.copy(
+                prevStatus = st.status,
+                prevDirectEnabled = st.directEnabled,
+                prevKeepAlive = st.keepAliveAudioEnabled,
+            )
+            updateSilentKeepAlive()
+            if (statusChanged) {
+                updateCpuWakeLock()
+            }
+        }
+        if ((ready != next.prevReady) || (maxSteps != next.prevMax)) {
+            if (ready && !next.prevReady) {
+                connectedDeviceFgsDenied = false
+            }
+            next = next.copy(
+                prevReady = ready,
+                prevMax = maxSteps,
+                prevStep = step,
+                prevMuted = muted,
+            )
+            applyOffloadAndDirectSettings()
+            syncForegroundServiceType()
+            wrappedSessionPlayer.notifyDeviceVolumeConfigChanged()
+        } else if ((step != next.prevStep) || (muted != next.prevMuted)) {
+            next = next.copy(prevStep = step, prevMuted = muted)
+            wrappedSessionPlayer.notifyDeviceVolumeChanged()
+        }
+        return next
     }
 
     private fun handleUsbPermissionGrantedForBitPerfect() {
@@ -1658,7 +1705,7 @@ class PlaybackService : MediaSessionService() {
             p.seekTo(resumePos)
         } else {
             PDLog.i(PDLog.USB_DAC, "USB_PERM_SWITCH", "state=idle action=reset_sink")
-            val hasLoadedItem = p.mediaItemCount > 0 && p.playbackState != Player.STATE_IDLE
+            val hasLoadedItem = (p.mediaItemCount > 0) && (p.playbackState != Player.STATE_IDLE)
             val resumePos = if (hasLoadedItem) p.currentPosition.coerceAtLeast(0L) else 0L
             usbDacAudioSink?.resetForUsbDirectSwitch()
             if (hasLoadedItem) {
@@ -1692,22 +1739,24 @@ class PlaybackService : MediaSessionService() {
                     val newlyConnected = addedDevices?.filter { knownDeviceIds.add(it.id) }.orEmpty()
                     if (newlyConnected.isEmpty()) return@section
                     // Ignore initial enumeration callbacks emitted immediately after service startup
-                    if (SystemClock.elapsedRealtime() - serviceStartElapsedMs <= STARTUP_PLUG_SUPPRESSION_WINDOW_MS) return@section
+                    if ((SystemClock.elapsedRealtime() - serviceStartElapsedMs) <= STARTUP_PLUG_SUPPRESSION_WINDOW_MS) {
+                        return@section
+                    }
 
                     val hasHeadsetOrDac = newlyConnected.any { device ->
                         if (!device.isSink) return@any false
                         val t = device.type
-                        t == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                            t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                            t == AudioDeviceInfo.TYPE_USB_HEADSET ||
-                            t == AudioDeviceInfo.TYPE_USB_DEVICE ||
-                            t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && t == AudioDeviceInfo.TYPE_BLE_HEADSET)
+                        (t == AudioDeviceInfo.TYPE_WIRED_HEADSET) ||
+                            (t == AudioDeviceInfo.TYPE_WIRED_HEADPHONES) ||
+                            (t == AudioDeviceInfo.TYPE_USB_HEADSET) ||
+                            (t == AudioDeviceInfo.TYPE_USB_DEVICE) ||
+                            (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) ||
+                            ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) && (t == AudioDeviceInfo.TYPE_BLE_HEADSET))
                     }
                     if (hasHeadsetOrDac) {
                         val isUsbAudioAdded = newlyConnected.any { device ->
-                            device.isSink && (device.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
-                                device.type == AudioDeviceInfo.TYPE_USB_DEVICE)
+                            device.isSink && ((device.type == AudioDeviceInfo.TYPE_USB_HEADSET) ||
+                                (device.type == AudioDeviceInfo.TYPE_USB_DEVICE))
                         }
                         if (isUsbAudioAdded && UsbDacManager.state.value.directEnabled && !UsbDacManager.isDirectReady()) {
                             // Rescan UsbManager in case ACTION_USB_DEVICE_ATTACHED broadcast was delayed or dropped in background
@@ -1720,13 +1769,14 @@ class PlaybackService : MediaSessionService() {
                         val autoPlay = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
                             .getBoolean(PREF_AUTO_PLAY_HEADSET, false)
                         val p = player
-                        val isBackgroundBlocked = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !isAppInForeground()
+                        val isBackgroundBlocked =
+                            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) && !isAppInForeground()
                         PDLog.i(
                             PDLog.PLAYBACK,
                             "HEADSET_PLUG",
-                            "autoPlay=$autoPlay playing=${p?.isPlaying} waitUsbPerm=$awaitingUsbPermission bgBlocked=$isBackgroundBlocked"
+                            "autoPlay=$autoPlay playing=${p?.isPlaying} waitUsbPerm=$awaitingUsbPermission bgBlocked=$isBackgroundBlocked",
                         )
-                        if (autoPlay && !awaitingUsbPermission && !isBackgroundBlocked && p != null && p.mediaItemCount > 0 && !p.isPlaying) {
+                        if (autoPlay && !awaitingUsbPermission && !isBackgroundBlocked && (p != null) && (p.mediaItemCount > 0) && !p.isPlaying) {
                             p.play()
                         }
                     }
@@ -1741,8 +1791,9 @@ class PlaybackService : MediaSessionService() {
                     }
                     removedDevices?.forEach { knownDeviceIds.remove(it.id) }
                     val isUsbAudioRemoved = removedDevices?.any { device ->
-                        device.isSink && (device.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
-                            device.type == AudioDeviceInfo.TYPE_USB_DEVICE)
+                        device.isSink &&
+                            ((device.type == AudioDeviceInfo.TYPE_USB_HEADSET) ||
+                                (device.type == AudioDeviceInfo.TYPE_USB_DEVICE))
                     } == true
                     if (isUsbAudioRemoved) {
                         UsbDacManager.scanConnectedDevicesAsync()
@@ -1760,12 +1811,12 @@ class PlaybackService : MediaSessionService() {
         val hasBt = devices?.any { device ->
             if (!device.isSink) return@any false
             val t = device.type
-            t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                    (t == AudioDeviceInfo.TYPE_BLE_HEADSET || t == AudioDeviceInfo.TYPE_BLE_SPEAKER)) ||
-                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    t == AudioDeviceInfo.TYPE_BLE_BROADCAST)
+            (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) ||
+                (t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) ||
+                ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) &&
+                    ((t == AudioDeviceInfo.TYPE_BLE_HEADSET) || (t == AudioDeviceInfo.TYPE_BLE_SPEAKER))) ||
+                ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) &&
+                    (t == AudioDeviceInfo.TYPE_BLE_BROADCAST))
         } == true
         _isBluetoothOutputActive.value = hasBt
     }
@@ -1793,13 +1844,18 @@ class PlaybackService : MediaSessionService() {
             return
         }
         if (UsbDacManager.isDirectReady()) {
+            lastAppliedMixerSampleRate = -1
             AppLogManager.updateBitPerfectMixerStatus("Bypassed (USB Direct active)")
             return
         }
         val am = audioManager ?: return
         val targetSampleRate = player?.audioFormat?.sampleRate ?: 0
+        if (targetSampleRate > 0 && targetSampleRate == lastAppliedMixerSampleRate) return
         mixerAttrConfigJob?.cancel()
         mixerAttrConfigJob = serviceScope.launch(Dispatchers.IO) {
+            delay(MIXER_ATTR_CONFIG_DEBOUNCE_MS)
+            ensureActive()
+            lastAppliedMixerSampleRate = targetSampleRate
             try {
                 val platformAudioAttrs = android.media.AudioAttributes.Builder()
                     .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
@@ -1828,14 +1884,14 @@ class PlaybackService : MediaSessionService() {
                                 PDLog.PLAYBACK,
                                 "HAL_MIXER_BITPERFECT",
                                 "dev=${AppLogManager.audioDeviceTypeName(device.type)} rate=${bestAttr.format.sampleRate} " +
-                                    "enc=${bestAttr.format.encoding} applied=$applied"
+                                    "enc=${bestAttr.format.encoding} applied=$applied",
                             )
                         }
                     }
                 }
                 if (!foundBitPerfect) {
                     AppLogManager.updateBitPerfectMixerStatus(
-                        "No HAL MIXER_BEHAVIOR_BIT_PERFECT reported by outputs (SDK ${Build.VERSION.SDK_INT})"
+                        "No HAL MIXER_BEHAVIOR_BIT_PERFECT reported by outputs (SDK ${Build.VERSION.SDK_INT})",
                     )
                 }
             } catch (ce: CancellationException) {
@@ -1854,7 +1910,7 @@ class PlaybackService : MediaSessionService() {
     private fun detachExternalDsp() {
         val p = player ?: return
         val sessionId = p.audioSessionId
-        if (sessionId != C.AUDIO_SESSION_ID_UNSET && sessionId != lastDetachedDspSessionId) {
+        if ((sessionId != C.AUDIO_SESSION_ID_UNSET) && (sessionId != lastDetachedDspSessionId)) {
             try {
                 val closeIntent = Intent(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION).apply {
                     putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionId)
@@ -1869,7 +1925,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun extractSelectedAudioFormat(tracks: Tracks): Format? {
         for (group in tracks.groups) {
-            if (group.type == C.TRACK_TYPE_AUDIO && group.isSelected && group.length > 0) {
+            if ((group.type == C.TRACK_TYPE_AUDIO) && group.isSelected && (group.length > 0)) {
                 for (i in 0 until group.length) {
                     if (group.isTrackSelected(i)) {
                         return group.getTrackFormat(i)
@@ -1883,21 +1939,34 @@ class PlaybackService : MediaSessionService() {
 
     private fun registerDirectFilePath(mediaItem: MediaItem?) {
         val uri = mediaItem?.localConfiguration?.uri ?: return
-        if (uri == Uri.EMPTY || uri.scheme.equals("file", ignoreCase = true) || isWebDavUri(uri)) return
+        if ((uri == Uri.EMPTY) || uri.scheme.equals("file", ignoreCase = true) || isWebDavUri(uri)) return
         val path = mediaItem.mediaMetadata.extras?.getString(EXTRA_SONG_PATH)?.trim().orEmpty()
         if (path.isEmpty() || isWebDavPath(path)) return
+        if (directFileUriMap.size >= MAX_DIRECT_FILE_URI_MAP_ENTRIES && !directFileUriMap.containsKey(uri)) {
+            directFileUriMap.clear()
+        }
         directFileUriMap[uri] = path
     }
 
+    /**
+     * Registers direct file paths strictly for the bounded neighborhood around the active track
+     * (plus head/tail wrap-around items for Repeat All) so `onTimelineChanged` stays O(1) on Main.
+     */
     private fun indexActiveQueueDirectFilePaths() {
         val p = player ?: return
         val count = p.mediaItemCount
         if (count <= 0) return
         val cur = p.currentMediaItemIndex.coerceIn(0, count - 1)
-        val start = (cur - 2).coerceAtLeast(0)
-        val end = (cur + 6).coerceAtMost(count - 1)
+        val start = (cur - 8).coerceAtLeast(0)
+        val end = (cur + 24).coerceAtMost(count - 1)
         for (idx in start..end) {
             registerDirectFilePath(p.getMediaItemAt(idx))
+        }
+        if (start > 0) {
+            registerDirectFilePath(p.getMediaItemAt(0))
+        }
+        if (end < count - 1) {
+            registerDirectFilePath(p.getMediaItemAt(count - 1))
         }
     }
 
@@ -1928,14 +1997,14 @@ class PlaybackService : MediaSessionService() {
             path = path,
             persistedBitDepth = persistedBits,
             persistedCodec = persistedCodec,
-            mimeHint = mimeHint
+            mimeHint = mimeHint,
         )
         lastResolvedSourceMediaId = mediaId
         sink.setSourceAudioFormat(
             sourceBitsPerSample = fastFormat.sourceBitsPerSample,
             isSourceLossless = fastFormat.isSourceLossless,
             isSourceFloat = fastFormat.isSourceFloat,
-            mediaId = mediaId
+            mediaId = mediaId,
         )
         PDLog.d(PDLog.PLAYBACK, "SOURCE_FMT_HINT") {
             "bits=${fastFormat.sourceBitsPerSample} lossless=${fastFormat.isSourceLossless} float=${fastFormat.isSourceFloat} exact=$isExact"
@@ -1948,7 +2017,7 @@ class PlaybackService : MediaSessionService() {
                         context = applicationContext,
                         uri = uri,
                         path = path,
-                        mimeHint = mimeHint
+                        mimeHint = mimeHint,
                     )
                 } catch (ce: CancellationException) {
                     throw ce
@@ -1956,12 +2025,12 @@ class PlaybackService : MediaSessionService() {
                     PDLog.w(PDLog.PLAYBACK, "SOURCE_FMT_RESOLVE_ERR", "mediaId=$mediaId err=${t.message}")
                     return@launch
                 }
-                if (lastResolvedSourceMediaId == mediaId && resolved != fastFormat) {
+                if ((lastResolvedSourceMediaId == mediaId) && (resolved != fastFormat)) {
                     sink.setSourceAudioFormat(
                         sourceBitsPerSample = resolved.sourceBitsPerSample,
                         isSourceLossless = resolved.isSourceLossless,
                         isSourceFloat = resolved.isSourceFloat,
-                        mediaId = mediaId
+                        mediaId = mediaId,
                     )
                     PDLog.d(PDLog.PLAYBACK, "SOURCE_FMT_REFINED") {
                         "bits=${resolved.sourceBitsPerSample} lossless=${resolved.isSourceLossless} float=${resolved.isSourceFloat}"
@@ -1980,6 +2049,11 @@ class PlaybackService : MediaSessionService() {
     private fun prefetchNextUsbSinkSourceFormat() {
         val p = player ?: return
         val sink = usbDacAudioSink ?: return
+        if (!UsbDacManager.isDirectReady()) {
+            nextSourcePrefetchJob?.cancel()
+            nextSourcePrefetchJob = null
+            return
+        }
         if (p.repeatMode == Player.REPEAT_MODE_ONE) {
             // Repeat-One loops the active track whose sourceFormatHint is already active;
             // clearing nextSourceFormatHint prevents promoting the next queue track's bit depth.
@@ -1989,7 +2063,7 @@ class PlaybackService : MediaSessionService() {
             return
         }
         val nextIndex = p.nextMediaItemIndex
-        if (nextIndex == C.INDEX_UNSET || nextIndex !in 0 until p.mediaItemCount) {
+        if ((nextIndex == C.INDEX_UNSET) || (nextIndex !in (0 until p.mediaItemCount))) {
             nextSourcePrefetchJob?.cancel()
             nextSourcePrefetchJob = null
             sink.clearNextSourceAudioFormat()
@@ -2003,11 +2077,11 @@ class PlaybackService : MediaSessionService() {
         val nextPath = nextItem.mediaMetadata.extras?.getString(EXTRA_SONG_PATH)
         nextSourcePrefetchJob?.cancel()
         nextSourcePrefetchJob = serviceScope.launch {
-            val nextFormat = try {
+            val (sourceBitsPerSample, isSourceLossless, isSourceFloat) = try {
                 AudioSpecsHelper.resolveSourceAudioFormat(
                     context = applicationContext,
                     uri = nextUri,
-                    path = nextPath
+                    path = nextPath,
                 )
             } catch (ce: CancellationException) {
                 throw ce
@@ -2017,22 +2091,22 @@ class PlaybackService : MediaSessionService() {
             }
             sink.setNextSourceAudioFormat(
                 mediaId = nextMediaId,
-                sourceBitsPerSample = nextFormat.sourceBitsPerSample,
-                isSourceLossless = nextFormat.isSourceLossless,
-                isSourceFloat = nextFormat.isSourceFloat
+                sourceBitsPerSample = sourceBitsPerSample,
+                isSourceLossless = isSourceLossless,
+                isSourceFloat = isSourceFloat,
             )
         }
     }
 
     private fun publishExoAudioFormat(format: Format?, mediaItem: MediaItem?) {
-        if (format == null || format.sampleRate <= 0) return
+        if ((format == null) || (format.sampleRate <= 0)) return
         val songId = mediaItem?.mediaId?.substringBefore('#')?.toLongOrNull() ?: return
         _currentAudioFormat.value = ExoAudioFormatSnapshot(
             songId = songId,
             mimeType = format.sampleMimeType,
             sampleRate = format.sampleRate,
             pcmEncoding = format.pcmEncoding,
-            bitrate = format.bitrate
+            bitrate = format.bitrate,
         )
     }
 
@@ -2058,12 +2132,12 @@ class PlaybackService : MediaSessionService() {
                 val resolvedTarget = if (targetEpochMs > 0L) {
                     targetEpochMs
                 } else {
-                    System.currentTimeMillis() + safeSec * 1000L
+                    System.currentTimeMillis() + (safeSec * 1000L)
                 }
                 _sleepTimerMinutes.value = ((safeSec + 59L) / 60L).toInt().coerceAtLeast(1)
                 _sleepTimerRemainingSec.value = safeSec
                 _sleepTimerTargetEpochMs.value = resolvedTarget
-                val deadlineElapsedMs = SystemClock.elapsedRealtime() + safeSec * 1000L
+                val deadlineElapsedMs = SystemClock.elapsedRealtime() + (safeSec * 1000L)
                 PDLog.i(PDLog.PLAYBACK, "SLEEP_TIMER_SET", "mode=countdown sec=$safeSec")
                 sleepTimerJob = serviceScope.launch(Dispatchers.Main) {
                     while (isActive) {
@@ -2141,7 +2215,7 @@ class PlaybackService : MediaSessionService() {
             activeUsbDirectDetail = directDetail,
             lastAudioTrackConfig = AppLogManager.getLastAudioTrackSummary(),
             bitPerfectMixerStatus = AppLogManager.getLastMixerAttrSummary(),
-            lastPlayerError = AppLogManager.getLastPlayerErrorSummary()
+            lastPlayerError = AppLogManager.getLastPlayerErrorSummary(),
         )
     }
 
@@ -2162,23 +2236,23 @@ class PlaybackService : MediaSessionService() {
         // transient audio focus pauses so AudioFlinger MixerThread is not torn down on pings.
         val suppressedByTransientFocus =
             p?.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
-        val playbackActive = p != null &&
+        val playbackActive = (p != null) &&
             p.playWhenReady &&
-            p.playbackState != Player.STATE_IDLE &&
-            p.playbackState != Player.STATE_ENDED &&
-            (p.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE || suppressedByTransientFocus)
+            (p.playbackState != Player.STATE_IDLE) &&
+            (p.playbackState != Player.STATE_ENDED) &&
+            ((p.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE) || suppressedByTransientFocus)
         val active = playbackActive && UsbDacManager.isKeepAliveEligible()
         silentAudioKeepAlive?.setActive(active)
     }
 
     private fun updateCpuWakeLock() {
         val p = player
-        val playbackActive = p != null &&
+        val playbackActive = (p != null) &&
             p.playWhenReady &&
-            p.playbackState != Player.STATE_IDLE &&
-            p.playbackState != Player.STATE_ENDED
+            (p.playbackState != Player.STATE_IDLE) &&
+            (p.playbackState != Player.STATE_ENDED)
         val dacStatus = UsbDacManager.state.value.status
-        val usbIsoActive = dacStatus == UsbDacStatus.STREAMING || dacStatus == UsbDacStatus.PAUSED
+        val usbIsoActive = (dacStatus == UsbDacStatus.STREAMING) || (dacStatus == UsbDacStatus.PAUSED)
         if (playbackActive || usbIsoActive) {
             acquireCpuWakeLock()
         } else {
@@ -2189,7 +2263,7 @@ class PlaybackService : MediaSessionService() {
     private fun acquireCpuWakeLock() {
         try {
             if (cpuWakeLock == null) {
-                val pm = getSystemService(POWER_SERVICE) as? PowerManager ?: return
+                val pm = (getSystemService(POWER_SERVICE) as? PowerManager) ?: return
                 cpuWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG).apply {
                     setReferenceCounted(false)
                 }
@@ -2213,17 +2287,17 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun isWebDavMediaItem(item: MediaItem?): Boolean =
-        item != null &&
+        (item != null) &&
             (isWebDavUri(item.localConfiguration?.uri) ||
                 isWebDavPath(item.mediaMetadata.extras?.getString(EXTRA_SONG_PATH)))
 
     private fun updateWifiLock() {
         val p = player
-        val playbackActive = p != null &&
+        val playbackActive = (p != null) &&
             p.playWhenReady &&
-            p.playbackState != Player.STATE_IDLE &&
-            p.playbackState != Player.STATE_ENDED &&
-            p.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE
+            (p.playbackState != Player.STATE_IDLE) &&
+            (p.playbackState != Player.STATE_ENDED) &&
+            (p.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE)
         if (playbackActive && isWebDavMediaItem(p.currentMediaItem)) {
             acquireWifiLock()
         } else {
@@ -2234,7 +2308,7 @@ class PlaybackService : MediaSessionService() {
     private fun acquireWifiLock() {
         try {
             if (wifiLock == null) {
-                val wm = applicationContext.getSystemService(WIFI_SERVICE) as? WifiManager ?: return
+                val wm = (applicationContext.getSystemService(WIFI_SERVICE) as? WifiManager) ?: return
                 val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     WifiManager.WIFI_MODE_FULL_LOW_LATENCY
                 } else {
@@ -2269,7 +2343,7 @@ class PlaybackService : MediaSessionService() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         if (!isServiceForeground) return
         val p = player ?: return
-        if (p.playbackState == Player.STATE_IDLE || p.playbackState == Player.STATE_ENDED) return
+        if ((p.playbackState == Player.STATE_IDLE) || (p.playbackState == Player.STATE_ENDED)) return
         val notif = lastMediaNotification ?: return
         val usbDirectReady = UsbDacManager.isDirectReady()
         val fgsType = if (usbDirectReady && !connectedDeviceFgsDenied) {
@@ -2280,11 +2354,11 @@ class PlaybackService : MediaSessionService() {
         }
         // Media3 already invoked startForeground with mediaPlayback inside super.onUpdateNotification;
         // only re-invoke when upgrading to connectedDevice or when the desired type actually changed.
-        if (forceAfterMedia3Update && fgsType == ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) {
+        if (forceAfterMedia3Update && (fgsType == ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)) {
             lastSyncedFgsType = fgsType
             return
         }
-        if (!forceAfterMedia3Update && fgsType == lastSyncedFgsType) return
+        if (!forceAfterMedia3Update && (fgsType == lastSyncedFgsType)) return
         try {
             ServiceCompat.startForeground(this, notif.notificationId, notif.notification, fgsType)
             lastSyncedFgsType = fgsType
@@ -2350,7 +2424,7 @@ class PlaybackService : MediaSessionService() {
      */
     @androidx.annotation.OptIn(UnstableApi::class)
     private class UsbDacSessionPlayer(
-        wrapped: Player
+        wrapped: Player,
     ) : ForwardingPlayer(wrapped) {
 
         private val wrappedExo = wrapped as ExoPlayer
@@ -2364,7 +2438,8 @@ class PlaybackService : MediaSessionService() {
         // decorator to re-read the (same) input Format right after this seek so DecoderAudioRenderer
         // re-creates only the decoder (sink/USB stream stay open => no audible delay).
         private fun isOpusCurrent(): Boolean =
-            currentMediaItem != null && wrappedExo.audioFormat?.sampleMimeType == androidx.media3.common.MimeTypes.AUDIO_OPUS
+            (currentMediaItem != null) &&
+                (wrappedExo.audioFormat?.sampleMimeType == androidx.media3.common.MimeTypes.AUDIO_OPUS)
 
         private fun markOpusDecoderReinit() {
             if (isOpusCurrent()) SourceFormatTrackingAudioRenderer.reinitDecoderOnNextSeek = true
@@ -2376,7 +2451,7 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
-            if (positionMs <= 0L && mediaItemIndex == currentMediaItemIndex) markOpusDecoderReinit()
+            if ((positionMs <= 0L) && (mediaItemIndex == currentMediaItemIndex)) markOpusDecoderReinit()
             super.seekTo(mediaItemIndex, positionMs)
         }
 
@@ -2451,13 +2526,10 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
-        override fun isDeviceMuted(): Boolean {
-            return if (UsbDacManager.isDirectReady()) {
-                val st = UsbDacManager.state.value
-                st.isMuted || st.volumeStep <= 0
-            } else {
-                super.isDeviceMuted()
-            }
+        override fun isDeviceMuted(): Boolean = if (UsbDacManager.isDirectReady()) {
+            with(UsbDacManager.state.value) { isMuted || (volumeStep <= 0) }
+        } else {
+            super.isDeviceMuted()
         }
 
         @Deprecated("Deprecated in Java", ReplaceWith("setDeviceVolume(volume, 0)"))
@@ -2505,24 +2577,25 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun setDeviceMuted(muted: Boolean, flags: Int) {
-            if (UsbDacManager.isDirectReady()) {
-                val st = UsbDacManager.state.value
+            if (!UsbDacManager.isDirectReady()) {
+                super.setDeviceMuted(muted, flags)
+                return
+            }
+            with(UsbDacManager.state.value) {
                 if (muted) {
-                    if (st.volumeStep > 0) preMuteStep = st.volumeStep
+                    if (volumeStep > 0) preMuteStep = volumeStep
                     UsbDacManager.setMuted(muted = true)
                 } else {
                     UsbDacManager.setMuted(muted = false)
-                    if (st.volumeStep <= 0) {
+                    if (volumeStep <= 0) {
                         val restore = if (preMuteStep > 0) {
                             preMuteStep
                         } else {
-                            (st.maxVolumeSteps / 2).coerceAtLeast(1)
+                            (maxVolumeSteps / 2).coerceAtLeast(1)
                         }
                         UsbDacManager.setVolumeStep(restore, showHud = false, source = "remote")
                     }
                 }
-            } else {
-                super.setDeviceMuted(muted, flags)
             }
         }
 
@@ -2588,7 +2661,7 @@ class PlaybackService : MediaSessionService() {
                     /* positionMs = */ posMs,
                     /* contentPositionMs = */ posMs,
                     /* adGroupIndex = */ C.INDEX_UNSET,
-                    /* adIndexInAdGroup = */ C.INDEX_UNSET
+                    /* adIndexInAdGroup = */ C.INDEX_UNSET,
                 )
                 val events = Player.Events(
                     FlagSet.Builder()
@@ -2608,7 +2681,7 @@ class PlaybackService : MediaSessionService() {
     private class DirectFileFirstDataSourceFactory(
         context: Context,
         private val uriPathMap: Map<Uri, String>,
-        private val webDavFactory: DataSource.Factory
+        private val webDavFactory: DataSource.Factory,
     ) : DataSource.Factory {
         private val defaultFactory = DefaultDataSource.Factory(context.applicationContext)
         private val fileFactory = FileDataSource.Factory()
@@ -2617,7 +2690,7 @@ class PlaybackService : MediaSessionService() {
             defaultDataSource = defaultFactory.createDataSource(),
             fileDataSource = fileFactory.createDataSource(),
             webDavFactory = webDavFactory,
-            uriPathMap = uriPathMap
+            uriPathMap = uriPathMap,
         )
     }
 
@@ -2626,7 +2699,7 @@ class PlaybackService : MediaSessionService() {
         private val defaultDataSource: DataSource,
         private val fileDataSource: DataSource,
         private val webDavFactory: DataSource.Factory,
-        private val uriPathMap: Map<Uri, String>
+        private val uriPathMap: Map<Uri, String>,
     ) : DataSource {
         private var activeSource: DataSource? = null
         private var webDavDataSource: DataSource? = null
@@ -2731,7 +2804,7 @@ class PlaybackService : MediaSessionService() {
             source.extras.putBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false)
             source.extras.remove(Notification.EXTRA_CHRONOMETER_COUNT_DOWN)
             @Suppress("DEPRECATION")
-            val hasPrebuiltViews = source.contentView != null || source.bigContentView != null
+            val hasPrebuiltViews = (source.contentView != null) || (source.bigContentView != null)
             if (!hasPrebuiltViews) return mediaNotification
             val rebuilt = runCatching {
                 Notification.Builder.recoverBuilder(context, source)

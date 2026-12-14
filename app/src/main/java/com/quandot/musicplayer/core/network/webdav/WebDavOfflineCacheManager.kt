@@ -251,10 +251,6 @@ class WebDavOfflineCacheManager private constructor(
         _cacheSizeBytes.value = getOrCreateCache().cacheSpace
     }
 
-    suspend fun getTotalCacheBytes(): Long = withContext(AppDispatchers.backgroundWorker) {
-        getOrCreateCache().cacheSpace.also { _cacheSizeBytes.value = it }
-    }
-
     suspend fun deleteSongCache(webDavUri: String): Boolean = withContext(Dispatchers.IO) {
         val cache = getOrCreateCache()
         runCatching { cache.removeResource(webDavUri) }

@@ -8,7 +8,7 @@
  * compression, duration) and extracts `TIT2`/`TPE1`/`TALB`/`TRCK`/`TDRC`/`TYER`/`TCON` frames
  * from `ID3 `/`id3 ` chunks in O(chunks) without buffering compressed audio or `APIC` artwork.
  *
- * @see com.quandot.musicplayer.audio.AiffExtractor
+ * @see AiffExtractor
  * @see AudioSpecsHelper
  * @see MusicRepository
  */
@@ -111,9 +111,9 @@ object AiffMetadataHelper {
         if ((exponent == 0) && (mantissaHi == 0L) && (mantissaLo == 0L)) return 0
         if (exponent == 0x7FFF) return 0
 
-        val unsignedMantissa = mantissaHi.toDouble() * 4294967296.0 + mantissaLo.toDouble()
+        val unsignedMantissa = (mantissaHi.toDouble() * 4294967296.0) + mantissaLo.toDouble()
         val value = Math.scalb(unsignedMantissa, exponent - 16383 - 63)
-        return if (value.isFinite() && value > 0.0 && value <= 2_000_000.0) {
+        return if (value.isFinite() && (value > 0.0) && (value <= 2_000_000.0)) {
             value.roundToInt()
         } else {
             0
@@ -128,7 +128,7 @@ object AiffMetadataHelper {
         val header = readChannelBytes(channel, 0L, IFF_CONTAINER_HEADER_BYTES) ?: return null
         val containerId = String(header, 0, 4, Charsets.ISO_8859_1)
         val formType = String(header, 8, 4, Charsets.ISO_8859_1)
-        if (containerId != "FORM" || (formType != "AIFF" && formType != "AIFC")) {
+        if ((containerId != "FORM") || ((formType != "AIFF") && (formType != "AIFC"))) {
             return null
         }
 
@@ -146,7 +146,7 @@ object AiffMetadataHelper {
 
         var offset = IFF_CONTAINER_HEADER_BYTES.toLong()
         var steps = 0
-        while (offset + IFF_CHUNK_HEADER_BYTES <= fileSize && steps < MAX_CHUNKS_WALKED) {
+        while (((offset + IFF_CHUNK_HEADER_BYTES) <= fileSize) && (steps < MAX_CHUNKS_WALKED)) {
             steps++
             val chunkHdr = readChannelBytes(channel, offset, IFF_CHUNK_HEADER_BYTES) ?: break
             val chunkId = String(chunkHdr, 0, 4, Charsets.ISO_8859_1)
@@ -157,14 +157,14 @@ object AiffMetadataHelper {
             when (chunkId) {
                 "COMM" -> {
                     val commLen = minOf(chunkSize, 32L).toInt()
-                    if (commLen >= COMM_MIN_BYTES && contentStart + commLen <= fileSize) {
+                    if ((commLen >= COMM_MIN_BYTES) && ((contentStart + commLen) <= fileSize)) {
                         val comm = readChannelBytes(channel, contentStart, commLen)
                         if (comm != null) {
                             channels = readBeU16(comm, 0)
                             numSampleFrames = readBeU32(comm, 2)
                             bitDepth = readBeU16(comm, 6)
                             sampleRate = decodeIeee80BitFloat(comm, 8)
-                            if (formType == "AIFC" && comm.size >= COMM_AIFC_MIN_BYTES) {
+                            if ((formType == "AIFC") && (comm.size >= COMM_AIFC_MIN_BYTES)) {
                                 when (String(comm, 18, 4, Charsets.ISO_8859_1)) {
                                     "NONE", "sowt" -> isFloat = false
                                     "fl32", "FL32" -> isFloat = true
@@ -175,7 +175,7 @@ object AiffMetadataHelper {
                     }
                 }
                 "SSND" -> {
-                    if (chunkSize >= 8L && contentStart + 8L <= fileSize) {
+                    if ((chunkSize >= 8L) && ((contentStart + 8L) <= fileSize)) {
                         val ssndHdr = readChannelBytes(channel, contentStart, 8)
                         if (ssndHdr != null) {
                             val ssndOffset = readBeU32(ssndHdr, 0)
@@ -184,7 +184,7 @@ object AiffMetadataHelper {
                     }
                 }
                 "ID3 ", "id3 " -> {
-                    if (chunkSize >= ID3_HEADER_BYTES.toLong() && contentStart < fileSize) {
+                    if ((chunkSize >= ID3_HEADER_BYTES.toLong()) && (contentStart < fileSize)) {
                         val id3Meta = parseId3v2Chunk(channel, contentStart, safeEnd)
                         if (id3Meta != null) {
                             title = id3Meta.title
@@ -201,7 +201,7 @@ object AiffMetadataHelper {
             offset = next
         }
 
-        if (sampleRate <= 0 && title == null && artist == null && album == null) {
+        if ((sampleRate <= 0) && (title == null) && (artist == null) && (album == null)) {
             return null
         }
 
@@ -231,7 +231,7 @@ object AiffMetadataHelper {
         channels: Int,
         bitDepth: Int,
         ssndPayloadBytes: Long,
-        isSupportedPcm: Boolean
+        isSupportedPcm: Boolean,
     ): Long {
         if (sampleRate <= 0) return 0L
         if (numSampleFrames > 0L) {
@@ -239,7 +239,7 @@ object AiffMetadataHelper {
         }
         val bytesPerSample = (bitDepth + 7) / 8
         val frameBytes = channels.toLong() * bytesPerSample.toLong()
-        if (isSupportedPcm && frameBytes > 0L && ssndPayloadBytes > 0L) {
+        if (isSupportedPcm && (frameBytes > 0L) && (ssndPayloadBytes > 0L)) {
             val framesFromSsnd = ssndPayloadBytes / frameBytes
             return (framesFromSsnd * 1_000L) / sampleRate
         }
@@ -249,17 +249,17 @@ object AiffMetadataHelper {
     private data class Id3Fields(
         val title: String? = null,
         val artist: String? = null,
-        val album: String? = null
+        val album: String? = null,
     )
 
     private fun parseId3v2Chunk(
         channel: FileChannel,
         startOffset: Long,
-        limitOffset: Long
+        limitOffset: Long,
     ): Id3Fields? {
-        if (startOffset + ID3_HEADER_BYTES > limitOffset) return null
+        if ((startOffset + ID3_HEADER_BYTES) > limitOffset) return null
         val hdr = readChannelBytes(channel, startOffset, ID3_HEADER_BYTES) ?: return null
-        if (hdr[0] != 'I'.code.toByte() || hdr[1] != 'D'.code.toByte() || hdr[2] != '3'.code.toByte()) {
+        if ((hdr[0] != 'I'.code.toByte()) || (hdr[1] != 'D'.code.toByte()) || (hdr[2] != '3'.code.toByte())) {
             return null
         }
 
@@ -270,10 +270,10 @@ object AiffMetadataHelper {
 
         val tagEnd = minOf(limitOffset, startOffset + ID3_HEADER_BYTES + tagSize.toLong())
         var offset = startOffset + ID3_HEADER_BYTES
-        if ((flags and 0x40) != 0 && offset + 4L <= tagEnd) {
+        if (((flags and 0x40) != 0) && ((offset + 4L) <= tagEnd)) {
             val ext = readChannelBytes(channel, offset, 4) ?: return null
             val extSize = if (major == 4) readSynchsafeInt(ext, 0) else readBeS32(ext, 0) + 4
-            if (extSize > 0 && offset + extSize <= tagEnd) {
+            if ((extSize > 0) && ((offset + extSize) <= tagEnd)) {
                 offset += extSize.toLong()
             }
         }
@@ -283,7 +283,7 @@ object AiffMetadataHelper {
         var album: String? = null
 
         var steps = 0
-        while (offset + 10L <= tagEnd && steps < MAX_ID3_FRAMES_WALKED) {
+        while (((offset + 10L) <= tagEnd) && (steps < MAX_ID3_FRAMES_WALKED)) {
             steps++
             val frameHdr = readChannelBytes(channel, offset, 10) ?: break
             if (frameHdr[0] == 0.toByte()) break
@@ -296,11 +296,11 @@ object AiffMetadataHelper {
                 readBeS32(frameHdr, 4)
             }
             val contentStart = offset + 10L
-            if (frameSize <= 0 || contentStart + frameSize > tagEnd) break
+            if ((frameSize <= 0) || ((contentStart + frameSize) > tagEnd)) break
 
-            val isWantedTextFrame = frameId == "TIT2" || frameId == "TPE1" || frameId == "TALB"
+            val isWantedTextFrame = (frameId == "TIT2") || (frameId == "TPE1") || (frameId == "TALB")
 
-            if (isWantedTextFrame && frameSize <= MAX_TEXT_FRAME_BYTES) {
+            if (isWantedTextFrame && (frameSize <= MAX_TEXT_FRAME_BYTES)) {
                 val payload = readChannelBytes(channel, contentStart, frameSize)
                 payload?.let { decodeId3Text(it) }?.takeIf { it.isNotBlank() }?.let { text ->
                     when (frameId) {
@@ -318,7 +318,7 @@ object AiffMetadataHelper {
         return Id3Fields(
             title = title,
             artist = artist,
-            album = album
+            album = album,
         )
     }
 
@@ -338,7 +338,7 @@ object AiffMetadataHelper {
     }
 
     private fun readChannelBytes(channel: FileChannel, offset: Long, length: Int): ByteArray? {
-        if (offset < 0L || length <= 0) return null
+        if ((offset < 0L) || (length <= 0)) return null
         val out = ByteArray(length)
         val bb = ByteBuffer.wrap(out)
         var pos = offset

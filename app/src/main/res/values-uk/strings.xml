@@ -94,7 +94,6 @@
     <string name="empty_no_folders">Музичних папок не знайдено</string>
     <string name="empty_no_playlists">Плейлистів не знайдено</string>
     <string name="empty_no_files_or_folders">Треків або папок не знайдено</string>
-    <string name="storage_root_label">Накопичувачі</string>
     <string name="storage_internal_name">Внутрішня пам\'ять</string>
     <string name="storage_sdcard_name">SD-карта</string>
     <string name="storage_external_name">USB OTG</string>
@@ -116,11 +115,6 @@
     <string name="notif_channel_scan_desc">Сповіщення про перебіг сканування локальних аудіофайлів</string>
     <string name="notif_scan_title">Сканування медіатеки</string>
     <string name="notif_scan_done_title">Сканування медіатеки завершено</string>
-    <string name="service_shuffle_on">Перемішування: Увімк.</string>
-    <string name="service_shuffle_off">Перемішування: Вимк.</string>
-    <string name="service_repeat_one">Повтор: Один трек</string>
-    <string name="service_repeat_all">Повтор: Усі</string>
-    <string name="service_repeat_off">Повтор: Вимк.</string>
 
     <!-- Detail Screens -->
     <string name="artist_summary_format">%1$s • %2$s</string>
@@ -356,7 +350,7 @@
     <string name="lyrics_sync_action">Синхр.</string>
     <string name="lyrics_reload_action">Оновити текст</string>
     <string name="lyrics_delay_action">Зсув синхронізації</string>
-    <string name="settings_lyrics_online_section_title">Онлайн-тексти (Beta)</string>
+    <string name="settings_lyrics_online_section_title">Онлайн-тексти</string>
     <string name="settings_lyrics_auto_download_title">Автозавантаження текстів із мережі</string>
     <string name="settings_lyrics_auto_download_desc">Завантажувати синхронізовані або звичайні тексти з увімкнених джерел і кешувати офлайн</string>
     <string name="settings_lyrics_providers_title">Джерела текстів</string>
@@ -369,7 +363,7 @@
     <string name="settings_lyrics_wifi_only_title">Завантажувати лише через Wi-Fi</string>
     <string name="settings_lyrics_wifi_only_desc">Автоматично запитувати онлайн-джерела лише через Wi-Fi або безлімітну мережу</string>
     <string name="settings_lyrics_clear_cache_title">Очистити кеш текстів</string>
-    <string name="settings_lyrics_clear_cache_desc">Розмір кешу: %1$s • Включає офлайн-тексти та кеш запитів</string>
+    <string name="settings_lyrics_clear_cache_desc">Розмір кешу: %1$s</string>
     <string name="toast_lyrics_cache_cleared">Кеш текстів очищено</string>
 
     <!-- Diagnostics & Debug Logs -->
@@ -404,16 +398,13 @@
     <string name="settings_backup_section_title">Резервне копіювання та відновлення</string>
     <string name="settings_backup_info">Включає налаштування програми, користувацькі плейлисти, улюблені треки та історію прослуховування.</string>
     <string name="settings_backup_create_title">Створити резервну копію</string>
-    <string name="settings_backup_create_desc">Зберегти всі налаштування, плейлисти, улюблене та історію у файл .json</string>
     <string name="settings_backup_restore_title">Відновити з копії</string>
-    <string name="settings_backup_restore_desc">Імпортувати налаштування, плейлисти, улюблене та історію з файлу резервної копії</string>
     <string name="toast_backup_saved">Резервну копію успішно збережено</string>
     <string name="toast_backup_restored">Копію відновлено (%1$s, %2$s)</string>
     <string name="toast_backup_error">Помилка копіювання / відновлення: %1$s</string>
     <string name="settings_amoled_title">Режим AMOLED</string>
     <string name="settings_amoled_desc">Чистий чорний і чистий білий контраст у темній та світлій темах</string>
     <string name="settings_now_playing_style_title">Стиль екрана «Зараз грає»</string>
-    <string name="settings_now_playing_tablet_badge">Планшет</string>
     <string name="settings_now_playing_style_modern">Сучасний</string>
     <string name="settings_now_playing_style_modern_desc">Повноекранна обкладинка альбому, що плавно перетікає в динамічний фон</string>
     <string name="settings_now_playing_style_modern_desc_tablet">Заокруглена обкладинка на динамічному фоні з плаваючим HUD та вбудованим текстом і чергою</string>
@@ -434,6 +425,8 @@
     <string name="settings_now_playing_seekbar_wavy_desc">Анімована хвиляста смуга прогресу Material 3 Expressive під час відтворення</string>
     <string name="settings_now_playing_badges_title">Значки інформації про трек</string>
     <string name="settings_now_playing_badges_desc">Показувати аудіоформат, частоту дискретизації та значки Hi-Res / USB DAC на екрані «Зараз грає»</string>
+    <string name="settings_now_playing_audio_reactive_bg_title">Аудіореактивний рідкий фон</string>
+    <string name="settings_now_playing_audio_reactive_bg_desc">Плавний рух рідини відповідно до енергії пісні на горизонтальному екрані «Зараз грає» (Вимкніть, якщо маєте чутливість до світла)</string>
     <string name="settings_lyrics_delay_section_title">Зсув синхронізації тексту (мс)</string>
     <string name="settings_lyrics_delay_normal_title">Звичайне відтворення (динамік / дріт)</string>
     <string name="settings_lyrics_delay_bt_title">Відтворення через Bluetooth</string>
@@ -515,12 +508,6 @@
         <item quantity="many">%1$d • %2$d треків</item>
         <item quantity="other">%1$d • %2$d треків</item>
     </plurals>
-    <plurals name="queue_header">
-        <item quantity="one">%1$s • %2$d трек</item>
-        <item quantity="few">%1$s • %2$d треки</item>
-        <item quantity="many">%1$s • %2$d треків</item>
-        <item quantity="other">%1$s • %2$d треків</item>
-    </plurals>
     <plurals name="notif_scan_progress">
         <item quantity="one">Знайдено %1$d трек…</item>
         <item quantity="few">Знайдено %1$d треки…</item>
@@ -598,10 +585,6 @@
     <string name="webdav_saved_toast">Сервер збережено</string>
     <string name="webdav_delete_title">Видалити сервер</string>
     <string name="webdav_delete_confirm">Видалити \"%1$s\" та синхронізовані треки з бібліотеки?</string>
-    <string name="webdav_choose_folders">Папки сканування</string>
-    <string name="webdav_pick_folders_title">Вибір папок • %1$s</string>
-    <string name="webdav_sync_now">Синхронізувати</string>
-    <string name="webdav_syncing">Синхронізація…</string>
     <string name="webdav_scan_folders_none">Не вибрано папок для синхронізації</string>
     <string name="webdav_scan_this_folder">Сканувати папку в бібліотеку</string>
     <string name="webdav_scan_included">У бібліотеці</string>
@@ -636,4 +619,54 @@
         <item quantity="many">Вибрано %1$d папок для синхронізації</item>
         <item quantity="other">Вибрано %1$d папок для синхронізації</item>
     </plurals>
+
+    <!-- Lyrics Hybrid Transliteration & Translation -->
+    <string name="lyrics_mode_original">Оригінал</string>
+    <string name="lyrics_mode_translit">+ Трансліт</string>
+    <string name="lyrics_mode_translate">+ Переклад</string>
+    <string name="lyrics_mode_full">Повний</string>
+    <string name="lyrics_retranslate_ai">Перекласти через ШІ</string>
+    <string name="settings_lyrics_enhance_section_title">Транслітерація та переклад</string>
+    <string name="settings_lyrics_auto_translit_title">Автотранслітерація</string>
+    <string name="settings_lyrics_auto_translit_desc">Офлайн для корейської, китайської та російської; онлайн для японської</string>
+    <string name="settings_lyrics_pinyin_tones_title">Тони піньїню</string>
+    <string name="settings_lyrics_pinyin_tones_desc">Показувати знаки тонів для китайської</string>
+    <string name="settings_lyrics_auto_translate_title">Автопереклад</string>
+    <string name="settings_lyrics_auto_translate_desc">Перекладає іноземні тексти та кешує локально</string>
+    <string name="settings_lyrics_target_lang_title">Цільова мова</string>
+    <string name="settings_lyrics_lang_auto">Система</string>
+    <string name="settings_lyrics_provider_mode_title">Режим перекладу</string>
+    <string name="settings_lyrics_provider_free">Безкоштовно</string>
+    <string name="settings_lyrics_provider_byok">BYOK (AI)</string>
+    <string name="settings_lyrics_free_endpoint_label">Власна адреса (необов\'язково)</string>
+    <string name="settings_lyrics_free_endpoint_placeholder">За замовчуванням: Google Перекладач</string>
+    <string name="settings_lyrics_byok_provider_title">Провайдер</string>
+    <string name="settings_lyrics_byok_gemini">Gemini</string>
+    <string name="settings_lyrics_byok_openai">OpenAI-сумісний</string>
+    <string name="settings_lyrics_byok_deepl">DeepL</string>
+    <string name="settings_lyrics_byok_model_label">Модель</string>
+    <string name="settings_lyrics_byok_base_url_label">Base URL</string>
+    <string name="settings_lyrics_byok_api_key_label">API-ключ</string>
+    <string name="settings_lyrics_byok_api_key_saved">API-ключ збережено</string>
+    <string name="settings_lyrics_byok_api_key_save">Зберегти</string>
+    <string name="settings_lyrics_byok_api_key_clear">Видалити</string>
+    <string name="settings_lyrics_test_connection">Перевірити з\'єднання</string>
+    <string name="settings_lyrics_test_testing">Перевірка…</string>
+    <string name="settings_lyrics_test_success">Підключено (%1$s)</string>
+    <string name="settings_lyrics_test_failed">Помилка: %1$s</string>
+    <string name="translation_providers_title">Переклад і ШІ</string>
+    <string name="translation_provider_add">Додати провайдера</string>
+    <string name="translation_provider_edit">Редагувати провайдера</string>
+    <string name="translation_provider_field_name">Назва</string>
+    <string name="translation_provider_active_badge">Активний</string>
+    <string name="translation_providers_empty_title">Немає ШІ-провайдерів</string>
+    <string name="translation_providers_empty_desc">Додайте ключ Gemini, OpenAI-сумісного сервісу або DeepL для точного перекладу.</string>
+    <string name="translation_provider_saved_toast">Провайдера збережено</string>
+    <string name="translation_provider_delete_title">Видалити провайдера</string>
+    <string name="translation_provider_delete_confirm">Видалити \"%1$s\" та його API-ключ?</string>
+    <string name="settings_lyrics_target_lang_code_label">Код мови (напр. uk, en, ja)</string>
+    <string name="settings_lyrics_target_lang_placeholder">Авто (%1$s)</string>
+    <string name="settings_lyrics_target_lang_device_hint">Мова пристрою (%1$s)</string>
+    <string name="settings_lyrics_target_lang_code_hint">2-літерний код ISO. Порожньо — мова пристрою.</string>
+    <string name="toast_lyrics_translate_failed">Не вдалося перекласти текст пісні</string>
 </resources>

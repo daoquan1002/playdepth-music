@@ -93,7 +93,6 @@
     <string name="empty_no_folders">Tidak ada folder musik ditemukan</string>
     <string name="empty_no_playlists">Tidak ada playlist ditemukan</string>
     <string name="empty_no_files_or_folders">Tidak ada lagu atau folder ditemukan</string>
-    <string name="storage_root_label">Perangkat penyimpanan</string>
     <string name="storage_internal_name">Penyimpanan internal</string>
     <string name="storage_sdcard_name">Kartu SD</string>
     <string name="storage_external_name">USB OTG</string>
@@ -115,11 +114,6 @@
     <string name="notif_channel_scan_desc">Notifikasi untuk progres pemindaian audio lokal</string>
     <string name="notif_scan_title">Memindai pustaka musik</string>
     <string name="notif_scan_done_title">Pemindaian pustaka selesai</string>
-    <string name="service_shuffle_on">Acak: Aktif</string>
-    <string name="service_shuffle_off">Acak: Nonaktif</string>
-    <string name="service_repeat_one">Ulangi: Satu</string>
-    <string name="service_repeat_all">Ulangi: Semua</string>
-    <string name="service_repeat_off">Ulangi: Nonaktif</string>
 
     <!-- Detail Screens -->
     <string name="artist_summary_format">%1$s • %2$s</string>
@@ -355,7 +349,7 @@
     <string name="lyrics_sync_action">Sinkronkan</string>
     <string name="lyrics_reload_action">Muat ulang lirik</string>
     <string name="lyrics_delay_action">Sesuaikan jeda sinkronisasi</string>
-    <string name="settings_lyrics_online_section_title">Lirik online (Beta)</string>
+    <string name="settings_lyrics_online_section_title">Lirik online</string>
     <string name="settings_lyrics_auto_download_title">Unduh otomatis lirik online</string>
     <string name="settings_lyrics_auto_download_desc">Ambil lirik tersinkronisasi atau polos dari penyedia aktif dan simpan di cache offline</string>
     <string name="settings_lyrics_providers_title">Penyedia lirik</string>
@@ -368,7 +362,7 @@
     <string name="settings_lyrics_wifi_only_title">Unduh hanya lewat Wi-Fi</string>
     <string name="settings_lyrics_wifi_only_desc">Hanya tanyakan penyedia online secara otomatis saat terhubung ke Wi-Fi atau jaringan tak terukur</string>
     <string name="settings_lyrics_clear_cache_title">Bersihkan cache lirik</string>
-    <string name="settings_lyrics_clear_cache_desc">Ukuran cache: %1$s • Termasuk lirik offline dan cache pencarian</string>
+    <string name="settings_lyrics_clear_cache_desc">Ukuran cache: %1$s</string>
     <string name="toast_lyrics_cache_cleared">Cache lirik dibersihkan</string>
 
     <!-- Diagnostics & Debug Logs -->
@@ -403,16 +397,13 @@
     <string name="settings_backup_section_title">Cadangan &amp; pemulihan data</string>
     <string name="settings_backup_info">Mencakup setelan aplikasi, playlist kustom, trek favorit, dan riwayat mendengarkan.</string>
     <string name="settings_backup_create_title">Buat file cadangan</string>
-    <string name="settings_backup_create_desc">Simpan semua setelan, playlist, favorit, dan riwayat ke file .json</string>
     <string name="settings_backup_restore_title">Pulihkan dari cadangan</string>
-    <string name="settings_backup_restore_desc">Impor setelan, playlist, favorit, dan riwayat dari file cadangan</string>
     <string name="toast_backup_saved">Cadangan berhasil disimpan</string>
     <string name="toast_backup_restored">Cadangan dipulihkan (%1$s, %2$s)</string>
     <string name="toast_backup_error">Pencadangan / pemulihan gagal: %1$s</string>
     <string name="settings_amoled_title">Mode AMOLED</string>
     <string name="settings_amoled_desc">Kontras hitam murni dan putih murni di tema gelap dan terang</string>
     <string name="settings_now_playing_style_title">Gaya Sedang Diputar</string>
-    <string name="settings_now_playing_tablet_badge">Tablet</string>
     <string name="settings_now_playing_style_modern">Modern</string>
     <string name="settings_now_playing_style_modern_desc">Sampul album penuh menyatu mulus ke latar belakang ambien dinamis</string>
     <string name="settings_now_playing_style_modern_desc_tablet">Sampul album membulat di latar belakang ambien dinamis dengan HUD lanskap mengambang serta lirik &amp; antrean sebaris</string>
@@ -433,6 +424,8 @@
     <string name="settings_now_playing_seekbar_wavy_desc">Bilah progres bergelombang animasi Material 3 Expressive saat diputar</string>
     <string name="settings_now_playing_badges_title">Lencana info trek</string>
     <string name="settings_now_playing_badges_desc">Tampilkan lencana format audio, laju sampel, dan Hi-Res / USB DAC di layar Sedang Diputar</string>
+    <string name="settings_now_playing_audio_reactive_bg_title">Latar cair reaktif audio</string>
+    <string name="settings_now_playing_audio_reactive_bg_desc">Gerakan cair mengikuti energi lagu di layar Sedang Diputar mode lanskap (Matikan jika Anda sensitif terhadap cahaya)</string>
     <string name="settings_lyrics_delay_section_title">Jeda sinkronisasi lirik (ms)</string>
     <string name="settings_lyrics_delay_normal_title">Pemutaran normal (Speaker / Kabel)</string>
     <string name="settings_lyrics_delay_bt_title">Pemutaran Bluetooth</string>
@@ -493,9 +486,6 @@
     <plurals name="album_year_songs">
         <item quantity="other">%1$d • %2$d lagu</item>
     </plurals>
-    <plurals name="queue_header">
-        <item quantity="other">%1$s • %2$d lagu</item>
-    </plurals>
     <plurals name="notif_scan_progress">
         <item quantity="other">Ditemukan %1$d lagu…</item>
     </plurals>
@@ -546,10 +536,6 @@
     <string name="webdav_saved_toast">Server disimpan</string>
     <string name="webdav_delete_title">Hapus Server</string>
     <string name="webdav_delete_confirm">Hapus \"%1$s\" dan lagu yang disinkronkan dari pustaka?</string>
-    <string name="webdav_choose_folders">Pilih Folder</string>
-    <string name="webdav_pick_folders_title">Pilih Folder • %1$s</string>
-    <string name="webdav_sync_now">Sinkronkan</string>
-    <string name="webdav_syncing">Menyinkronkan…</string>
     <string name="webdav_scan_folders_none">Belum ada folder yang dipilih untuk sinkronisasi</string>
     <string name="webdav_scan_this_folder">Pindai folder ke pustaka</string>
     <string name="webdav_scan_included">Di Pustaka</string>
@@ -578,4 +564,54 @@
     <plurals name="webdav_scan_folders_count">
         <item quantity="other">%1$d folder dipilih untuk sinkronisasi pustaka</item>
     </plurals>
+
+    <!-- Lyrics Hybrid Transliteration & Translation -->
+    <string name="lyrics_mode_original">Asli</string>
+    <string name="lyrics_mode_translit">+ Romanisasi</string>
+    <string name="lyrics_mode_translate">+ Terjemahan</string>
+    <string name="lyrics_mode_full">Lengkap</string>
+    <string name="lyrics_retranslate_ai">Terjemah ulang AI</string>
+    <string name="settings_lyrics_enhance_section_title">Transliterasi &amp; Terjemahan</string>
+    <string name="settings_lyrics_auto_translit_title">Transliterasi otomatis</string>
+    <string name="settings_lyrics_auto_translit_desc">Offline untuk Korea, Mandarin, Rusia; online untuk Jepang</string>
+    <string name="settings_lyrics_pinyin_tones_title">Tanda nada Pinyin</string>
+    <string name="settings_lyrics_pinyin_tones_desc">Tampilkan tanda nada untuk Mandarin</string>
+    <string name="settings_lyrics_auto_translate_title">Terjemahan otomatis</string>
+    <string name="settings_lyrics_auto_translate_desc">Terjemahkan lirik asing dan simpan cache lokal</string>
+    <string name="settings_lyrics_target_lang_title">Bahasa tujuan</string>
+    <string name="settings_lyrics_lang_auto">Sistem</string>
+    <string name="settings_lyrics_provider_mode_title">Mode terjemahan</string>
+    <string name="settings_lyrics_provider_free">Gratis</string>
+    <string name="settings_lyrics_provider_byok">BYOK (AI)</string>
+    <string name="settings_lyrics_free_endpoint_label">Endpoint kustom (opsional)</string>
+    <string name="settings_lyrics_free_endpoint_placeholder">Default: Google Translate</string>
+    <string name="settings_lyrics_byok_provider_title">Penyedia</string>
+    <string name="settings_lyrics_byok_gemini">Gemini</string>
+    <string name="settings_lyrics_byok_openai">Kompatibel OpenAI</string>
+    <string name="settings_lyrics_byok_deepl">DeepL</string>
+    <string name="settings_lyrics_byok_model_label">Model</string>
+    <string name="settings_lyrics_byok_base_url_label">Base URL</string>
+    <string name="settings_lyrics_byok_api_key_label">API Key</string>
+    <string name="settings_lyrics_byok_api_key_saved">API Key tersimpan</string>
+    <string name="settings_lyrics_byok_api_key_save">Simpan</string>
+    <string name="settings_lyrics_byok_api_key_clear">Hapus</string>
+    <string name="settings_lyrics_test_connection">Uji Koneksi</string>
+    <string name="settings_lyrics_test_testing">Menguji…</string>
+    <string name="settings_lyrics_test_success">Terhubung (%1$s)</string>
+    <string name="settings_lyrics_test_failed">Gagal: %1$s</string>
+    <string name="translation_providers_title">Terjemahan &amp; AI</string>
+    <string name="translation_provider_add">Tambah Penyedia</string>
+    <string name="translation_provider_edit">Edit Penyedia</string>
+    <string name="translation_provider_field_name">Nama</string>
+    <string name="translation_provider_active_badge">Aktif</string>
+    <string name="translation_providers_empty_title">Belum ada penyedia AI</string>
+    <string name="translation_providers_empty_desc">Tambahkan kunci Gemini, kompatibel OpenAI, atau DeepL untuk terjemahan kontekstual.</string>
+    <string name="translation_provider_saved_toast">Penyedia disimpan</string>
+    <string name="translation_provider_delete_title">Hapus Penyedia</string>
+    <string name="translation_provider_delete_confirm">Hapus \"%1$s\" dan API Key-nya?</string>
+    <string name="settings_lyrics_target_lang_code_label">Kode bahasa (mis. id, en, ja)</string>
+    <string name="settings_lyrics_target_lang_placeholder">Otomatis (%1$s)</string>
+    <string name="settings_lyrics_target_lang_device_hint">Mengikuti bahasa perangkat (%1$s)</string>
+    <string name="settings_lyrics_target_lang_code_hint">Kode ISO 2 huruf. Kosongkan untuk bahasa perangkat.</string>
+    <string name="toast_lyrics_translate_failed">Tidak dapat menerjemahkan lirik</string>
 </resources>

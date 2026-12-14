@@ -92,6 +92,7 @@ import com.quandot.musicplayer.R
 // Domain models & theme tokens
 import com.quandot.musicplayer.core.model.LyricDocument
 import com.quandot.musicplayer.core.model.LyricMetadata
+import com.quandot.musicplayer.core.model.LyricsDisplayMode
 import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
 import com.quandot.musicplayer.core.designsystem.theme.M3Motion
 
@@ -118,6 +119,13 @@ internal fun StaticLyricsList(
     edgeFadeBottomColor: Color? = null,
     syncButtonBottomPadding: Dp,
     syncButtonOffsetYPxProvider: (() -> Float)?,
+    displayMode: LyricsDisplayMode = LyricsDisplayMode.ORIGINAL_ONLY,
+    canTransliterate: Boolean = lyrics.hasAnyTransliteration,
+    canTranslate: Boolean = lyrics.hasAnyTranslation,
+    isEnhancing: Boolean = false,
+    canUpgradeWithByok: Boolean = false,
+    onCycleDisplayMode: () -> Unit = {},
+    onUpgradeWithByok: () -> Unit = {},
     onReloadLyrics: () -> Unit,
 ) {
     val isCentered = alignmentMode == "center"
@@ -176,13 +184,14 @@ internal fun StaticLyricsList(
             bodyMediumBase.copy(
                 fontSize = subSizeSp.sp,
                 lineHeight = subLineHeightSp.sp,
-                fontStyle = FontStyle.Italic,
+                fontWeight = FontWeight.Medium,
             )
         }
         val resolvedTranslationStyle = remember(bodyMediumBase, subSizeSp, subLineHeightSp) {
             bodyMediumBase.copy(
                 fontSize = subSizeSp.sp,
                 lineHeight = subLineHeightSp.sp,
+                fontWeight = FontWeight.Medium,
             )
         }
         LazyColumn(
@@ -214,12 +223,32 @@ internal fun StaticLyricsList(
                 if (text.isEmpty()) {
                     Spacer(modifier = Modifier.height(if (isCompact) 8.dp else 12.dp))
                 } else {
+                    val showTr = (displayMode == LyricsDisplayMode.WITH_TRANSLITERATION) || (displayMode == LyricsDisplayMode.FULL)
+                    val showTl = (displayMode == LyricsDisplayMode.WITH_TRANSLATION) || (displayMode == LyricsDisplayMode.FULL)
+                    val trText = if (showTr) romanization?.takeIf { it.isNotBlank() } else null
+                    val tlText = if (showTl) translation?.takeIf { it.isNotBlank() } else null
+                    val topSecondaryText = trText ?: tlText
+                    val topSecondaryStyle = if (trText != null) resolvedRomanizedStyle else resolvedTranslationStyle
+                    val bottomTranslationText = if (trText != null) tlText else null
+                    val align = if (isCentered) TextAlign.Center else TextAlign.Start
+                    val secondaryColor = primaryContentColor.copy(alpha = 0.65f)
+
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
+                        if (topSecondaryText != null) {
+                            Text(
+                                text = topSecondaryText,
+                                style = topSecondaryStyle,
+                                textAlign = align,
+                                color = secondaryColor,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 2.dp),
+                            )
+                        }
                         val primaryStyle = if (containsCjkIdeographOrSyllable(text)) {
                             resolvedCjkPrimaryStyle
                         } else {
@@ -228,26 +257,19 @@ internal fun StaticLyricsList(
                         Text(
                             text = text,
                             style = primaryStyle,
-                            textAlign = if (isCentered) TextAlign.Center else TextAlign.Start,
+                            textAlign = align,
                             color = primaryContentColor.copy(alpha = 0.86f),
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        if (!romanization.isNullOrBlank()) {
+                        if (bottomTranslationText != null) {
                             Text(
-                                text = romanization,
-                                style = resolvedRomanizedStyle,
-                                textAlign = if (isCentered) TextAlign.Center else TextAlign.Start,
-                                color = primaryContentColor.copy(alpha = 0.68f),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                        if (!translation.isNullOrBlank()) {
-                            Text(
-                                text = translation,
+                                text = bottomTranslationText,
                                 style = resolvedTranslationStyle,
-                                textAlign = if (isCentered) TextAlign.Center else TextAlign.Start,
-                                color = primaryContentColor.copy(alpha = 0.74f),
-                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = align,
+                                color = secondaryColor,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 2.dp),
                             )
                         }
                     }
@@ -298,24 +320,45 @@ internal fun StaticLyricsList(
                 ExitTransition.None
             },
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 6.dp, bottom = syncButtonBottomPadding)
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(start = 6.dp, end = 6.dp, bottom = syncButtonBottomPadding)
                 .then(
                     if (syncButtonOffsetYPxProvider != null) {
-                        Modifier.offset { IntOffset(0, syncButtonOffsetYPxProvider().roundToInt()) }
+                        Modifier.graphicsLayer { translationY = syncButtonOffsetYPxProvider() }
                     } else {
                         Modifier
                     },
                 ),
         ) {
-            FloatingLyricsIconButton(
-                icon = Icons.Default.Refresh,
-                contentDescription = stringResource(R.string.lyrics_reload_action),
-                onClick = onReloadLyrics,
-                primaryContentColor = primaryContentColor,
-                chipContainerColor = chipContainerColor,
-                chipContentColor = chipContentColor,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LyricsEnhancementToolbar(
+                    displayMode = displayMode,
+                    canTransliterate = canTransliterate,
+                    canTranslate = canTranslate,
+                    isEnhancing = isEnhancing,
+                    canUpgradeWithByok = canUpgradeWithByok,
+                    primaryContentColor = primaryContentColor,
+                    chipContainerColor = chipContainerColor,
+                    chipContentColor = chipContentColor,
+                    onCycleDisplayMode = onCycleDisplayMode,
+                    onUpgradeWithByok = onUpgradeWithByok,
+                )
+
+                Spacer(modifier = Modifier.weight(1f))
+
+                FloatingLyricsIconButton(
+                    icon = Icons.Default.Refresh,
+                    contentDescription = stringResource(R.string.lyrics_reload_action),
+                    onClick = onReloadLyrics,
+                    primaryContentColor = primaryContentColor,
+                    chipContainerColor = chipContainerColor,
+                    chipContentColor = chipContentColor,
+                )
+            }
         }
     }
 }

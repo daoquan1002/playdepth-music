@@ -11,7 +11,7 @@
  * container tags omit it.
  *
  * @see Song
- * @see com.quandot.musicplayer.service.PlaybackService
+ * @see PlaybackService
  */
 package com.quandot.musicplayer.core.audio
 
@@ -147,13 +147,13 @@ private data class RawAudioMeta(
 
 private data class SpecsExtractionResult(
     val specs: String,
-    val confirmedExact: Boolean
+    val confirmedExact: Boolean,
 )
 
 private data class Mp4BoxHeader(
     val size: Long,
     val headerLen: Int,
-    val type: String
+    val type: String,
 )
 
 // ═══ Format Extractor ═══
@@ -161,7 +161,7 @@ object AudioSpecsHelper {
 
     private val BIT_DEPTH_REGEX = Regex("(\\d+)[\\s-]*bit", RegexOption.IGNORE_CASE)
     private val SAMPLE_RATE_KHZ_REGEX = Regex("([\\d.,]+)\\s*kHz")
-    private const val MAX_SPECS_CACHE_ENTRIES = 512
+    private const val MAX_SPECS_CACHE_ENTRIES = 2048
 
     private val LOSSY_EXTS = setOf("mp3", "aac", "ogg", "oga", "opus", "wma", "eac3", "ec3", "ac3", "m4b", "amr", "3gp")
     private val LOSSY_CODECS = setOf("MP3", "AAC", "OGG", "OPUS", "WMA", "EAC3", "AC3")
@@ -222,7 +222,7 @@ object AudioSpecsHelper {
         path: String?,
         persistedBitDepth: Int = 0,
         persistedCodec: String = "",
-        mimeHint: String? = null
+        mimeHint: String? = null,
     ): Pair<SourceAudioFormat, Boolean> {
         getCachedSourceAudioFormat(uri, path)?.let { return it to true }
 
@@ -232,29 +232,30 @@ object AudioSpecsHelper {
             else -> uri?.lastPathSegment
                 ?.substringAfterLast('.', missingDelimiterValue = "")
                 ?.lowercase(Locale.ROOT)
-                ?.takeIf { (it.length in 2..5) && (it.all(Char::isLetterOrDigit)) }
+                ?.takeIf { it.length in (2..5) }
+                ?.takeIf { it.all(Char::isLetterOrDigit) }
                 .orEmpty()
         }
         val codecUpper = persistedCodec.trim().uppercase(Locale.ROOT)
-        val validBits = persistedBitDepth.takeIf { it in MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH } ?: 0
+        val validBits = persistedBitDepth.takeIf { it in (MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH) } ?: 0
 
-        if (ext == "dsf" || ext == "dff" || codecUpper.startsWith("DSD")) {
+        if ((ext == "dsf") || (ext == "dff") || codecUpper.startsWith("DSD")) {
             return SourceAudioFormat(sourceBitsPerSample = 1, isSourceLossless = true, isSourceFloat = false) to true
         }
-        if (ext in LOSSY_EXTS || codecUpper in LOSSY_CODECS) {
+        if ((ext in LOSSY_EXTS) || (codecUpper in LOSSY_CODECS)) {
             return SourceAudioFormat(sourceBitsPerSample = 0, isSourceLossless = false, isSourceFloat = false) to true
         }
-        if (ext in CONTAINER_LOSSLESS_EXTS || codecUpper in CONTAINER_LOSSLESS_CODECS) {
+        if ((ext in CONTAINER_LOSSLESS_EXTS) || (codecUpper in CONTAINER_LOSSLESS_CODECS)) {
             if (validBits > 0) {
                 return SourceAudioFormat(sourceBitsPerSample = validBits, isSourceLossless = true, isSourceFloat = false) to true
             }
             return SourceAudioFormat(sourceBitsPerSample = 0, isSourceLossless = true, isSourceFloat = false) to false
         }
-        if (ext in PCM_CONTAINER_EXTS || codecUpper in PCM_CONTAINER_CODECS) {
+        if ((ext in PCM_CONTAINER_EXTS) || (codecUpper in PCM_CONTAINER_CODECS)) {
             // WAV/AIFF can contain IEEE-754 float32; seed persisted bit depth immediately and verify async
             return SourceAudioFormat(sourceBitsPerSample = validBits, isSourceLossless = true, isSourceFloat = false) to false
         }
-        if (ext == "m4a" || ext == "mp4") {
+        if ((ext == "m4a") || (ext == "mp4")) {
             return SourceAudioFormat(sourceBitsPerSample = validBits, isSourceLossless = false, isSourceFloat = false) to false
         }
         val lowerMime = mimeHint?.lowercase(Locale.ROOT).orEmpty()
@@ -268,14 +269,14 @@ object AudioSpecsHelper {
 
     /**
      * Inspects container headers to determine true source bit-depth, lossless status, and
-     * native floating-point PCM flag so [com.quandot.musicplayer.audio.UsbDacAudioSink] can
+     * native floating-point PCM flag so [UsbDacAudioSink] can
      * restore FFmpeg's `PCM_FLOAT` output back to bit-exact integer PCM for Bit-Perfect routing.
      */
     fun resolveSourceAudioFormat(
         context: Context,
         uri: Uri?,
         path: String?,
-        mimeHint: String? = null
+        mimeHint: String? = null,
     ): SourceAudioFormat {
         val cleanPath = path?.trim().orEmpty()
         val cacheKey = cleanPath.ifBlank { uri?.toString().orEmpty() }
@@ -341,8 +342,11 @@ object AudioSpecsHelper {
     ): SongQualityBadge? {
         val codecUpper = codec.trim().uppercase(Locale.ROOT)
         val extLower = extractExtensionLower(path)
-        if (codecUpper.startsWith("DSD") || codecUpper == "DSF" || codecUpper == "DFF" ||
-            extLower == "dsf" || extLower == "dff"
+        if (codecUpper.startsWith("DSD") ||
+            (codecUpper == "DSF") ||
+            (codecUpper == "DFF") ||
+            (extLower == "dsf") ||
+            (extLower == "dff")
         ) {
             return SongQualityBadge.DSD
         }
@@ -352,27 +356,27 @@ object AudioSpecsHelper {
             if (isHiRes(cachedSpecs)) return SongQualityBadge.HI_RES
         }
 
-        val isLossy = codecUpper in LOSSY_CODECS || extLower in LOSSY_EXTS
-        val hasHiResBitDepth = !isLossy && bitDepth >= HI_RES_MIN_BIT_DEPTH
+        val isLossy = (codecUpper in LOSSY_CODECS) || (extLower in LOSSY_EXTS)
+        val hasHiResBitDepth = !isLossy && (bitDepth >= HI_RES_MIN_BIT_DEPTH)
         val hasHiResSampleRate = sampleRate > HI_RES_MAX_STANDARD_HZ
         if (hasHiResBitDepth || hasHiResSampleRate) return SongQualityBadge.HI_RES
 
         val isConfirmedLossless = !isLossy && (
-            codecUpper in LOSSLESS_CODEC_NAMES ||
-                extLower in CONTAINER_LOSSLESS_EXTS ||
-                extLower in PCM_CONTAINER_EXTS ||
-                cachedSpecs?.substringBefore('•')?.trim()?.uppercase(Locale.ROOT) in LOSSLESS_CODEC_NAMES
+            (codecUpper in LOSSLESS_CODEC_NAMES) ||
+                (extLower in CONTAINER_LOSSLESS_EXTS) ||
+                (extLower in PCM_CONTAINER_EXTS) ||
+                (cachedSpecs?.substringBefore('•')?.trim()?.uppercase(Locale.ROOT) in LOSSLESS_CODEC_NAMES)
             )
         if (!isConfirmedLossless) return null
 
-        val isHqMetadata = bitDepth == HQ_STANDARD_BIT_DEPTH &&
-            (sampleRate == HQ_CD_SAMPLE_RATE_HZ || sampleRate == HQ_DAT_SAMPLE_RATE_HZ)
+        val isHqMetadata = (bitDepth == HQ_STANDARD_BIT_DEPTH) &&
+            ((sampleRate == HQ_CD_SAMPLE_RATE_HZ) || (sampleRate == HQ_DAT_SAMPLE_RATE_HZ))
         val cachedBits = cachedSpecs?.let { BIT_DEPTH_REGEX.find(it)?.groupValues?.get(1)?.toIntOrNull() }
         val cachedKhz = cachedSpecs?.let {
             SAMPLE_RATE_KHZ_REGEX.find(it)?.groupValues?.get(1)?.replace(',', '.')?.toDoubleOrNull()
         }
-        val isHqCachedSpecs = cachedBits == HQ_STANDARD_BIT_DEPTH &&
-            (cachedKhz == HQ_CD_SAMPLE_RATE_KHZ || cachedKhz == HQ_DAT_SAMPLE_RATE_KHZ)
+        val isHqCachedSpecs = (cachedBits == HQ_STANDARD_BIT_DEPTH) &&
+            ((cachedKhz == HQ_CD_SAMPLE_RATE_KHZ) || (cachedKhz == HQ_DAT_SAMPLE_RATE_KHZ))
         return if (isHqMetadata || isHqCachedSpecs) SongQualityBadge.HQ else null
     }
 
@@ -390,7 +394,7 @@ object AudioSpecsHelper {
         for (i in songs.indices) {
             val song = songs[i]
             val albumKey = if (isUnknownAlbumName(song.album)) unknownAlbumId else song.albumId
-            if (targetAlbumIds != null && albumKey !in targetAlbumIds) continue
+            if ((targetAlbumIds != null) && (albumKey !in targetAlbumIds)) continue
             accumulateAlbumQualityState(states, albumKey, resolveSongQualityBadge(song))
         }
         return finalizeAlbumQualityBadges(states)
@@ -421,7 +425,7 @@ object AudioSpecsHelper {
         }
         states[albumId] = when {
             songState == ALBUM_QUALITY_STATE_INELIGIBLE -> ALBUM_QUALITY_STATE_INELIGIBLE
-            currentState == 0 || currentState == songState -> songState
+            (currentState == 0) || (currentState == songState) -> songState
             else -> ALBUM_QUALITY_STATE_INELIGIBLE
         }
     }
@@ -450,9 +454,14 @@ object AudioSpecsHelper {
             return persisted
         }
 
-        val ext = if (song.path.isNotBlank()) {
-            File(song.path).extension.uppercase(Locale.ROOT)
-        } else ""
+        val path = song.path
+        val dotIdx = path.lastIndexOf('.')
+        val slashIdx = path.lastIndexOf('/')
+        val ext = if ((dotIdx > slashIdx) && (dotIdx < path.lastIndex)) {
+            path.substring(dotIdx + 1).uppercase(Locale.ROOT)
+        } else {
+            ""
+        }
 
         return when (ext) {
             "FLAC", "WAV", "AIFF", "AIF", "AIFC", "MP3", "AAC", "M4A", "OPUS", "OGG", "ALAC", "APE", "WV", "WMA", "DSF", "DFF" -> ext
@@ -465,23 +474,23 @@ object AudioSpecsHelper {
         val codec = song.codec.trim().uppercase(Locale.ROOT)
         return when {
             codec.isBlank() -> false
-            codec.startsWith("DSD") || codec == "DSF" || codec == "DFF" -> true
-            codec in LOSSLESS_CODEC_NAMES -> song.bitDepth in MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH
+            codec.startsWith("DSD") || (codec == "DSF") || (codec == "DFF") -> true
+            codec in LOSSLESS_CODEC_NAMES -> song.bitDepth in (MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH)
             else -> song.bitrate > 0
         }
     }
 
     private fun formatPersistedSongSpecs(song: Song): String? {
-        if (song.sampleRate <= 0 && song.bitrate <= 0) return null
+        if ((song.sampleRate <= 0) && (song.bitrate <= 0)) return null
         val codec = song.codec.trim().uppercase(Locale.ROOT)
         if (codec.isBlank()) return null
-        if (codec.startsWith("DSD") || codec == "DSF" || codec == "DFF") {
+        if (codec.startsWith("DSD") || (codec == "DSF") || (codec == "DFF")) {
             val label = if (song.sampleRate > 0) resolveDsdLabel(song.sampleRate) else codec
             val mhzStr = if (song.sampleRate > 0) formatMhz(song.sampleRate) else ""
             return if (mhzStr.isNotEmpty()) "$label • 1-bit/$mhzStr" else label
         }
         val khz = if (song.sampleRate > 0) formatKhz(song.sampleRate) else ""
-        val depthPrefix = if (song.bitDepth in MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH) {
+        val depthPrefix = if (song.bitDepth in (MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH)) {
             "${song.bitDepth}-bit/"
         } else ""
         val kbpsStr = if (song.bitrate > 0) "${song.bitrate / 1000} kbps" else ""
@@ -507,7 +516,7 @@ object AudioSpecsHelper {
     fun getAudioSpecs(
         context: Context,
         song: Song,
-        exoFormat: ExoAudioFormatSnapshot? = null
+        exoFormat: ExoAudioFormatSnapshot? = null,
     ): String = PerfTrace.section("PD:Data:AudioSpecs") {
         synchronized(specsCacheLock) {
             if (exactSpecsIds.contains(song.id)) {
@@ -544,20 +553,21 @@ object AudioSpecsHelper {
     private fun extractSpecs(
         context: Context,
         song: Song,
-        exoFormat: ExoAudioFormatSnapshot?
+        exoFormat: ExoAudioFormatSnapshot?,
     ): SpecsExtractionResult {
         if (song.isWebDav()) {
             return extractWebDavSpecs(context, song, exoFormat)
         }
         val ext = resolveExtension(context, song)
 
-        // Reuse complete persisted scanner specs for non-ambiguous containers before opening disk files
-        if (ext !in PCM_CONTAINER_EXTS &&
-            ext != "m4a" &&
-            ext != "mp4" &&
-            ext != "alac" &&
-            hasCompletePersistedSpecs(song)
-        ) {
+        // Reuse complete persisted scanner specs before opening disk files
+        val canUsePersistedDirectly = when {
+            ext in PCM_CONTAINER_EXTS -> song.bitDepth > 0 && song.sampleRate > 0
+            ext == "alac" -> false
+            ext == "m4a" || ext == "mp4" -> song.codec.equals("AAC", ignoreCase = true)
+            else -> true
+        }
+        if (canUsePersistedDirectly && hasCompletePersistedSpecs(song)) {
             formatPersistedSongSpecs(song)?.let { persisted ->
                 return SpecsExtractionResult(persisted, confirmedExact = true)
             }
@@ -572,13 +582,13 @@ object AudioSpecsHelper {
                 parseWavHeader(stream)?.let { return SpecsExtractionResult(it, confirmedExact = true) }
             }
             "aiff", "aif", "aifc" -> {
-                AiffMetadataHelper.readMetadata(context, song)?.let { meta ->
-                    if (meta.sampleRate > 0 && meta.bitDepth in MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH) {
-                        val khz = formatKhz(meta.sampleRate)
-                        val specs = if (meta.isFloat) {
-                            "AIFF • ${meta.bitDepth}-bit float/$khz"
+                AiffMetadataHelper.readMetadata(context, song)?.let { (sampleRate, bitDepth, isFloat) ->
+                    if ((sampleRate > 0) && (bitDepth in (MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH))) {
+                        val khz = formatKhz(sampleRate)
+                        val specs = if (isFloat) {
+                            "AIFF • $bitDepth-bit float/$khz"
                         } else {
-                            "AIFF • ${meta.bitDepth}-bit/$khz"
+                            "AIFF • $bitDepth-bit/$khz"
                         }
                         return SpecsExtractionResult(specs, confirmedExact = true)
                     }
@@ -593,11 +603,13 @@ object AudioSpecsHelper {
                 parseDsdHeader(stream)?.let { return SpecsExtractionResult(it, confirmedExact = true) }
             }
             "ape" -> openAudioInputStream(context, song)?.use { stream ->
-                parseApeHeaderInfo(stream)?.takeIf { it.sampleRate > 0 }?.let { info ->
-                    return SpecsExtractionResult(
-                        "${info.codec} • ${info.bitDepth}-bit/${formatKhz(info.sampleRate)}",
-                        confirmedExact = true
-                    )
+                parseApeHeaderInfo(stream)?.let { (codec, sampleRate, bitDepth) ->
+                    if (sampleRate > 0) {
+                        return SpecsExtractionResult(
+                            "$codec • $bitDepth-bit/${formatKhz(sampleRate)}",
+                            confirmedExact = true,
+                        )
+                    }
                 }
             }
         }
@@ -610,28 +622,25 @@ object AudioSpecsHelper {
         }
 
         // 2. Seed with live ExoPlayer Format when valid and compatible with the file extension
-        val validExo = exoFormat?.takeIf {
-            it.songId == song.id &&
-                it.sampleRate > 0 &&
-                isMimeCompatibleWithPath(it.mimeType, song.path)
-        }
-        var merged = if (validExo != null) {
-            val (exoDepth, exoFloat) = decodeExoPcmEncoding(validExo.pcmEncoding)
+        var merged = exoFormat?.takeIf { (songId, mimeType, sampleRate) ->
+            (songId == song.id) &&
+                (sampleRate > 0) &&
+                isMimeCompatibleWithPath(mimeType, song.path)
+        }?.run {
+            val (exoDepth, exoFloat) = decodeExoPcmEncoding(pcmEncoding)
             RawAudioMeta(
-                mime = validExo.mimeType.orEmpty(),
-                sampleRate = validExo.sampleRate,
+                mime = mimeType.orEmpty(),
+                sampleRate = sampleRate,
                 bitDepth = exoDepth,
-                bitrate = validExo.bitrate.coerceAtLeast(0),
-                isFloat = exoFloat
+                bitrate = bitrate.coerceAtLeast(0),
+                isFloat = exoFloat,
             )
-        } else {
-            RawAudioMeta()
-        }
+        } ?: RawAudioMeta()
 
         if (isMetaComplete(merged, song.path)) {
             return SpecsExtractionResult(
                 specs = formatSpecs(merged.mime, merged.sampleRate, merged.bitDepth, merged.bitrate, song.path, merged.isFloat),
-                confirmedExact = true
+                confirmedExact = true,
             )
         }
 
@@ -641,7 +650,7 @@ object AudioSpecsHelper {
             if (isMetaComplete(merged, song.path)) {
                 return SpecsExtractionResult(
                     specs = formatSpecs(merged.mime, merged.sampleRate, merged.bitDepth, merged.bitrate, song.path, merged.isFloat),
-                    confirmedExact = true
+                    confirmedExact = true,
                 )
             }
         }
@@ -652,31 +661,31 @@ object AudioSpecsHelper {
             if (isMetaComplete(merged, song.path)) {
                 return SpecsExtractionResult(
                     specs = formatSpecs(merged.mime, merged.sampleRate, merged.bitDepth, merged.bitrate, song.path, merged.isFloat),
-                    confirmedExact = true
+                    confirmedExact = true,
                 )
             }
         }
 
         // 5. Average bitrate fallback for lossy streams (e.g. Opus/VBR OGG) when containers omit bitrate
         val resolvedCodec = resolveCodecName(merged.mime, song.path)
-        if (!isLosslessCodec(resolvedCodec) && merged.bitrate <= 0 && merged.sampleRate > 0) {
+        if (!isLosslessCodec(resolvedCodec) && (merged.bitrate <= 0) && (merged.sampleRate > 0)) {
             val estBitrate = estimateAverageBitrateBps(context, song)
             if (estBitrate > 0) {
                 merged = merged.copy(bitrate = estBitrate)
             }
         }
 
-        if (merged.sampleRate > 0 || merged.bitrate > 0 || merged.mime.isNotBlank()) {
+        if ((merged.sampleRate > 0) || (merged.bitrate > 0) || merged.mime.isNotBlank()) {
             val formatted = formatSpecs(
                 mime = merged.mime,
                 sampleRate = merged.sampleRate,
                 bitDepth = merged.bitDepth,
                 bitrate = merged.bitrate,
                 path = song.path,
-                isFloat = merged.isFloat
+                isFloat = merged.isFloat,
             )
             // Only lock cache as exact once complete, or when all extractors finished with sample rate
-            val exact = isMetaComplete(merged, song.path) || merged.sampleRate > 0
+            val exact = isMetaComplete(merged, song.path) || (merged.sampleRate > 0)
             return SpecsExtractionResult(formatted, confirmedExact = exact)
         }
 
@@ -720,7 +729,7 @@ object AudioSpecsHelper {
             val bitrate = if (format.containsKey(MediaFormat.KEY_BIT_RATE)) format.getInteger(MediaFormat.KEY_BIT_RATE) else 0
             val bitDepth = if (format.containsKey("bits-per-sample")) format.getInteger("bits-per-sample") else 0
 
-            if (sampleRate <= 0 && bitrate <= 0 && mime.isBlank() && bitDepth <= 0) return null
+            if ((sampleRate <= 0) && (bitrate <= 0) && mime.isBlank() && (bitDepth <= 0)) return null
             RawAudioMeta(mime = mime, sampleRate = sampleRate, bitDepth = bitDepth, bitrate = bitrate)
         } catch (_: Exception) {
             null
@@ -760,7 +769,7 @@ object AudioSpecsHelper {
                 mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITS_PER_SAMPLE)?.toIntOrNull() ?: 0
             } else 0
 
-            if (sampleRate <= 0 && bitrate <= 0 && mime.isBlank() && bitDepth <= 0) return null
+            if ((sampleRate <= 0) && (bitrate <= 0) && mime.isBlank() && (bitDepth <= 0)) return null
             RawAudioMeta(mime = mime, sampleRate = sampleRate, bitDepth = bitDepth, bitrate = bitrate)
         } catch (_: Exception) {
             null
@@ -786,15 +795,15 @@ object AudioSpecsHelper {
         val mergedMime = when {
             base.mime.isBlank() -> extra.mime
             extra.mime.contains("alac", ignoreCase = true) -> extra.mime
-            base.mime == "audio/mp4" && extra.mime.isNotBlank() -> extra.mime
+            (base.mime == "audio/mp4") && extra.mime.isNotBlank() -> extra.mime
             else -> base.mime
         }
         return RawAudioMeta(
             mime = mergedMime,
             sampleRate = if (base.sampleRate > 0) base.sampleRate else extra.sampleRate,
-            bitDepth = if (base.bitDepth in MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH) base.bitDepth else extra.bitDepth,
+            bitDepth = if (base.bitDepth in (MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH)) base.bitDepth else extra.bitDepth,
             bitrate = if (base.bitrate > 0) base.bitrate else extra.bitrate,
-            isFloat = base.isFloat || extra.isFloat
+            isFloat = base.isFloat || extra.isFloat,
         )
     }
 
@@ -803,13 +812,13 @@ object AudioSpecsHelper {
         val codecName = resolveCodecName(meta.mime, path, meta.sampleRate)
         return when {
             codecName.startsWith("DSD") -> true
-            isLosslessCodec(codecName) -> meta.bitDepth in MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH
+            isLosslessCodec(codecName) -> meta.bitDepth in (MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH)
             else -> meta.bitrate > 0
         }
     }
 
     private fun isLosslessCodec(codecName: String): Boolean {
-        return codecName.startsWith("DSD") || codecName in LOSSLESS_CODEC_NAMES
+        return codecName.startsWith("DSD") || (codecName in LOSSLESS_CODEC_NAMES)
     }
 
     private fun isMimeCompatibleWithPath(mime: String?, path: String): Boolean {
@@ -834,7 +843,7 @@ object AudioSpecsHelper {
         val fileBytes = resolveFileSizeBytes(context, song)
         if (fileBytes <= 0L) return 0
         val bps = (fileBytes * 8_000L) / song.duration
-        return if (bps in MIN_ESTIMATED_LOSSY_BITRATE_BPS..MAX_ESTIMATED_LOSSY_BITRATE_BPS) {
+        return if (bps in (MIN_ESTIMATED_LOSSY_BITRATE_BPS..MAX_ESTIMATED_LOSSY_BITRATE_BPS)) {
             bps.toInt()
         } else {
             0
@@ -861,26 +870,27 @@ object AudioSpecsHelper {
     private fun extractWebDavSpecs(
         context: Context,
         song: Song,
-        exoFormat: ExoAudioFormatSnapshot?
+        exoFormat: ExoAudioFormatSnapshot?,
     ): SpecsExtractionResult {
         formatPersistedSongSpecs(song)?.let { persisted ->
-            if (song.sampleRate > 0 && (song.bitDepth > 0 || !isLosslessCodec(song.codec))) {
+            if ((song.sampleRate > 0) && ((song.bitDepth > 0) || !isLosslessCodec(song.codec))) {
                 return SpecsExtractionResult(persisted, confirmedExact = true)
             }
         }
-        val validExo = exoFormat?.takeIf { it.songId == song.id && it.sampleRate > 0 }
-        if (validExo != null) {
-            val (exoDepth, exoFloat) = decodeExoPcmEncoding(validExo.pcmEncoding)
-            val resolvedDepth = if (song.bitDepth in MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH) song.bitDepth else exoDepth
-            val resolvedRate = if (song.sampleRate > 0) song.sampleRate else validExo.sampleRate
-            val resolvedBitrate = if (song.bitrate > 0) song.bitrate else validExo.bitrate.coerceAtLeast(0)
+        exoFormat?.takeIf { (songId, _, sampleRate) ->
+            (songId == song.id) && (sampleRate > 0)
+        }?.run {
+            val (exoDepth, exoFloat) = decodeExoPcmEncoding(pcmEncoding)
+            val resolvedDepth = if (song.bitDepth in (MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH)) song.bitDepth else exoDepth
+            val resolvedRate = if (song.sampleRate > 0) song.sampleRate else sampleRate
+            val resolvedBitrate = if (song.bitrate > 0) song.bitrate else bitrate.coerceAtLeast(0)
             val formatted = formatSpecs(
-                mime = validExo.mimeType.orEmpty(),
+                mime = mimeType.orEmpty(),
                 sampleRate = resolvedRate,
                 bitDepth = resolvedDepth,
                 bitrate = resolvedBitrate,
                 path = song.path,
-                isFloat = exoFloat
+                isFloat = exoFloat,
             )
             if (formatted.isNotBlank()) {
                 return SpecsExtractionResult(formatted, confirmedExact = true)
@@ -899,17 +909,17 @@ object AudioSpecsHelper {
                         client = factory.getClient(account),
                         url = httpUrl,
                         authHeader = factory.buildBasicAuthHeader(account.username, password),
-                        knownSize = song.fileSize
+                        knownSize = song.fileSize,
                     )
                     val meta = runCatching {
                         AudioMetadataParser.parseByteSource(byteSource, extractExtensionLower(parsed.second))
                     }.getOrNull()
-                    if (meta != null && (meta.sampleRate > 0 || meta.bitrate > 0)) {
+                    if ((meta != null) && ((meta.sampleRate > 0) || (meta.bitrate > 0))) {
                         val enriched = song.copy(
                             sampleRate = meta.sampleRate,
                             bitDepth = meta.bitDepth,
                             bitrate = meta.bitrate,
-                            codec = meta.codec.ifBlank { song.codec }
+                            codec = meta.codec.ifBlank { song.codec },
                         )
                         formatPersistedSongSpecs(enriched)?.let { formatted ->
                             return SpecsExtractionResult(formatted, confirmedExact = true)
@@ -925,7 +935,7 @@ object AudioSpecsHelper {
         context: Context,
         uri: Uri?,
         path: String,
-        mimeHint: String?
+        mimeHint: String?,
     ): SourceAudioFormat {
         if (isWebDavUri(uri) || isWebDavPath(path)) {
             val rawUri = uri?.toString()?.takeIf { isWebDavPath(it) } ?: path
@@ -940,7 +950,7 @@ object AudioSpecsHelper {
                         val byteSource = HttpRangeByteSource(
                             client = factory.getClient(account),
                             url = httpUrl,
-                            authHeader = factory.buildBasicAuthHeader(account.username, password)
+                            authHeader = factory.buildBasicAuthHeader(account.username, password),
                         )
                         val meta = runCatching {
                             AudioMetadataParser.parseByteSource(byteSource, extractExtensionLower(parsed.second))
@@ -950,7 +960,7 @@ object AudioSpecsHelper {
                             return SourceAudioFormat(
                                 sourceBitsPerSample = meta.bitDepth,
                                 isSourceLossless = lossless,
-                                isSourceFloat = meta.isFloat
+                                isSourceFloat = meta.isFloat,
                             )
                         }
                     }
@@ -962,27 +972,24 @@ object AudioSpecsHelper {
             "flac" -> {
                 val bits = openAudioInputStream(context, uri, path)?.use { parseFlacHeaderInfo(it)?.bitDepth } ?: 0
                 SourceAudioFormat(
-                    sourceBitsPerSample = bits.takeIf { it in MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH }
+                    sourceBitsPerSample = bits.takeIf { it in (MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH) }
                         ?: queryBitsPerSampleFallback(context, uri, path),
                     isSourceLossless = true,
-                    isSourceFloat = false
+                    isSourceFloat = false,
                 )
             }
             "wav" -> {
-                val info = openAudioInputStream(context, uri, path)?.use { parseWavHeaderInfo(it) }
-                if (info != null) {
+                openAudioInputStream(context, uri, path)?.use { parseWavHeaderInfo(it) }?.run {
                     SourceAudioFormat(
-                        sourceBitsPerSample = info.bitDepth,
+                        sourceBitsPerSample = bitDepth,
                         isSourceLossless = true,
-                        isSourceFloat = info.isFloat
+                        isSourceFloat = isFloat,
                     )
-                } else {
-                    SourceAudioFormat(
-                        sourceBitsPerSample = queryBitsPerSampleFallback(context, uri, path),
-                        isSourceLossless = true,
-                        isSourceFloat = false
-                    )
-                }
+                } ?: SourceAudioFormat(
+                    sourceBitsPerSample = queryBitsPerSampleFallback(context, uri, path),
+                    isSourceLossless = true,
+                    isSourceFloat = false,
+                )
             }
             "aiff", "aif", "aifc" -> {
                 val meta = if (path.isNotBlank()) {
@@ -991,17 +998,17 @@ object AudioSpecsHelper {
                 } else {
                     uri?.let { AiffMetadataHelper.readMetadataFromUri(context, it) }
                 }
-                if (meta != null && meta.bitDepth in MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH) {
+                if ((meta != null) && (meta.bitDepth in (MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH))) {
                     SourceAudioFormat(
                         sourceBitsPerSample = meta.bitDepth,
                         isSourceLossless = true,
-                        isSourceFloat = meta.isFloat
+                        isSourceFloat = meta.isFloat,
                     )
                 } else {
                     SourceAudioFormat(
                         sourceBitsPerSample = queryBitsPerSampleFallback(context, uri, path),
                         isSourceLossless = true,
-                        isSourceFloat = false
+                        isSourceFloat = false,
                     )
                 }
             }
@@ -1011,38 +1018,35 @@ object AudioSpecsHelper {
                     sourceBitsPerSample = info?.bitDepth
                         ?: queryBitsPerSampleFallback(context, uri, path),
                     isSourceLossless = true,
-                    isSourceFloat = false
+                    isSourceFloat = false,
                 )
             }
             "m4a", "mp4" -> {
                 // Distinguish lossless ALAC from lossy AAC inside ISO BMFF (.m4a/.mp4) containers
-                val alacInfo = parseMp4AlacHeaderInfo(context, uri, path)
-                if (alacInfo != null) {
+                parseMp4AlacHeaderInfo(context, uri, path)?.run {
                     SourceAudioFormat(
-                        sourceBitsPerSample = alacInfo.bitDepth,
+                        sourceBitsPerSample = bitDepth,
                         isSourceLossless = true,
-                        isSourceFloat = false
+                        isSourceFloat = false,
                     )
-                } else {
-                    SourceAudioFormat(sourceBitsPerSample = 0, isSourceLossless = false, isSourceFloat = false)
-                }
+                } ?: SourceAudioFormat(sourceBitsPerSample = 0, isSourceLossless = false, isSourceFloat = false)
             }
             "ape" -> {
                 val bits = openAudioInputStream(context, uri, path)?.use { parseApeHeaderInfo(it)?.bitDepth } ?: 0
                 SourceAudioFormat(
-                    sourceBitsPerSample = bits.takeIf { it in MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH }
+                    sourceBitsPerSample = bits.takeIf { it in (MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH) }
                         ?: queryBitsPerSampleFallback(context, uri, path),
                     isSourceLossless = true,
-                    isSourceFloat = false
+                    isSourceFloat = false,
                 )
             }
             "wv" -> {
                 val bits = openAudioInputStream(context, uri, path)?.use { parseWavPackHeaderInfo(it)?.bitDepth } ?: 0
                 SourceAudioFormat(
-                    sourceBitsPerSample = bits.takeIf { it in MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH }
+                    sourceBitsPerSample = bits.takeIf { it in (MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH) }
                         ?: queryBitsPerSampleFallback(context, uri, path),
                     isSourceLossless = true,
-                    isSourceFloat = false
+                    isSourceFloat = false,
                 )
             }
             "dsf", "dff" -> SourceAudioFormat(sourceBitsPerSample = 1, isSourceLossless = true, isSourceFloat = false)
@@ -1060,7 +1064,7 @@ object AudioSpecsHelper {
                     SourceAudioFormat(
                         sourceBitsPerSample = queryBitsPerSampleFallback(context, uri, path),
                         isSourceLossless = true,
-                        isSourceFloat = false
+                        isSourceFloat = false,
                     )
                 } else {
                     SourceAudioFormat(sourceBitsPerSample = 0, isSourceLossless = false, isSourceFloat = false)
@@ -1082,7 +1086,7 @@ object AudioSpecsHelper {
                 }
             }
         }
-        if (uri == null || uri == Uri.EMPTY) return null
+        if ((uri == null) || (uri == Uri.EMPTY)) return null
         return try {
             context.contentResolver.openInputStream(uri)
         } catch (_: Exception) {
@@ -1097,19 +1101,19 @@ object AudioSpecsHelper {
         context: Context,
         uri: Uri?,
         path: String,
-        mimeHint: String?
+        mimeHint: String?,
     ): String {
         val fromPath = if (path.isNotBlank()) File(path).extension.lowercase(Locale.ROOT) else ""
         if (fromPath.isNotBlank()) return fromPath
         val uriPathExt = uri?.lastPathSegment
             ?.substringAfterLast('.', missingDelimiterValue = "")
             ?.lowercase(Locale.ROOT)
-            ?.takeIf { it.length in 2..5 && it.all(Char::isLetterOrDigit) }
+            ?.takeIf { (it.length in (2..5)) && it.all(Char::isLetterOrDigit) }
             .orEmpty()
         if (uriPathExt.isNotBlank()) return uriPathExt
 
         val mime = mimeHint?.takeIf { it.isNotBlank() } ?: try {
-            if (uri != null && uri != Uri.EMPTY) context.contentResolver.getType(uri).orEmpty() else ""
+            if ((uri != null) && (uri != Uri.EMPTY)) context.contentResolver.getType(uri).orEmpty() else ""
         } catch (_: Exception) {
             ""
         }
@@ -1147,17 +1151,17 @@ object AudioSpecsHelper {
                     }
                 }
             }
-            if (!sourceSet && uri != null && uri != Uri.EMPTY) {
+            if (!sourceSet && (uri != null) && (uri != Uri.EMPTY)) {
                 extractor.setDataSource(context, uri, null)
                 sourceSet = true
             }
-            if (sourceSet && extractor.trackCount > 0) {
+            if (sourceSet && (extractor.trackCount > 0)) {
                 for (i in 0 until extractor.trackCount) {
                     val fmt = extractor.getTrackFormat(i)
                     val mime = if (fmt.containsKey(MediaFormat.KEY_MIME)) fmt.getString(MediaFormat.KEY_MIME).orEmpty() else ""
                     if (mime.startsWith("audio/", ignoreCase = true) && fmt.containsKey("bits-per-sample")) {
                         val bits = fmt.getInteger("bits-per-sample")
-                        if (bits in MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH) return bits
+                        if (bits in (MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH)) return bits
                     }
                 }
             }
@@ -1180,13 +1184,13 @@ object AudioSpecsHelper {
                         }
                     }
                 }
-                if (!sourceSet && uri != null && uri != Uri.EMPTY) {
+                if (!sourceSet && (uri != null) && (uri != Uri.EMPTY)) {
                     mmr.setDataSource(context, uri)
                     sourceSet = true
                 }
                 if (sourceSet) {
                     val bits = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITS_PER_SAMPLE)?.toIntOrNull() ?: 0
-                    if (bits in MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH) return bits
+                    if (bits in (MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH)) return bits
                 }
             } catch (_: Exception) {
             } finally {
@@ -1197,8 +1201,8 @@ object AudioSpecsHelper {
     }
 
     private fun parseFlacHeader(stream: InputStream): String? {
-        val info = parseFlacHeaderInfo(stream) ?: return null
-        return "${info.codec} • ${info.bitDepth}-bit/${formatKhz(info.sampleRate)}"
+        val (codec, sampleRate, bitDepth) = parseFlacHeaderInfo(stream) ?: return null
+        return "$codec • $bitDepth-bit/${formatKhz(sampleRate)}"
     }
 
     private fun parseFlacHeaderInfo(stream: InputStream): ParsedHeaderInfo? {
@@ -1207,7 +1211,7 @@ object AudioSpecsHelper {
             if (!readFully(stream, marker, 4)) return null
 
             // Skip optional prepended ID3v2 tag before locating the "fLaC" magic + STREAMINFO block
-            if (marker[0] == 'I'.code.toByte() && marker[1] == 'D'.code.toByte() && marker[2] == '3'.code.toByte()) {
+            if ((marker[0] == 'I'.code.toByte()) && (marker[1] == 'D'.code.toByte()) && (marker[2] == '3'.code.toByte())) {
                 val restId3 = ByteArray(ID3_HEADER_SIZE - 4)
                 if (!readFully(stream, restId3, restId3.size)) return null
                 val b6 = restId3[2].toLong() and 0x7F
@@ -1220,8 +1224,8 @@ object AudioSpecsHelper {
                 if (!readFully(stream, marker, 4)) return null
             }
 
-            if (marker[0] != 'f'.code.toByte() || marker[1] != 'L'.code.toByte() ||
-                marker[2] != 'a'.code.toByte() || marker[3] != 'C'.code.toByte()
+            if ((marker[0] != 'f'.code.toByte()) || (marker[1] != 'L'.code.toByte()) ||
+                (marker[2] != 'a'.code.toByte()) || (marker[3] != 'C'.code.toByte())
             ) {
                 return null
             }
@@ -1236,7 +1240,7 @@ object AudioSpecsHelper {
             }
             val sampleRate = (value ushr 44).toInt()
             val bitsPerSample = (((value ushr 36) and 0x1F) + 1).toInt()
-            if (sampleRate > 0 && bitsPerSample in MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH) {
+            if ((sampleRate > 0) && (bitsPerSample in (MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH))) {
                 ParsedHeaderInfo(codec = "FLAC", sampleRate = sampleRate, bitDepth = bitsPerSample, isFloat = false)
             } else {
                 null
@@ -1246,15 +1250,11 @@ object AudioSpecsHelper {
         }
     }
 
-    private fun parseWavHeader(stream: InputStream): String? {
-        val info = parseWavHeaderInfo(stream) ?: return null
-        val khz = formatKhz(info.sampleRate)
-        return if (info.isFloat) {
-            "WAV • ${info.bitDepth}-bit float/$khz"
-        } else {
-            "WAV • ${info.bitDepth}-bit/$khz"
+    private fun parseWavHeader(stream: InputStream): String? =
+        parseWavHeaderInfo(stream)?.run {
+            val khz = formatKhz(sampleRate)
+            if (isFloat) "WAV • $bitDepth-bit float/$khz" else "WAV • $bitDepth-bit/$khz"
         }
-    }
 
     private fun parseWavHeaderInfo(stream: InputStream): ParsedHeaderInfo? {
         return try {
@@ -1263,7 +1263,7 @@ object AudioSpecsHelper {
 
             val containerTag = String(riffHeader, 0, 4, Charsets.US_ASCII)
             val waveTag = String(riffHeader, 8, 4, Charsets.US_ASCII)
-            if ((containerTag != "RIFF" && containerTag != "RF64") || waveTag != "WAVE") {
+            if (((containerTag != "RIFF") && (containerTag != "RF64")) || (waveTag != "WAVE")) {
                 return null
             }
 
@@ -1274,7 +1274,7 @@ object AudioSpecsHelper {
                 val chunkId = String(chunkHeader, 0, 4, Charsets.US_ASCII)
                 val chunkSize = readLeU32(chunkHeader, 4)
 
-                if (chunkId == "fmt " && chunkSize >= WAV_FMT_MIN_BYTES) {
+                if ((chunkId == "fmt ") && (chunkSize >= WAV_FMT_MIN_BYTES)) {
                     val toRead = minOf(chunkSize, WAV_FMT_MAX_READ_BYTES.toLong()).toInt()
                     val fmtBuf = ByteArray(toRead)
                     if (!readFully(stream, fmtBuf, toRead)) return null
@@ -1284,21 +1284,21 @@ object AudioSpecsHelper {
                     var bitsPerSample = readLeU16(fmtBuf, 14)
                     var isFloat = audioFormat == WAVE_FORMAT_IEEE_FLOAT
 
-                    if (audioFormat == WAVE_FORMAT_EXTENSIBLE && toRead >= WAV_FMT_MAX_READ_BYTES) {
+                    if ((audioFormat == WAVE_FORMAT_EXTENSIBLE) && (toRead >= WAV_FMT_MAX_READ_BYTES)) {
                         val validBits = readLeU16(fmtBuf, 18)
-                        if (validBits in MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH) {
+                        if (validBits in (MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH)) {
                             bitsPerSample = validBits
                         }
                         val subFormatTag = readLeU16(fmtBuf, 24)
                         isFloat = subFormatTag == WAVE_FORMAT_IEEE_FLOAT
                     }
 
-                    if (sampleRate > 0 && bitsPerSample in MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH) {
+                    if ((sampleRate > 0) && (bitsPerSample in (MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH))) {
                         return ParsedHeaderInfo(
                             codec = "WAV",
                             sampleRate = sampleRate,
                             bitDepth = bitsPerSample,
-                            isFloat = isFloat
+                            isFloat = isFloat,
                         )
                     }
                     return null
@@ -1306,7 +1306,7 @@ object AudioSpecsHelper {
 
                 // RIFF chunks are word-aligned (padded with 1 byte when chunkSize is odd)
                 val paddedSkip = chunkSize + (chunkSize and 1L)
-                if (paddedSkip < 0L || bytesSkipped + paddedSkip > MAX_WAV_BYTES_SKIPPED) {
+                if ((paddedSkip < 0L) || ((bytesSkipped + paddedSkip) > MAX_WAV_BYTES_SKIPPED)) {
                     return null
                 }
                 if (paddedSkip > 0L) {
@@ -1333,16 +1333,16 @@ object AudioSpecsHelper {
             val version = readLeU16(head, 4)
             if (version >= APE_NEW_FORMAT_MIN_VERSION) {
                 val descriptorBytes = readLeU32(head, 8).toInt()
-                if (descriptorBytes !in APE_DESCRIPTOR_HEADER_MIN_BYTES..APE_MAX_DESCRIPTOR_BYTES) {
+                if (descriptorBytes !in (APE_DESCRIPTOR_HEADER_MIN_BYTES..APE_MAX_DESCRIPTOR_BYTES)) {
                     return null
                 }
                 val skipRest = (descriptorBytes - head.size).toLong()
-                if (skipRest > 0L && !skipFully(stream, skipRest)) return null
+                if ((skipRest > 0L) && !skipFully(stream, skipRest)) return null
                 val audioHdr = ByteArray(APE_AUDIO_HEADER_MIN_BYTES)
                 if (!readFully(stream, audioHdr, audioHdr.size)) return null
                 val bitsPerSample = readLeU16(audioHdr, 16)
                 val sampleRate = readLeU32(audioHdr, 20).toInt()
-                if (bitsPerSample in MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH) {
+                if (bitsPerSample in (MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH)) {
                     ParsedHeaderInfo(codec = "APE", sampleRate = sampleRate, bitDepth = bitsPerSample, isFloat = false)
                 } else {
                     null
@@ -1384,10 +1384,10 @@ object AudioSpecsHelper {
      * Seeks directly to MP4 `moov` → `trak` → `mdia` → `minf` → `stbl` → `stsd` → `alac` so
      * `ALACSpecificConfig` bit-depth and sample rate resolve in O(1) without scanning `mdat`.
      */
-    private fun parseMp4AlacHeader(context: Context, song: Song): String? {
-        val info = parseMp4AlacHeaderInfo(context, song.contentUri, song.path) ?: return null
-        return "ALAC • ${info.bitDepth}-bit/${formatKhz(info.sampleRate)}"
-    }
+    private fun parseMp4AlacHeader(context: Context, song: Song) =
+        parseMp4AlacHeaderInfo(context, song.contentUri, song.path)?.run {
+            "ALAC • $bitDepth-bit/${formatKhz(sampleRate)}"
+        }
 
     private fun parseMp4AlacHeaderInfo(context: Context, uri: Uri?, path: String): ParsedHeaderInfo? {
         if (path.isNotBlank()) {
@@ -1401,7 +1401,7 @@ object AudioSpecsHelper {
                 }
             }
         }
-        if (uri == null || uri == Uri.EMPTY) return null
+        if ((uri == null) || (uri == Uri.EMPTY)) return null
         return try {
             context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
                 FileInputStream(pfd.fileDescriptor).use { fis ->
@@ -1417,11 +1417,11 @@ object AudioSpecsHelper {
         val fileSize = channel.size()
         var pos = 0L
         repeat(MP4_MAX_TOP_BOXES) {
-            if (pos + MP4_BOX_HEADER_SIZE > fileSize) return null
-            val box = readMp4BoxHeader(channel, pos, fileSize) ?: return null
-            val boxEnd = pos + box.size
-            if (box.type == "moov") {
-                return findAlacInContainer(channel, pos + box.headerLen, boxEnd, depth = 0)
+            if ((pos + MP4_BOX_HEADER_SIZE) > fileSize) return null
+            val (size, headerLen, type) = readMp4BoxHeader(channel, pos, fileSize) ?: return null
+            val boxEnd = pos + size
+            if (type == "moov") {
+                return findAlacInContainer(channel, pos + headerLen, boxEnd, depth = 0)
             }
             pos = boxEnd
         }
@@ -1429,14 +1429,14 @@ object AudioSpecsHelper {
     }
 
     private fun findAlacInContainer(channel: FileChannel, start: Long, end: Long, depth: Int): ParsedHeaderInfo? {
-        if (depth > MP4_MAX_DEPTH || start >= end) return null
+        if ((depth > MP4_MAX_DEPTH) || (start >= end)) return null
         var pos = start
         repeat(MP4_MAX_CONTAINER_BOXES) {
-            if (pos + MP4_BOX_HEADER_SIZE > end) return null
-            val box = readMp4BoxHeader(channel, pos, end) ?: return null
-            val boxEnd = pos + box.size
-            val payloadStart = pos + box.headerLen
-            when (box.type) {
+            if ((pos + MP4_BOX_HEADER_SIZE) > end) return null
+            val (size, headerLen, type) = readMp4BoxHeader(channel, pos, end) ?: return null
+            val boxEnd = pos + size
+            val payloadStart = pos + headerLen
+            when (type) {
                 "trak", "mdia", "minf", "stbl" -> {
                     findAlacInContainer(channel, payloadStart, boxEnd, depth + 1)?.let { return it }
                 }
@@ -1450,43 +1450,45 @@ object AudioSpecsHelper {
     }
 
     private fun parseStsdForAlac(channel: FileChannel, start: Long, end: Long): ParsedHeaderInfo? {
-        if (start + MP4_STSD_HEADER_SIZE > end) return null
+        if ((start + MP4_STSD_HEADER_SIZE) > end) return null
         val header = readChannelBytes(channel, start, MP4_STSD_HEADER_SIZE) ?: return null
         val entryCount = readBeU32(header, 4).coerceAtMost(16L).toInt()
         var pos = start + MP4_STSD_HEADER_SIZE
         repeat(entryCount) {
-            if (pos + MP4_BOX_HEADER_SIZE > end) return@repeat
-            val entry = readMp4BoxHeader(channel, pos, end) ?: return@repeat
-            val entryEnd = pos + entry.size
-            if (entry.type == "alac") {
-                var childPos = pos + entry.headerLen + MP4_AUDIO_SAMPLE_ENTRY_BYTES
+            if ((pos + MP4_BOX_HEADER_SIZE) > end) return@repeat
+            val (entrySize, entryHeaderLen, entryType) = readMp4BoxHeader(channel, pos, end) ?: return@repeat
+            val entryEnd = pos + entrySize
+            if (entryType == "alac") {
+                var childPos = pos + entryHeaderLen + MP4_AUDIO_SAMPLE_ENTRY_BYTES
                 repeat(16) {
-                    if (childPos + MP4_BOX_HEADER_SIZE > entryEnd) return@repeat
-                    val child = readMp4BoxHeader(channel, childPos, entryEnd) ?: return@repeat
-                    val childEnd = childPos + child.size
-                    val childPayloadStart = childPos + child.headerLen
+                    if ((childPos + MP4_BOX_HEADER_SIZE) > entryEnd) return@repeat
+                    val (childSize, childHeaderLen, childType) =
+                        readMp4BoxHeader(channel, childPos, entryEnd) ?: return@repeat
+                    val childEnd = childPos + childSize
+                    val childPayloadStart = childPos + childHeaderLen
                     val childPayloadLen = childEnd - childPayloadStart
-                    if (child.type == "alac" && childPayloadLen >= ALAC_SPECIFIC_CONFIG_BYTES) {
+                    if ((childType == "alac") && (childPayloadLen >= ALAC_SPECIFIC_CONFIG_BYTES)) {
                         // Standard ISO BMFF ALAC atom wraps a 4-byte FullBox version/flags prefix;
                         // older encoders occasionally emit raw 24-byte ALACSpecificConfig directly.
-                        val cfgOffset = if (childPayloadLen >= ALAC_FULLBOX_VERSION_BYTES + ALAC_SPECIFIC_CONFIG_BYTES) {
-                            childPayloadStart + ALAC_FULLBOX_VERSION_BYTES
-                        } else {
-                            childPayloadStart
-                        }
+                        val cfgOffset =
+                            if (childPayloadLen >= (ALAC_FULLBOX_VERSION_BYTES + ALAC_SPECIFIC_CONFIG_BYTES)) {
+                                childPayloadStart + ALAC_FULLBOX_VERSION_BYTES
+                            } else {
+                                childPayloadStart
+                            }
                         val cfg = readChannelBytes(channel, cfgOffset, ALAC_SPECIFIC_CONFIG_BYTES) ?: return@repeat
                         val compatVer = cfg[4].toInt() and 0xFF
                         val bitDepth = cfg[5].toInt() and 0xFF
                         val sampleRate = readBeU32(cfg, 20)
-                        if (compatVer == ALAC_COMPATIBLE_VERSION &&
-                            bitDepth in MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH &&
-                            sampleRate in MIN_VALID_SAMPLE_RATE_HZ.toLong()..MAX_VALID_SAMPLE_RATE_HZ.toLong()
+                        if ((compatVer == ALAC_COMPATIBLE_VERSION) &&
+                            (bitDepth in (MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH)) &&
+                            (sampleRate in (MIN_VALID_SAMPLE_RATE_HZ.toLong()..MAX_VALID_SAMPLE_RATE_HZ.toLong()))
                         ) {
                             return ParsedHeaderInfo(
                                 codec = "ALAC",
                                 sampleRate = sampleRate.toInt(),
                                 bitDepth = bitDepth,
-                                isFloat = false
+                                isFloat = false,
                             )
                         }
                     }
@@ -1499,13 +1501,13 @@ object AudioSpecsHelper {
     }
 
     private fun readMp4BoxHeader(channel: FileChannel, offset: Long, limit: Long): Mp4BoxHeader? {
-        if (offset < 0L || limit - offset < MP4_BOX_HEADER_SIZE) return null
+        if ((offset < 0L) || ((limit - offset) < MP4_BOX_HEADER_SIZE)) return null
         val buf = readChannelBytes(channel, offset, MP4_BOX_HEADER_SIZE) ?: return null
         val size32 = readBeU32(buf, 0)
         val type = String(buf, 4, 4, Charsets.ISO_8859_1)
         val (size, headerLen) = when (size32) {
             1L -> {
-                if (limit - offset < MP4_EXTENDED_HEADER_SIZE) return null
+                if ((limit - offset) < MP4_EXTENDED_HEADER_SIZE) return null
                 val extBuf = readChannelBytes(channel, offset + MP4_BOX_HEADER_SIZE, 8) ?: return null
                 val extSize = (readBeU32(extBuf, 0) shl 32) or readBeU32(extBuf, 4)
                 extSize to MP4_EXTENDED_HEADER_SIZE
@@ -1513,12 +1515,12 @@ object AudioSpecsHelper {
             0L -> (limit - offset) to MP4_BOX_HEADER_SIZE
             else -> size32 to MP4_BOX_HEADER_SIZE
         }
-        if (size < headerLen || size > limit - offset) return null
+        if ((size < headerLen) || (size > (limit - offset))) return null
         return Mp4BoxHeader(size = size, headerLen = headerLen, type = type)
     }
 
     private fun readChannelBytes(channel: FileChannel, offset: Long, length: Int): ByteArray? {
-        if (offset < 0L || length <= 0) return null
+        if ((offset < 0L) || (length <= 0)) return null
         val out = ByteArray(length)
         val bb = ByteBuffer.wrap(out)
         var pos = offset
@@ -1616,10 +1618,10 @@ object AudioSpecsHelper {
             if (!readFully(stream, chunkHeader, DFF_CHUNK_HEADER_BYTES)) return 0
             val chunkId = String(chunkHeader, 0, 4, Charsets.US_ASCII)
             val chunkSize = readBeU64(chunkHeader)
-            if (chunkSize !in 0L..<Long.MAX_VALUE) return 0
+            if (chunkSize !in (0L..<Long.MAX_VALUE)) return 0
             val padded = chunkSize + (chunkSize and 1L)
 
-            if (chunkId == "PROP" && chunkSize >= 4L) {
+            if ((chunkId == "PROP") && (chunkSize >= 4L)) {
                 val propType = ByteArray(4)
                 if (!readFully(stream, propType, 4)) return 0
                 var remaining = chunkSize - 4L
@@ -1629,9 +1631,9 @@ object AudioSpecsHelper {
                         remaining -= DFF_CHUNK_HEADER_BYTES
                         val subId = String(chunkHeader, 0, 4, Charsets.US_ASCII)
                         val subSize = readBeU64(chunkHeader)
-                        if (subSize !in 0L..remaining) return 0
+                        if (subSize !in (0L..remaining)) return 0
                         val subPadded = subSize + (subSize and 1L)
-                        if (subId == "FS  " && subSize >= 4L) {
+                        if ((subId == "FS  ") && (subSize >= 4L)) {
                             val fsBuf = ByteArray(4)
                             if (!readFully(stream, fsBuf, 4)) return 0
                             return readBeU32(fsBuf, 0).toInt()
@@ -1646,12 +1648,12 @@ object AudioSpecsHelper {
                 }
                 val skipLeft = remaining + (chunkSize and 1L)
                 if (skipLeft > 0L) {
-                    if (skipLeft > MAX_DFF_BYTES_SKIPPED - bytesSkipped) return 0
+                    if (skipLeft > (MAX_DFF_BYTES_SKIPPED - bytesSkipped)) return 0
                     if (!skipFully(stream, skipLeft)) return 0
                     bytesSkipped += skipLeft
                 }
             } else {
-                if (chunkId == "DSD " || padded > MAX_DFF_BYTES_SKIPPED - bytesSkipped) return 0
+                if ((chunkId == "DSD ") || (padded > (MAX_DFF_BYTES_SKIPPED - bytesSkipped))) return 0
                 if (padded > 0L) {
                     if (!skipFully(stream, padded)) return 0
                     bytesSkipped += padded
@@ -1683,15 +1685,20 @@ object AudioSpecsHelper {
             mime.contains("dsd", ignoreCase = true) ||
                 mime.contains("dsf", ignoreCase = true) ||
                 mime.contains("dff", ignoreCase = true) ||
-                ext == "DSF" || ext == "DFF" -> resolveDsdLabel(sampleRate)
-            mime.contains("flac", ignoreCase = true) || ext == "FLAC" -> "FLAC"
-            mime.contains("wav", ignoreCase = true) || ext == "WAV" -> "WAV"
-            mime.contains("aiff", ignoreCase = true) || ext == "AIFF" || ext == "AIF" || ext == "AIFC" -> "AIFF"
-            mime.contains("mpeg", ignoreCase = true) || ext == "MP3" -> "MP3"
-            mime.contains("alac", ignoreCase = true) || ext == "ALAC" -> "ALAC"
-            mime.contains("mp4a", ignoreCase = true) || mime.contains("aac", ignoreCase = true) || ext == "AAC" || ext == "M4A" -> "AAC"
-            mime.contains("opus", ignoreCase = true) || ext == "OPUS" -> "OPUS"
-            mime.contains("ogg", ignoreCase = true) || mime.contains("vorbis", ignoreCase = true) || ext == "OGG" -> "OGG"
+                (ext == "DSF") || (ext == "DFF") -> resolveDsdLabel(sampleRate)
+            mime.contains("flac", ignoreCase = true) || (ext == "FLAC") -> "FLAC"
+            mime.contains("wav", ignoreCase = true) || (ext == "WAV") -> "WAV"
+            mime.contains("aiff", ignoreCase = true) || (ext == "AIFF") || (ext == "AIF") || (ext == "AIFC") -> "AIFF"
+            mime.contains("mpeg", ignoreCase = true) || (ext == "MP3") -> "MP3"
+            mime.contains("alac", ignoreCase = true) || (ext == "ALAC") -> "ALAC"
+            mime.contains("mp4a", ignoreCase = true) ||
+                mime.contains("aac", ignoreCase = true) ||
+                (ext == "AAC") ||
+                (ext == "M4A") -> "AAC"
+            mime.contains("opus", ignoreCase = true) || (ext == "OPUS") -> "OPUS"
+            mime.contains("ogg", ignoreCase = true) ||
+                mime.contains("vorbis", ignoreCase = true) ||
+                (ext == "OGG") -> "OGG"
             ext.isNotBlank() -> ext
             else -> "AUDIO"
         }
@@ -1703,7 +1710,7 @@ object AudioSpecsHelper {
         bitDepth: Int,
         bitrate: Int,
         path: String,
-        isFloat: Boolean = false
+        isFloat: Boolean = false,
     ): String {
         val codecName = resolveCodecName(mime, path, sampleRate)
         if (codecName.startsWith("DSD")) {
@@ -1711,7 +1718,7 @@ object AudioSpecsHelper {
         }
 
         val khz = if (sampleRate > 0) formatKhz(sampleRate) else ""
-        val depthPrefix = if (bitDepth in MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH) {
+        val depthPrefix = if (bitDepth in (MIN_VALID_BIT_DEPTH..MAX_VALID_BIT_DEPTH)) {
             if (isFloat) "$bitDepth-bit float/" else "$bitDepth-bit/"
         } else {
             ""
@@ -1738,7 +1745,7 @@ object AudioSpecsHelper {
     fun formatKhz(sampleRate: Int): String {
         if (sampleRate <= 0) return ""
         val roundedTenths = round((sampleRate / 1000.0) * 10.0).toLong()
-        return if (roundedTenths % 10L == 0L) {
+        return if ((roundedTenths % 10L) == 0L) {
             "${roundedTenths / 10L} kHz"
         } else {
             String.format(Locale.US, "%.1f kHz", roundedTenths / 10.0)
@@ -1748,7 +1755,7 @@ object AudioSpecsHelper {
     fun formatMhz(sampleRate: Int): String {
         if (sampleRate <= 0) return ""
         val roundedTenths = round((sampleRate / 1_000_000.0) * 10.0).toLong()
-        return if (roundedTenths % 10L == 0L) {
+        return if ((roundedTenths % 10L) == 0L) {
             "${roundedTenths / 10L} MHz"
         } else {
             String.format(Locale.US, "%.1f MHz", roundedTenths / 10.0)

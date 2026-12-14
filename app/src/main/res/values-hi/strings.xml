@@ -94,7 +94,6 @@
     <string name="empty_no_folders">कोई संगीत फ़ोल्डर नहीं मिला</string>
     <string name="empty_no_playlists">कोई प्लेलिस्ट नहीं मिली</string>
     <string name="empty_no_files_or_folders">कोई गाना या फ़ोल्डर नहीं मिला</string>
-    <string name="storage_root_label">स्टोरेज डिवाइस</string>
     <string name="storage_internal_name">आंतरिक स्टोरेज</string>
     <string name="storage_sdcard_name">SD कार्ड</string>
     <string name="storage_external_name">USB OTG</string>
@@ -116,11 +115,6 @@
     <string name="notif_channel_scan_desc">स्थानीय ऑडियो स्कैनिंग प्रगति के लिए सूचनाएं</string>
     <string name="notif_scan_title">संगीत लाइब्रेरी स्कैन हो रही है</string>
     <string name="notif_scan_done_title">लाइब्रेरी स्कैन पूर्ण हुआ</string>
-    <string name="service_shuffle_on">शफ़ल: चालू</string>
-    <string name="service_shuffle_off">शफ़ल: बंद</string>
-    <string name="service_repeat_one">दोहराएं: एक</string>
-    <string name="service_repeat_all">दोहराएं: सभी</string>
-    <string name="service_repeat_off">दोहराएं: बंद</string>
 
     <!-- Detail Screens -->
     <string name="artist_summary_format">%1$s • %2$s</string>
@@ -356,7 +350,7 @@
     <string name="lyrics_sync_action">सिंक</string>
     <string name="lyrics_reload_action">बोल पुनः लोड करें</string>
     <string name="lyrics_delay_action">सिंक ऑफ़सेट समायोजित करें</string>
-    <string name="settings_lyrics_online_section_title">ऑनलाइन बोल (Beta)</string>
+    <string name="settings_lyrics_online_section_title">ऑनलाइन बोल</string>
     <string name="settings_lyrics_auto_download_title">ऑनलाइन बोल ऑटो-डाउनलोड करें</string>
     <string name="settings_lyrics_auto_download_desc">सक्षम प्रदाताओं से सिंक या सादे बोल प्राप्त करें और उन्हें ऑफ़लाइन कैश करें</string>
     <string name="settings_lyrics_providers_title">बोल प्रदाता</string>
@@ -369,7 +363,7 @@
     <string name="settings_lyrics_wifi_only_title">केवल Wi-Fi पर डाउनलोड करें</string>
     <string name="settings_lyrics_wifi_only_desc">केवल Wi-Fi या अनमीटर्ड नेटवर्क पर ऑनलाइन प्रदाताओं से स्वचालित रूप से पूछताछ करें</string>
     <string name="settings_lyrics_clear_cache_title">बोल कैश साफ़ करें</string>
-    <string name="settings_lyrics_clear_cache_desc">कैश आकार: %1$s • इसमें ऑफ़लाइन बोल और लुकअप कैश शामिल हैं</string>
+    <string name="settings_lyrics_clear_cache_desc">कैश आकार: %1$s</string>
     <string name="toast_lyrics_cache_cleared">बोल कैश साफ़ किया गया</string>
 
     <!-- Diagnostics & Debug Logs -->
@@ -404,16 +398,13 @@
     <string name="settings_backup_section_title">डेटा बैकअप और रीस्टोर</string>
     <string name="settings_backup_info">इसमें ऐप सेटिंग्स, कस्टम प्लेलिस्ट, पसंदीदा ट्रैक और सुनने का इतिहास शामिल है।</string>
     <string name="settings_backup_create_title">बैकअप फ़ाइल बनाएं</string>
-    <string name="settings_backup_create_desc">सभी सेटिंग्स, प्लेलिस्ट, पसंदीदा और इतिहास को .json फ़ाइल में सहेजें</string>
     <string name="settings_backup_restore_title">बैकअप से रीस्टोर करें</string>
-    <string name="settings_backup_restore_desc">बैकअप फ़ाइल से सेटिंग्स, प्लेलिस्ट, पसंदीदा और इतिहास आयात करें</string>
     <string name="toast_backup_saved">बैकअप सफलतापूर्वक सहेजा गया</string>
     <string name="toast_backup_restored">बैकअप रीस्टोर किया गया (%1$s, %2$s)</string>
     <string name="toast_backup_error">बैकअप / रीस्टोर विफल: %1$s</string>
     <string name="settings_amoled_title">AMOLED मोड</string>
     <string name="settings_amoled_desc">डार्क और लाइट थीम में शुद्ध काला और शुद्ध सफ़ेद कंट्रास्ट</string>
     <string name="settings_now_playing_style_title">«अभी चल रहा है» शैली</string>
-    <string name="settings_now_playing_tablet_badge">टैबलेट</string>
     <string name="settings_now_playing_style_modern">आधुनिक</string>
     <string name="settings_now_playing_style_modern_desc">एज-टू-एज एल्बम कवर जो डायनामिक एम्बिएंट पृष्ठभूमि में सहजता से घुल जाता है</string>
     <string name="settings_now_playing_style_modern_desc_tablet">डायनामिक एम्बिएंट पृष्ठभूमि पर गोल कोनों वाला एल्बम कवर, फ़्लोटिंग लैंडस्केप HUD और इनलाइन बोल व कतार के साथ</string>
@@ -434,6 +425,8 @@
     <string name="settings_now_playing_seekbar_wavy_desc">प्लेबैक के दौरान Material 3 Expressive एनिमेटेड लहरदार प्रगति बार</string>
     <string name="settings_now_playing_badges_title">ट्रैक जानकारी बैज</string>
     <string name="settings_now_playing_badges_desc">«अभी चल रहा है» स्क्रीन पर ऑडियो फ़ॉर्मैट, सैंपल दर और Hi-Res / USB DAC बैज दिखाएं</string>
+    <string name="settings_now_playing_audio_reactive_bg_title">ऑडियो के अनुसार तरल पृष्ठभूमि</string>
+    <string name="settings_now_playing_audio_reactive_bg_desc">लैंडस्केप «अभी चल रहा है» स्क्रीन पर गाने की ऊर्जा के अनुसार तरल गति (यदि आप प्रकाश के प्रति संवेदनशील हैं तो इसे बंद कर दें)</string>
     <string name="settings_lyrics_delay_section_title">बोल सिंक ऑफ़सेट (ms)</string>
     <string name="settings_lyrics_delay_normal_title">सामान्य प्लेबैक (स्पीकर / वायर्ड)</string>
     <string name="settings_lyrics_delay_bt_title">Bluetooth प्लेबैक</string>
@@ -501,10 +494,6 @@
         <item quantity="one">%1$d • %2$d गाना</item>
         <item quantity="other">%1$d • %2$d गाने</item>
     </plurals>
-    <plurals name="queue_header">
-        <item quantity="one">%1$s • %2$d गाना</item>
-        <item quantity="other">%1$s • %2$d गाने</item>
-    </plurals>
     <plurals name="notif_scan_progress">
         <item quantity="one">%1$d गाना मिला…</item>
         <item quantity="other">%1$d गाने मिले…</item>
@@ -564,10 +553,6 @@
     <string name="webdav_saved_toast">सर्वर सहेजा गया</string>
     <string name="webdav_delete_title">सर्वर हटाएं</string>
     <string name="webdav_delete_confirm">क्या \"%1$s\" और इसके सिंक किए गए ट्रैक को लाइब्रेरी से हटाएं?</string>
-    <string name="webdav_choose_folders">फ़ोल्डर स्कैन करें</string>
-    <string name="webdav_pick_folders_title">फ़ोल्डर चुनें • %1$s</string>
-    <string name="webdav_sync_now">अभी सिंक करें</string>
-    <string name="webdav_syncing">सिंक हो रहा है…</string>
     <string name="webdav_scan_folders_none">लाइब्रेरी सिंक के लिए कोई फ़ोल्डर नहीं चुना गया</string>
     <string name="webdav_scan_this_folder">फ़ोल्डर को लाइब्रेरी में स्कैन करें</string>
     <string name="webdav_scan_included">लाइब्रेरी में</string>
@@ -598,4 +583,54 @@
         <item quantity="one">लाइब्रेरी सिंक के लिए %1$d फ़ोल्डर चुना गया</item>
         <item quantity="other">लाइब्रेरी सिंक के लिए %1$d फ़ोल्डर चुने गए</item>
     </plurals>
+
+    <!-- Lyrics Hybrid Transliteration & Translation -->
+    <string name="lyrics_mode_original">मूल</string>
+    <string name="lyrics_mode_translit">+ लिप्यंतरण</string>
+    <string name="lyrics_mode_translate">+ अनुवाद</string>
+    <string name="lyrics_mode_full">पूर्ण</string>
+    <string name="lyrics_retranslate_ai">AI से फिर अनुवाद</string>
+    <string name="settings_lyrics_enhance_section_title">लिप्यंतरण और अनुवाद</string>
+    <string name="settings_lyrics_auto_translit_title">स्वतः लिप्यंतरण</string>
+    <string name="settings_lyrics_auto_translit_desc">कोरियाई, चीनी, रूसी के लिए ऑफ़लाइन; जापानी के लिए ऑनलाइन</string>
+    <string name="settings_lyrics_pinyin_tones_title">Pinyin स्वर चिह्न</string>
+    <string name="settings_lyrics_pinyin_tones_desc">चीनी के लिए स्वर चिह्न दिखाएँ</string>
+    <string name="settings_lyrics_auto_translate_title">स्वतः अनुवाद</string>
+    <string name="settings_lyrics_auto_translate_desc">विदेशी बोल अनुवाद करें और स्थानीय रूप से सहेजें</string>
+    <string name="settings_lyrics_target_lang_title">लक्ष्य भाषा</string>
+    <string name="settings_lyrics_lang_auto">सिस्टम</string>
+    <string name="settings_lyrics_provider_mode_title">अनुवाद मोड</string>
+    <string name="settings_lyrics_provider_free">निःशुल्क</string>
+    <string name="settings_lyrics_provider_byok">BYOK (AI)</string>
+    <string name="settings_lyrics_free_endpoint_label">कस्टम एंडपॉइंट (वैकल्पिक)</string>
+    <string name="settings_lyrics_free_endpoint_placeholder">डिफ़ॉल्ट: Google Translate</string>
+    <string name="settings_lyrics_byok_provider_title">प्रदाता</string>
+    <string name="settings_lyrics_byok_gemini">Gemini</string>
+    <string name="settings_lyrics_byok_openai">OpenAI-संगत</string>
+    <string name="settings_lyrics_byok_deepl">DeepL</string>
+    <string name="settings_lyrics_byok_model_label">मॉडल</string>
+    <string name="settings_lyrics_byok_base_url_label">Base URL</string>
+    <string name="settings_lyrics_byok_api_key_label">API कुंजी</string>
+    <string name="settings_lyrics_byok_api_key_saved">API कुंजी सहेजी गई</string>
+    <string name="settings_lyrics_byok_api_key_save">सहेजें</string>
+    <string name="settings_lyrics_byok_api_key_clear">हटाएँ</string>
+    <string name="settings_lyrics_test_connection">कनेक्शन जाँचें</string>
+    <string name="settings_lyrics_test_testing">जाँच हो रही है…</string>
+    <string name="settings_lyrics_test_success">जुड़ा हुआ (%1$s)</string>
+    <string name="settings_lyrics_test_failed">विफल: %1$s</string>
+    <string name="translation_providers_title">अनुवाद और AI</string>
+    <string name="translation_provider_add">प्रदाता जोड़ें</string>
+    <string name="translation_provider_edit">प्रदाता संपादित करें</string>
+    <string name="translation_provider_field_name">नाम</string>
+    <string name="translation_provider_active_badge">सक्रिय</string>
+    <string name="translation_providers_empty_title">कोई AI प्रदाता नहीं</string>
+    <string name="translation_providers_empty_desc">सटीक अनुवाद के लिए Gemini, OpenAI-संगत या DeepL कुंजी जोड़ें।</string>
+    <string name="translation_provider_saved_toast">प्रदाता सहेजा गया</string>
+    <string name="translation_provider_delete_title">प्रदाता हटाएँ</string>
+    <string name="translation_provider_delete_confirm">\"%1$s\" और इसकी API कुंजी हटाएँ?</string>
+    <string name="settings_lyrics_target_lang_code_label">भाषा कोड (जैसे hi, en, ja)</string>
+    <string name="settings_lyrics_target_lang_placeholder">स्वतः (%1$s)</string>
+    <string name="settings_lyrics_target_lang_device_hint">डिवाइस भाषा उपयोग में (%1$s)</string>
+    <string name="settings_lyrics_target_lang_code_hint">2-अक्षर ISO कोड। डिवाइस भाषा के लिए खाली छोड़ें।</string>
+    <string name="toast_lyrics_translate_failed">गीत के बोल अनुवाद नहीं किए जा सके</string>
 </resources>

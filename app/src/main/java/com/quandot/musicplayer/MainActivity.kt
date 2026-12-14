@@ -185,21 +185,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             AppWarmup()
             val musicViewModel: MusicViewModel = viewModel()
-            val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-            var prevImeVisible by remember { mutableStateOf(imeVisible) }
-            LaunchedEffect(imeVisible) {
-                if (imeVisible && !prevImeVisible) {
-                    UsbDacManager.notifyUiInteractionBurst()
-                }
-                prevImeVisible = imeVisible
-            }
-            val allSongs by musicViewModel.allSongs.collectAsStateWithLifecycle()
-            val isScanning by musicViewModel.isScanning.collectAsStateWithLifecycle()
-            ReportDrawnWhen { allSongs.isNotEmpty() || !isScanning }
+            ImeInteractionObserver()
+            LibraryReportDrawnObserver(musicViewModel)
             SideEffect {
                 musicViewModelRef = musicViewModel
                 if (isUiForegroundState.value) {
-                    musicViewModel.setUiVisible(true)
+                    musicViewModel.setUiVisible(visible = true)
                 }
             }
             val themeMode by musicViewModel.themeMode.collectAsStateWithLifecycle()
@@ -207,13 +198,6 @@ class MainActivity : ComponentActivity() {
             val songDynamicColor by musicViewModel.songDynamicColor.collectAsStateWithLifecycle()
             val songSeedColorArgb by musicViewModel.songSeedColorArgb.collectWhenActive(songDynamicColor)
             val amoledMode by musicViewModel.amoledMode.collectAsStateWithLifecycle()
-            var isNowPlayingTransitioning by remember { mutableStateOf(false) }
-            var appliedSongSeedColorArgb by remember { mutableStateOf(songSeedColorArgb) }
-            LaunchedEffect(songSeedColorArgb, isNowPlayingTransitioning) {
-                if (!isNowPlayingTransitioning) {
-                    appliedSongSeedColorArgb = songSeedColorArgb
-                }
-            }
             val isSystemDark = isSystemInDarkTheme()
             val darkTheme = when (themeMode) {
                 "light" -> false
@@ -232,10 +216,11 @@ class MainActivity : ComponentActivity() {
                 activeConfig.orientation,
                 activeConfig.screenWidthDp,
                 activeConfig.screenHeightDp,
-                targetLocale
+                targetLocale,
             ) {
                 Configuration(activeConfig).apply {
                     setLocale(targetLocale)
+                    @Suppress("UsePropertyAccessSyntax")
                     setLocales(LocaleList(targetLocale))
                     setLayoutDirection(targetLocale)
                 }
@@ -258,7 +243,7 @@ class MainActivity : ComponentActivity() {
                 arrayOf(
                     Manifest.permission.READ_MEDIA_AUDIO,
                     Manifest.permission.READ_MEDIA_IMAGES,
-                    Manifest.permission.POST_NOTIFICATIONS
+                    Manifest.permission.POST_NOTIFICATIONS,
                 )
             } else {
                 arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
@@ -271,8 +256,8 @@ class MainActivity : ComponentActivity() {
                 contract = ActivityResultContracts.RequestMultiplePermissions()
             ) { results ->
                 PDLog.i(PDLog.UI, "PERM_RESULTS", "granted=${results.count { (_, granted) -> granted }}/${results.size}")
-                val audioGranted = results[coreAudioPermission] == true ||
-                    ContextCompat.checkSelfPermission(baseContext, coreAudioPermission) == PackageManager.PERMISSION_GRANTED
+                val audioGranted = (results[coreAudioPermission] == true) ||
+                    (ContextCompat.checkSelfPermission(baseContext, coreAudioPermission) == PackageManager.PERMISSION_GRANTED)
                 if (audioGranted) {
                     musicViewModel.onPermissionGranted()
                 }
@@ -319,16 +304,13 @@ class MainActivity : ComponentActivity() {
                     darkTheme = darkTheme,
                     dynamicColor = dynamicColor,
                     amoledMode = amoledMode,
-                    songSeedColorArgb = if (songDynamicColor) appliedSongSeedColorArgb else null
+                    songSeedColorArgb = if (songDynamicColor) songSeedColorArgb else null
                 ) {
                     Surface(
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.surface
                     ) {
-                        MainScreen(
-                            viewModel = musicViewModel,
-                            onNowPlayingTransitioningChanged = { isNowPlayingTransitioning = it }
-                        )
+                        MainScreen(viewModel = musicViewModel)
                         PendingUpdateDialogHost()
                     }
                 }
@@ -408,7 +390,7 @@ class MainActivity : ComponentActivity() {
 fun SystemBarsColorController(
     statusBarColor: Color = MaterialTheme.colorScheme.surface,
     navBarColor: Color = MaterialTheme.colorScheme.surfaceContainer,
-    darkTheme: Boolean = (statusBarColor.red * 0.2126f + statusBarColor.green * 0.7152f + statusBarColor.blue * 0.0722f < 0.5f),
+    darkTheme: Boolean = (((statusBarColor.red * 0.2126f) + (statusBarColor.green * 0.7152f) + (statusBarColor.blue * 0.0722f)) < 0.5f),
     statusBarDarkOverride: Boolean? = null,
     navBarDarkOverride: Boolean? = null,
     hideSystemBars: Boolean = false
@@ -475,19 +457,36 @@ private fun PendingUpdateDialogHost(
     LaunchedEffect(updateViewModel) {
         updateViewModel.checkAutomaticallyOnStartup()
     }
-    val updateUiState by updateViewModel.uiState.collectAsStateWithLifecycle()
-    updateUiState.pendingUpdate?.let { updateInfo ->
+    updateViewModel.uiState.collectAsStateWithLifecycle().value.pendingUpdate?.let { updateInfo ->
         UpdateAvailableDialog(
             updateInfo = updateInfo,
-            onDismiss = { skipVersion ->
-                updateViewModel.dismissUpdateDialog(skipVersion)
-            }
-        )
+        ) { skipVersion ->
+            updateViewModel.dismissUpdateDialog(skipVersion)
+        }
     }
 }
 
 private fun isColorDark(color: Color): Boolean =
     (color.red * 0.2126f + color.green * 0.7152f + color.blue * 0.0722f) < LUMINANCE_THRESHOLD
+
+@Composable
+private fun ImeInteractionObserver() {
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    var prevImeVisible by remember { mutableStateOf(imeVisible) }
+    LaunchedEffect(imeVisible) {
+        if (imeVisible && !prevImeVisible) {
+            UsbDacManager.notifyUiInteractionBurst()
+        }
+        prevImeVisible = imeVisible
+    }
+}
+
+@Composable
+private fun LibraryReportDrawnObserver(musicViewModel: MusicViewModel) {
+    val allSongs by musicViewModel.allSongs.collectAsStateWithLifecycle()
+    val isScanning by musicViewModel.isScanning.collectAsStateWithLifecycle()
+    ReportDrawnWhen { allSongs.isNotEmpty() || !isScanning }
+}
 
 @Composable
 private fun AppWarmup() {

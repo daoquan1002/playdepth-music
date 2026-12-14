@@ -23,6 +23,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
+import androidx.core.net.toUri
 import java.io.File
 import java.io.IOException
 import java.nio.file.FileVisitResult
@@ -106,7 +107,7 @@ class DirectFileAudioDataSource(private val context: Context) {
         // 3. Persisted Storage Access Framework (SAF) document trees (user-explicit — overrides .nomedia)
         for (rawTreeUri in safTreeUris) {
             currentCoroutineContext().ensureActive()
-            val treeUri = runCatching { Uri.parse(rawTreeUri) }.getOrNull() ?: continue
+            val treeUri = runCatching { rawTreeUri.toUri() }.getOrNull() ?: continue
             traverseSafTree(
                 treeUri = treeUri,
                 normalizedExcludedFolders = normalizedExcludedFolders,

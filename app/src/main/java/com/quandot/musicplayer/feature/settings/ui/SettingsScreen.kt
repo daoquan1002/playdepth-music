@@ -256,6 +256,9 @@ fun SettingsScreen(
                                     onOpenLyricsProviders = {
                                         activeNestedPage = SettingsNestedPage.LYRICS_PROVIDERS
                                     },
+                                    onOpenTranslationProviders = {
+                                        activeNestedPage = SettingsNestedPage.LYRICS_TRANSLATION_PROVIDERS
+                                    },
                                     onOpenUsbDacStats = {
                                         activeNestedPage = SettingsNestedPage.USB_DAC_STATS
                                     },
@@ -338,6 +341,9 @@ fun SettingsScreen(
                                     onOpenLyricsProviders = {
                                         activeNestedPage = SettingsNestedPage.LYRICS_PROVIDERS
                                     },
+                                    onOpenTranslationProviders = {
+                                        activeNestedPage = SettingsNestedPage.LYRICS_TRANSLATION_PROVIDERS
+                                    },
                                     onOpenUsbDacStats = {
                                         activeNestedPage = SettingsNestedPage.USB_DAC_STATS
                                     },
@@ -380,6 +386,16 @@ fun SettingsScreen(
                         safeStart = safeStart,
                         safeEnd = safeEnd,
                         onRefresh = { viewModel.refreshUsbDacTelemetry() },
+                        onBackClick = { activeNestedPage = null },
+                    )
+                }
+
+                SettingsNestedPage.LYRICS_TRANSLATION_PROVIDERS -> {
+                    TranslationProvidersScreen(
+                        viewModel = viewModel,
+                        safeInsets = safeInsets,
+                        safeStart = safeStart,
+                        safeEnd = safeEnd,
                         onBackClick = { activeNestedPage = null },
                     )
                 }
@@ -507,6 +523,7 @@ private fun SettingsSubPageBody(
     modifier: Modifier,
     contentPadding: PaddingValues,
     onOpenLyricsProviders: () -> Unit,
+    onOpenTranslationProviders: () -> Unit,
     onOpenUsbDacStats: () -> Unit,
     onOpenWebDav: () -> Unit,
 ) {
@@ -530,6 +547,7 @@ private fun SettingsSubPageBody(
             modifier = modifier,
             contentPadding = contentPadding,
             onOpenLyricsProviders = onOpenLyricsProviders,
+            onOpenTranslationProviders = onOpenTranslationProviders,
         )
 
         SettingsSubPage.LIBRARY -> LibrarySubPageContent(

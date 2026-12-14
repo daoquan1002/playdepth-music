@@ -609,8 +609,6 @@ fun PlaylistDetailScreen(
     val isScreenVisible = LocalScreenVisible.current
     val allSongs by viewModel.allSongs.collectWhenActive(isScreenVisible)
     val favoriteSongIds by viewModel.favoriteSongIds.collectWhenActive(isScreenVisible)
-    val historyVersion by viewModel.historyVersion.collectWhenActive(isScreenVisible)
-
     val isHistory = playlist.id == MusicDbHelper.HISTORY_PLAYLIST_ID
     val isFavorites = playlist.isSystem && !isHistory
 
@@ -618,7 +616,13 @@ fun PlaylistDetailScreen(
     var isResolved by remember(playlist.id) { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
 
-    LaunchedEffect(playlist.id, playlist.songCount, favoriteSongIds, historyVersion, allSongs) {
+    // Keep History track order stable while viewing so tapping tracks does not jump rows 300ms later
+    LaunchedEffect(
+        playlist.id,
+        if (isHistory) 0 else playlist.songCount,
+        if (isFavorites) favoriteSongIds else emptySet(),
+        allSongs,
+    ) {
         playlistSongs = viewModel.getSongsForPlaylist(playlist.id)
         isResolved = true
     }

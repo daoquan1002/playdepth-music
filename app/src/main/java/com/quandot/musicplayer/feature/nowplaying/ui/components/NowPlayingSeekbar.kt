@@ -337,6 +337,7 @@ private fun NowPlayingSeekbarSliderTrack(
     val rewindAnim = remember { Animatable(0f) }
     val rewindScope = rememberCoroutineScope()
     var rewindJob by remember { mutableStateOf<Job?>(null) }
+    val rewindTokenRef = remember { longArrayOf(0L) }
     val isRewindingState = remember { mutableStateOf(value = false) }
     val hasSnappedRewindState = remember { mutableStateOf(value = false) }
     val rewindAnchorProgressState = remember { mutableFloatStateOf(0f) }
@@ -347,6 +348,7 @@ private fun NowPlayingSeekbarSliderTrack(
     // Detect end-of-track wrap and animate rewind in Effect scope rather than Composition
     LaunchedEffect(isActive, isUserSeeking, songId, instanceId) {
         if (!isActive || isUserSeeking) {
+            rewindTokenRef[0]++
             rewindJob?.cancel()
             rewindJob = null
             isRewindingState.value = false
@@ -357,6 +359,7 @@ private fun NowPlayingSeekbarSliderTrack(
         snapshotFlow { progressState.value }.collect { curr ->
             if (isRewindingState.value) {
                 if (curr > 0.12f) {
+                    rewindTokenRef[0]++
                     rewindJob?.cancel()
                     rewindJob = null
                     isRewindingState.value = false
@@ -370,6 +373,7 @@ private fun NowPlayingSeekbarSliderTrack(
             ) {
                 val startFrom = prev.coerceIn(0f, 1f)
                 rewindJob?.cancel()
+                val myToken = ++rewindTokenRef[0]
                 rewindAnchorProgressState.floatValue = startFrom
                 hasSnappedRewindState.value = false
                 isRewindingState.value = true
@@ -389,8 +393,10 @@ private fun NowPlayingSeekbarSliderTrack(
                             rewindAnim.snapTo(0f)
                         }
                     } finally {
-                        isRewindingState.value = false
-                        hasSnappedRewindState.value = false
+                        if (rewindTokenRef[0] == myToken) {
+                            isRewindingState.value = false
+                            hasSnappedRewindState.value = false
+                        }
                     }
                 }
             }
@@ -439,8 +445,9 @@ private fun NowPlayingSeekbarSliderTrack(
 
     if (seekbarStyle == NowPlayingSeekbarStyle.WAVY) {
         val isUiForeground = LocalIsUiForeground.current.value
+        val isMotionTransitioning = com.quandot.musicplayer.core.designsystem.theme.LocalIsMotionTransitioning.current.value
         val shouldAnimateWave = isActive && isUiForeground && animationsEnabled &&
-            isPlaying && !isUserSeeking && !isRewindingState.value
+            !isMotionTransitioning && isPlaying && !isUserSeeking && !isRewindingState.value
         val waveAmplitudeFractionState = animateFloatAsState(
             targetValue = if (shouldAnimateWave) 1f else 0f,
             animationSpec = M3Motion.effectTween(
@@ -523,6 +530,12 @@ private fun WavySeekbarCanvas(
 
     val minContainerHeight = maxOf(thumbHeight, 44.dp)
 
+    val semanticsProgress by remember(displayProgressProvider) {
+        derivedStateOf {
+            (displayProgressProvider().coerceIn(0f, 1f) * 20f).toInt() / 20f
+        }
+    }
+
     // Use Layout directly instead of Spacer + defaultMinSize so drawWithCache receives the real
     // resolved height (Spacer leaves measuredSize.height == 0 when height isn't fixed).
     Layout(
@@ -530,7 +543,7 @@ private fun WavySeekbarCanvas(
         modifier = modifier
             .semantics(mergeDescendants = true) {
                 progressBarRangeInfo = ProgressBarRangeInfo(
-                    current = displayProgressProvider(),
+                    current = semanticsProgress,
                     range = 0f..1f,
                 )
                 setProgress { targetValue ->
