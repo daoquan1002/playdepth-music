@@ -9,7 +9,6 @@
  * database rescan on locale switch.
  *
  * @see MainActivity
- * @see ScanNotificationHelper
  */
 @file:Suppress("AppBundleLocaleChanges")
 

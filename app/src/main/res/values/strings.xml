@@ -110,11 +110,6 @@
     <string name="cd_drag_reorder">Drag to reorder</string>
     <string name="queue_playing_from">Playing from</string>
 
-    <!-- Notifications & Service -->
-    <string name="notif_channel_scan_name">Music library scan</string>
-    <string name="notif_channel_scan_desc">Notifications for local audio scanning progress</string>
-    <string name="notif_scan_title">Scanning music library</string>
-    <string name="notif_scan_done_title">Library scan complete</string>
 
     <!-- Detail Screens -->
     <string name="artist_summary_format">%1$s • %2$s</string>
@@ -182,7 +177,7 @@
     <string name="settings_about_title">About</string>
     <string name="settings_version_text">Version v%1$s (%2$d)</string>
     <string name="about_app_tagline">A lightweight, modern music player for Android.</string>
-    <string name="about_driver_section_title">Driver</string>
+    <string name="about_driver_section_title">Audio Driver</string>
     <string name="about_licenses_section_title">Licenses</string>
     <string name="about_open_source_title">Open-source licenses</string>
     <string name="about_app_license_title">App license</string>
@@ -217,8 +212,8 @@
     <string name="settings_color_title">Color palette</string>
     <string name="settings_color_dynamic">Dynamic (Wallpaper)</string>
     <string name="settings_color_default">Default</string>
-    <string name="settings_song_color_title">Dynamic color from song</string>
-    <string name="settings_song_color_desc">Adapt Material You theme colors from the currently playing album art</string>
+    <string name="settings_song_color_title">Artwork-Adaptive Theme</string>
+    <string name="settings_song_color_desc">Derive Material You palette from the active track artwork.</string>
     <string name="settings_app_wallpaper_title">App wallpaper</string>
     <string name="settings_app_wallpaper_preview_text">This is an example of text</string>
     <string name="settings_app_wallpaper_empty_hint">No image selected</string>
@@ -252,41 +247,41 @@
     <string name="toast_timer_off">Sleep timer turned off</string>
     <string name="toast_timer_track_end">Playback will pause after current track</string>
     <string name="toast_timer_scheduled">Playback will pause at %1$s</string>
-    <string name="settings_autoplay_title">Auto-play on headset / DAC</string>
-    <string name="settings_autoplay_desc">Resume playback automatically when an audio device connects</string>
-    <string name="settings_keep_screen_title">Keep screen on in player</string>
-    <string name="settings_keep_screen_desc">Prevent screen sleep while viewing Now Playing</string>
+    <string name="settings_autoplay_title">Auto-Play on Device Connect</string>
+    <string name="settings_autoplay_desc">Resume playback automatically when a headset or USB DAC connects.</string>
+    <string name="settings_keep_screen_title">Keep Screen On</string>
+    <string name="settings_keep_screen_desc">Prevent display sleep while the Now Playing screen is open.</string>
     <string name="settings_usb_dac_section_title">USB DAC</string>
-    <string name="settings_usb_dac_title">USB DAC Direct (Bit-Perfect)</string>
-    <string name="settings_usb_dac_desc_disconnected">Bypass Android AudioFlinger/SRC when a USB DAC is connected</string>
+    <string name="settings_usb_dac_title">USB Exclusive Mode</string>
+    <string name="settings_usb_dac_desc_disconnected">Output Bit-Perfect audio directly to USB DAC, bypassing AudioFlinger and SRC.</string>
     <string name="settings_usb_dac_desc_permission">%1$s • Tap below to grant USB permission</string>
     <string name="settings_usb_dac_desc_ready">%1$s • Ready (%2$s)</string>
     <string name="settings_usb_dac_desc_streaming_mode">%1$s • %2$s (%3$s)</string>
-    <string name="settings_usb_dac_grant_permission">Grant USB DAC permission</string>
-    <string name="settings_usb_stats_btn_title">View statistics</string>
-    <string name="settings_usb_stats_screen_title">USB DAC statistics</string>
-    <string name="usb_stats_section_hardware">USB DAC hardware</string>
-    <string name="usb_stats_section_stream">Active audio pipeline</string>
-    <string name="usb_stats_section_volume_clock">Volume &amp; clock sync</string>
+    <string name="settings_usb_dac_grant_permission">Grant USB Permission</string>
+    <string name="settings_usb_stats_btn_title">DAC Statistics</string>
+    <string name="settings_usb_stats_screen_title">DAC Statistics</string>
+    <string name="usb_stats_section_hardware">USB DAC Hardware</string>
+    <string name="usb_stats_section_stream">Active Audio Pipeline</string>
+    <string name="usb_stats_section_volume_clock">Volume &amp; Clock Sync</string>
     <string name="usb_stats_label_device">DAC device</string>
     <string name="usb_stats_label_protocol">USB Audio Class</string>
-    <string name="usb_stats_label_supported_rates">PCM sample rates</string>
+    <string name="usb_stats_label_supported_rates">PCM Sample Rates</string>
     <string name="usb_stats_label_supported_bits">PCM bit depths</string>
     <string name="usb_stats_label_max_channels">Max channels</string>
     <string name="usb_stats_label_native_dsd">Native DSD</string>
     <string name="usb_stats_label_dop">DSD over PCM (DoP)</string>
     <string name="usb_stats_label_max_dsd">Max DSD rate</string>
     <string name="usb_stats_label_source_format">Source file</string>
-    <string name="usb_stats_label_dac_output">Actual DAC output</string>
+    <string name="usb_stats_label_dac_output">DAC Output Format</string>
     <string name="usb_stats_label_transport_mode">Transport mode</string>
-    <string name="usb_stats_label_dsp_stages">Active DSP stages</string>
+    <string name="usb_stats_label_dsp_stages">Active DSP Stages</string>
     <string name="usb_stats_label_hw_volume">Hardware volume</string>
-    <string name="usb_stats_label_sw_vol_bypass">SW volume bypass</string>
+    <string name="usb_stats_label_sw_vol_bypass">SW Volume Bypass</string>
     <string name="usb_stats_label_volume_level">Volume level</string>
     <string name="usb_stats_label_clock_sync">Clock sync mode</string>
     <string name="usb_stats_label_fb_lock">Async feedback lock</string>
     <string name="usb_stats_label_fb_drift">Clock drift</string>
-    <string name="usb_stats_label_rt_health">Underruns / RT stalls</string>
+    <string name="usb_stats_label_rt_health">Underruns / RT Stalls</string>
     <string name="usb_stats_status_streaming">Streaming</string>
     <string name="usb_stats_status_paused">Paused</string>
     <string name="usb_stats_status_ready">Ready</string>
@@ -299,40 +294,40 @@
     <string name="usb_stats_idle">Idle</string>
     <string name="usb_stats_locked">Locked</string>
     <string name="usb_stats_unlocked">Unlocked</string>
-    <string name="usb_stats_bypass_active">Active (0 dB bit-exact)</string>
+    <string name="usb_stats_bypass_active">Active (0 dB)</string>
     <string name="usb_stats_bypass_inactive">Attenuating (64-bit SW)</string>
     <string name="usb_stats_hw_vol_supported">UAC Feature Unit (%1$s)</string>
     <string name="usb_stats_hw_vol_sw_fallback">Unavailable (64-bit SW fallback)</string>
-    <string name="usb_stats_dsp_none_bypass">None (Pure Bypass)</string>
+    <string name="usb_stats_dsp_none_bypass">None (Bit-Perfect Bypass)</string>
     <string name="usb_stats_muted_suffix">Muted</string>
-    <string name="usb_dac_hud_direct" translatable="false">USB DAC Direct</string>
+    <string name="usb_dac_hud_direct">USB Exclusive</string>
     <string name="usb_stats_refresh">Refresh</string>
-    <string name="settings_usb_dsp_section_title">DSD &amp; fallback DSP</string>
-    <string name="settings_usb_dsd_mode_title">DSD playback priority</string>
-    <string name="settings_usb_dsd_mode_desc">Select how DSD tracks are sent to your DAC (falls back automatically if unsupported)</string>
+    <string name="settings_usb_dsp_section_title">DSD &amp; Fallback DSP</string>
+    <string name="settings_usb_dsd_mode_title">DSD Output Mode</string>
+    <string name="settings_usb_dsd_mode_desc">Select DSD transport mode to DAC, with automatic fallback if unsupported.</string>
     <string name="settings_usb_dsd_mode_auto">Auto</string>
     <string name="settings_usb_dsd_mode_native">Native</string>
     <string name="settings_usb_dsd_mode_dop">DoP</string>
     <string name="settings_usb_dsd_mode_pcm">PCM</string>
-    <string name="settings_usb_dsd_gain_title">DSD-to-PCM gain compensation</string>
-    <string name="settings_usb_dsd_gain_desc">Compensates standard -6 dB SACD modulation depth during FIR decimation</string>
-    <string name="settings_usb_resampler_title">64-bit resampler quality</string>
-    <string name="settings_usb_resampler_desc">Engages only when the DAC does not support the track\'s native sample rate</string>
+    <string name="settings_usb_dsd_gain_title">DSD-to-PCM Gain Compensation</string>
+    <string name="settings_usb_dsd_gain_desc">Applies +6 dB gain compensation for standard SACD modulation during FIR decimation.</string>
+    <string name="settings_usb_resampler_title">64-bit Resampler Quality</string>
+    <string name="settings_usb_resampler_desc">Engages only when the DAC lacks native support for the track\'s sample rate.</string>
     <string name="settings_usb_resampler_medium">Medium</string>
     <string name="settings_usb_resampler_high">High</string>
     <string name="settings_usb_resampler_ultra">Ultra</string>
-    <string name="settings_usb_dither_title">TPDF dithering</string>
-    <string name="settings_usb_dither_desc">Reduces quantization distortion when DSP lowers bit depth (e.g. 24-bit → 16-bit)</string>
-    <string name="settings_usb_warmup_title">DAC warm-up time</string>
-    <string name="settings_usb_warmup_desc">Mute briefly on cold start or when switching sample rate / PCM ↔ DSD</string>
-    <string name="settings_usb_idle_timeout_title">DAC hot-standby timeout</string>
-    <string name="settings_usb_idle_timeout_desc">Keep DAC clock locked while paused for instant resume before sleeping</string>
+    <string name="settings_usb_dither_title">TPDF Dithering</string>
+    <string name="settings_usb_dither_desc">Reduces quantization distortion when DSP lowers bit depth, such as 24-bit to 16-bit.</string>
+    <string name="settings_usb_warmup_title">DAC Warm-Up Delay</string>
+    <string name="settings_usb_warmup_desc">Mutes output briefly on cold start or sample rate / PCM-DSD transitions.</string>
+    <string name="settings_usb_idle_timeout_title">DAC Hot-Standby Timeout</string>
+    <string name="settings_usb_idle_timeout_desc">Keeps DAC clock locked while paused for instant resume before entering sleep.</string>
     <string name="settings_usb_vol_steps_title">DAC volume steps</string>
-    <string name="settings_usb_keep_alive_title">Keep USB Direct background playback alive</string>
-    <string name="settings_usb_keep_alive_desc">Loops a sub-audible speaker stream to prevent OEM background freezing; leave off if unnecessary to keep system volume routing clean</string>
-    <string name="settings_battery_opt_title">Unrestricted background battery</string>
-    <string name="settings_battery_opt_exempt">Exempt from battery optimization (background playback protected)</string>
-    <string name="settings_battery_opt_restricted">Restricted • Tap to ignore battery optimization</string>
+    <string name="settings_usb_keep_alive_title">USB Exclusive Keep-Alive</string>
+    <string name="settings_usb_keep_alive_desc">Loops a sub-audible speaker stream to prevent OEM background process freezing.</string>
+    <string name="settings_battery_opt_title">Unrestricted Background Activity</string>
+    <string name="settings_battery_opt_exempt">Exempt from battery optimization</string>
+    <string name="settings_battery_opt_restricted">Restricted • Tap to disable optimization</string>
     <string name="settings_library_title">Library management</string>
     <string name="settings_library_stats">%1$s • %2$s</string>
     <string name="settings_rescan_title">Rescan music library</string>
@@ -347,19 +342,20 @@
     <string name="settings_lyrics_align_left">Left</string>
     <string name="settings_lyrics_align_center">Center</string>
     <string name="settings_lyrics_autoscroll_title">Auto-scroll synced lyrics</string>
-    <string name="settings_lyrics_autoscroll_desc">Keep the currently playing lyric line centered automatically</string>
-    <string name="settings_lyrics_auto_open_landscape_title">Auto-open lyrics in landscape</string>
-    <string name="settings_lyrics_auto_open_landscape_desc">Automatically show the lyrics panel in landscape Now Playing when lyrics are found</string>
+    <string name="settings_lyrics_autoscroll_desc">Centers the active lyric line automatically during synced playback.</string>
+    <string name="settings_lyrics_auto_open_landscape_title">Auto-Open Lyrics in Landscape</string>
+    <string name="settings_lyrics_auto_open_landscape_desc">Opens the lyrics panel automatically in landscape mode when lyrics are available.</string>
     <string name="lyrics_empty_title">No lyrics found</string>
-    <string name="lyrics_instrumental_title">Instrumental track</string>
-    <string name="lyrics_instrumental_subtitle">No vocals in this recording</string>
-    <string name="lyrics_grant_files_action">Grant file access</string>
+    <string name="lyrics_instrumental_title">Instrumental Track</string>
+    <string name="lyrics_instrumental_subtitle">No vocal track present in this recording.</string>
     <string name="lyrics_sync_action">Sync</string>
     <string name="lyrics_reload_action">Reload lyrics</string>
     <string name="lyrics_delay_action">Adjust sync offset</string>
     <string name="settings_lyrics_online_section_title">Online lyrics</string>
     <string name="settings_lyrics_auto_download_title">Auto-download online lyrics</string>
-    <string name="settings_lyrics_auto_download_desc">Fetch synced or plain lyrics from enabled providers and cache them offline</string>
+    <string name="settings_lyrics_auto_download_desc">Fetches synced or plain lyrics from enabled providers and caches them locally.</string>
+    <string name="settings_lyrics_prefer_online_title">Prefer online lyrics</string>
+    <string name="settings_lyrics_prefer_online_desc">Ignores embedded tags and local lyric files in favor of online providers.</string>
     <string name="settings_lyrics_providers_title">Lyrics providers</string>
     <string name="settings_lyrics_providers_desc_none">No active providers • Tap to configure</string>
     <string name="settings_lyrics_providers_desc_active">Active: %1$s</string>
@@ -368,7 +364,7 @@
     <string name="settings_lyrics_providers_move_up">Move up</string>
     <string name="settings_lyrics_providers_move_down">Move down</string>
     <string name="settings_lyrics_wifi_only_title">Download over Wi-Fi only</string>
-    <string name="settings_lyrics_wifi_only_desc">Only query online providers automatically on Wi-Fi or unmetered networks</string>
+    <string name="settings_lyrics_wifi_only_desc">Restricts automatic lyrics queries to Wi-Fi or unmetered networks.</string>
     <string name="settings_lyrics_clear_cache_title">Clear lyrics cache</string>
     <string name="settings_lyrics_clear_cache_desc">Cached size: %1$s</string>
     <string name="toast_lyrics_cache_cleared">Lyrics cache cleared</string>
@@ -380,22 +376,22 @@
     <string name="settings_logs_toggle_title">Record detailed debug logs</string>
     <string name="settings_logs_preview_title">View diagnostics &amp; logs</string>
     <string name="settings_logs_preview_desc">Quickly view audio status and error logs</string>
-    <string name="settings_logs_share_title">Export &amp; share log file</string>
+    <string name="settings_logs_share_title">Share Log File</string>
     <string name="settings_logs_share_desc">Send the log file to another app for troubleshooting</string>
-    <string name="settings_logs_save_title">Save log file to device</string>
-    <string name="settings_logs_save_desc">Save the log file (.txt) to device storage</string>
+    <string name="settings_logs_save_title">Save Log File</string>
+    <string name="settings_logs_save_desc">Exports diagnostic logs as a .txt file to device storage.</string>
     <string name="settings_logs_clear_title">Clear debug logs</string>
     <string name="settings_logs_clear_desc">Delete all saved logs</string>
     <string name="dialog_logs_preview_title">Audio Diagnostics &amp; Logs</string>
     <string name="dialog_logs_clear_title">Clear debug logs?</string>
-    <string name="dialog_logs_clear_msg">All previously recorded diagnostic logs will be erased.</string>
+    <string name="dialog_logs_clear_msg">Erases all recorded diagnostic logs from app storage.</string>
     <string name="action_copy">Copy</string>
     <string name="action_share">Share</string>
     <string name="toast_logs_copied">Diagnostics copied to clipboard</string>
-    <string name="toast_logs_saved">Debug log file saved</string>
+    <string name="toast_logs_saved">Log file saved</string>
     <string name="toast_logs_cleared">Debug logs cleared</string>
-    <string name="toast_logs_error">Failed to export log: %1$s</string>
-    <string name="share_log_chooser_title">Share PlayDepth debug log</string>
+    <string name="toast_logs_error">Log export failed: %1$s</string>
+    <string name="share_log_chooser_title">Share PlayDepth Debug Log</string>
 
     <!-- Settings Categories & Backup/Restore -->
     <string name="settings_cat_appearance_title">Appearance</string>
@@ -434,49 +430,47 @@
     <string name="settings_now_playing_seekbar_title">Seekbar style</string>
     <string name="settings_now_playing_seekbar_slider">Slider</string>
     <string name="settings_now_playing_seekbar_slider_desc">Standard Material 3 Expressive straight progress slider</string>
-    <string name="settings_now_playing_seekbar_wavy">Wavy Seekbar</string>
-    <string name="settings_now_playing_seekbar_wavy_desc">Material 3 Expressive animated wavy progress bar while playing</string>
-    <string name="settings_now_playing_badges_title">Track info badges</string>
-    <string name="settings_now_playing_badges_desc">Display audio format, sample rate, and Hi-Res / USB DAC badges on the Now Playing screen</string>
-    <string name="settings_now_playing_audio_reactive_bg_title">Audio-reactive fluid background</string>
-    <string name="settings_now_playing_audio_reactive_bg_desc">Fluid motion driven by song energy on the landscape Now Playing screen (Turn it off if you are sensitive to light)</string>
-    <string name="settings_now_playing_audio_reactive_bg_reduced_motion" tools:ignore="MissingTranslation">Paused automatically because system Reduce Motion is enabled</string>
+    <string name="settings_now_playing_seekbar_wavy">Wavy</string>
+    <string name="settings_now_playing_seekbar_wavy_desc">Animated Material 3 Expressive wavy progress bar during playback.</string>
+    <string name="settings_now_playing_badges_title">Audio Spec Badges</string>
+    <string name="settings_now_playing_badges_desc">Displays codec, sample rate, and Hi-Res / USB DAC badges on Now Playing.</string>
+    <string name="settings_now_playing_audio_reactive_bg_title">Audio-Reactive Background</string>
+    <string name="settings_now_playing_audio_reactive_bg_desc">Fluid motion driven by audio energy in landscape mode. Disable if photosensitive.</string>
+    <string name="settings_now_playing_audio_reactive_bg_reduced_motion" tools:ignore="MissingTranslation">Paused automatically by system Reduce Motion setting.</string>
     <string name="settings_lyrics_delay_section_title">Lyrics sync offset (ms)</string>
-    <string name="settings_lyrics_delay_normal_title">Normal playback (Speaker / Wired)</string>
-    <string name="settings_lyrics_delay_bt_title">Bluetooth playback</string>
-    <string name="settings_lyrics_delay_bp_title">Bit-Perfect (USB DAC)</string>
+    <string name="settings_lyrics_delay_normal_title">Speaker / Wired</string>
+    <string name="settings_lyrics_delay_bt_title">Bluetooth</string>
+    <string name="settings_lyrics_delay_bp_title">USB Exclusive</string>
     <string name="settings_lyrics_delay_reset">Reset</string>
-    <string name="settings_folders_title">Folders</string>
-    <string name="settings_excluded_folders_title">Exclude folders from library</string>
-    <string name="settings_excluded_folders_desc_none">No excluded folders • Tap to add folders to ignore during library scan</string>
-    <string name="settings_excluded_folders_add">Add folder to exclude</string>
-    <string name="settings_excluded_folders_empty">No folders excluded yet</string>
-    <string name="settings_custom_scan_folders_title">Additional scan folders</string>
-    <string name="settings_custom_scan_folders_desc_none">Include additional internal or external folders via SAF</string>
-    <string name="settings_custom_scan_folders_add">Add folder to scan</string>
-    <string name="settings_custom_scan_folders_empty">No additional folders added yet. Select custom folders or SD/USB folders here.</string>
+    <string name="settings_folders_title">Music library</string>
+    <string name="settings_scan_mode_title">Scan mode</string>
+    <string name="settings_scan_mode_folder_desc">Scans selected SAF folders with full support for Hi-Res formats and external lyrics without audio permission.</string>
+    <string name="settings_scan_mode_default_desc">Scans device library via MediaStore with limited support for Hi-Res containers.</string>
+    <string name="settings_scan_folders_title">Music folders</string>
+    <string name="settings_scan_folders_desc_none">No folders selected • Tap to select</string>
+    <string name="settings_scan_folders_add">Add folder</string>
+    <string name="settings_scan_folders_empty">No folders selected. Add folders containing audio files.</string>
     <string name="settings_rescan_progress_folder">Scanning %1$d / %2$d • %3$s</string>
     <string name="settings_rescan_cancel">Cancel scan</string>
 
     <!-- Welcome & Onboarding Permissions -->
     <string name="welcome_title">Welcome to PlayDepth</string>
-    <string name="welcome_subtitle">Please grant permissions to the app so it can work properly</string>
-    <string name="welcome_perm_storage_title">Music &amp; audio access</string>
-    <string name="welcome_perm_storage_desc_legacy">Allow access to device storage to scan and play your local music library.</string>
-    <string name="welcome_perm_storage_desc_audio">Allow PlayDepth to read your local music and audio files.</string>
-    <string name="welcome_perm_enhanced_title">Enhanced access</string>
-    <string name="welcome_perm_enhanced_desc">Optional. Lets PlayDepth directly scan DSD files, sidecar .lrc lyrics, and .nomedia folders without picking each folder manually.</string>
-    <string name="welcome_perm_notification_title">Notification access</string>
-    <string name="welcome_perm_notification_desc">Display media playback controls and music library scan progress.</string>
+    <string name="welcome_subtitle">Choose how PlayDepth scans your music library</string>
+    <string name="welcome_scan_mode_folder_title">By folder</string>
+    <string name="welcome_scan_mode_folder_desc">Select music folders via Android SAF. Supports Hi-Res formats and external lyrics without audio permission.</string>
+    <string name="welcome_scan_mode_folder_pick">Choose folder</string>
+    <string name="welcome_scan_mode_folder_add_more">Add folder</string>
+    <string name="welcome_scan_mode_default_title">Default</string>
+    <string name="welcome_scan_mode_default_desc">Uses MediaStore with Music &amp; audio permission; limited support for Hi-Res containers.</string>
+    <string name="welcome_status_folder_required">Select at least one music folder to continue</string>
+    <string name="welcome_perm_storage_desc_legacy">Grants storage access to index and play local audio files.</string>
     <string name="welcome_perm_grant">Grant</string>
     <string name="welcome_perm_granted">Granted</string>
-    <string name="welcome_perm_optional_badge">Optional</string>
     <string name="welcome_status_storage_required">Storage access is required to continue</string>
     <string name="welcome_status_all_granted">Required permissions granted — ready to go</string>
     <string name="welcome_action_start">Get started</string>
     <string name="welcome_settings_dialog_title">Enable permission in Settings</string>
-    <string name="welcome_settings_dialog_storage_msg">Storage permission was permanently denied. Please open App Settings and enable storage access so PlayDepth can read your music files.</string>
-    <string name="welcome_settings_dialog_notification_msg">Notification permission was disabled. Please open Notification Settings and enable notifications for PlayDepth.</string>
+    <string name="welcome_settings_dialog_storage_msg">Storage permission was permanently denied. Enable storage access in App Settings to index audio files.</string>
     <string name="welcome_settings_dialog_open">Open Settings</string>
 
     <!-- Plurals -->
@@ -513,14 +507,6 @@
         <item quantity="other">%1$d • %2$d songs</item>
     </plurals>
     <string name="queue_header" translatable="false">%1$s • %2$d/%3$d</string>
-    <plurals name="notif_scan_progress">
-        <item quantity="one">Found %1$d song…</item>
-        <item quantity="other">Found %1$d songs…</item>
-    </plurals>
-    <plurals name="notif_scan_done_text">
-        <item quantity="one">Synced %1$d song into library</item>
-        <item quantity="other">Synced %1$d songs into library</item>
-    </plurals>
     <plurals name="about_open_source_subtitle">
         <item quantity="one">%1$d open-source project credited</item>
         <item quantity="other">%1$d open-source projects credited</item>
@@ -537,13 +523,9 @@
         <item quantity="one">Off • %1$d line (%2$s)</item>
         <item quantity="other">Off • %1$d lines (%2$s)</item>
     </plurals>
-    <plurals name="settings_excluded_folders_desc_count">
-        <item quantity="one">%1$d folder excluded • Tap to manage</item>
-        <item quantity="other">%1$d folders excluded • Tap to manage</item>
-    </plurals>
-    <plurals name="settings_custom_scan_folders_desc_count">
-        <item quantity="one">%1$d folder added • Tap to manage</item>
-        <item quantity="other">%1$d folders added • Tap to manage</item>
+    <plurals name="settings_scan_folders_desc_count">
+        <item quantity="one">%1$d folder selected • Tap to manage</item>
+        <item quantity="other">%1$d folders selected • Tap to manage</item>
     </plurals>
     <plurals name="settings_rescan_progress">
         <item quantity="one">Scanning %1$d / %2$d song…</item>
@@ -552,7 +534,7 @@
 
     <!-- Cloud Storage (WebDAV) -->
     <string name="files_section_on_device">On this device</string>
-    <string name="webdav_title">Cloud Storage (Beta)</string>
+    <string name="webdav_title">Cloud Storage</string>
     <string name="webdav_settings_desc_none">No servers configured • Tap to add</string>
     <plurals name="webdav_settings_desc_count">
         <item quantity="one">%1$d server configured • Tap to manage</item>
@@ -569,7 +551,7 @@
     <string name="webdav_field_username">Username</string>
     <string name="webdav_field_password">Password</string>
     <string name="webdav_field_self_signed_ssl">Allow self-signed SSL certificates</string>
-    <string name="webdav_field_self_signed_ssl_desc">Recommended for local NAS with self-signed HTTPS</string>
+    <string name="webdav_field_self_signed_ssl_desc">Enables connections to local NAS servers using self-signed HTTPS certificates.</string>
     <string name="webdav_field_timeout">Connection Timeout</string>
     <string name="webdav_test_connection">Test Connection</string>
     <string name="webdav_test_success">Connected successfully (%1$d ms)</string>
@@ -589,8 +571,8 @@
     <string name="webdav_retry">Retry</string>
     <string name="webdav_err_unauthorized">Authentication failed (401/403). Check username and password.</string>
     <string name="webdav_err_not_found">Path not found (404). Check server URL and base path.</string>
-    <string name="webdav_err_ssl">SSL certificate verification failed. Enable self-signed SSL if using local NAS.</string>
-    <string name="webdav_err_timeout">Connection timed out. Check server address or increase timeout.</string>
+    <string name="webdav_err_ssl">SSL verification failed. Enable self-signed SSL for local NAS servers.</string>
+    <string name="webdav_err_timeout">Connection timed out. Verify server address or increase timeout.</string>
     <string name="webdav_err_method_not_allowed">Server does not support PROPFIND (405).</string>
     <string name="webdav_err_invalid_url">Invalid server URL. Must start with http:// or https://.</string>
     <string name="webdav_err_network">Network error. Unable to reach server.</string>
@@ -605,51 +587,48 @@
 
     <!-- Lyrics Hybrid Transliteration & Translation -->
     <string name="lyrics_mode_original">Original</string>
-    <string name="lyrics_mode_translit">+ Romanize</string>
-    <string name="lyrics_mode_translate">+ Translate</string>
+    <string name="lyrics_mode_translit">Romanize</string>
+    <string name="lyrics_mode_translate">Translate</string>
     <string name="lyrics_mode_full">Full</string>
     <string name="lyrics_retranslate_ai">AI Re-translate</string>
     <string name="settings_lyrics_enhance_section_title">Transliteration &amp; Translation</string>
     <string name="settings_lyrics_auto_translit_title">Auto-transliterate</string>
-    <string name="settings_lyrics_auto_translit_desc">Offline-first for Korean, Chinese, and Russian; online for Japanese</string>
+    <string name="settings_lyrics_auto_translit_desc">Offline-first for Korean, Chinese, and Russian; online lookup for Japanese.</string>
     <string name="settings_lyrics_pinyin_tones_title">Pinyin tone marks</string>
-    <string name="settings_lyrics_pinyin_tones_desc">Show tone diacritics for Chinese</string>
+    <string name="settings_lyrics_pinyin_tones_desc">Displays tone diacritics for Chinese pinyin.</string>
     <string name="settings_lyrics_auto_translate_title">Auto-translate</string>
     <string name="settings_lyrics_auto_translate_desc">Translate foreign lyrics and cache locally</string>
     <string name="settings_lyrics_target_lang_title">Target language</string>
     <string name="settings_lyrics_lang_auto">System</string>
     <string name="settings_lyrics_provider_mode_title">Translation mode</string>
     <string name="settings_lyrics_provider_free">Free</string>
-    <string name="settings_lyrics_provider_byok">BYOK (AI)</string>
-    <string name="settings_lyrics_free_endpoint_label">Custom endpoint (optional)</string>
-    <string name="settings_lyrics_free_endpoint_placeholder">Default: Google Translate</string>
+    <string name="settings_lyrics_provider_byok">BYOK AI</string>
     <string name="settings_lyrics_byok_provider_title">Provider</string>
     <string name="settings_lyrics_byok_gemini">Gemini</string>
     <string name="settings_lyrics_byok_openai">OpenAI-compatible</string>
     <string name="settings_lyrics_byok_deepl">DeepL</string>
+    <string name="settings_lyrics_byok_other">Other</string>
     <string name="settings_lyrics_byok_model_label">Model</string>
     <string name="settings_lyrics_byok_base_url_label">Base URL</string>
     <string name="settings_lyrics_byok_api_key_label">API Key</string>
-    <string name="settings_lyrics_byok_api_key_saved" tools:ignore="UnusedResources">API key saved</string>
-    <string name="settings_lyrics_byok_api_key_save" tools:ignore="UnusedResources">Save</string>
-    <string name="settings_lyrics_byok_api_key_clear" tools:ignore="UnusedResources">Clear</string>
     <string name="settings_lyrics_test_connection">Test Connection</string>
     <string name="settings_lyrics_test_testing">Testing…</string>
     <string name="settings_lyrics_test_success">Connected (%1$s)</string>
     <string name="settings_lyrics_test_failed">Failed: %1$s</string>
-    <string name="translation_providers_title">Translation &amp; AI</string>
+    <string name="translation_providers_title">Translation providers</string>
     <string name="translation_provider_add">Add Provider</string>
     <string name="translation_provider_edit">Edit Provider</string>
     <string name="translation_provider_field_name">Name</string>
     <string name="translation_provider_active_badge">Active</string>
     <string name="translation_providers_empty_title">No AI providers</string>
-    <string name="translation_providers_empty_desc">Add a Gemini, OpenAI-compatible, or DeepL key for contextual lyrics translation.</string>
+    <string name="translation_providers_empty_desc">Configure an API key to enable AI contextual lyrics translation.</string>
     <string name="translation_provider_saved_toast">Provider saved</string>
     <string name="translation_provider_delete_title">Remove Provider</string>
     <string name="translation_provider_delete_confirm">Remove \"%1$s\" and its API key?</string>
-    <string name="settings_lyrics_target_lang_code_label">Language code (e.g. en, vi, ja)</string>
+    <string name="settings_lyrics_target_lang_code_label">ISO language code</string>
     <string name="settings_lyrics_target_lang_placeholder">Auto (%1$s)</string>
     <string name="settings_lyrics_target_lang_device_hint">Using device language (%1$s)</string>
     <string name="settings_lyrics_target_lang_code_hint">2-letter ISO code. Leave blank for device language.</string>
     <string name="toast_lyrics_translate_failed">Unable to translate lyrics</string>
+    <string name="translation_free_powered_by_google">Powered by Google Translate</string>
 </resources>

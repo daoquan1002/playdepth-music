@@ -11,6 +11,7 @@
 package com.quandot.musicplayer.feature.library.ui.components
 
 // External SDK / Jetpack / third-party libraries
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,7 +31,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
@@ -44,6 +44,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -64,6 +66,7 @@ import com.quandot.musicplayer.core.designsystem.components.noRippleClickable
 import com.quandot.musicplayer.core.designsystem.theme.LocalBottomContentPadding
 import com.quandot.musicplayer.core.designsystem.theme.paneContentPadding
 import com.quandot.musicplayer.core.designsystem.theme.rememberAdaptiveLayoutInfo
+import com.quandot.musicplayer.core.designsystem.theme.themedDrawableRes
 
 // Domain models & theme tokens
 import com.quandot.musicplayer.core.model.Folder
@@ -101,6 +104,7 @@ fun MusicFoldersListView(
 
     val layout = rememberAdaptiveLayoutInfo()
     val bottomPadding = LocalBottomContentPadding.current
+    val folderIconRes = themedDrawableRes(R.drawable.ic_folder, R.drawable.ic_folder_light)
     val typography = MaterialTheme.typography
     val colorScheme = MaterialTheme.colorScheme
     val folderTitleStyle = remember(typography) {
@@ -144,20 +148,14 @@ fun MusicFoldersListView(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Box(
+                    Image(
+                        painter = painterResource(folderIconRes),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(46.dp)
-                            .clip(FOLDER_ICON_SHAPE)
-                            .background(colorScheme.secondaryContainer),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Folder,
-                            contentDescription = null,
-                            tint = colorScheme.primary,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
+                            .clip(FOLDER_ICON_SHAPE),
+                    )
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -266,20 +264,14 @@ internal fun FolderDirectoryCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(
+        Image(
+            painter = painterResource(themedDrawableRes(R.drawable.ic_folder, R.drawable.ic_folder_light)),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
             modifier = Modifier
                 .size(46.dp)
-                .clip(FOLDER_ICON_SHAPE)
-                .background(colorScheme.secondaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Default.Folder,
-                contentDescription = null,
-                tint = colorScheme.primary,
-                modifier = Modifier.size(24.dp),
-            )
-        }
+                .clip(FOLDER_ICON_SHAPE),
+        )
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),

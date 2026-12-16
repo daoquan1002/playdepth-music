@@ -247,7 +247,22 @@ class FreeTranslateProvider(
             emptyMap()
         }
         val transliteratedByIdx = if (includeTransliteration) {
-            parseIndexedBatchResponse(transliterationBuilder.toString())
+            val markerParsed = parseIndexedBatchResponse(transliterationBuilder.toString())
+            if (markerParsed.isNotEmpty() || translatedByIdx.isEmpty()) {
+                markerParsed
+            } else {
+                // Fallback when Google Translate strips ⟦n⟧ markers from the romanization tuple
+                val rawLines = transliterationBuilder.toString()
+                    .lineSequence()
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .toList()
+                if (rawLines.size == translatedByIdx.size) {
+                    translatedByIdx.keys.zip(rawLines).toMap()
+                } else {
+                    emptyMap()
+                }
+            }
         } else {
             emptyMap()
         }

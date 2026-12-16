@@ -77,9 +77,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.network.webdav.WEBDAV_CACHE_LIMIT_OPTIONS_MB
 import com.quandot.musicplayer.core.audio.MusicViewModel
+import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_BUTTON_SHAPE
 import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_PROPERTIES
 import com.quandot.musicplayer.core.designsystem.components.CircleBackButton
 import com.quandot.musicplayer.core.designsystem.components.CircleIconButton
+import com.quandot.musicplayer.core.designsystem.components.ProvideNoRipple
 import com.quandot.musicplayer.core.designsystem.components.appDialogWidth
 import com.quandot.musicplayer.core.designsystem.components.formatFileSizeCompact
 
@@ -145,6 +147,7 @@ fun WebDavManagementScreen(
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
 
+    ProvideNoRipple {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -326,6 +329,7 @@ fun WebDavManagementScreen(
                         viewModel.deleteWebDavAccount(target.id)
                         accountPendingDelete = null
                     },
+                    shape = APP_DIALOG_BUTTON_SHAPE,
                 ) {
                     Text(
                         stringResource(R.string.action_delete),
@@ -334,11 +338,15 @@ fun WebDavManagementScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { accountPendingDelete = null }) {
+                TextButton(
+                    onClick = { accountPendingDelete = null },
+                    shape = APP_DIALOG_BUTTON_SHAPE,
+                ) {
                     Text(stringResource(R.string.action_cancel))
                 }
             },
         )
+    }
     }
 }
 

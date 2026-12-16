@@ -29,8 +29,8 @@ android {
         applicationId = "com.quandot.playdepth.music"
         minSdk = 26
         targetSdk = 36
-        versionCode = 121
-        versionName = "1.3.3-stable"
+        versionCode = 122
+        versionName = "1.3.4-final"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -134,6 +134,14 @@ android {
     lint {
         abortOnError = false
         checkReleaseBuilds = false
+        disable += listOf(
+            "GradleDependency",
+            "NewerVersionAvailable",
+            "OldTargetApi",
+            "AndroidGradlePluginVersion",
+            "ChromeOsAbiSupport",
+            "SelectedPhotoAccess",
+        )
     }
 }
 
@@ -154,7 +162,7 @@ kotlin {
 
 composeCompiler {
     includeTraceMarkers.set(false)
-    stabilityConfigurationFile.set(project.layout.projectDirectory.file("compose_compiler_config.conf"))
+    stabilityConfigurationFiles.add(project.layout.projectDirectory.file("compose_compiler_config.conf"))
     if (project.findProperty("composeCompilerReports") == "true") {
         val reportDir = layout.buildDirectory.dir("compose_compiler")
         reportsDestination.set(reportDir)

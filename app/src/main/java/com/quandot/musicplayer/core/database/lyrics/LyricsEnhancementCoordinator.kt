@@ -19,6 +19,7 @@ package com.quandot.musicplayer.core.database.lyrics
 
 // External SDK / Jetpack / third-party libraries
 import android.content.Context
+import androidx.core.content.edit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -42,6 +43,7 @@ import kotlin.coroutines.coroutineContext
 import com.quandot.musicplayer.core.common.AppDispatchers
 import com.quandot.musicplayer.core.common.LocaleUtils
 import com.quandot.musicplayer.core.common.PDLog
+import com.quandot.musicplayer.core.database.CachedLyricEnhancementRow
 import com.quandot.musicplayer.core.database.MusicDbHelper
 import com.quandot.musicplayer.core.network.lyrics.ByokAiProvider
 import com.quandot.musicplayer.core.network.lyrics.EnhancementRequest
@@ -59,14 +61,50 @@ import com.quandot.musicplayer.core.model.TranslationProviderMode
 
 // ═══ Constants ═══
 private const val MEMORY_CACHE_CAPACITY = 128
+private const val DISPLAY_MODE_PREFS_NAME = "lyrics_enhancement_ui_state"
+private const val KEY_DISPLAY_MODE = "selected_display_mode"
+private const val KEY_DISPLAY_MODE_SONG_ID = "selected_display_mode_song_id"
+
+// ═══ Persistence Abstraction ═══
+
+internal interface LyricEnhancementStore {
+    fun get(sha256: String, targetLang: String): CachedLyricEnhancementRow?
+    fun upsert(sha256: String, targetLang: String, linesJson: String, sourceType: String)
+}
+
+private class SqliteLyricEnhancementStore(
+    private val dbHelper: MusicDbHelper,
+) : LyricEnhancementStore {
+    override fun get(sha256: String, targetLang: String): CachedLyricEnhancementRow? =
+        dbHelper.getLyricEnhancement(sha256, targetLang)
+
+    override fun upsert(sha256: String, targetLang: String, linesJson: String, sourceType: String) {
+        dbHelper.upsertLyricEnhancement(
+            lyricSha256 = sha256,
+            targetLang = targetLang,
+            linesJson = linesJson,
+            sourceType = sourceType,
+        )
+    }
+}
 
 // ═══ Coordinator ═══
 
-class LyricsEnhancementCoordinator(
-    private val dbHelper: MusicDbHelper,
-    private val keyVault: LyricsApiKeyVault,
+class LyricsEnhancementCoordinator internal constructor(
+    private val store: LyricEnhancementStore,
+    private val keyVault: LyricsApiKeyVault?,
     private val appContext: Context? = null,
+    private val onlineProviderOverride: ((LyricsEnhancementConfig, Boolean) -> LyricsEnhancementProvider?)? = null,
 ) {
+    constructor(
+        dbHelper: MusicDbHelper,
+        keyVault: LyricsApiKeyVault,
+        appContext: Context? = null,
+    ) : this(
+        store = SqliteLyricEnhancementStore(dbHelper),
+        keyVault = keyVault,
+        appContext = appContext,
+    )
     private data class MemoryCacheKey(
         val songId: Long,
         val targetLang: String,
@@ -105,25 +143,58 @@ class LyricsEnhancementCoordinator(
         val songId: Long,
     )
 
-    private val _selectedDisplayMode = MutableStateFlow<DisplayModeSelection?>(null)
+    private val displayModePrefs by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        appContext?.getSharedPreferences(DISPLAY_MODE_PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
+    private val _selectedDisplayMode = MutableStateFlow<DisplayModeSelection?>(loadPersistedDisplayMode())
     val selectedDisplayMode: StateFlow<DisplayModeSelection?> = _selectedDisplayMode.asStateFlow()
 
     @Volatile
     private var lastObservedSongId: Long? = null
 
     fun setDisplayMode(mode: LyricsDisplayMode?, songId: Long = lastObservedSongId ?: 0L) {
-        _selectedDisplayMode.value = mode?.let { DisplayModeSelection(mode = it, songId = songId) }
+        val next = mode?.let { DisplayModeSelection(mode = it, songId = songId) }
+        _selectedDisplayMode.value = next
+        persistDisplayMode(next)
     }
 
     /**
      * Resets per-track manual display mode overrides back to the settings-driven default whenever
-     * the active track changes (while preserving the selection across portrait/landscape rotations
-     * on the same track).
+     * the active track changes (while preserving the selection across Now Playing close/reopen,
+     * portrait/landscape rotations, and app restarts on the same track).
      */
     fun onActiveSongChanged(songId: Long) {
         if (songId == 0L || songId == lastObservedSongId) return
+        val isInitialObservation = lastObservedSongId == null
         lastObservedSongId = songId
-        _selectedDisplayMode.value = null
+        if (isInitialObservation && _selectedDisplayMode.value?.songId == songId) return
+        if (_selectedDisplayMode.value != null) {
+            _selectedDisplayMode.value = null
+            persistDisplayMode(null)
+        }
+    }
+
+    private fun loadPersistedDisplayMode(): DisplayModeSelection? {
+        val prefs = displayModePrefs ?: return null
+        val songId = prefs.getLong(KEY_DISPLAY_MODE_SONG_ID, 0L)
+        val rawMode = prefs.getString(KEY_DISPLAY_MODE, null) ?: return null
+        if (songId == 0L) return null
+        val mode = runCatching { LyricsDisplayMode.valueOf(rawMode) }.getOrNull() ?: return null
+        return DisplayModeSelection(mode = mode, songId = songId)
+    }
+
+    private fun persistDisplayMode(selection: DisplayModeSelection?) {
+        val prefs = displayModePrefs ?: return
+        prefs.edit {
+            if (selection == null || selection.songId == 0L) {
+                remove(KEY_DISPLAY_MODE)
+                remove(KEY_DISPLAY_MODE_SONG_ID)
+            } else {
+                putString(KEY_DISPLAY_MODE, selection.mode.name)
+                putLong(KEY_DISPLAY_MODE_SONG_ID, selection.songId)
+            }
+        }
     }
 
     private val inFlightScope = CoroutineScope(SupervisorJob() + AppDispatchers.ioWorker)
@@ -137,14 +208,17 @@ class LyricsEnhancementCoordinator(
     fun peekMemoryCache(
         songId: Long,
         config: LyricsEnhancementConfig,
+        expectedDocument: LyricDocument? = null,
     ): LyricDocument? {
         if (songId == 0L) return null
         val key = MemoryCacheKey(
             songId = songId,
-            targetLang = resolveTargetLanguage(config.targetLanguage),
+            targetLang = resolveTargetLanguage(config.targetLanguage, appContext),
             keepPinyinDiacritics = config.keepPinyinDiacritics,
         )
-        return synchronized(memoryLock) { memoryCache[key] }
+        val cached = synchronized(memoryLock) { memoryCache[key] } ?: return null
+        if (expectedDocument != null && !hasMatchingLineTexts(cached, expectedDocument)) return null
+        return cached
     }
 
     fun clearMemoryCache() {
@@ -180,14 +254,14 @@ class LyricsEnhancementCoordinator(
         if (document.isEmpty || document.isInstrumental) return document
         if (!config.isAnyEnhancementEnabled && !forceByokUpgrade) return document
 
-        val targetLang = resolveTargetLanguage(config.targetLanguage)
+        val targetLang = resolveTargetLanguage(config.targetLanguage, appContext)
 
         // Fast RAM hit for portrait/landscape rotations (bypassed on explicit AI re-translate)
         if (!forceByokUpgrade && songId != 0L) {
-            peekMemoryCache(songId, config)?.let { cachedDoc ->
+            peekMemoryCache(songId, config, expectedDocument = document)?.let { cachedDoc ->
                 val trReady = !config.autoTransliterate || cachedDoc.hasAnyTransliteration
                 val tlReady = !config.autoTranslate || cachedDoc.hasAnyTranslation
-                if (cachedDoc.lines.size == document.lines.size && trReady && tlReady) {
+                if (trReady && tlReady) {
                     return cachedDoc
                 }
             }
@@ -235,22 +309,26 @@ class LyricsEnhancementCoordinator(
         var workingDoc = document
         if (!forceByokUpgrade) {
             val cachedRow = withContext(Dispatchers.IO) {
-                dbHelper.getLyricEnhancement(sha256, targetLang)
+                store.get(sha256, targetLang)
             }
             if (cachedRow != null) {
                 val cachedMap = decodeEnhancementMap(cachedRow.linesJson)
                 val cachedSource = runCatching { EnhancementSource.valueOf(cachedRow.sourceType) }
                     .getOrDefault(EnhancementSource.FREE_API)
-                val mergedCached = applyEnhancements(document, cachedMap, cachedSource)
-                val isOnlineCached = cachedSource == EnhancementSource.FREE_API || cachedSource == EnhancementSource.BYOK
-                val trSatisfied = !effectiveWantsTr || mergedCached.hasAnyTransliteration || isOnlineCached
-                val tlSatisfied = !effectiveWantsTl || mergedCached.hasAnyTranslation
-                if (trSatisfied && tlSatisfied) {
-                    storeMemoryCache(songId, targetLang, config.keepPinyinDiacritics, mergedCached)
-                    return mergedCached
+                // Re-compute pure Han ICU Pinyin on-the-fly so toggling keepPinyinDiacritics takes effect immediately
+                val isStaleHanIcu = cachedSource == EnhancementSource.ICU_OFFLINE &&
+                    analysis.primaryScript == DetectedScript.HAN_ONLY
+                if (!isStaleHanIcu) {
+                    val mergedCached = applyEnhancements(document, cachedMap, cachedSource)
+                    val trSatisfied = !effectiveWantsTr || mergedCached.hasAnyTransliteration
+                    val tlSatisfied = !effectiveWantsTl || mergedCached.hasAnyTranslation
+                    if (trSatisfied && tlSatisfied) {
+                        storeMemoryCache(songId, targetLang, config.keepPinyinDiacritics, mergedCached)
+                        return mergedCached
+                    }
+                    // Preserve already-cached annotations (e.g. translation) when upgrading to full mode
+                    workingDoc = mergedCached
                 }
-                // Preserve already-cached annotations (e.g. translation) when upgrading to full mode
-                workingDoc = mergedCached
             }
         }
 
@@ -268,9 +346,14 @@ class LyricsEnhancementCoordinator(
             }
         }
 
-        val stillNeedsOnlineTr = effectiveWantsTr && !workingDoc.hasAnyTransliteration &&
-            (analysis.requiresOnlineTransliteration || (analysis.supportsOfflineIcu && !OfflineIcuTransliterator.isSupported()))
-        val stillNeedsOnlineTl = effectiveWantsTl && !workingDoc.hasAnyTranslation
+        val isDeepLOnly = config.providerMode == TranslationProviderMode.BYOK &&
+            config.byokProvider == com.quandot.musicplayer.core.model.ByokProviderType.DEEPL
+        val stillNeedsOnlineTr = effectiveWantsTr && !isDeepLOnly && (
+            forceByokUpgrade ||
+                (!workingDoc.hasAnyTransliteration &&
+                    (analysis.requiresOnlineTransliteration || (analysis.supportsOfflineIcu && !OfflineIcuTransliterator.isSupported())))
+            )
+        val stillNeedsOnlineTl = effectiveWantsTl && (forceByokUpgrade || !workingDoc.hasAnyTranslation)
 
         if (!stillNeedsOnlineTr && !stillNeedsOnlineTl) {
             if (workingDoc.enhancementSource == EnhancementSource.ICU_OFFLINE) {
@@ -358,7 +441,12 @@ class LyricsEnhancementCoordinator(
         }
         if (remoteMap.isEmpty()) return OnlineExecutionResult(workingDoc, failed = true)
 
-        val finalDoc = applyEnhancements(workingDoc, remoteMap, provider.sourceType)
+        val finalDoc = applyEnhancements(
+            document = workingDoc,
+            enhancements = remoteMap,
+            source = provider.sourceType,
+            overwriteExisting = forceByokUpgrade,
+        )
         val combinedToPersist = extractEnhancementMap(finalDoc)
         if (combinedToPersist.isNotEmpty()) {
             persistEnhancementMap(sha256, targetLang, combinedToPersist, provider.sourceType)
@@ -396,10 +484,11 @@ class LyricsEnhancementCoordinator(
         config: LyricsEnhancementConfig,
         forceByokUpgrade: Boolean,
     ): LyricsEnhancementProvider? {
+        onlineProviderOverride?.let { return it(config, forceByokUpgrade) }
         val useByok = forceByokUpgrade || config.providerMode == TranslationProviderMode.BYOK
         if (useByok) {
-            val profileKey = config.activeByokProfileId?.let { keyVault.getProfileApiKey(it) }
-            val apiKey = (profileKey ?: keyVault.getApiKey(config.byokProvider)).orEmpty()
+            val profileKey = config.activeByokProfileId?.let { keyVault?.getProfileApiKey(it) }
+            val apiKey = (profileKey ?: keyVault?.getApiKey(config.byokProvider)).orEmpty()
             if (apiKey.isNotBlank()) {
                 return ByokAiProvider(
                     providerType = config.byokProvider,
@@ -421,8 +510,8 @@ class LyricsEnhancementCoordinator(
     ) {
         withContext(Dispatchers.IO) {
             val encoded = runCatching { json.encodeToString(mapSerializer, map) }.getOrNull() ?: return@withContext
-            dbHelper.upsertLyricEnhancement(
-                lyricSha256 = sha256,
+            store.upsert(
+                sha256 = sha256,
                 targetLang = targetLang,
                 linesJson = encoded,
                 sourceType = source.name,
@@ -430,20 +519,33 @@ class LyricsEnhancementCoordinator(
         }
     }
 
+    private fun hasMatchingLineTexts(cached: LyricDocument, expected: LyricDocument): Boolean {
+        if (cached.lines.size != expected.lines.size) return false
+        for (i in cached.lines.indices) {
+            if (cached.lines[i].text != expected.lines[i].text) return false
+        }
+        return true
+    }
+
     private fun decodeEnhancementMap(linesJson: String): Map<Int, LineEnhancement> =
         runCatching { json.decodeFromString(mapSerializer, linesJson) }.getOrDefault(emptyMap())
 
-    private fun applyEnhancements(
+    internal fun applyEnhancements(
         document: LyricDocument,
         enhancements: Map<Int, LineEnhancement>,
         source: EnhancementSource,
+        overwriteExisting: Boolean = false,
     ): LyricDocument {
         if (enhancements.isEmpty()) return document
         var anyChanged = false
         val updatedLines = document.lines.mapIndexed { idx, line ->
             val item = enhancements[idx] ?: return@mapIndexed line
-            val nextTr = line.romanization?.takeIf { it.isNotBlank() } ?: item.tr?.takeIf { it.isNotBlank() }
-            val nextTl = line.translation?.takeIf { it.isNotBlank() } ?: item.tl?.takeIf { it.isNotBlank() }
+            val incomingTr = item.tr?.takeIf { it.isNotBlank() }
+            val incomingTl = item.tl?.takeIf { it.isNotBlank() }
+            val existingTr = line.romanization?.takeIf { it.isNotBlank() }
+            val existingTl = line.translation?.takeIf { it.isNotBlank() }
+            val nextTr = if (overwriteExisting) incomingTr ?: existingTr else existingTr ?: incomingTr
+            val nextTl = if (overwriteExisting) incomingTl ?: existingTl else existingTl ?: incomingTl
             if (nextTr != line.romanization || nextTl != line.translation) {
                 anyChanged = true
                 line.copy(romanization = nextTr, translation = nextTl)
@@ -451,7 +553,7 @@ class LyricsEnhancementCoordinator(
                 line
             }
         }
-        if (!anyChanged) return document
+        if (!anyChanged && (!overwriteExisting || document.enhancementSource == source)) return document
         val resolvedSource = if (document.enhancementSource == EnhancementSource.EMBEDDED && source == EnhancementSource.ICU_OFFLINE) {
             EnhancementSource.EMBEDDED
         } else {

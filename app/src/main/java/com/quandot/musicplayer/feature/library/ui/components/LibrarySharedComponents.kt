@@ -11,6 +11,8 @@
 package com.quandot.musicplayer.feature.library.ui.components
 
 // External SDK / Jetpack / third-party libraries
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,8 +35,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -131,9 +136,7 @@ internal fun EmptyLibraryMessage(
  */
 @Composable
 internal fun CompactCategoryCard(
-    icon: ImageVector,
-    badgeContainerColor: Color,
-    badgeContentColor: Color,
+    @DrawableRes iconRes: Int,
     title: String,
     songCount: Int,
     onClick: () -> Unit,
@@ -153,19 +156,14 @@ internal fun CompactCategoryCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
+            Image(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(40.dp)
-                    .background(badgeContainerColor, CATEGORY_BADGE_SHAPE),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    icon,
-                    contentDescription = null,
-                    tint = badgeContentColor,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
+                    .clip(CATEGORY_BADGE_SHAPE),
+            )
             Column {
                 Text(
                     text = title,

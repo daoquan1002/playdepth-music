@@ -11,6 +11,9 @@
 package com.quandot.musicplayer.core.designsystem.components
 
 // External SDK / Jetpack / third-party libraries
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -42,7 +45,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -70,6 +72,8 @@ import com.quandot.musicplayer.core.common.localizedArtistName
 
 // Domain models & theme tokens (last)
 import com.quandot.musicplayer.core.designsystem.theme.LocalIsUiForeground
+import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
+import com.quandot.musicplayer.core.designsystem.theme.M3Motion
 import com.quandot.musicplayer.core.designsystem.theme.collectWhenActive
 import com.quandot.musicplayer.core.model.Song
 
@@ -78,6 +82,7 @@ private const val DISABLED_ICON_ALPHA = 0.4f
 private const val PLACEHOLDER_ICON_ALPHA = 0.6f
 private const val MINI_MARQUEE_REPEAT_DELAY_MS = 2000
 private const val MINI_MARQUEE_INITIAL_DELAY_MS = 1200
+private const val MINI_PLAYER_COLOR_TRANSITION_MS = 280
 
 private val MINI_PLAYER_CARD_SHAPE = RoundedCornerShape(18.dp)
 private val MINI_PLAYER_ART_SHAPE = RoundedCornerShape(8.dp)
@@ -116,13 +121,18 @@ fun MiniPlayer(
     }
 
     val colorScheme = MaterialTheme.colorScheme
-    val cardBgColor = colorScheme.surfaceContainerHigh
+    val animateColors = isActive && LocalMotionConfig.current.value.animationsEnabled
+    val cardBgColor = animateMiniPlayerColor(colorScheme.surfaceContainerHigh, animateColors, "MiniPlayerCardBg")
+    val borderColor = animateMiniPlayerColor(colorScheme.outlineVariant.copy(alpha = 0.45f), animateColors, "MiniPlayerBorder")
+    val primaryInkColor = animateMiniPlayerColor(colorScheme.onSurface, animateColors, "MiniPlayerPrimaryInk")
+    val secondaryInkColor = animateMiniPlayerColor(colorScheme.onSurfaceVariant, animateColors, "MiniPlayerSecondaryInk")
     val hasSong = activeSongSlot != null
 
     Box(
         modifier = modifier.windowInsetsPadding(contentWindowInsets),
     ) {
-        Surface(
+        ProvideNoRipple {
+            Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .pointerInput(isActive, hasSong, onClick) {
@@ -142,7 +152,7 @@ fun MiniPlayer(
             color = cardBgColor,
             tonalElevation = 0.dp,
             shadowElevation = 6.dp,
-            border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            border = BorderStroke(1.dp, borderColor),
         ) {
             Box(
                 modifier = Modifier
@@ -163,7 +173,9 @@ fun MiniPlayer(
                     if (activeSongSlot != null) {
                         MiniPlayerMetadata(
                             song = activeSongSlot,
-                            isMarqueeActive = isActive && activePlayingSlot && LocalIsUiForeground.current.value,
+                            isMarqueeActive = isActive && LocalIsUiForeground.current.value,
+                            primaryInkColor = primaryInkColor,
+                            secondaryInkColor = secondaryInkColor,
                             cardBgColor = cardBgColor,
                             modifier = Modifier.weight(1f),
                         )
@@ -176,6 +188,8 @@ fun MiniPlayer(
                             hasSong = hasSong,
                             isPlaying = activePlayingSlot,
                             showPreviousButton = showPreviousButton,
+                            primaryInkColor = primaryInkColor,
+                            secondaryInkColor = secondaryInkColor,
                             onPrevious = onPrevious,
                             onTogglePlay = onTogglePlay,
                             onStopAndReset = onStopAndReset,
@@ -198,6 +212,7 @@ fun MiniPlayer(
                     )
                 }
             }
+        }
         }
     }
 }
@@ -238,13 +253,31 @@ private fun MiniPlayerArtwork(song: Song?) {
 }
 
 @Composable
+private fun animateMiniPlayerColor(
+    targetValue: Color,
+    animateColors: Boolean,
+    label: String,
+): Color = animateColorAsState(
+    targetValue = targetValue,
+    animationSpec = remember(animateColors) {
+        if (animateColors) {
+            tween(durationMillis = MINI_PLAYER_COLOR_TRANSITION_MS, easing = M3Motion.Standard)
+        } else {
+            snap()
+        }
+    },
+    label = label,
+).value
+
+@Composable
 private fun MiniPlayerMetadata(
     song: Song,
     isMarqueeActive: Boolean,
+    primaryInkColor: Color,
+    secondaryInkColor: Color,
     cardBgColor: Color,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val marqueeIterations = if (isMarqueeActive) Int.MAX_VALUE else 0
     Column(modifier = modifier) {
@@ -252,7 +285,7 @@ private fun MiniPlayerMetadata(
             text = song.title,
             style = typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
-            color = colorScheme.onSurface,
+            color = primaryInkColor,
             marqueeIterations = marqueeIterations,
             repeatDelayMillis = MINI_MARQUEE_REPEAT_DELAY_MS,
             initialDelayMillis = MINI_MARQUEE_INITIAL_DELAY_MS,
@@ -264,7 +297,7 @@ private fun MiniPlayerMetadata(
         MarqueeFadingText(
             text = localizedArtistName(song.artist),
             style = typography.bodySmall.copy(fontSize = 12.sp),
-            color = colorScheme.onSurfaceVariant,
+            color = secondaryInkColor,
             marqueeIterations = marqueeIterations,
             repeatDelayMillis = MINI_MARQUEE_REPEAT_DELAY_MS,
             initialDelayMillis = MINI_MARQUEE_INITIAL_DELAY_MS,
@@ -282,13 +315,14 @@ private fun MiniPlayerTransportControls(
     hasSong: Boolean,
     isPlaying: Boolean,
     showPreviousButton: Boolean,
+    primaryInkColor: Color,
+    secondaryInkColor: Color,
     onPrevious: (() -> Unit)?,
     onTogglePlay: () -> Unit,
     onStopAndReset: () -> Unit,
     onNext: () -> Unit,
 ) {
-    val colorScheme = MaterialTheme.colorScheme
-    val disabledTint = colorScheme.onSurfaceVariant.copy(alpha = DISABLED_ICON_ALPHA)
+    val disabledTint = secondaryInkColor.copy(alpha = DISABLED_ICON_ALPHA)
     val toggleInteraction = remember { MutableInteractionSource() }
     val haptic = LocalHapticFeedback.current
 
@@ -305,7 +339,7 @@ private fun MiniPlayerTransportControls(
                 Icon(
                     imageVector = Icons.Default.SkipPrevious,
                     contentDescription = stringResource(R.string.cd_previous),
-                    tint = if (hasSong) colorScheme.onSurfaceVariant else disabledTint,
+                    tint = if (hasSong) secondaryInkColor else disabledTint,
                     modifier = Modifier.size(24.dp),
                 )
             }
@@ -319,7 +353,7 @@ private fun MiniPlayerTransportControls(
                     enabled = hasSong,
                     role = Role.Button,
                     interactionSource = toggleInteraction,
-                    indication = ripple(bounded = false, radius = 22.dp),
+                    indication = null,
                     onClick = onTogglePlay,
                     onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -331,7 +365,7 @@ private fun MiniPlayerTransportControls(
             Icon(
                 imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                 contentDescription = stringResource(if (isPlaying) R.string.cd_pause else R.string.cd_play),
-                tint = if (hasSong) colorScheme.onSurface else disabledTint,
+                tint = if (hasSong) primaryInkColor else disabledTint,
                 modifier = Modifier.size(26.dp),
             )
         }
@@ -344,7 +378,7 @@ private fun MiniPlayerTransportControls(
             Icon(
                 imageVector = Icons.Default.SkipNext,
                 contentDescription = stringResource(R.string.cd_next),
-                tint = if (hasSong) colorScheme.onSurface else disabledTint,
+                tint = if (hasSong) primaryInkColor else disabledTint,
                 modifier = Modifier.size(24.dp),
             )
         }
@@ -360,6 +394,9 @@ private fun MiniPlayerProgressIndicator(
 ) {
     val progressState = progressFlow.collectWhenActive(isActive)
     val colorScheme = MaterialTheme.colorScheme
+    val animateColors = isActive && LocalMotionConfig.current.value.animationsEnabled
+    val barColor = animateMiniPlayerColor(colorScheme.primary, animateColors, "MiniPlayerProgressBar")
+    val trackColor = animateMiniPlayerColor(colorScheme.surfaceVariant, animateColors, "MiniPlayerProgressTrack")
     LinearProgressIndicator(
         progress = {
             if (!hasActiveSong) {
@@ -370,7 +407,7 @@ private fun MiniPlayerProgressIndicator(
             }
         },
         modifier = modifier,
-        color = colorScheme.primary,
-        trackColor = colorScheme.surfaceVariant,
+        color = barColor,
+        trackColor = trackColor,
     ) { /* Suppress Material 3 stop-indicator dot on the compact bottom bar */ }
 }

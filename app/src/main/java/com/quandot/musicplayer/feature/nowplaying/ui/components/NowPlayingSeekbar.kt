@@ -94,6 +94,8 @@ import com.quandot.musicplayer.core.designsystem.components.NowPlayingPalette
 
 // ═══ Constants ═══
 private val SEEKBAR_THUMB_SHAPE = RoundedCornerShape(50)
+private const val MIN_WAVY_FRAME_INTERVAL_NS = 14_000_000L // Margin below 16.6ms VSync keeps 60fps on 60/120Hz and 45fps on 90Hz
+private const val MAX_WAVY_DT_SEC = 0.08f
 
 // ═══ Seekbar & Audio Badges ═══
 
@@ -460,12 +462,19 @@ private fun NowPlayingSeekbarSliderTrack(
         val wavePhaseState = remember { mutableFloatStateOf(0f) }
         LaunchedEffect(shouldAnimateWave) {
             if (!shouldAnimateWave) return@LaunchedEffect
-            var lastNanos = withFrameNanos { it }
+            var lastCommittedNanos = 0L
             while (true) {
-                val nowNanos = withFrameNanos { it }
-                val dtSec = ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                lastNanos = nowNanos
-                wavePhaseState.floatValue = (wavePhaseState.floatValue + (dtSec * 3.4f)) % (2f * PI.toFloat())
+                withFrameNanos { nowNanos ->
+                    if (lastCommittedNanos == 0L) {
+                        lastCommittedNanos = nowNanos
+                        return@withFrameNanos
+                    }
+                    val deltaNanos = nowNanos - lastCommittedNanos
+                    if (deltaNanos < MIN_WAVY_FRAME_INTERVAL_NS) return@withFrameNanos
+                    lastCommittedNanos = nowNanos
+                    val dtSec = (deltaNanos / 1_000_000_000f).coerceIn(0f, MAX_WAVY_DT_SEC)
+                    wavePhaseState.floatValue = (wavePhaseState.floatValue + (dtSec * 3.4f)) % (2f * PI.toFloat())
+                }
             }
         }
 

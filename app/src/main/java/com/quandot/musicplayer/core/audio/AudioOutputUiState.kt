@@ -192,7 +192,7 @@ fun buildAudioOutputUiState(
             }
             else -> {
                 val rateStr = formatKhzCompact(dac.activeSampleRate)
-                if (dac.activeBitDepth > 0) "$rateStr/${dac.activeBitDepth}-bit" else rateStr
+                if (dac.activeBitDepth > 0) "${dac.activeBitDepth}-bit/$rateStr" else rateStr
             }
         }
     }

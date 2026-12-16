@@ -117,13 +117,17 @@ fun UpdateAvailableDialog(
                         onDismiss(false)
                     }
                 },
+                shape = APP_DIALOG_BUTTON_SHAPE,
             ) {
                 Text(text = stringResource(R.string.update_dialog_download))
             }
         },
         dismissButton = if (!updateInfo.forceUpdate) {
             {
-                TextButton(onClick = { onDismiss(true) }) {
+                TextButton(
+                    onClick = { onDismiss(true) },
+                    shape = APP_DIALOG_BUTTON_SHAPE,
+                ) {
                     Text(text = stringResource(R.string.update_dialog_skip))
                 }
             }

@@ -91,6 +91,7 @@ import com.quandot.musicplayer.core.designsystem.components.LibraryFastScroller
 import com.quandot.musicplayer.core.designsystem.components.LocalFastScrollingState
 import com.quandot.musicplayer.core.designsystem.components.QueueEqualizerIndicator
 import com.quandot.musicplayer.core.designsystem.components.SongActionBottomSheet
+import com.quandot.musicplayer.core.designsystem.components.SongInfoDialog
 import com.quandot.musicplayer.core.designsystem.components.rememberIsFastScrolling
 import com.quandot.musicplayer.core.common.AppDispatchers
 import com.quandot.musicplayer.core.common.isUnknownAlbumName
@@ -156,6 +157,7 @@ internal fun SubDetailScaffold(
     val sortOption = userSortOption?.takeIf { it in availableSortOptions } ?: defaultSortOption
     var showSortMenu by remember { mutableStateOf(false) }
     var selectedSongForAction by remember { mutableStateOf<Song?>(null) }
+    var infoDialogSong by remember { mutableStateOf<Song?>(null) }
 
     val syncSortedSongs = remember(songs, sortOption) {
         if (
@@ -519,7 +521,14 @@ internal fun SubDetailScaffold(
                 { onRemoveSong(actionSong) }
             } else null,
             removeFromPlaylistLabel = removeSongLabel,
+            onShowSongInfo = { infoDialogSong = it },
         )
+    }
+
+    infoDialogSong?.let { targetSong ->
+        SongInfoDialog(song = targetSong) {
+            infoDialogSong = null
+        }
     }
 }
 
@@ -650,7 +659,7 @@ internal fun sortSubDetailSongs(songs: List<Song>, sortOption: SongSortOption): 
             compareBy(NATURAL_TEXT_COMPARATOR, ::extractSongFileName),
         )
         SongSortOption.ARTIST -> songs.sortedWith(
-            compareBy<Song> { if (isUnknownArtistName(it.artist)) 0 else 1 }
+            compareBy<Song> { if (isUnknownArtistName(it.artist)) 1 else 0 }
                 .thenBy(NATURAL_TEXT_COMPARATOR) { it.artist }
                 .thenBy(NATURAL_TEXT_COMPARATOR) { it.album }
                 .thenBy { if (it.discNumber > 0) it.discNumber else 0 }
@@ -658,7 +667,7 @@ internal fun sortSubDetailSongs(songs: List<Song>, sortOption: SongSortOption): 
                 .thenBy(NATURAL_TEXT_COMPARATOR) { it.title },
         )
         SongSortOption.ALBUM -> songs.sortedWith(
-            compareBy<Song> { if (isUnknownAlbumName(it.album)) 0 else 1 }
+            compareBy<Song> { if (isUnknownAlbumName(it.album)) 1 else 0 }
                 .thenBy(NATURAL_TEXT_COMPARATOR) { it.album }
                 .thenBy { if (it.discNumber > 0) it.discNumber else 0 }
                 .thenBy { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }

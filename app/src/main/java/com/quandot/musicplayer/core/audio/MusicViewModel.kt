@@ -106,7 +106,6 @@ import com.quandot.musicplayer.core.common.PDLog
 import com.quandot.musicplayer.core.common.parseUniqueMediaId
 
 import com.quandot.musicplayer.core.common.AppDispatchers
-import com.quandot.musicplayer.core.common.ScanNotificationHelper
 
 // Domain models & theme tokens
 import com.quandot.musicplayer.core.model.Album
@@ -114,6 +113,7 @@ import com.quandot.musicplayer.core.model.Artist
 import com.quandot.musicplayer.core.model.Folder
 import com.quandot.musicplayer.core.model.Genre
 import com.quandot.musicplayer.core.model.ByokProviderType
+import com.quandot.musicplayer.core.model.FreeTranslationServerProfile
 import com.quandot.musicplayer.core.model.LibraryScanState
 import com.quandot.musicplayer.core.model.LyricsEnhancementConfig
 import com.quandot.musicplayer.core.model.LyricsProviderConfig
@@ -161,7 +161,7 @@ private const val PREF_APP_WALLPAPER_TRANSPARENCY = "app_wallpaper_transparency"
 private const val PREF_SAVED_GRID_VIEW = "saved_is_grid_view"
 private const val PREF_FILTER_SHORT_AUDIO = "filter_short_audio"
 private const val PREF_MIN_AUDIO_DURATION_SEC = "min_audio_duration_sec"
-private const val PREF_EXCLUDED_FOLDERS = "excluded_folders"
+private const val PREF_INITIAL_LIBRARY_SCAN_COMPLETED = "initial_library_scan_completed"
 private const val PREF_CUSTOM_SCAN_FOLDERS = "custom_scan_folders"
 private const val PREF_SAF_SCAN_URIS = "saf_scan_uris"
 private const val PREF_AUTO_PLAY_HEADSET = "auto_play_headset"
@@ -175,6 +175,7 @@ private const val PREF_LYRICS_DELAY_BLUETOOTH_MS = "lyrics_delay_bluetooth_ms"
 private const val PREF_LYRICS_DELAY_BIT_PERFECT_MS = "lyrics_delay_bit_perfect_ms"
 private const val PREF_SONG_LYRICS_DELAYS = "song_lyrics_delays_json"
 private const val PREF_LYRICS_AUTO_DOWNLOAD = "lyrics_auto_download"
+private const val PREF_LYRICS_PREFER_ONLINE = "lyrics_prefer_online"
 private const val PREF_LYRICS_WIFI_ONLY = "lyrics_wifi_only"
 private const val PREF_LYRICS_PROVIDERS = "lyrics_providers_json"
 private const val PREF_LYRICS_AUTO_TRANSLIT = "lyrics_auto_translit"
@@ -183,6 +184,8 @@ private const val PREF_LYRICS_AUTO_TRANSLATE = "lyrics_auto_translate"
 private const val PREF_LYRICS_TARGET_LANG = "lyrics_target_lang"
 private const val PREF_LYRICS_PROVIDER_MODE = "lyrics_provider_mode"
 private const val PREF_LYRICS_FREE_ENDPOINT = "lyrics_free_custom_endpoint"
+private const val PREF_LYRICS_FREE_SERVERS = "lyrics_free_servers_json"
+private const val PREF_LYRICS_ACTIVE_FREE_SERVER_ID = "lyrics_active_free_server_id"
 private const val PREF_LYRICS_BYOK_PROVIDER = "lyrics_byok_provider"
 private const val PREF_LYRICS_BYOK_MODEL = "lyrics_byok_model"
 private const val PREF_LYRICS_BYOK_BASE_URL = "lyrics_byok_base_url"
@@ -231,11 +234,10 @@ private const val DEFAULT_LYRICS_FONT_SIZE = "medium"
 private const val DEFAULT_LYRICS_ALIGNMENT = "left"
 private const val DEFAULT_MIN_DURATION_SEC = 10
 private const val SLEEP_TIMER_END_OF_TRACK = -1
-private const val SELF_DELETE_OBSERVER_COOLDOWN_MS = 2_000L
-private const val OBSERVER_POST_SCAN_COOLDOWN_MS = 15_000L
 
 private const val AUDIO_SPECS_DEFER_MS = 260L
 private const val SONG_DYNAMIC_COLOR_SETTLE_DELAY_MS = 500L
+private const val SONG_DYNAMIC_COLOR_NEIGHBOR_PREWARM_DELAY_MS = 380L
 private const val QUEUE_SAVE_DEBOUNCE_MS = 1_200L
 private const val SKIP_DEBOUNCE_MS = 110L
 private const val REPEAT_COALESCE_MS = 220L
@@ -304,6 +306,7 @@ data class NowPlayingPreferences(
     val lyricsAutoScroll: Boolean = true,
     val lyricsAutoOpenLandscape: Boolean = true,
     val lyricsAutoDownload: Boolean = true,
+    val lyricsPreferOnline: Boolean = false,
     val lyricsWifiOnly: Boolean = false,
     val lyricsProviders: List<LyricsProviderConfig> = LyricsProviderConfig.defaultList(),
     val lyricsCacheVersion: Int = 0,
@@ -506,7 +509,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val amoledMode = MutableStateFlow(false)
     val isLibraryGridView = MutableStateFlow(false)
     val minAudioDurationSec = MutableStateFlow(DEFAULT_MIN_DURATION_SEC) // 0, 10, 15, 30, 60
-    val excludedFolders = MutableStateFlow<Set<String>>(emptySet())
+    val libraryScanMode = MutableStateFlow(
+        com.quandot.musicplayer.core.common.PermissionHelper.getScanMode(application)
+    )
     val customScanFolders = MutableStateFlow<Set<String>>(emptySet())
     val safScanUris = MutableStateFlow<Set<String>>(emptySet())
     val sleepTimerMinutes: StateFlow<Int> = PlaybackService.sleepTimerMinutes
@@ -525,12 +530,14 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     val lyricsDelayBitPerfectMs = MutableStateFlow(0)
     val songLyricsDelays = MutableStateFlow<Map<String, Int>>(emptyMap())
     val lyricsAutoDownload = MutableStateFlow(true)
+    val lyricsPreferOnline = MutableStateFlow(false)
     val lyricsWifiOnly = MutableStateFlow(false)
     val lyricsProviders = MutableStateFlow(LyricsProviderConfig.defaultList())
     private val lyricsProvidersJson = Json { ignoreUnknownKeys = true }
     val lyricsCacheSizeFormatted = MutableStateFlow("0 B")
     val lyricsCacheVersion = MutableStateFlow(0)
     private val lyricsApiKeyVault by lazy { LyricsApiKeyVault.getInstance(getApplication()) }
+    val freeTranslationServers = MutableStateFlow<List<FreeTranslationServerProfile>>(emptyList())
     val translationProviderProfiles = MutableStateFlow<List<TranslationProviderProfile>>(emptyList())
     val lyricsEnhancementConfig = MutableStateFlow(LyricsEnhancementConfig())
     val openNowPlayingRequest = MutableStateFlow(false)
@@ -554,14 +561,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         ) { dynColor, songDynColor, fontSize, alignment, autoScroll ->
             arrayOf<Any>(dynColor, songDynColor, fontSize, alignment, autoScroll)
         }
+        val lyricsOnlineFlagsFlow = combine(lyricsAutoDownload, lyricsPreferOnline) { autoDownload, preferOnline ->
+            autoDownload to preferOnline
+        }
         val lyricsFetchFlow = combine(
             lyricsAutoOpenLandscape,
-            lyricsAutoDownload,
+            lyricsOnlineFlagsFlow,
             lyricsWifiOnly,
             lyricsProviders,
             lyricsCacheVersion,
-        ) { autoOpenLand, autoDownload, wifiOnly, providers, cacheVer ->
-            arrayOf(autoOpenLand, autoDownload, wifiOnly, providers, cacheVer)
+        ) { autoOpenLand, onlineFlags, wifiOnly, providers, cacheVer ->
+            arrayOf(autoOpenLand, onlineFlags.first, onlineFlags.second, wifiOnly, providers, cacheVer)
         }
         val lyricsDelayFlow = combine(
             lyricsDelayNormalMs,
@@ -587,9 +597,10 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 lyricsAutoScroll = c[4] as Boolean,
                 lyricsAutoOpenLandscape = f[0] as Boolean,
                 lyricsAutoDownload = f[1] as Boolean,
-                lyricsWifiOnly = f[2] as Boolean,
-                lyricsProviders = f[3] as List<LyricsProviderConfig>,
-                lyricsCacheVersion = f[4] as Int,
+                lyricsPreferOnline = f[2] as Boolean,
+                lyricsWifiOnly = f[3] as Boolean,
+                lyricsProviders = f[4] as List<LyricsProviderConfig>,
+                lyricsCacheVersion = f[5] as Int,
                 lyricsDelayNormalMs = d[0] as Int,
                 lyricsDelayBluetoothMs = d[1] as Int,
                 lyricsDelayBitPerfectMs = d[2] as Int,
@@ -612,6 +623,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 lyricsAutoScroll = lyricsAutoScroll.value,
                 lyricsAutoOpenLandscape = lyricsAutoOpenLandscape.value,
                 lyricsAutoDownload = lyricsAutoDownload.value,
+                lyricsPreferOnline = lyricsPreferOnline.value,
                 lyricsWifiOnly = lyricsWifiOnly.value,
                 lyricsProviders = lyricsProviders.value,
                 lyricsCacheVersion = lyricsCacheVersion.value,
@@ -634,11 +646,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             isLibraryGridView.value = prefs.getBoolean(PREF_SAVED_GRID_VIEW, false)
             val defaultMinSec = if (prefs.getBoolean(PREF_FILTER_SHORT_AUDIO, true)) DEFAULT_MIN_DURATION_SEC else 0
             minAudioDurationSec.value = prefs.getInt(PREF_MIN_AUDIO_DURATION_SEC, defaultMinSec)
-            excludedFolders.value = (prefs.getStringSet(PREF_EXCLUDED_FOLDERS, emptySet()) ?: emptySet())
-                .asSequence()
-                .map { it.replace('\\', '/').trimEnd('/') }
-                .filter { it.isNotBlank() }
-                .toSet()
+            libraryScanMode.value = com.quandot.musicplayer.core.common.PermissionHelper.getScanMode(getApplication())
             customScanFolders.value = (prefs.getStringSet(PREF_CUSTOM_SCAN_FOLDERS, emptySet()) ?: emptySet())
                 .asSequence()
                 .map { it.replace('\\', '/').trimEnd('/') }
@@ -658,7 +666,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             lyricsDelayBluetoothMs.value = prefs.getInt(PREF_LYRICS_DELAY_BLUETOOTH_MS, 0)
             lyricsDelayBitPerfectMs.value = prefs.getInt(PREF_LYRICS_DELAY_BIT_PERFECT_MS, 0)
             songLyricsDelays.value = decodeSongLyricsDelays(prefs.getString(PREF_SONG_LYRICS_DELAYS, null))
-            lyricsAutoDownload.value = prefs.getBoolean(PREF_LYRICS_AUTO_DOWNLOAD, true)
+            val savedAutoDownload = prefs.getBoolean(PREF_LYRICS_AUTO_DOWNLOAD, true)
+            lyricsAutoDownload.value = savedAutoDownload
+            lyricsPreferOnline.value = savedAutoDownload && prefs.getBoolean(PREF_LYRICS_PREFER_ONLINE, false)
             lyricsWifiOnly.value = prefs.getBoolean(PREF_LYRICS_WIFI_ONLY, false)
             lyricsProviders.value = decodeLyricsProviders(prefs.getString(PREF_LYRICS_PROVIDERS, null))
             val loadedProfiles = decodeTranslationProviderProfiles(
@@ -690,13 +700,57 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     ?.takeIf { it.isNotBlank() }
                 ?: savedByokProvider.defaultBaseUrl
 
+            val legacyFreeEndpoint = prefs.getString(PREF_LYRICS_FREE_ENDPOINT, "").orEmpty().trim()
+            val rawFreeServers = decodeFreeTranslationServers(
+                prefs.getString(PREF_LYRICS_FREE_SERVERS, null)
+            )
+            val savedActiveFreeId = prefs.getString(PREF_LYRICS_ACTIVE_FREE_SERVER_ID, null)
+            val loadedFreeServers: List<FreeTranslationServerProfile>
+            val resolvedActiveFreeId: String
+            val resolvedFreeEndpoint: String
+            if (rawFreeServers.isEmpty() && legacyFreeEndpoint.isNotBlank()) {
+                val migratedId = java.util.UUID.randomUUID().toString()
+                val hostLabel = runCatching { java.net.URI(legacyFreeEndpoint).host?.takeIf { it.isNotBlank() } }
+                    .getOrNull() ?: legacyFreeEndpoint
+                val migrated = FreeTranslationServerProfile(
+                    id = migratedId,
+                    alias = hostLabel,
+                    endpointUrl = legacyFreeEndpoint,
+                )
+                loadedFreeServers = listOf(migrated)
+                resolvedActiveFreeId = migratedId
+                resolvedFreeEndpoint = legacyFreeEndpoint
+                persistFreeTranslationServers(loadedFreeServers, resolvedActiveFreeId, resolvedFreeEndpoint)
+            } else {
+                loadedFreeServers = rawFreeServers
+                val matched = savedActiveFreeId
+                    ?.takeIf { it != FreeTranslationServerProfile.GOOGLE_TRANSLATE_ID }
+                    ?.let { id -> loadedFreeServers.firstOrNull { it.id == id } }
+                if (matched != null) {
+                    resolvedActiveFreeId = matched.id
+                    resolvedFreeEndpoint = matched.endpointUrl
+                } else {
+                    resolvedActiveFreeId = FreeTranslationServerProfile.GOOGLE_TRANSLATE_ID
+                    resolvedFreeEndpoint = ""
+                }
+            }
+            freeTranslationServers.value = loadedFreeServers
+
+            val effectiveInitialProviderMode = if (
+                savedProviderMode == TranslationProviderMode.BYOK && loadedProfiles.isEmpty()
+            ) {
+                TranslationProviderMode.FREE
+            } else {
+                savedProviderMode
+            }
             lyricsEnhancementConfig.value = LyricsEnhancementConfig(
                 autoTransliterate = prefs.getBoolean(PREF_LYRICS_AUTO_TRANSLIT, false),
                 keepPinyinDiacritics = prefs.getBoolean(PREF_LYRICS_KEEP_PINYIN_DIACRITICS, true),
                 autoTranslate = prefs.getBoolean(PREF_LYRICS_AUTO_TRANSLATE, false),
                 targetLanguage = prefs.getString(PREF_LYRICS_TARGET_LANG, "").orEmpty(),
-                providerMode = savedProviderMode,
-                freeCustomEndpoint = prefs.getString(PREF_LYRICS_FREE_ENDPOINT, "").orEmpty(),
+                providerMode = effectiveInitialProviderMode,
+                freeCustomEndpoint = resolvedFreeEndpoint,
+                activeFreeServerId = resolvedActiveFreeId,
                 byokProvider = savedByokProvider,
                 byokModel = resolvedModel,
                 byokBaseUrl = resolvedBaseUrl,
@@ -730,6 +784,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         translationProviderProfiles.value = updatedList
                         lyricsEnhancementConfig.update {
                             it.copy(
+                                providerMode = savedProviderMode,
                                 activeByokProfileId = migratedId,
                                 activeByokProfileName = migrated.alias,
                                 hasByokApiKey = true,
@@ -737,6 +792,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         return@launch
                     }
+                }
+                if (loadedProfiles.isEmpty() && savedProviderMode == TranslationProviderMode.BYOK) {
+                    prefs.edit { putString(PREF_LYRICS_PROVIDER_MODE, TranslationProviderMode.FREE.name) }
                 }
                 if (hasKey) {
                     lyricsEnhancementConfig.update { it.copy(hasByokApiKey = true) }
@@ -869,8 +927,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     if (shouldDeferForTrackSwitch) {
                         seekJob?.join()
-                        val remainingMs = SONG_DYNAMIC_COLOR_SETTLE_DELAY_MS -
-                            (SystemClock.elapsedRealtime() - switchStartedMs)
+                        val elapsedMs = SystemClock.elapsedRealtime() - switchStartedMs
+                        val remainingMs = resolveSongColorSettleDelayRemainingMs(
+                            shouldDeferForTrackSwitch = true,
+                            isNowPlayingExpanded = isNowPlayingExpanded,
+                            elapsedSinceSwitchMs = elapsedMs,
+                            settleDelayMs = SONG_DYNAMIC_COLOR_SETTLE_DELAY_MS,
+                        )
                         if (remainingMs > 0L) delay(remainingMs.milliseconds)
                     }
                     lastResolvedSongId = song.id
@@ -878,7 +941,55 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                     if (_songSeedColorArgb.value != resolvedSeed) {
                         _songSeedColorArgb.value = resolvedSeed
                     }
+                    val queueSnapshot = currentQueue.value
+                    if (queueSnapshot.size > 1) {
+                        delay(SONG_DYNAMIC_COLOR_NEIGHBOR_PREWARM_DELAY_MS.milliseconds)
+                        val curIdx = currentQueueIndex.value.takeIf { it in queueSnapshot.indices }
+                            ?: queueSnapshot.indexOfFirst { it.id == song.id }
+                        if (curIdx in queueSnapshot.indices) {
+                            val nextSong = queueSnapshot[(curIdx + 1) % queueSnapshot.size]
+                            val prevSong = queueSnapshot[(curIdx - 1 + queueSnapshot.size) % queueSnapshot.size]
+                            prewarmNeighborDynamicSeed(artManager, cacheVersion, nextSong)
+                            if ((prevSong.id != nextSong.id) && (prevSong.albumId != nextSong.albumId)) {
+                                prewarmNeighborDynamicSeed(artManager, cacheVersion, prevSong)
+                            }
+                        }
+                    }
                 }
+        }
+    }
+
+    private suspend fun prewarmNeighborDynamicSeed(
+        artManager: AlbumArtManager,
+        cacheVersion: Long,
+        song: Song,
+    ) {
+        val request = song.toAlbumArtRequest()
+        val cacheKey = request.albumKey
+        val sharedSeedKey = "${cacheVersion}_$cacheKey"
+        val cached = synchronized(songSeedColorCache) { songSeedColorCache[cacheKey] }
+            ?: MaterialYouColorEngine.getCachedSeedColorArgb(sharedSeedKey)
+        if (cached != null) return
+        val bitmap = artManager.getFromL1(cacheKey, ArtResolutionBucket.THUMBNAIL)?.bitmap
+            ?: withContext(AppDispatchers.ioWorker) {
+                runCatching { artManager.loadBitmap(request, ArtResolutionBucket.THUMBNAIL) }.getOrNull()
+            }
+        val extracted = withContext(AppDispatchers.backgroundWorker) {
+            val seed = if (bitmap != null) {
+                MaterialYouColorEngine.extractSeedColorArgbCached(sharedSeedKey, bitmap)
+            } else {
+                MaterialYouColorEngine.extractEmptyCoverSeedArgb()
+            }
+            if ((seed != null) && (seed != 0)) {
+                MaterialYouColorEngine.buildColorScheme(seed, darkTheme = true)
+                MaterialYouColorEngine.buildColorScheme(seed, darkTheme = false)
+            }
+            seed
+        }
+        if (extracted != null) {
+            synchronized(songSeedColorCache) {
+                songSeedColorCache[cacheKey] = extracted
+            }
         }
     }
 
@@ -1066,16 +1177,20 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                                 val current = this@MusicViewModel.currentSong.value
                                 val isSameSongInstance = isSameSongInstance(found, current)
 
-                                val resolvedQueueIdx = if (controllerQueueDesynced) {
+                                val currentQueueMatchesIdx = (currentIdx in queue.indices) && isSameSongInstance(queue[currentIdx], found)
+                                val resolvedQueueIdx = if (!controllerQueueDesynced && currentQueueMatchesIdx) {
+                                    currentIdx
+                                } else {
                                     queue.indexOfFirst { isSameSongInstance(it, found) }
                                         .takeIf { it >= 0 } ?: currentIdx.coerceAtLeast(0)
-                                } else {
-                                    currentIdx.coerceAtLeast(0)
                                 }
                                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED && isSameSongInstance) {
                                     // Queue reorder/chunk staging keeps the same track playing; refresh index without resetting position
                                     this@MusicViewModel.currentQueueIndex.value = resolvedQueueIdx
-                                    this@MusicViewModel.currentSong.value = found
+                                    val alignedSong = queue.getOrNull(resolvedQueueIdx) ?: found
+                                    if (alignedSong != current) {
+                                        this@MusicViewModel.currentSong.value = alignedSong
+                                    }
                                     return
                                 }
 
@@ -1190,12 +1305,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 playSong(resolvedSong, listOf(resolvedSong), sourceName = resolvedSong.album)
                 openNowPlayingRequest.value = true
             } else {
-                pendingExternalSong = resolvedSong
-                currentSong.value = resolvedSong
-                currentQueue.value = listOf(resolvedSong)
-                originalQueue.value = listOf(resolvedSong)
+                val queuedExternalSong = assignInstanceId(resolvedSong)
+                pendingExternalSong = queuedExternalSong
+                currentSong.value = queuedExternalSong
+                currentQueue.value = listOf(queuedExternalSong)
+                originalQueue.value = listOf(queuedExternalSong)
                 currentQueueIndex.value = 0
-                currentDuration.value = resolvedSong.duration
+                currentDuration.value = queuedExternalSong.duration
                 openNowPlayingRequest.value = true
             }
         }
@@ -1274,38 +1390,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     // ═══ Library Scanning & Artwork Caching ═══
     fun onPermissionGranted() {
         hasStoragePermission.value = true
-        startLibraryChangeObserver()
         loadMusic()
     }
 
-    private fun startLibraryChangeObserver() {
-        if (libraryObserverJob != null) return
-        libraryObserverJob = viewModelScope.launch {
-            repository.observeLibraryChanges().collect {
-                if (!hasStoragePermission.value || !hasCompletedInitialSync) return@collect
-                if (isScanning.value || libraryScanJob?.isActive == true) return@collect
-                val now = SystemClock.elapsedRealtime()
-                if (now - lastSelfDeleteElapsedMs < SELF_DELETE_OBSERVER_COOLDOWN_MS) {
-                    return@collect
-                }
-                if (now - lastScanCompletedElapsedMs < OBSERVER_POST_SCAN_COOLDOWN_MS) {
-                    return@collect
-                }
-                PDLog.d(PDLog.SCANNER, "MEDIASTORE_CHANGE_SYNC") { "mode=silent_incremental" }
-                loadMusic(forceRescan = true, clearArtCache = false, silent = true)
-            }
-        }
-    }
-
     /**
-     * Cancels any active library scan safely and dismisses the progress notification.
+     * Cancels any active library scan safely.
      */
     fun cancelLibraryScan() {
         scanGeneration.incrementAndGet()
         libraryScanJob?.cancel()
         libraryScanJob = null
         isScanning.value = false
-        ScanNotificationHelper.cancel(getApplication())
     }
 
     fun loadMusic(
@@ -1325,7 +1420,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         val myGeneration = scanGeneration.incrementAndGet()
         libraryScanJob?.cancel()
         libraryScanJob = viewModelScope.launch {
-            var wasCancelled = false
             // Fast path: hydrate UI immediately from the local SQLite cache on cold start
             if (_allSongs.value.isEmpty() && !clearArtCache) {
                 try {
@@ -1353,12 +1447,22 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
-            // Incremental two-tier delta scan: skips unchanged files with zero file I/O
-            val showNotification = !silent && (_allSongs.value.isEmpty() || forceRescan || clearArtCache)
-            isScanning.value = true
-            if (showNotification) {
-                ScanNotificationHelper.showProgress(getApplication(), _allSongs.value.size, 0, isInitial = true)
+            // Automatic scanning only runs once on first install; subsequent launches hydrate from SQLite cache only.
+            var initialScanDone = prefs.getBoolean(PREF_INITIAL_LIBRARY_SCAN_COMPLETED, false)
+            if (!initialScanDone &&
+                _allSongs.value.isNotEmpty() &&
+                com.quandot.musicplayer.core.common.PermissionHelper.isWelcomeCompleted(getApplication())
+            ) {
+                initialScanDone = true
+                prefs.edit { putBoolean(PREF_INITIAL_LIBRARY_SCAN_COMPLETED, true) }
             }
+            if (!forceRescan && !clearArtCache && !fullMetadataRefresh && initialScanDone) {
+                hasCompletedInitialSync = true
+                return@launch
+            }
+
+            // Incremental delta scan: skips unchanged files with zero file I/O
+            isScanning.value = true
             try {
                 val appContext = getApplication<Application>()
                 val artManager = AlbumArtManager.getInstance(appContext)
@@ -1380,8 +1484,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 val config = LibraryScanConfig(
+                    scanMode = libraryScanMode.value,
                     minDurationMs = minAudioDurationSec.value * 1000L,
-                    excludedFolders = excludedFolders.value,
                     customScanFolders = customScanFolders.value,
                     safTreeUris = safScanUris.value,
                     forceFullMetadataRefresh = forceFullRefresh,
@@ -1391,16 +1495,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 val result = repository.runIncrementalScan(
                     config = config,
                     emitCompleted = cloudAccountsToSync.isEmpty(),
-                ) { scanned, total, _ ->
-                    if (showNotification && scanGeneration.get() == myGeneration) {
-                        ScanNotificationHelper.showProgress(appContext, scanned, total)
-                    }
-                }
+                )
 
                 if (scanGeneration.get() != myGeneration) return@launch
 
                 hasCompletedInitialSync = true
-                prefs.edit { putInt(PREF_METADATA_PARSER_VERSION, CURRENT_METADATA_PARSER_VERSION) }
+                prefs.edit {
+                    putInt(PREF_METADATA_PARSER_VERSION, CURRENT_METADATA_PARSER_VERSION)
+                    putBoolean(PREF_INITIAL_LIBRARY_SCAN_COMPLETED, true)
+                }
 
                 val hasLibraryDelta = result.addedCount > 0 || result.updatedCount > 0 || result.removedCount > 0
                 if (hasLibraryDelta || _allSongs.value.isEmpty() || shouldInvalidateAllArt) {
@@ -1446,9 +1549,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
 
                         webDavSyncJobs.remove(account.id)?.cancel()
                         repository.updateLibraryScanProgress(localBaseCount, localBaseCount, account.alias)
-                        if (showNotification) {
-                            ScanNotificationHelper.showProgress(appContext, localBaseCount, localBaseCount)
-                        }
 
                         _webDavSyncingAccountIds.update { it + account.id }
                         val cloudResult = try {
@@ -1464,13 +1564,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                                             combinedTotal,
                                             account.alias,
                                         )
-                                        if (showNotification) {
-                                            ScanNotificationHelper.showProgress(
-                                                appContext,
-                                                combinedScanned,
-                                                combinedTotal,
-                                            )
-                                        }
                                     }
                                 },
                                 onBatchCommitted = {
@@ -1523,22 +1616,17 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         "unchanged=${result.unchangedCount} affectedAlbums=${result.affectedAlbumKeys.size}"
                 )
             } catch (ce: CancellationException) {
-                wasCancelled = true
                 if (scanGeneration.get() == myGeneration) {
                     repository.resetLibraryScanState()
-                    ScanNotificationHelper.cancel(getApplication())
                 }
                 throw ce
             } catch (t: Throwable) {
                 PDLog.e(PDLog.SCANNER, "SCAN_ERR", "err=${t.message}", t)
             } finally {
-                // Only the latest, non-cancelled scan generation may finalize shared UI/notification state
+                // Only the latest scan generation may finalize shared UI state
                 if (scanGeneration.get() == myGeneration) {
                     isScanning.value = false
                     lastScanCompletedElapsedMs = SystemClock.elapsedRealtime()
-                    if (showNotification && !wasCancelled) {
-                        ScanNotificationHelper.showCompleted(getApplication(), _allSongs.value.size)
-                    }
                 }
             }
         }
@@ -2587,27 +2675,45 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun reorderQueue(fromIndex: Int, toIndex: Int) {
+        reorderQueueMoves(listOf(fromIndex to toIndex))
+    }
+
+    /**
+     * Applies a batch of buffered drag swaps as coalesced moves so releasing a dragged queue row
+     * commits exactly one state update, persistence schedule, and `MediaController` reorder.
+     */
+    fun reorderQueueMoves(moves: List<Pair<Int, Int>>) {
         val cancelledPendingPrep = queuePrepareJob?.isActive == true
         queuePrepareJob?.cancel()
         queuePrepareJob = null
+
+        val coalesced = coalesceQueueMoves(moves)
         val list = currentQueue.value.toMutableList()
-        if (fromIndex !in list.indices || toIndex !in list.indices || fromIndex == toIndex) {
+        var cur = currentQueueIndex.value
+        var changed = false
+
+        for ((fromIndex, toIndex) in coalesced) {
+            if (fromIndex !in list.indices || toIndex !in list.indices || fromIndex == toIndex) continue
+            val item = list.removeAt(fromIndex)
+            list.add(toIndex, item)
+            cur = calculateReorderedCurrentIndex(fromIndex, toIndex, cur)
+            changed = true
+        }
+
+        if (!changed) {
             if (cancelledPendingPrep) {
                 controllerQueueDesynced = true
                 resyncControllerQueue()
             }
             return
         }
-        val item = list.removeAt(fromIndex)
-        list.add(toIndex, item)
-        currentQueue.value = list
-        if (!isShuffle.value) {
-            originalQueue.value = list
-        }
 
-        // Keep currentQueueIndex aligned with the dragged item's new position
-        val cur = currentQueueIndex.value
-        currentQueueIndex.value = calculateReorderedCurrentIndex(fromIndex, toIndex, cur)
+        val updatedList = list.toList()
+        currentQueue.value = updatedList
+        if (!isShuffle.value) {
+            originalQueue.value = updatedList
+        }
+        currentQueueIndex.value = cur
 
         saveQueueToPrefs()
         if (cancelledPendingPrep || controllerQueueDesynced) {
@@ -2617,11 +2723,13 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         }
         mediaController?.let { c ->
             try {
-                if (fromIndex in 0 until c.mediaItemCount && toIndex in 0 until c.mediaItemCount) {
-                    c.moveMediaItem(fromIndex, toIndex)
+                for ((fromIndex, toIndex) in coalesced) {
+                    if (fromIndex in 0 until c.mediaItemCount && toIndex in 0 until c.mediaItemCount) {
+                        c.moveMediaItem(fromIndex, toIndex)
+                    }
                 }
             } catch (e: Exception) {
-                PDLog.e(PDLog.UI, "QUEUE_MOVE_ERR", "from=$fromIndex to=$toIndex", e)
+                PDLog.e(PDLog.UI, "QUEUE_MOVE_ERR", "moves=$coalesced", e)
             }
         }
     }
@@ -3607,30 +3715,15 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         loadMusic(forceRescan = true)
     }
 
-    fun addExcludedFolder(folderPath: String) {
-        val norm = folderPath.replace('\\', '/').trimEnd('/')
-        if (norm.isBlank()) return
-        val updated = excludedFolders.value + norm
-        if (updated != excludedFolders.value) {
-            excludedFolders.value = updated
-            prefs.edit { putStringSet(PREF_EXCLUDED_FOLDERS, HashSet(updated)) }
-            loadMusic(forceRescan = true)
-        }
-    }
-
-    fun removeExcludedFolder(folderPath: String) {
-        val norm = folderPath.replace('\\', '/').trimEnd('/')
-        val updated = excludedFolders.value.asSequence().filterNot { it.equals(norm, ignoreCase = true) }.toSet()
-        if (updated != excludedFolders.value) {
-            excludedFolders.value = updated
-            prefs.edit { putStringSet(PREF_EXCLUDED_FOLDERS, HashSet(updated)) }
-            loadMusic(forceRescan = true)
-        }
+    fun setLibraryScanMode(mode: com.quandot.musicplayer.core.common.LibraryScanMode) {
+        if (libraryScanMode.value == mode) return
+        libraryScanMode.value = mode
+        com.quandot.musicplayer.core.common.PermissionHelper.setScanMode(getApplication(), mode)
+        loadMusic(forceRescan = true)
     }
 
     /**
-     * Registers an additional Tier 2 scan directory (direct filesystem path and/or persisted SAF
-     * document tree URI) so `.nomedia` folders and audiophile containers are included during scans.
+     * Registers a SAF scan directory (and resolved display path) for Folder mode scanning.
      */
     fun addCustomScanFolder(folderPath: String?, safTreeUri: Uri?) {
         var changed = false
@@ -3806,8 +3899,35 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setLyricsAutoDownload(enabled: Boolean) {
+        val wasPreferOnline = lyricsPreferOnline.value
         lyricsAutoDownload.value = enabled
-        prefs.edit { putBoolean(PREF_LYRICS_AUTO_DOWNLOAD, enabled) }
+        if (!enabled && wasPreferOnline) {
+            lyricsPreferOnline.value = false
+        }
+        prefs.edit {
+            putBoolean(PREF_LYRICS_AUTO_DOWNLOAD, enabled)
+            if (!enabled) putBoolean(PREF_LYRICS_PREFER_ONLINE, false)
+        }
+        if (!enabled && wasPreferOnline) {
+            invalidateLyricsMemoryCache()
+        }
+    }
+
+    fun setLyricsPreferOnline(enabled: Boolean) {
+        val effective = enabled && lyricsAutoDownload.value
+        if (lyricsPreferOnline.value == effective) return
+        lyricsPreferOnline.value = effective
+        prefs.edit { putBoolean(PREF_LYRICS_PREFER_ONLINE, effective) }
+        invalidateLyricsMemoryCache()
+    }
+
+    private fun invalidateLyricsMemoryCache() {
+        viewModelScope.launch {
+            withContext(AppDispatchers.backgroundWorker) {
+                LyricsRepository.getInstance(getApplication()).clearMemoryCache()
+            }
+            lyricsCacheVersion.value++
+        }
     }
 
     fun setLyricsWifiOnly(enabled: Boolean) {
@@ -3921,14 +4041,129 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setLyricsProviderMode(mode: TranslationProviderMode) {
-        lyricsEnhancementConfig.update { it.copy(providerMode = mode) }
-        prefs.edit { putString(PREF_LYRICS_PROVIDER_MODE, mode.name) }
+        val effectiveMode = if (mode == TranslationProviderMode.BYOK && translationProviderProfiles.value.isEmpty()) {
+            TranslationProviderMode.FREE
+        } else {
+            mode
+        }
+        lyricsEnhancementConfig.update { it.copy(providerMode = effectiveMode) }
+        prefs.edit { putString(PREF_LYRICS_PROVIDER_MODE, effectiveMode.name) }
     }
 
-    fun setLyricsFreeCustomEndpoint(endpoint: String) {
-        val cleaned = endpoint.trim()
-        lyricsEnhancementConfig.update { it.copy(freeCustomEndpoint = cleaned) }
-        prefs.edit { putString(PREF_LYRICS_FREE_ENDPOINT, cleaned) }
+    fun saveFreeTranslationServer(
+        draft: FreeTranslationServerProfile,
+        onSaved: () -> Unit = {},
+    ) {
+        val cleanedUrl = draft.endpointUrl.trim()
+        if (cleanedUrl.isBlank()) return
+        val isNew = draft.id.isBlank()
+        val resolvedId = if (isNew) java.util.UUID.randomUUID().toString() else draft.id
+        val fallbackAlias = runCatching { java.net.URI(cleanedUrl).host?.takeIf { it.isNotBlank() } }
+            .getOrNull() ?: cleanedUrl
+        val normalized = draft.copy(
+            id = resolvedId,
+            alias = draft.alias.trim().ifEmpty { fallbackAlias },
+            endpointUrl = cleanedUrl,
+        )
+        val currentList = freeTranslationServers.value.toMutableList()
+        val existingIdx = currentList.indexOfFirst { it.id == resolvedId }
+        if (existingIdx >= 0) {
+            currentList[existingIdx] = normalized
+        } else {
+            currentList.add(normalized)
+        }
+        val updatedList = currentList.toList()
+        val shouldActivate = isNew || lyricsEnhancementConfig.value.activeFreeServerId == resolvedId
+        val nextActiveId = if (shouldActivate) resolvedId else lyricsEnhancementConfig.value.activeFreeServerId
+        val nextEndpoint = if (nextActiveId == FreeTranslationServerProfile.GOOGLE_TRANSLATE_ID) {
+            ""
+        } else {
+            updatedList.firstOrNull { it.id == nextActiveId }?.endpointUrl.orEmpty()
+        }
+        persistFreeTranslationServers(updatedList, nextActiveId, nextEndpoint)
+        freeTranslationServers.value = updatedList
+        lyricsEnhancementConfig.update {
+            it.copy(
+                providerMode = if (shouldActivate) TranslationProviderMode.FREE else it.providerMode,
+                activeFreeServerId = nextActiveId,
+                freeCustomEndpoint = nextEndpoint,
+            )
+        }
+        if (shouldActivate) {
+            prefs.edit { putString(PREF_LYRICS_PROVIDER_MODE, TranslationProviderMode.FREE.name) }
+        }
+        onSaved()
+    }
+
+    fun selectFreeTranslationServer(serverId: String) {
+        val (resolvedId, resolvedEndpoint) = if (serverId == FreeTranslationServerProfile.GOOGLE_TRANSLATE_ID) {
+            FreeTranslationServerProfile.GOOGLE_TRANSLATE_ID to ""
+        } else {
+            val target = freeTranslationServers.value.firstOrNull { it.id == serverId } ?: return
+            target.id to target.endpointUrl
+        }
+        prefs.edit {
+            putString(PREF_LYRICS_PROVIDER_MODE, TranslationProviderMode.FREE.name)
+            putString(PREF_LYRICS_ACTIVE_FREE_SERVER_ID, resolvedId)
+            putString(PREF_LYRICS_FREE_ENDPOINT, resolvedEndpoint)
+        }
+        lyricsEnhancementConfig.update {
+            it.copy(
+                providerMode = TranslationProviderMode.FREE,
+                activeFreeServerId = resolvedId,
+                freeCustomEndpoint = resolvedEndpoint,
+            )
+        }
+    }
+
+    fun deleteFreeTranslationServer(serverId: String) {
+        if (serverId == FreeTranslationServerProfile.GOOGLE_TRANSLATE_ID) return
+        val remaining = freeTranslationServers.value.filterNot { it.id == serverId }
+        val wasActive = lyricsEnhancementConfig.value.activeFreeServerId == serverId
+        val nextActiveId = if (wasActive) {
+            FreeTranslationServerProfile.GOOGLE_TRANSLATE_ID
+        } else {
+            lyricsEnhancementConfig.value.activeFreeServerId
+        }
+        val nextEndpoint = if (nextActiveId == FreeTranslationServerProfile.GOOGLE_TRANSLATE_ID) {
+            ""
+        } else {
+            remaining.firstOrNull { it.id == nextActiveId }?.endpointUrl.orEmpty()
+        }
+        persistFreeTranslationServers(remaining, nextActiveId, nextEndpoint)
+        freeTranslationServers.value = remaining
+        lyricsEnhancementConfig.update {
+            it.copy(
+                activeFreeServerId = nextActiveId,
+                freeCustomEndpoint = nextEndpoint,
+            )
+        }
+    }
+
+    private fun persistFreeTranslationServers(
+        servers: List<FreeTranslationServerProfile>,
+        activeServerId: String,
+        activeEndpoint: String,
+    ) {
+        val encoded = lyricsProvidersJson.encodeToString(
+            ListSerializer(FreeTranslationServerProfile.serializer()),
+            servers,
+        )
+        prefs.edit {
+            putString(PREF_LYRICS_FREE_SERVERS, encoded)
+            putString(PREF_LYRICS_ACTIVE_FREE_SERVER_ID, activeServerId)
+            putString(PREF_LYRICS_FREE_ENDPOINT, activeEndpoint)
+        }
+    }
+
+    private fun decodeFreeTranslationServers(raw: String?): List<FreeTranslationServerProfile> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            lyricsProvidersJson.decodeFromString(
+                ListSerializer(FreeTranslationServerProfile.serializer()),
+                raw,
+            )
+        }.getOrDefault(emptyList())
     }
 
     suspend fun getTranslationProviderApiKey(profileId: String): String =
@@ -3960,6 +4195,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun saveTranslationProviderProfile(
         draft: TranslationProviderProfile,
         apiKey: String?,
+        activateByok: Boolean = false,
         onError: (Throwable) -> Unit = {},
         onSaved: () -> Unit = {},
     ) {
@@ -3979,6 +4215,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                             ByokProviderType.GEMINI -> "Gemini"
                             ByokProviderType.OPENAI_COMPATIBLE -> "OpenAI"
                             ByokProviderType.DEEPL -> "DeepL"
+                            ByokProviderType.OTHER -> getApplication<Application>().getString(
+                                com.quandot.musicplayer.R.string.settings_lyrics_byok_other
+                            )
                         }
                     }
                     val normalized = draft.copy(
@@ -4001,6 +4240,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         ?.takeIf { id -> currentList.any { it.id == id } }
                         ?: resolvedId
                     persistTranslationProviderProfiles(currentList, nextActiveId)
+                    if (activateByok) {
+                        prefs.edit { putString(PREF_LYRICS_PROVIDER_MODE, TranslationProviderMode.BYOK.name) }
+                    }
                     val activeProfile = currentList.firstOrNull { it.id == nextActiveId } ?: normalized
                     val hasKey = lyricsApiKeyVault.hasProfileApiKey(activeProfile.id)
                     Triple(currentList.toList(), activeProfile, hasKey)
@@ -4010,6 +4252,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 translationProviderProfiles.value = updatedList
                 lyricsEnhancementConfig.update {
                     it.copy(
+                        providerMode = if (activateByok) TranslationProviderMode.BYOK else it.providerMode,
                         byokProvider = activeProfile.providerType,
                         byokModel = activeProfile.model,
                         byokBaseUrl = activeProfile.baseUrl,
@@ -4102,6 +4345,9 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 putString(PREF_LYRICS_ACTIVE_BYOK_PROFILE_ID, activeProfileId)
             } else {
                 remove(PREF_LYRICS_ACTIVE_BYOK_PROFILE_ID)
+            }
+            if (profiles.isEmpty()) {
+                putString(PREF_LYRICS_PROVIDER_MODE, TranslationProviderMode.FREE.name)
             }
         }
     }
@@ -4408,7 +4654,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             put(PREF_APP_WALLPAPER_TRANSPARENCY, _appWallpaperState.value.transparency.toDouble())
             put(PREF_SAVED_GRID_VIEW, isLibraryGridView.value)
             put(PREF_MIN_AUDIO_DURATION_SEC, minAudioDurationSec.value)
-            put(PREF_EXCLUDED_FOLDERS, JSONArray().apply { excludedFolders.value.forEach(::put) })
             put(PREF_CUSTOM_SCAN_FOLDERS, JSONArray().apply { customScanFolders.value.forEach(::put) })
             put(PREF_SAF_SCAN_URIS, JSONArray().apply { safScanUris.value.forEach(::put) })
             put(PREF_AUTO_PLAY_HEADSET, autoPlayOnHeadset.value)
@@ -4425,6 +4670,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             put(PREF_LYRICS_DELAY_BIT_PERFECT_MS, lyricsDelayBitPerfectMs.value)
             put(PREF_SONG_LYRICS_DELAYS, encodeSongLyricsDelays(songLyricsDelays.value))
             put(PREF_LYRICS_AUTO_DOWNLOAD, lyricsAutoDownload.value)
+            put(PREF_LYRICS_PREFER_ONLINE, lyricsPreferOnline.value)
             put(PREF_LYRICS_WIFI_ONLY, lyricsWifiOnly.value)
             put(
                 PREF_LYRICS_PROVIDERS,
@@ -4656,16 +4902,6 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                 needsLibraryRescan = true
             }
         }
-        settingsObj.optJSONArray(PREF_EXCLUDED_FOLDERS)
-            ?.takeIf { settingsObj.has(PREF_EXCLUDED_FOLDERS) }
-            ?.let(::parseNormalizedFolderSet)
-            ?.takeIf { it != excludedFolders.value }
-            ?.let { set ->
-                excludedFolders.value = set
-                prefsEditor.putStringSet(PREF_EXCLUDED_FOLDERS, HashSet(set))
-                hasPrefsChanges = true
-                needsLibraryRescan = true
-            }
         val restoredCustomFolders = settingsObj.optJSONArray(PREF_CUSTOM_SCAN_FOLDERS)
             ?.takeIf { settingsObj.has(PREF_CUSTOM_SCAN_FOLDERS) }
             ?.let(::parseNormalizedFolderSet)
@@ -4785,7 +5021,18 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             val enabled = settingsObj.optBoolean(PREF_LYRICS_AUTO_DOWNLOAD, true)
             lyricsAutoDownload.value = enabled
             prefsEditor.putBoolean(PREF_LYRICS_AUTO_DOWNLOAD, enabled)
+            if (!enabled) {
+                lyricsPreferOnline.value = false
+                prefsEditor.putBoolean(PREF_LYRICS_PREFER_ONLINE, false)
+            }
             hasPrefsChanges = true
+        }
+        if (settingsObj.has(PREF_LYRICS_PREFER_ONLINE)) {
+            val enabled = settingsObj.optBoolean(PREF_LYRICS_PREFER_ONLINE, false) && lyricsAutoDownload.value
+            lyricsPreferOnline.value = enabled
+            prefsEditor.putBoolean(PREF_LYRICS_PREFER_ONLINE, enabled)
+            hasPrefsChanges = true
+            clearLyricsNegativeCache = true
         }
         if (settingsObj.has(PREF_LYRICS_WIFI_ONLY)) {
             val enabled = settingsObj.optBoolean(PREF_LYRICS_WIFI_ONLY, false)
@@ -5027,59 +5274,71 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         progressJob = viewModelScope.launch {
             var elapsedSincePersistMs = 0L
             while (isActive) {
-                var nextDelayMs = if (isNowPlayingExpanded) PROGRESS_POLL_INTERVAL_MS else PROGRESS_MINI_POLL_INTERVAL_MS
-                PerfTrace.section("PD:VM:ProgressTick") {
-                    mediaController?.let { controller ->
-                        if (controller.isPlaying) {
-                            val pendingKey = pendingTrackMediaId
-                            if (pendingKey != null) {
-                                val activeMediaId = controller.currentMediaItem?.mediaId
-                                val pendingSongId = pendingKey.substringBefore('#').toLongOrNull()
-                                val activeSongId = activeMediaId?.substringBefore('#')?.toLongOrNull()
-                                val matchesTarget = (activeMediaId == pendingKey) ||
-                                    (pendingSongId != null && activeSongId == pendingSongId)
-                                val posNow = resolveAccuratePositionMs(controller)
-                                val beforeDeadline = SystemClock.elapsedRealtime() < pendingResetDeadlineMs
-                                // Hold progress at 0 while MediaController finishes seeking to the newly selected track
-                                if (!matchesTarget || (beforeDeadline && posNow > STALE_POSITION_THRESHOLD_MS)) {
-                                    nextDelayMs = PROGRESS_PENDING_POLL_INTERVAL_MS
-                                    return@let
-                                }
-                                pendingTrackMediaId = null
-                                pendingResetDeadlineMs = 0L
-                            }
-                            if (SystemClock.elapsedRealtime() < seekHoldUntilElapsedMs) {
-                                val candidatePos = resolveAccuratePositionMs(controller)
-                                if (seekHoldTargetMs >= 0L && kotlin.math.abs(candidatePos - seekHoldTargetMs) <= 1_500L) {
-                                    // Seek landed in the player; resume real-time tracking immediately
-                                    seekHoldUntilElapsedMs = 0L
-                                    seekHoldTargetMs = -1L
-                                } else {
-                                    // Hold optimistic seek position briefly while MediaController IPC and sink flush settle
-                                    nextDelayMs = PROGRESS_PENDING_POLL_INTERVAL_MS
-                                    return@let
-                                }
-                            }
-                            val pos = resolveAccuratePositionMs(controller)
-                            val dur = controller.duration.takeIf { it > 0L }
-                                ?: currentDuration.value.coerceAtLeast(1L)
-                            val clampedPos = pos.coerceIn(0L, dur)
-                            val progress = (clampedPos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
-                            if (currentPosition.value != clampedPos) currentPosition.value = clampedPos
-                            if (currentDuration.value != dur) currentDuration.value = dur
-                            if (playbackProgress.value != progress) playbackProgress.value = progress
-                            if (UsbDacManager.isDirectReady() &&
-                                UsbDacNative.isLibraryLoaded &&
-                                UsbDacNative.nativeIsWarmingUp()
-                            ) {
-                                // Poll faster during DAC warm-up so UI/lyrics lock onto playout start promptly
+                val controller = mediaController
+                if ((controller == null) ||
+                    !controller.playWhenReady ||
+                    (controller.playbackState == Player.STATE_IDLE) ||
+                    (controller.playbackState == Player.STATE_ENDED)
+                ) {
+                    break
+                }
+                var nextDelayMs = if (!controller.isPlaying) {
+                    PROGRESS_MINI_POLL_INTERVAL_MS
+                } else if (isNowPlayingExpanded) {
+                    PROGRESS_POLL_INTERVAL_MS
+                } else {
+                    PROGRESS_MINI_POLL_INTERVAL_MS
+                }
+                if (controller.isPlaying) {
+                    PerfTrace.section("PD:VM:ProgressTick") {
+                        val pendingKey = pendingTrackMediaId
+                        if (pendingKey != null) {
+                            val activeMediaId = controller.currentMediaItem?.mediaId
+                            val pendingSongId = pendingKey.substringBefore('#').toLongOrNull()
+                            val activeSongId = activeMediaId?.substringBefore('#')?.toLongOrNull()
+                            val matchesTarget = (activeMediaId == pendingKey) ||
+                                (pendingSongId != null && activeSongId == pendingSongId)
+                            val posNow = resolveAccuratePositionMs(controller)
+                            val beforeDeadline = SystemClock.elapsedRealtime() < pendingResetDeadlineMs
+                            // Hold progress at 0 while MediaController finishes seeking to the newly selected track
+                            if (!matchesTarget || (beforeDeadline && posNow > STALE_POSITION_THRESHOLD_MS)) {
                                 nextDelayMs = PROGRESS_PENDING_POLL_INTERVAL_MS
+                                return@section
                             }
-                            elapsedSincePersistMs += nextDelayMs
-                            if (elapsedSincePersistMs >= POSITION_PERSIST_INTERVAL_MS) {
-                                elapsedSincePersistMs = 0L
-                                prefs.edit { putLong(PREF_LAST_POSITION_MS, pos) }
+                            pendingTrackMediaId = null
+                            pendingResetDeadlineMs = 0L
+                        }
+                        if (SystemClock.elapsedRealtime() < seekHoldUntilElapsedMs) {
+                            val candidatePos = resolveAccuratePositionMs(controller)
+                            if (seekHoldTargetMs >= 0L && kotlin.math.abs(candidatePos - seekHoldTargetMs) <= 1_500L) {
+                                // Seek landed in the player; resume real-time tracking immediately
+                                seekHoldUntilElapsedMs = 0L
+                                seekHoldTargetMs = -1L
+                            } else {
+                                // Hold optimistic seek position briefly while MediaController IPC and sink flush settle
+                                nextDelayMs = PROGRESS_PENDING_POLL_INTERVAL_MS
+                                return@section
                             }
+                        }
+                        val pos = resolveAccuratePositionMs(controller)
+                        val dur = controller.duration.takeIf { it > 0L }
+                            ?: currentDuration.value.coerceAtLeast(1L)
+                        val clampedPos = pos.coerceIn(0L, dur)
+                        val progress = (clampedPos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+                        if (currentPosition.value != clampedPos) currentPosition.value = clampedPos
+                        if (currentDuration.value != dur) currentDuration.value = dur
+                        if (playbackProgress.value != progress) playbackProgress.value = progress
+                        if (UsbDacManager.isDirectReady() &&
+                            UsbDacNative.isLibraryLoaded &&
+                            UsbDacNative.nativeIsWarmingUp()
+                        ) {
+                            // Poll faster during DAC warm-up so UI/lyrics lock onto playout start promptly
+                            nextDelayMs = PROGRESS_PENDING_POLL_INTERVAL_MS
+                        }
+                        elapsedSincePersistMs += nextDelayMs
+                        if (elapsedSincePersistMs >= POSITION_PERSIST_INTERVAL_MS) {
+                            elapsedSincePersistMs = 0L
+                            prefs.edit { putLong(PREF_LAST_POSITION_MS, pos) }
                         }
                     }
                 }
@@ -5805,6 +6064,52 @@ internal inline fun resolveSkipBaseIndex(
         }
     }
     return optimisticIndex.coerceIn(0, queueSize - 1)
+}
+
+internal fun resolveSongColorSettleDelayRemainingMs(
+    shouldDeferForTrackSwitch: Boolean,
+    isNowPlayingExpanded: Boolean,
+    elapsedSinceSwitchMs: Long,
+    settleDelayMs: Long,
+): Long {
+    if (!shouldDeferForTrackSwitch || !isNowPlayingExpanded) return 0L
+    return (settleDelayMs - elapsedSinceSwitchMs).coerceAtLeast(0L)
+}
+
+/**
+ * Merges consecutive intermediate drag steps (`a -> b`, `b -> c` => `a -> c`) and drops
+ * round-trips returning an item to its starting index so Binder IPC stays minimal.
+ */
+internal fun coalesceQueueMoves(moves: List<Pair<Int, Int>>): List<Pair<Int, Int>> {
+    if (moves.isEmpty()) return emptyList()
+    val result = ArrayList<Pair<Int, Int>>(moves.size)
+    var curFrom = -1
+    var curTo = -1
+    for ((from, to) in moves) {
+        if ((from < 0) || (to < 0) || (from == to)) continue
+        when {
+            curFrom < 0 -> {
+                curFrom = from
+                curTo = to
+            }
+            from == curTo -> {
+                curTo = to
+                if (curFrom == curTo) {
+                    curFrom = -1
+                    curTo = -1
+                }
+            }
+            else -> {
+                result.add(curFrom to curTo)
+                curFrom = from
+                curTo = to
+            }
+        }
+    }
+    if (curFrom >= 0) {
+        result.add(curFrom to curTo)
+    }
+    return result
 }
 
 

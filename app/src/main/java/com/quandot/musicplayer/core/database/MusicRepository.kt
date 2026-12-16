@@ -202,7 +202,7 @@ class MusicRepository(private val context: Context) {
                     albumCount = acc.albums.size
                 )
             }.sortedWith(
-                compareBy<Artist> { if (isUnknownArtistName(it.name)) 0 else 1 }
+                compareBy<Artist> { if (isUnknownArtistName(it.name)) 1 else 0 }
                     .thenBy(NATURAL_TEXT_COMPARATOR) { it.name }
             )
 
@@ -222,14 +222,14 @@ class MusicRepository(private val context: Context) {
             val genres = genreCounts.entries.map { (genreName, count) ->
                 Genre(name = genreName, songCount = count)
             }.sortedWith(
-                compareBy<Genre> { if (isUnknownGenreName(it.name)) 0 else 1 }
+                compareBy<Genre> { if (isUnknownGenreName(it.name)) 1 else 0 }
                     .thenBy(NATURAL_TEXT_COMPARATOR) { it.name }
             )
 
             val yearGroups = yearCounts.entries.map { (year, count) ->
                 YearGroup(year = year, songCount = count)
             }.sortedWith(
-                compareBy<YearGroup> { if (it.year <= 0) 0 else 1 }
+                compareBy<YearGroup> { if (it.year <= 0) 1 else 0 }
                     .thenByDescending { it.year }
             )
 

@@ -1,15 +1,15 @@
 /**
- * PermissionHelper — Dynamic runtime and optional enhanced-access permission evaluator.
+ * PermissionHelper — Dynamic runtime permission and SAF folder-mode access evaluator.
  *
  * @remarks
- * Always queries Android permission APIs live without caching grant states in memory so runtime
- * revocations or returns from System Settings take effect immediately. Separates pure API-level
- * decision logic (`evaluateStorageStatus`) from `Context` lookups so every Android 8–16 tier
- * (API <= 32 `READ_EXTERNAL_STORAGE`, API 33+ `READ_MEDIA_AUDIO`, with optional
- * `MANAGE_EXTERNAL_STORAGE` enhanced access on API 30+) is deterministically unit-testable.
+ * Always queries Android permission APIs and persisted SAF URI grants live without caching so
+ * runtime revocations or returns from System Settings take effect immediately. Separates pure
+ * API-level decision logic ([evaluateStorageStatus]) from [Context] lookups so both scan modes
+ * ([LibraryScanMode.FOLDER_SAF] without audio permission, and [LibraryScanMode.DEFAULT_MEDIASTORE]
+ * with API-tiered audio permission) remain deterministically unit-testable.
  *
- * @see WelcomeActivity
- * @see MainActivity
+ * @see com.quandot.musicplayer.OnboardingActivity
+ * @see com.quandot.musicplayer.MainActivity
  */
 package com.quandot.musicplayer.core.common
 
@@ -20,17 +20,32 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.Settings
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import androidx.core.net.toUri
+
+// Internal modules
+import com.quandot.musicplayer.R
 
 // ═══ Constants ═══
 private const val PREFS_NAME = "music_playback_prefs"
 private const val PREF_WELCOME_COMPLETED = "welcome_onboarding_completed"
+private const val PREF_LIBRARY_SCAN_MODE = "library_scan_mode"
+private const val PREF_SAF_SCAN_URIS = "saf_scan_uris"
 
 // ═══ Models & Steps ═══
+enum class LibraryScanMode(val prefValue: String) {
+    FOLDER_SAF("folder_saf"),
+    DEFAULT_MEDIASTORE("default_mediastore");
+
+    companion object {
+        fun fromPrefValue(raw: String?): LibraryScanMode? =
+            entries.firstOrNull { it.prefValue == raw }
+    }
+}
+
 enum class StoragePermissionStep {
     LEGACY_STORAGE,
     MUSIC_AND_AUDIO
@@ -38,18 +53,18 @@ enum class StoragePermissionStep {
 
 data class StoragePermissionStatus(
     val sdkInt: Int,
+    val scanMode: LibraryScanMode,
     val musicAndAudioGranted: Boolean,
-    val allFilesAccessGranted: Boolean,
-    val supportsAllFilesAccess: Boolean,
+    val hasPersistedSafFolders: Boolean,
     val isRequiredGranted: Boolean,
     val nextRequiredStep: StoragePermissionStep?
 )
 
 data class WelcomePermissionState(
     val storage: StoragePermissionStatus,
-    val notificationGranted: Boolean
+    val safFolderUris: List<String> = emptyList()
 ) {
-    /** Audio read access is mandatory; Enhanced Access (All Files) and notifications are optional. */
+    /** Folder mode requires >= 1 persisted SAF folder; Default mode requires audio permission. */
     val allRequiredGranted: Boolean
         get() = storage.isRequiredGranted
 }
@@ -57,43 +72,134 @@ data class WelcomePermissionState(
 // ═══ Permission Evaluator ═══
 object PermissionHelper {
 
-    fun isWelcomeCompleted(context: Context): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getBoolean(PREF_WELCOME_COMPLETED, false)
-    }
+    fun isWelcomeCompleted(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(PREF_WELCOME_COMPLETED, false)
 
     fun markWelcomeCompleted(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit { putBoolean(PREF_WELCOME_COMPLETED, true) }
+    }
+
+    /**
+     * Resolves the active [LibraryScanMode], preserving MediaStore mode for upgraded users who
+     * completed onboarding before dual-mode scanning was introduced.
+     */
+    fun getScanMode(context: Context): LibraryScanMode {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit { putBoolean(PREF_WELCOME_COMPLETED, true) }
+        LibraryScanMode.fromPrefValue(prefs.getString(PREF_LIBRARY_SCAN_MODE, null))?.let { return it }
+        if (isWelcomeCompleted(context)) {
+            if (hasAudioReadPermission(context)) return LibraryScanMode.DEFAULT_MEDIASTORE
+            if (getPersistedSafTreeUris(context).isNotEmpty()) return LibraryScanMode.FOLDER_SAF
+        }
+        return LibraryScanMode.FOLDER_SAF
     }
 
-    fun canEnterMainActivity(context: Context): Boolean =
-        isWelcomeCompleted(context) && hasAllRequiredPermissions(context)
-
-    fun evaluateWelcomePermissions(context: Context): WelcomePermissionState {
-        return WelcomePermissionState(
-            storage = evaluateStoragePermissions(context),
-            notificationGranted = isNotificationPermissionGranted(context)
-        )
+    fun setScanMode(context: Context, mode: LibraryScanMode) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit { putString(PREF_LIBRARY_SCAN_MODE, mode.prefValue) }
     }
 
-    fun hasAllRequiredPermissions(context: Context): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    /**
+     * Returns saved SAF tree URIs that still retain a live read permission in [android.content.ContentResolver].
+     */
+    fun getPersistedSafTreeUris(context: Context): List<String> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val saved = prefs.getStringSet(PREF_SAF_SCAN_URIS, emptySet()).orEmpty()
+        if (saved.isEmpty()) return emptyList()
+        val liveReadUris = runCatching {
+            context.contentResolver.persistedUriPermissions
+                .asSequence()
+                .filter { it.isReadPermission }
+                .map { it.uri.toString() }
+                .toHashSet()
+        }.getOrElse { return saved.sorted() }
+        return saved.filter { it in liveReadUris }.sorted()
+    }
+
+    fun hasPersistedSafFolders(context: Context): Boolean =
+        getPersistedSafTreeUris(context).isNotEmpty()
+
+    /**
+     * Resolves a human-readable folder name for a SAF tree URI or filesystem path, never exposing
+     * raw `content://` URIs when a document display name or volume/path segment can be derived.
+     */
+    fun resolveSafFolderDisplayName(context: Context, rawEntry: String): String {
+        val trimmed = rawEntry.trim()
+        if (trimmed.isBlank()) return ""
+        if (!trimmed.startsWith("content://", ignoreCase = true)) {
+            val norm = trimmed.replace('\\', '/').trimEnd('/')
+            return norm.substringAfterLast('/').ifBlank { norm }
+        }
+
+        val uri = runCatching { trimmed.toUri() }.getOrNull() ?: return trimmed
+
+        // 1. Try authoritative DocumentsContract DISPLAY_NAME for the selected tree root
+        val queriedName = runCatching {
+            val treeDocId = DocumentsContract.getTreeDocumentId(uri)
+            val docUri = DocumentsContract.buildDocumentUriUsingTree(uri, treeDocId)
+            val proj = arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            context.contentResolver.query(docUri, proj, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0)?.trim() else null
+            }
+        }.getOrNull()
+        if (!queriedName.isNullOrBlank() && !queriedName.equals("primary", ignoreCase = true)) {
+            return queriedName
+        }
+
+        // 2. Parse tree document ID (e.g. "primary:Music/FLAC", "primary:", "home:Audio", "XXXX-XXXX:")
+        val treeDocId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+            ?: Uri.decode(trimmed).substringAfter("tree/", "")
+        val decodedDocId = Uri.decode(treeDocId)
+        val parts = decodedDocId.split(':', limit = 2)
+        val volume = parts.getOrNull(0).orEmpty().trim()
+        val relative = parts.getOrNull(1).orEmpty().trim('/')
+
+        if (relative.isNotBlank()) {
+            return relative.substringAfterLast('/').ifBlank { relative }
+        }
+
+        return when {
+            volume.equals("primary", ignoreCase = true) -> context.getString(R.string.storage_internal_name)
+            volume.equals("home", ignoreCase = true) -> "Documents"
+            volume.isNotBlank() -> volume
+            else -> context.getString(R.string.storage_internal_name)
+        }
+    }
+
+    fun hasAudioReadPermission(context: Context): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             isGranted(context, Manifest.permission.READ_MEDIA_AUDIO)
         } else {
             isGranted(context, Manifest.permission.READ_EXTERNAL_STORAGE)
         }
+
+    fun canEnterMainActivity(context: Context): Boolean =
+        isWelcomeCompleted(context) && hasAllRequiredPermissions(context)
+
+    fun evaluateWelcomePermissions(
+        context: Context,
+        scanMode: LibraryScanMode = getScanMode(context)
+    ): WelcomePermissionState {
+        val safUris = getPersistedSafTreeUris(context)
+        return WelcomePermissionState(
+            storage = evaluateStoragePermissions(
+                context = context,
+                scanMode = scanMode,
+                hasPersistedSafFolders = safUris.isNotEmpty()
+            ),
+            safFolderUris = safUris
+        )
     }
 
-    fun isAllFilesAccessGranted(context: Context): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Environment.isExternalStorageManager()
-        } else {
-            isGranted(context, Manifest.permission.READ_EXTERNAL_STORAGE)
-        }
-    }
+    fun hasAllRequiredPermissions(context: Context): Boolean =
+        evaluateStoragePermissions(context).isRequiredGranted
 
-    fun evaluateStoragePermissions(context: Context): StoragePermissionStatus {
+    fun evaluateStoragePermissions(
+        context: Context,
+        scanMode: LibraryScanMode = getScanMode(context),
+        hasPersistedSafFolders: Boolean = hasPersistedSafFolders(context)
+    ): StoragePermissionStatus {
         val sdkInt = Build.VERSION.SDK_INT
         val legacyRead = isGranted(context, Manifest.permission.READ_EXTERNAL_STORAGE)
         val readAudio = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -101,72 +207,49 @@ object PermissionHelper {
         } else {
             false
         }
-        val allFilesAccess = if (sdkInt >= Build.VERSION_CODES.R) {
-            @Suppress("NewApi")
-            Environment.isExternalStorageManager()
-        } else {
-            legacyRead
-        }
 
         return evaluateStorageStatus(
             sdkInt = sdkInt,
+            scanMode = scanMode,
             legacyReadGranted = legacyRead,
             readMediaAudioGranted = readAudio,
-            isExternalStorageManager = allFilesAccess
+            hasPersistedSafFolders = hasPersistedSafFolders
         )
     }
 
     /**
      * Pure API-level storage state machine shared by runtime checks and JVM unit tests.
      *
-     * - API <= 32 (Android 8–12): `READ_EXTERNAL_STORAGE` is the sole mandatory gate.
-     * - API 33+ (Android 13–16+): `READ_MEDIA_AUDIO` is the sole mandatory gate.
-     * - API 30+: `MANAGE_EXTERNAL_STORAGE` is tracked as optional Enhanced Access for direct
-     *   DSD / sidecar `.lrc` / `.nomedia` scanning (with Scoped Storage + SAF fallback when off).
+     * - [LibraryScanMode.FOLDER_SAF]: Requires >= 1 persisted SAF folder; audio permission is not needed.
+     * - [LibraryScanMode.DEFAULT_MEDIASTORE]: Requires `READ_MEDIA_AUDIO` (API 33+) or
+     *   `READ_EXTERNAL_STORAGE` (API <= 32).
      */
     fun evaluateStorageStatus(
         sdkInt: Int,
+        scanMode: LibraryScanMode,
         legacyReadGranted: Boolean,
         readMediaAudioGranted: Boolean,
-        isExternalStorageManager: Boolean
+        hasPersistedSafFolders: Boolean
     ): StoragePermissionStatus {
-        return if (sdkInt >= Build.VERSION_CODES.TIRAMISU) {
-            StoragePermissionStatus(
-                sdkInt = sdkInt,
-                musicAndAudioGranted = readMediaAudioGranted,
-                allFilesAccessGranted = isExternalStorageManager,
-                supportsAllFilesAccess = true,
-                isRequiredGranted = readMediaAudioGranted,
-                nextRequiredStep = if (readMediaAudioGranted) null else StoragePermissionStep.MUSIC_AND_AUDIO
-            )
-        } else {
-            val supportsAllFiles = sdkInt >= Build.VERSION_CODES.R
-            StoragePermissionStatus(
-                sdkInt = sdkInt,
-                musicAndAudioGranted = legacyReadGranted,
-                allFilesAccessGranted = if (supportsAllFiles) isExternalStorageManager else legacyReadGranted,
-                supportsAllFilesAccess = supportsAllFiles,
-                isRequiredGranted = legacyReadGranted,
-                nextRequiredStep = if (legacyReadGranted) null else StoragePermissionStep.LEGACY_STORAGE
-            )
+        val isAndroid13Plus = sdkInt >= Build.VERSION_CODES.TIRAMISU
+        val audioGranted = if (isAndroid13Plus) readMediaAudioGranted else legacyReadGranted
+        val isRequiredGranted = when (scanMode) {
+            LibraryScanMode.FOLDER_SAF -> hasPersistedSafFolders
+            LibraryScanMode.DEFAULT_MEDIASTORE -> audioGranted
         }
-    }
-
-    fun isNotificationPermissionGranted(context: Context): Boolean {
-        val notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            isGranted(context, Manifest.permission.POST_NOTIFICATIONS) && notificationsEnabled
+        val nextStep = if (scanMode == LibraryScanMode.DEFAULT_MEDIASTORE && !audioGranted) {
+            if (isAndroid13Plus) StoragePermissionStep.MUSIC_AND_AUDIO else StoragePermissionStep.LEGACY_STORAGE
         } else {
-            notificationsEnabled
+            null
         }
-    }
-
-    fun hasPostNotificationsRuntimePermission(context: Context): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            isGranted(context, Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            true
-        }
+        return StoragePermissionStatus(
+            sdkInt = sdkInt,
+            scanMode = scanMode,
+            musicAndAudioGranted = audioGranted,
+            hasPersistedSafFolders = hasPersistedSafFolders,
+            isRequiredGranted = isRequiredGranted,
+            nextRequiredStep = nextStep
+        )
     }
 
     fun legacyStoragePermissions(sdkInt: Int = Build.VERSION.SDK_INT): Array<String> =
@@ -181,41 +264,11 @@ object PermissionHelper {
 
     // ═══ System Settings Intents ═══
 
-    /**
-     * Builds an Activity-result-safe intent for All Files Access without `FLAG_ACTIVITY_NEW_TASK`
-     * so `ActivityResultLauncher` delivers the callback after the user navigates back.
-     */
-    fun buildAllFilesAccessIntent(context: Context): Intent {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Intent(
-                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                Uri.fromParts("package", context.packageName, null)
-            )
-        } else {
-            buildAppDetailsSettingsIntent(context)
-        }
-    }
-
-    fun buildFallbackAllFilesAccessIntent(): Intent {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
-        } else {
-            Intent(Settings.ACTION_SETTINGS)
-        }
-    }
-
-    fun buildNotificationSettingsIntent(context: Context): Intent {
-        return Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-        }
-    }
-
-    fun buildAppDetailsSettingsIntent(context: Context): Intent {
-        return Intent(
+    fun buildAppDetailsSettingsIntent(context: Context): Intent =
+        Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
             Uri.fromParts("package", context.packageName, null)
         )
-    }
 
     // ═══ Private Helpers ═══
     private fun isGranted(context: Context, permission: String): Boolean =

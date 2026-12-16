@@ -15,7 +15,8 @@ package com.quandot.musicplayer.feature.library.ui
 
 // External SDK / Jetpack / third-party libraries
 import android.widget.Toast
-import androidx.compose.foundation.background
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,18 +33,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,9 +50,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -74,6 +69,7 @@ import com.quandot.musicplayer.core.audio.AudioSpecsHelper
 import com.quandot.musicplayer.core.database.MusicDbHelper
 import com.quandot.musicplayer.core.audio.SongQualityBadge
 import com.quandot.musicplayer.core.audio.MusicViewModel
+import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_BUTTON_SHAPE
 import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_PROPERTIES
 import com.quandot.musicplayer.core.designsystem.components.AlbumArtImage
 import com.quandot.musicplayer.core.designsystem.components.ArtistAvatarImage
@@ -96,9 +92,9 @@ import com.quandot.musicplayer.core.model.Playlist
 import com.quandot.musicplayer.core.model.Song
 import com.quandot.musicplayer.core.model.SongSortOption
 import com.quandot.musicplayer.core.model.YearGroup
-import com.quandot.musicplayer.core.model.isWebDavPath
 import com.quandot.musicplayer.core.designsystem.theme.LocalScreenVisible
 import com.quandot.musicplayer.core.designsystem.theme.collectWhenActive
+import com.quandot.musicplayer.core.designsystem.theme.themedDrawableRes
 import com.quandot.musicplayer.feature.library.ui.components.LibraryActionBar
 import com.quandot.musicplayer.core.designsystem.components.noRippleClickable
 import com.quandot.musicplayer.feature.library.ui.components.SongQualityBadgePill
@@ -111,8 +107,6 @@ private const val SUBDETAIL_SYNC_FILTER_THRESHOLD = 250
 private val DETAIL_ICON_SHAPE = RoundedCornerShape(16.dp)
 private val DETAIL_ALBUM_CARD_SHAPE = RoundedCornerShape(10.dp)
 private val DETAIL_DIALOG_SHAPE = RoundedCornerShape(28.dp)
-private val DETAIL_FAVORITES_BRUSH = Brush.linearGradient(listOf(Color(0xFFFF512F), Color(0xFFDD2476)))
-private val DETAIL_HISTORY_BRUSH = Brush.linearGradient(listOf(Color(0xFF4F46E5), Color(0xFF0EA5E9)))
 private val HISTORY_ACCENT_COLOR = Color(0xFF0EA5E9)
 
 private val ARTIST_SORT_OPTIONS = listOf(
@@ -385,19 +379,7 @@ fun FolderDetailScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .background(colorScheme.secondaryContainer, DETAIL_ICON_SHAPE),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        if (isWebDavPath(folder.path)) Icons.Outlined.Cloud else Icons.Default.Folder,
-                        contentDescription = null,
-                        tint = colorScheme.primary,
-                        modifier = Modifier.size(34.dp),
-                    )
-                }
+                DetailHeaderIcon(themedDrawableRes(R.drawable.ic_folder, R.drawable.ic_folder_light))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -474,19 +456,7 @@ fun GenreDetailScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .background(colorScheme.primaryContainer, DETAIL_ICON_SHAPE),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Default.MusicNote,
-                        contentDescription = null,
-                        tint = colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(34.dp),
-                    )
-                }
+                DetailHeaderIcon(themedDrawableRes(R.drawable.ic_genre, R.drawable.ic_genre_light))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -559,19 +529,7 @@ fun YearDetailScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .background(colorScheme.secondaryContainer, DETAIL_ICON_SHAPE),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Default.CalendarToday,
-                        contentDescription = null,
-                        tint = colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(32.dp),
-                    )
-                }
+                DetailHeaderIcon(themedDrawableRes(R.drawable.ic_year, R.drawable.ic_year_light))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -646,47 +604,13 @@ fun PlaylistDetailScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                when {
-                    isHistory -> Box(
-                        modifier = Modifier
-                            .size(72.dp)
-                            .background(DETAIL_HISTORY_BRUSH, DETAIL_ICON_SHAPE),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.History,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(36.dp),
-                        )
-                    }
-                    isFavorites -> Box(
-                        modifier = Modifier
-                            .size(72.dp)
-                            .background(DETAIL_FAVORITES_BRUSH, DETAIL_ICON_SHAPE),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Favorite,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(36.dp),
-                        )
-                    }
-                    else -> Box(
-                        modifier = Modifier
-                            .size(72.dp)
-                            .background(colorScheme.primaryContainer, DETAIL_ICON_SHAPE),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                            contentDescription = null,
-                            tint = colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(36.dp),
-                        )
-                    }
-                }
+                DetailHeaderIcon(
+                    when {
+                        isHistory -> themedDrawableRes(R.drawable.ic_history_playlist, R.drawable.ic_history_playlist_light)
+                        isFavorites -> themedDrawableRes(R.drawable.ic_favorite_playlist, R.drawable.ic_favorite_playlist_light)
+                        else -> themedDrawableRes(R.drawable.ic_playlist, R.drawable.ic_playlist_light)
+                    },
+                )
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -782,6 +706,7 @@ fun PlaylistDetailScreen(
                             onBackClick()
                         }
                     },
+                    shape = APP_DIALOG_BUTTON_SHAPE,
                 ) {
                     Text(
                         stringResource(if (isHistory) R.string.action_clear else R.string.action_delete),
@@ -790,7 +715,10 @@ fun PlaylistDetailScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteConfirmDialog = false }) {
+                TextButton(
+                    onClick = { showDeleteConfirmDialog = false },
+                    shape = APP_DIALOG_BUTTON_SHAPE,
+                ) {
                     Text(stringResource(R.string.action_cancel))
                 }
             },
@@ -799,6 +727,18 @@ fun PlaylistDetailScreen(
 }
 
 // ═══ Private Filter Helpers ═══
+
+@Composable
+private fun DetailHeaderIcon(@DrawableRes iconRes: Int) {
+    Image(
+        painter = painterResource(iconRes),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier
+            .size(72.dp)
+            .clip(DETAIL_ICON_SHAPE),
+    )
+}
 
 private fun buildArtistFilterData(
     allSongs: List<Song>,

@@ -15,13 +15,11 @@ package com.quandot.musicplayer.feature.settings.ui
 
 // External SDK / Jetpack / third-party libraries
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -43,13 +41,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,10 +53,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,20 +73,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.launch
 import java.util.Locale
 
 // Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.audio.MusicViewModel
+import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_BUTTON_SHAPE
+import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_FIELD_SHAPE
 import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_PROPERTIES
 import com.quandot.musicplayer.core.designsystem.components.CircleBackButton
 import com.quandot.musicplayer.core.designsystem.components.CircleIconButton
-import com.quandot.musicplayer.core.designsystem.components.ExpressiveLoadingIndicator
 import com.quandot.musicplayer.core.designsystem.components.appDialogWidth
 
 // Domain models & theme tokens (last)
-import com.quandot.musicplayer.core.model.LyricsEnhancementConfig
+import com.quandot.musicplayer.core.model.FreeTranslationServerProfile
 import com.quandot.musicplayer.core.model.TranslationProviderMode
 import com.quandot.musicplayer.core.model.TranslationProviderProfile
 import com.quandot.musicplayer.core.designsystem.theme.LocalHasLeftRail
@@ -118,6 +115,32 @@ fun TranslationProvidersScreen(
     val layout = rememberAdaptiveLayoutInfo()
     val config by viewModel.lyricsEnhancementConfig.collectAsStateWithLifecycle()
     val profiles by viewModel.translationProviderProfiles.collectAsStateWithLifecycle()
+
+    // Track displayed mode locally so tapping BYOK with zero profiles lets the user add one,
+    // while leaving the screen without any profile keeps the persisted/active mode on Free.
+    var displayedMode by remember {
+        mutableStateOf(
+            if (config.providerMode == TranslationProviderMode.BYOK && profiles.isNotEmpty()) {
+                TranslationProviderMode.BYOK
+            } else {
+                TranslationProviderMode.FREE
+            },
+        )
+    }
+    LaunchedEffect(config.providerMode, profiles.isNotEmpty()) {
+        if (config.providerMode == TranslationProviderMode.BYOK && profiles.isNotEmpty()) {
+            displayedMode = TranslationProviderMode.BYOK
+        }
+    }
+    DisposableEffect(viewModel) {
+        onDispose {
+            if (viewModel.translationProviderProfiles.value.isEmpty() &&
+                viewModel.lyricsEnhancementConfig.value.providerMode == TranslationProviderMode.BYOK
+            ) {
+                viewModel.setLyricsProviderMode(TranslationProviderMode.FREE)
+            }
+        }
+    }
 
     var editingProfile by remember { mutableStateOf<TranslationProviderProfile?>(null) }
     var showProfileEditor by remember { mutableStateOf(false) }
@@ -168,7 +191,7 @@ fun TranslationProvidersScreen(
                         )
                     },
                     actions = {
-                        if (config.providerMode == TranslationProviderMode.BYOK) {
+                        if (displayedMode == TranslationProviderMode.BYOK) {
                             CircleIconButton(
                                 onClick = {
                                     editingProfile = null
@@ -208,16 +231,20 @@ fun TranslationProvidersScreen(
 
                     item(key = "translation_provider_mode_card", contentType = "translation_provider_mode") {
                         TranslationProviderModeCard(
-                            config = config,
-                            onSelectProviderMode = { viewModel.setLyricsProviderMode(it) },
-                            onSaveFreeEndpoint = { viewModel.setLyricsFreeCustomEndpoint(it) },
-                            onTestFreeEndpoint = { endpoint ->
-                                viewModel.testDraftFreeTranslationEndpoint(endpoint)
+                            selectedMode = displayedMode,
+                            onSelectProviderMode = { mode ->
+                                displayedMode = mode
+                                if (mode == TranslationProviderMode.FREE) {
+                                    viewModel.selectFreeTranslationServer(FreeTranslationServerProfile.GOOGLE_TRANSLATE_ID)
+                                    viewModel.setLyricsProviderMode(TranslationProviderMode.FREE)
+                                } else if (profiles.isNotEmpty()) {
+                                    viewModel.setLyricsProviderMode(TranslationProviderMode.BYOK)
+                                }
                             },
                         )
                     }
 
-                    if (config.providerMode == TranslationProviderMode.BYOK) {
+                    if (displayedMode == TranslationProviderMode.BYOK) {
                         if (profiles.isEmpty()) {
                             item(key = "translation_providers_empty", contentType = "translation_empty") {
                                 Column(
@@ -299,6 +326,7 @@ fun TranslationProvidersScreen(
                 viewModel.saveTranslationProviderProfile(
                     draft = draft,
                     apiKey = key,
+                    activateByok = displayedMode == TranslationProviderMode.BYOK,
                     onError = { err ->
                         Toast.makeText(
                             context,
@@ -332,6 +360,7 @@ fun TranslationProvidersScreen(
                         viewModel.deleteTranslationProviderProfile(target.id)
                         profilePendingDelete = null
                     },
+                    shape = APP_DIALOG_BUTTON_SHAPE,
                 ) {
                     Text(
                         stringResource(R.string.action_delete),
@@ -340,7 +369,10 @@ fun TranslationProvidersScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { profilePendingDelete = null }) {
+                TextButton(
+                    onClick = { profilePendingDelete = null },
+                    shape = APP_DIALOG_BUTTON_SHAPE,
+                ) {
                     Text(stringResource(R.string.action_cancel))
                 }
             },
@@ -392,6 +424,7 @@ private fun TranslationTargetLanguageCard(
                 )
             },
             singleLine = true,
+            shape = APP_DIALOG_FIELD_SHAPE,
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.None,
                 keyboardType = KeyboardType.Ascii,
@@ -405,19 +438,11 @@ private fun TranslationTargetLanguageCard(
 
 @Composable
 private fun TranslationProviderModeCard(
-    config: LyricsEnhancementConfig,
+    selectedMode: TranslationProviderMode,
     onSelectProviderMode: (TranslationProviderMode) -> Unit,
-    onSaveFreeEndpoint: (String) -> Unit,
-    onTestFreeEndpoint: suspend (String) -> Result<String>,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
-    val scope = rememberCoroutineScope()
-
-    var freeEndpointDraft by remember { mutableStateOf(config.freeCustomEndpoint) }
-    var isTestingFree by remember { mutableStateOf(false) }
-    var freeTestText by remember { mutableStateOf<String?>(null) }
-    var freeTestIsError by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -437,78 +462,20 @@ private fun TranslationProviderModeCard(
                 stringResource(R.string.settings_lyrics_provider_free),
                 stringResource(R.string.settings_lyrics_provider_byok),
             ),
-            selectedIndex = if (config.providerMode == TranslationProviderMode.BYOK) 1 else 0,
+            selectedIndex = if (selectedMode == TranslationProviderMode.BYOK) 1 else 0,
             onSelect = { idx ->
                 onSelectProviderMode(
                     if (idx == 1) TranslationProviderMode.BYOK else TranslationProviderMode.FREE,
                 )
             },
         )
-
-        AnimatedVisibility(visible = config.providerMode == TranslationProviderMode.FREE) {
-            Column(modifier = Modifier.padding(top = 12.dp)) {
-                OutlinedTextField(
-                    value = freeEndpointDraft,
-                    onValueChange = { value ->
-                        freeEndpointDraft = value
-                        freeTestText = null
-                        onSaveFreeEndpoint(value)
-                    },
-                    label = { Text(stringResource(R.string.settings_lyrics_free_endpoint_label)) },
-                    placeholder = { Text(stringResource(R.string.settings_lyrics_free_endpoint_placeholder)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                val successFmt = stringResource(R.string.settings_lyrics_test_success, "%s")
-                val failedFmt = stringResource(R.string.settings_lyrics_test_failed, "%s")
-                OutlinedButton(
-                    onClick = {
-                        isTestingFree = true
-                        freeTestText = null
-                        scope.launch {
-                            val result = onTestFreeEndpoint(freeEndpointDraft)
-                            isTestingFree = false
-                            result.onSuccess { sample ->
-                                freeTestIsError = false
-                                val shortSample = sample.trim().let { if (it.length > 24) "${it.take(24)}…" else it }
-                                freeTestText = successFmt.format(shortSample)
-                            }.onFailure { err ->
-                                freeTestIsError = true
-                                val shortErr = err.message
-                                    ?.lineSequence()
-                                    ?.firstOrNull { it.isNotBlank() }
-                                    ?.trim()
-                                    ?.take(80)
-                                    ?: "Error"
-                                freeTestText = failedFmt.format(shortErr)
-                            }
-                        }
-                    },
-                    enabled = !isTestingFree,
-                ) {
-                    if (isTestingFree) {
-                        ExpressiveLoadingIndicator(modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.settings_lyrics_test_testing))
-                    } else {
-                        Icon(Icons.Outlined.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.settings_lyrics_test_connection))
-                    }
-                }
-                freeTestText?.let { status ->
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = status,
-                        style = typography.bodySmall,
-                        color = if (freeTestIsError) colorScheme.error else colorScheme.primary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+        if (selectedMode == TranslationProviderMode.FREE) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = stringResource(R.string.translation_free_powered_by_google),
+                style = typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

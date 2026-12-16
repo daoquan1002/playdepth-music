@@ -71,6 +71,7 @@ import com.quandot.musicplayer.core.designsystem.components.FastDropdownMenuItem
 import com.quandot.musicplayer.core.designsystem.components.LibraryFastScroller
 import com.quandot.musicplayer.core.designsystem.components.LocalFastScrollingState
 import com.quandot.musicplayer.core.designsystem.components.SongActionBottomSheet
+import com.quandot.musicplayer.core.designsystem.components.SongInfoDialog
 import com.quandot.musicplayer.core.designsystem.components.WebDavAudioListItem
 import com.quandot.musicplayer.core.designsystem.components.WebDavSortMode
 import com.quandot.musicplayer.core.designsystem.components.buildWebDavBreadcrumbs
@@ -140,6 +141,7 @@ fun WebDavBrowserView(
     var sortMode by rememberSaveable(account.id) { mutableStateOf(WebDavSortMode.DEFAULT) }
     var showSortMenu by remember { mutableStateOf(false) }
     var actionTarget by remember { mutableStateOf<Pair<WebDavEntry, Song>?>(null) }
+    var infoDialogSong by remember { mutableStateOf<Song?>(null) }
 
     val currentSongState = viewModel.currentSong.collectWhenActive(isActiveOnTop)
     val allSongsById by viewModel.songsByIdMap.collectWhenActive(isActiveOnTop)
@@ -646,7 +648,14 @@ fun WebDavBrowserView(
             onAddToQueue = {
                 viewModel.addWebDavEntryToQueue(account, entry)
             },
+            onShowSongInfo = { infoDialogSong = it },
         )
+    }
+
+    infoDialogSong?.let { targetSong ->
+        SongInfoDialog(song = targetSong) {
+            infoDialogSong = null
+        }
     }
 }
 

@@ -84,6 +84,7 @@ import com.quandot.musicplayer.core.designsystem.components.LocalAlbumArtCacheVe
 import com.quandot.musicplayer.core.designsystem.components.LocalAlbumArtManager
 import com.quandot.musicplayer.core.designsystem.components.UpdateAvailableDialog
 import com.quandot.musicplayer.navigation.MainScreen
+import com.quandot.musicplayer.core.common.LibraryScanMode
 import com.quandot.musicplayer.core.common.LocaleUtils
 import com.quandot.musicplayer.core.common.PermissionHelper
 
@@ -211,6 +212,7 @@ class MainActivity : ComponentActivity() {
             val targetLocale = remember(configRevision, activeConfig.locales) {
                 LocaleUtils.getResolvedLocale(baseContext)
             }
+            @SuppressLint("AppBundleLocaleChanges")
             val localizedConfig = remember(
                 configRevision,
                 activeConfig.orientation,
@@ -243,7 +245,6 @@ class MainActivity : ComponentActivity() {
                 arrayOf(
                     Manifest.permission.READ_MEDIA_AUDIO,
                     Manifest.permission.READ_MEDIA_IMAGES,
-                    Manifest.permission.POST_NOTIFICATIONS,
                 )
             } else {
                 arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
@@ -264,15 +265,20 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(Unit) {
-                val audioGranted = ContextCompat.checkSelfPermission(
-                    baseContext,
-                    coreAudioPermission
-                ) == PackageManager.PERMISSION_GRANTED
-                if (audioGranted) {
+                val activeMode = PermissionHelper.getScanMode(baseContext)
+                if (activeMode == LibraryScanMode.FOLDER_SAF) {
                     musicViewModel.onPermissionGranted()
-                } else if (!hasPromptedStartupPermissions) {
-                    hasPromptedStartupPermissions = true
-                    permissionLauncher.launch(permissions)
+                } else {
+                    val audioGranted = ContextCompat.checkSelfPermission(
+                        baseContext,
+                        coreAudioPermission
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (audioGranted) {
+                        musicViewModel.onPermissionGranted()
+                    } else if (!hasPromptedStartupPermissions) {
+                        hasPromptedStartupPermissions = true
+                        permissionLauncher.launch(permissions)
+                    }
                 }
                 if (!hasHandledInitialIntent) {
                     hasHandledInitialIntent = true
@@ -403,11 +409,10 @@ fun SystemBarsColorController(
         val isNavDark = navBarDarkOverride ?: (darkTheme || isColorDark(navBarColor))
         val lastAppliedRef = remember(window) { arrayOfNulls<Any>(4) }
         SideEffect {
-            if (lastAppliedRef[0] == window &&
-                lastAppliedRef[1] == isStatusDark &&
-                lastAppliedRef[2] == isNavDark &&
-                lastAppliedRef[3] == hideSystemBars
-            ) {
+            val windowChanged = lastAppliedRef[0] != window
+            val polarityChanged = (lastAppliedRef[1] != isStatusDark) || (lastAppliedRef[2] != isNavDark)
+            val visibilityChanged = lastAppliedRef[3] != hideSystemBars
+            if (!windowChanged && !polarityChanged && !visibilityChanged) {
                 return@SideEffect
             }
             lastAppliedRef[0] = window
@@ -415,34 +420,40 @@ fun SystemBarsColorController(
             lastAppliedRef[2] = isNavDark
             lastAppliedRef[3] = hideSystemBars
 
-            activity?.enableEdgeToEdge(
-                statusBarStyle = if (isStatusDark) {
-                    SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                } else {
-                    SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
-                },
-                navigationBarStyle = if (isNavDark) {
-                    SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                } else {
-                    SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+            if (windowChanged || (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) {
+                activity?.enableEdgeToEdge(
+                    statusBarStyle = if (isStatusDark) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (isNavDark) {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    }
+                )
+                if (Build.VERSION.SDK_INT in Build.VERSION_CODES.Q..Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    @Suppress("DEPRECATION")
+                    window.isStatusBarContrastEnforced = false
+                    window.isNavigationBarContrastEnforced = false
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    window.isNavigationBarContrastEnforced = false
                 }
-            )
-            if (Build.VERSION.SDK_INT in Build.VERSION_CODES.Q..Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                @Suppress("DEPRECATION")
-                window.isStatusBarContrastEnforced = false
-                window.isNavigationBarContrastEnforced = false
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                window.isNavigationBarContrastEnforced = false
             }
             val insetsController = WindowCompat.getInsetsController(window, view)
-            insetsController.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            // Light-bar flags request dark system icons on bright surfaces and light icons on dark surfaces
-            insetsController.isAppearanceLightStatusBars = !isStatusDark
-            insetsController.isAppearanceLightNavigationBars = !isNavDark
-            if (hideSystemBars) {
+            if (windowChanged) {
+                insetsController.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+            if (windowChanged || polarityChanged) {
+                // Light-bar flags request dark system icons on bright surfaces and light icons on dark surfaces
+                insetsController.isAppearanceLightStatusBars = !isStatusDark
+                insetsController.isAppearanceLightNavigationBars = !isNavDark
+            }
+            if (hideSystemBars && (windowChanged || visibilityChanged)) {
                 insetsController.hide(WindowInsetsCompat.Type.systemBars())
-            } else {
+            } else if (!hideSystemBars && visibilityChanged) {
                 insetsController.show(WindowInsetsCompat.Type.systemBars())
             }
         }

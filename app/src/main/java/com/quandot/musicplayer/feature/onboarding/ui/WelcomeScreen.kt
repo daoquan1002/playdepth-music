@@ -1,13 +1,13 @@
 /**
- * WelcomeScreen — Material 3 onboarding permission screen shown before entering MainActivity.
+ * WelcomeScreen — Material 3 onboarding screen for choosing a library scan mode before entering MainActivity.
  *
  * @remarks
- * Separates the scrollable text-only hero + permission checklist from the bottom-pinned Start CTA
- * bar so compact portrait phones, short landscape screens, and tablets all keep the Start button
- * reachable inside edge-to-edge safe insets without double-padding or clipping. Storage access is
- * required to unlock Start; notification access is optional.
+ * Lets first-time users choose between Folder mode (Android SAF `OpenDocumentTree`, requiring no audio
+ * runtime permission) and Default mode (MediaStore with audio runtime permission), while keeping
+ * notifications optional and pinning the Start CTA inside edge-to-edge safe insets across phone and
+ * tablet form factors.
  *
- * @see WelcomeActivity
+ * @see com.quandot.musicplayer.OnboardingActivity
  * @see PermissionHelper
  */
 package com.quandot.musicplayer.feature.onboarding.ui
@@ -19,8 +19,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,23 +37,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AudioFile
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -66,17 +59,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorProducer
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -84,21 +70,25 @@ import androidx.compose.ui.unit.sp
 
 // Internal modules
 import com.quandot.musicplayer.R
+import com.quandot.musicplayer.core.common.LibraryScanMode
+import com.quandot.musicplayer.core.common.PermissionHelper
+import com.quandot.musicplayer.core.common.WelcomePermissionState
+import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_BUTTON_SHAPE
 import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_PROPERTIES
 import com.quandot.musicplayer.core.designsystem.components.appDialogWidth
-import com.quandot.musicplayer.core.common.WelcomePermissionState
+import com.quandot.musicplayer.feature.onboarding.ui.components.AnimatedColorText
+import com.quandot.musicplayer.feature.onboarding.ui.components.AnimatedTintIcon
+import com.quandot.musicplayer.feature.onboarding.ui.components.COLOR_ANIM_DURATION_MS
+import com.quandot.musicplayer.feature.onboarding.ui.components.GrantedStatusPill
+import com.quandot.musicplayer.feature.onboarding.ui.components.ScanModeSelectionCard
+import com.quandot.musicplayer.feature.onboarding.ui.components.SelectedSafFolderItemRow
+import com.quandot.musicplayer.feature.onboarding.ui.components.SettingsRedirectReason
 
 // Domain models & theme tokens (last)
 import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
 import com.quandot.musicplayer.core.designsystem.theme.M3Motion
 import com.quandot.musicplayer.core.designsystem.theme.rememberAdaptiveLayoutInfo
 import com.quandot.musicplayer.core.designsystem.theme.systemSafeInsets
-import com.quandot.musicplayer.feature.onboarding.ui.components.AnimatedColorText
-import com.quandot.musicplayer.feature.onboarding.ui.components.AnimatedTintIcon
-import com.quandot.musicplayer.feature.onboarding.ui.components.COLOR_ANIM_DURATION_MS
-import com.quandot.musicplayer.feature.onboarding.ui.components.PermissionActionCard
-import com.quandot.musicplayer.feature.onboarding.ui.components.SettingsRedirectReason
-
 
 // ═══ Constants ═══
 private const val CONTENT_MAX_WIDTH_DP = 560
@@ -107,15 +97,18 @@ private const val CONTENT_MAX_WIDTH_DP = 560
 @Composable
 fun WelcomeScreen(
     permissionState: WelcomePermissionState,
+    selectedScanMode: LibraryScanMode,
     pendingSettingsReason: SettingsRedirectReason?,
+    onSelectScanMode: (LibraryScanMode) -> Unit,
+    onPickSafFolder: () -> Unit,
+    onRemoveSafFolder: (String) -> Unit,
     onRequestStoragePermission: () -> Unit,
-    onRequestEnhancedAccess: () -> Unit,
-    onRequestNotificationPermission: () -> Unit,
     onStartApp: () -> Unit,
     onConfirmOpenSettings: () -> Unit,
     onDismissSettingsDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val layout = rememberAdaptiveLayoutInfo()
     val safeInsets = systemSafeInsets()
     val layoutDir = LocalLayoutDirection.current
@@ -125,19 +118,14 @@ fun WelcomeScreen(
 
     val storageStatus = permissionState.storage
     val isAndroid13Plus = storageStatus.sdkInt >= Build.VERSION_CODES.TIRAMISU
-
-    val storageActionLabel = if (storageStatus.isRequiredGranted) {
-        stringResource(R.string.welcome_perm_granted)
-    } else {
-        stringResource(R.string.welcome_perm_grant)
-    }
+    val safFolders = permissionState.safFolderUris
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
     ) {
-        // Scrollable welcome hero & permission cards
+        // Scrollable welcome hero, scan mode selector & notification card
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -160,55 +148,103 @@ fun WelcomeScreen(
             ) {
                 WelcomeHeroHeader(compact = layout.isShortLandscape)
 
-                Spacer(modifier = Modifier.height(if (layout.isShortLandscape) 20.dp else 32.dp))
+                Spacer(modifier = Modifier.height(if (layout.isShortLandscape) 20.dp else 28.dp))
 
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    PermissionActionCard(
+                    // Option 1: Folder Mode (SAF — no audio permission required)
+                    ScanModeSelectionCard(
+                        icon = Icons.Rounded.FolderOpen,
+                        title = stringResource(R.string.welcome_scan_mode_folder_title),
+                        description = stringResource(R.string.welcome_scan_mode_folder_desc),
+                        isSelected = selectedScanMode == LibraryScanMode.FOLDER_SAF,
+                        isReady = safFolders.isNotEmpty(),
+                        onSelect = { onSelectScanMode(LibraryScanMode.FOLDER_SAF) },
+                    ) {
+                        if (safFolders.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                safFolders.forEach { uriStr ->
+                                    val folderLabel = remember(uriStr, context) {
+                                        PermissionHelper.resolveSafFolderDisplayName(context, uriStr)
+                                    }
+                                    SelectedSafFolderItemRow(
+                                        displayName = folderLabel,
+                                        removeContentDescription = stringResource(R.string.action_delete),
+                                        onRemove = { onRemoveSafFolder(uriStr) },
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            FilledTonalButton(
+                                onClick = onPickSafFolder,
+                                shape = RoundedCornerShape(20.dp),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CreateNewFolder,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (safFolders.isEmpty()) {
+                                        stringResource(R.string.welcome_scan_mode_folder_pick)
+                                    } else {
+                                        stringResource(R.string.welcome_scan_mode_folder_add_more)
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+
+                    // Option 2: Default Mode (MediaStore — audio permission only)
+                    ScanModeSelectionCard(
                         icon = Icons.Rounded.AudioFile,
-                        title = stringResource(R.string.welcome_perm_storage_title),
+                        title = stringResource(R.string.welcome_scan_mode_default_title),
                         description = if (isAndroid13Plus) {
-                            stringResource(R.string.welcome_perm_storage_desc_audio)
+                            stringResource(R.string.welcome_scan_mode_default_desc)
                         } else {
                             stringResource(R.string.welcome_perm_storage_desc_legacy)
                         },
-                        isGranted = storageStatus.isRequiredGranted,
-                        actionLabel = storageActionLabel,
-                        optionalBadge = null,
-                        onClick = onRequestStoragePermission
-                    )
-
-                    if (storageStatus.supportsAllFilesAccess) {
-                        PermissionActionCard(
-                            icon = Icons.Rounded.FolderOpen,
-                            title = stringResource(R.string.welcome_perm_enhanced_title),
-                            description = stringResource(R.string.welcome_perm_enhanced_desc),
-                            isGranted = storageStatus.allFilesAccessGranted,
-                            actionLabel = if (storageStatus.allFilesAccessGranted) {
-                                stringResource(R.string.welcome_perm_granted)
+                        isSelected = selectedScanMode == LibraryScanMode.DEFAULT_MEDIASTORE,
+                        isReady = storageStatus.musicAndAudioGranted,
+                        onSelect = { onSelectScanMode(LibraryScanMode.DEFAULT_MEDIASTORE) },
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (storageStatus.musicAndAudioGranted) {
+                                GrantedStatusPill(label = stringResource(R.string.welcome_perm_granted))
                             } else {
-                                stringResource(R.string.welcome_perm_grant)
-                            },
-                            optionalBadge = stringResource(R.string.welcome_perm_optional_badge),
-                            onClick = onRequestEnhancedAccess
-                        )
+                                FilledTonalButton(
+                                    onClick = onRequestStoragePermission,
+                                    shape = RoundedCornerShape(20.dp),
+                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.welcome_perm_grant),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                        }
                     }
-
-                    PermissionActionCard(
-                        icon = Icons.Rounded.NotificationsActive,
-                        title = stringResource(R.string.welcome_perm_notification_title),
-                        description = stringResource(R.string.welcome_perm_notification_desc),
-                        isGranted = permissionState.notificationGranted,
-                        actionLabel = if (permissionState.notificationGranted) {
-                            stringResource(R.string.welcome_perm_granted)
-                        } else {
-                            stringResource(R.string.welcome_perm_grant)
-                        },
-                        optionalBadge = stringResource(R.string.welcome_perm_optional_badge),
-                        onClick = onRequestNotificationPermission
-                    )
                 }
             }
         }
@@ -250,12 +286,15 @@ fun WelcomeScreen(
                         label = "welcomeStatusHintColor"
                     )
 
+                    val statusHintText = when {
+                        canStart -> stringResource(R.string.welcome_status_all_granted)
+                        selectedScanMode == LibraryScanMode.FOLDER_SAF ->
+                            stringResource(R.string.welcome_status_folder_required)
+                        else -> stringResource(R.string.welcome_status_storage_required)
+                    }
+
                     AnimatedColorText(
-                        text = if (canStart) {
-                            stringResource(R.string.welcome_status_all_granted)
-                        } else {
-                            stringResource(R.string.welcome_status_storage_required)
-                        },
+                        text = statusHintText,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = if (canStart) FontWeight.SemiBold else FontWeight.Medium,
                         colorProvider = { statusHintColorState.value },
@@ -281,7 +320,6 @@ fun WelcomeScreen(
                         label = "welcomeStartTextColor"
                     )
 
-                    // Draw animated background in drawBehind to avoid recomposing the whole CTA subtree
                     val ctaShape = remember { RoundedCornerShape(28.dp) }
                     Button(
                         onClick = onStartApp,
@@ -323,10 +361,6 @@ fun WelcomeScreen(
     }
 
     if (pendingSettingsReason != null) {
-        val messageRes = when (pendingSettingsReason) {
-            SettingsRedirectReason.STORAGE -> R.string.welcome_settings_dialog_storage_msg
-            SettingsRedirectReason.NOTIFICATION -> R.string.welcome_settings_dialog_notification_msg
-        }
         AlertDialog(
             onDismissRequest = onDismissSettingsDialog,
             modifier = Modifier.appDialogWidth(),
@@ -340,18 +374,24 @@ fun WelcomeScreen(
             },
             text = {
                 Text(
-                    text = stringResource(messageRes),
+                    text = stringResource(R.string.welcome_settings_dialog_storage_msg),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             },
             confirmButton = {
-                Button(onClick = onConfirmOpenSettings) {
+                Button(
+                    onClick = onConfirmOpenSettings,
+                    shape = APP_DIALOG_BUTTON_SHAPE,
+                ) {
                     Text(stringResource(R.string.welcome_settings_dialog_open))
                 }
             },
             dismissButton = {
-                TextButton(onClick = onDismissSettingsDialog) {
+                TextButton(
+                    onClick = onDismissSettingsDialog,
+                    shape = APP_DIALOG_BUTTON_SHAPE,
+                ) {
                     Text(stringResource(R.string.action_cancel))
                 }
             }
@@ -359,7 +399,7 @@ fun WelcomeScreen(
     }
 }
 
-// ═══ Sub-components ═══
+// ═══ Sub-components & Helpers ═══
 @Composable
 private fun WelcomeHeroHeader(compact: Boolean) {
     Column(

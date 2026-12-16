@@ -83,7 +83,9 @@ import com.quandot.musicplayer.core.audio.MusicViewModel
 import com.quandot.musicplayer.core.designsystem.components.CircleBackButton
 import com.quandot.musicplayer.core.designsystem.components.CreatePlaylistDialog
 import com.quandot.musicplayer.core.designsystem.components.ExpressiveLoadingIndicator
+import com.quandot.musicplayer.core.designsystem.components.ProvideNoRipple
 import com.quandot.musicplayer.core.designsystem.components.SongActionBottomSheet
+import com.quandot.musicplayer.core.designsystem.components.SongInfoDialog
 import com.quandot.musicplayer.core.common.AppDispatchers
 import com.quandot.musicplayer.core.common.isUnknownAlbumName
 import com.quandot.musicplayer.core.common.isUnknownArtistName
@@ -191,6 +193,7 @@ fun MusicLibraryScreen(
     isActiveOnTop: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    ProvideNoRipple {
     var selectedTabIndex by rememberSaveable {
         mutableIntStateOf(TAB_SONGS)
     }
@@ -207,6 +210,7 @@ fun MusicLibraryScreen(
     val scanState by viewModel.scanState.collectWhenActive(isActiveOnTop)
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
     var selectedSongForAction by remember { mutableStateOf<Song?>(null) }
+    var infoDialogSong by remember { mutableStateOf<Song?>(null) }
 
     var albumSortMode by rememberSaveable { mutableStateOf(AlbumListSortMode.TITLE_AZ) }
     var artistSortMode by rememberSaveable { mutableStateOf(ArtistSortMode.NAME_AZ) }
@@ -779,17 +783,23 @@ fun MusicLibraryScreen(
                         }
                         SortOption.ARTIST -> {
                             { idx ->
-                                sortedSongs.getOrNull(idx)?.artist?.let(::computeIndexLetter) ?: DEFAULT_INDEX_BUBBLE
+                                sortedSongs.getOrNull(idx)?.artist
+                                    ?.takeUnless(::isUnknownArtistName)
+                                    ?.let(::computeIndexLetter)
+                                    .orEmpty()
                             }
                         }
                         SortOption.ALBUM -> {
                             { idx ->
-                                sortedSongs.getOrNull(idx)?.album?.let(::computeIndexLetter) ?: DEFAULT_INDEX_BUBBLE
+                                sortedSongs.getOrNull(idx)?.album
+                                    ?.takeUnless(::isUnknownAlbumName)
+                                    ?.let(::computeIndexLetter)
+                                    .orEmpty()
                             }
                         }
                         SortOption.YEAR -> {
                             { idx ->
-                                sortedSongs.getOrNull(idx)?.year?.takeIf { it > 0 }?.toString() ?: DEFAULT_INDEX_BUBBLE
+                                sortedSongs.getOrNull(idx)?.year?.takeIf { it > 0 }?.toString().orEmpty()
                             }
                         }
                         SortOption.DATE_ADDED, SortOption.DURATION -> null
@@ -893,16 +903,19 @@ fun MusicLibraryScreen(
                 val albumsBubbleProvider: ((Int) -> String)? = remember(albumSortMode, filteredAlbums) {
                     when (albumSortMode) {
                         AlbumListSortMode.TITLE_AZ, AlbumListSortMode.TITLE_ZA -> {
-                            { idx -> filteredAlbums.getOrNull(idx)?.indexLetter ?: DEFAULT_INDEX_BUBBLE }
+                            { idx -> filteredAlbums.getOrNull(idx)?.indexLetter.orEmpty() }
                         }
                         AlbumListSortMode.ARTIST -> {
                             { idx ->
-                                filteredAlbums.getOrNull(idx)?.artist?.let(::computeIndexLetter) ?: DEFAULT_INDEX_BUBBLE
+                                filteredAlbums.getOrNull(idx)?.artist
+                                    ?.takeUnless(::isUnknownArtistName)
+                                    ?.let(::computeIndexLetter)
+                                    .orEmpty()
                             }
                         }
                         AlbumListSortMode.YEAR_DESC, AlbumListSortMode.YEAR_ASC -> {
                             { idx ->
-                                filteredAlbums.getOrNull(idx)?.year?.takeIf { it > 0 }?.toString() ?: DEFAULT_INDEX_BUBBLE
+                                filteredAlbums.getOrNull(idx)?.year?.takeIf { it > 0 }?.toString().orEmpty()
                             }
                         }
                         AlbumListSortMode.SONG_COUNT_DESC -> null
@@ -947,7 +960,7 @@ fun MusicLibraryScreen(
                 val artistsBubbleProvider: ((Int) -> String)? = remember(artistSortMode, filteredArtists) {
                     when (artistSortMode) {
                         ArtistSortMode.NAME_AZ, ArtistSortMode.NAME_ZA -> {
-                            { idx -> filteredArtists.getOrNull(idx)?.indexLetter ?: DEFAULT_INDEX_BUBBLE }
+                            { idx -> filteredArtists.getOrNull(idx)?.indexLetter.orEmpty() }
                         }
                         ArtistSortMode.SONG_COUNT_DESC, ArtistSortMode.ALBUM_COUNT_DESC -> null
                     }
@@ -990,7 +1003,7 @@ fun MusicLibraryScreen(
                 val genresBubbleProvider: ((Int) -> String)? = remember(genreSortMode, filteredGenres) {
                     when (genreSortMode) {
                         GenreSortMode.NAME_AZ, GenreSortMode.NAME_ZA -> {
-                            { idx -> filteredGenres.getOrNull(idx)?.indexLetter ?: DEFAULT_INDEX_BUBBLE }
+                            { idx -> filteredGenres.getOrNull(idx)?.indexLetter.orEmpty() }
                         }
                         GenreSortMode.SONG_COUNT_DESC, GenreSortMode.SONG_COUNT_ASC -> null
                     }
@@ -1034,7 +1047,7 @@ fun MusicLibraryScreen(
                     when (yearSortMode) {
                         YearSortMode.YEAR_DESC, YearSortMode.YEAR_ASC -> {
                             { idx ->
-                                filteredYears.getOrNull(idx)?.year?.takeIf { it > 0 }?.toString() ?: DEFAULT_INDEX_BUBBLE
+                                filteredYears.getOrNull(idx)?.year?.takeIf { it > 0 }?.toString().orEmpty()
                             }
                         }
                         YearSortMode.SONG_COUNT_DESC, YearSortMode.SONG_COUNT_ASC -> null
@@ -1206,8 +1219,16 @@ fun MusicLibraryScreen(
                 val matched = artists.find { it.name == target }
                     ?: if (isUnknownArtistName(target)) artists.find { isUnknownArtistName(it.name) } else null
                 matched?.let { onArtistClick(it) }
-            }
+            },
+            onShowSongInfo = { infoDialogSong = it },
         )
+    }
+
+    infoDialogSong?.let { targetSong ->
+        SongInfoDialog(song = targetSong) {
+            infoDialogSong = null
+        }
+    }
     }
 }
 
@@ -1434,7 +1455,7 @@ private fun computeSongsProjection(
                     .thenBy(NATURAL_TEXT_COMPARATOR) { it.title }
             )
             SortOption.ARTIST -> filtered.sortedWith(
-                compareBy<Song> { if (isUnknownArtistName(it.artist)) 0 else 1 }
+                compareBy<Song> { if (isUnknownArtistName(it.artist)) 1 else 0 }
                     .thenBy(NATURAL_TEXT_COMPARATOR) { it.artist }
                     .thenBy(NATURAL_TEXT_COMPARATOR) { it.album }
                     .thenBy { if (it.discNumber > 0) it.discNumber else 0 }
@@ -1442,7 +1463,7 @@ private fun computeSongsProjection(
                     .thenBy(NATURAL_TEXT_COMPARATOR) { it.title }
             )
             SortOption.ALBUM -> filtered.sortedWith(
-                compareBy<Song> { if (isUnknownAlbumName(it.album)) 0 else 1 }
+                compareBy<Song> { if (isUnknownAlbumName(it.album)) 1 else 0 }
                     .thenBy(NATURAL_TEXT_COMPARATOR) { it.album }
                     .thenBy { if (it.discNumber > 0) it.discNumber else 0 }
                     .thenBy { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }
@@ -1477,15 +1498,15 @@ private fun computeAlbumsProjection(
     }
     return when (albumSortMode) {
         AlbumListSortMode.TITLE_AZ -> albumList.sortedWith(
-            compareBy<Album> { if (isUnknownAlbumName(it.title)) 0 else 1 }
+            compareBy<Album> { if (isUnknownAlbumName(it.title)) 1 else 0 }
                 .thenBy(NATURAL_TEXT_COMPARATOR) { it.title }
         )
         AlbumListSortMode.TITLE_ZA -> albumList.sortedWith(
-            compareBy<Album> { if (isUnknownAlbumName(it.title)) 0 else 1 }
+            compareBy<Album> { if (isUnknownAlbumName(it.title)) 1 else 0 }
                 .thenByDescending(NATURAL_TEXT_COMPARATOR) { it.title }
         )
         AlbumListSortMode.ARTIST -> albumList.sortedWith(
-            compareBy<Album> { if (isUnknownArtistName(it.artist)) 0 else 1 }
+            compareBy<Album> { if (isUnknownArtistName(it.artist)) 1 else 0 }
                 .thenBy(NATURAL_TEXT_COMPARATOR) { it.artist }
                 .thenByDescending { it.year }
                 .thenBy(NATURAL_TEXT_COMPARATOR) { it.title }
@@ -1501,7 +1522,7 @@ private fun computeAlbumsProjection(
                 .thenBy(NATURAL_TEXT_COMPARATOR) { it.title }
         )
         AlbumListSortMode.SONG_COUNT_DESC -> albumList.sortedWith(
-            compareBy<Album> { if (isUnknownAlbumName(it.title)) 0 else 1 }
+            compareBy<Album> { if (isUnknownAlbumName(it.title)) 1 else 0 }
                 .thenByDescending { it.songCount }
                 .thenBy(NATURAL_TEXT_COMPARATOR) { it.title }
         )
@@ -1522,20 +1543,20 @@ private fun computeArtistsProjection(
     }
     return when (artistSortMode) {
         ArtistSortMode.NAME_AZ -> artistList.sortedWith(
-            compareBy<Artist> { if (isUnknownArtistName(it.name)) 0 else 1 }
+            compareBy<Artist> { if (isUnknownArtistName(it.name)) 1 else 0 }
                 .thenBy(NATURAL_TEXT_COMPARATOR) { it.name }
         )
         ArtistSortMode.NAME_ZA -> artistList.sortedWith(
-            compareBy<Artist> { if (isUnknownArtistName(it.name)) 0 else 1 }
+            compareBy<Artist> { if (isUnknownArtistName(it.name)) 1 else 0 }
                 .thenByDescending(NATURAL_TEXT_COMPARATOR) { it.name }
         )
         ArtistSortMode.SONG_COUNT_DESC -> artistList.sortedWith(
-            compareBy<Artist> { if (isUnknownArtistName(it.name)) 0 else 1 }
+            compareBy<Artist> { if (isUnknownArtistName(it.name)) 1 else 0 }
                 .thenByDescending { it.songCount }
                 .thenBy(NATURAL_TEXT_COMPARATOR) { it.name }
         )
         ArtistSortMode.ALBUM_COUNT_DESC -> artistList.sortedWith(
-            compareBy<Artist> { if (isUnknownArtistName(it.name)) 0 else 1 }
+            compareBy<Artist> { if (isUnknownArtistName(it.name)) 1 else 0 }
                 .thenByDescending { it.albumCount }
                 .thenByDescending { it.songCount }
                 .thenBy(NATURAL_TEXT_COMPARATOR) { it.name }
@@ -1557,20 +1578,20 @@ private fun computeGenresProjection(
     }
     return when (genreSortMode) {
         GenreSortMode.NAME_AZ -> genreList.sortedWith(
-            compareBy<Genre> { if (isUnknownGenreName(it.name)) 0 else 1 }
+            compareBy<Genre> { if (isUnknownGenreName(it.name)) 1 else 0 }
                 .thenBy(NATURAL_TEXT_COMPARATOR) { it.name }
         )
         GenreSortMode.NAME_ZA -> genreList.sortedWith(
-            compareBy<Genre> { if (isUnknownGenreName(it.name)) 0 else 1 }
+            compareBy<Genre> { if (isUnknownGenreName(it.name)) 1 else 0 }
                 .thenByDescending(NATURAL_TEXT_COMPARATOR) { it.name }
         )
         GenreSortMode.SONG_COUNT_DESC -> genreList.sortedWith(
-            compareBy<Genre> { if (isUnknownGenreName(it.name)) 0 else 1 }
+            compareBy<Genre> { if (isUnknownGenreName(it.name)) 1 else 0 }
                 .thenByDescending { it.songCount }
                 .thenBy(NATURAL_TEXT_COMPARATOR) { it.name }
         )
         GenreSortMode.SONG_COUNT_ASC -> genreList.sortedWith(
-            compareBy<Genre> { if (isUnknownGenreName(it.name)) 0 else 1 }
+            compareBy<Genre> { if (isUnknownGenreName(it.name)) 1 else 0 }
                 .thenBy { it.songCount }
                 .thenBy(NATURAL_TEXT_COMPARATOR) { it.name }
         )
@@ -1591,20 +1612,20 @@ private fun computeYearsProjection(
     }
     return when (yearSortMode) {
         YearSortMode.YEAR_DESC -> yearList.sortedWith(
-            compareBy<YearGroup> { if (it.year <= 0) 0 else 1 }
+            compareBy<YearGroup> { if (it.year <= 0) 1 else 0 }
                 .thenByDescending { it.year }
         )
         YearSortMode.YEAR_ASC -> yearList.sortedWith(
-            compareBy<YearGroup> { if (it.year <= 0) 0 else 1 }
+            compareBy<YearGroup> { if (it.year <= 0) 1 else 0 }
                 .thenBy { it.year }
         )
         YearSortMode.SONG_COUNT_DESC -> yearList.sortedWith(
-            compareBy<YearGroup> { if (it.year <= 0) 0 else 1 }
+            compareBy<YearGroup> { if (it.year <= 0) 1 else 0 }
                 .thenByDescending { it.songCount }
                 .thenByDescending { it.year }
         )
         YearSortMode.SONG_COUNT_ASC -> yearList.sortedWith(
-            compareBy<YearGroup> { if (it.year <= 0) 0 else 1 }
+            compareBy<YearGroup> { if (it.year <= 0) 1 else 0 }
                 .thenBy { it.songCount }
                 .thenByDescending { it.year }
         )

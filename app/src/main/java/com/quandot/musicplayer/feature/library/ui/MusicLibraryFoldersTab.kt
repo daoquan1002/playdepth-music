@@ -17,6 +17,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -30,8 +32,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.Cloud
-import androidx.compose.material.icons.outlined.CloudQueue
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -39,9 +39,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -73,6 +74,7 @@ import com.quandot.musicplayer.core.common.localizedArtistName
 import com.quandot.musicplayer.core.model.*
 import com.quandot.musicplayer.core.designsystem.theme.LocalAppWallpaperState
 import com.quandot.musicplayer.core.designsystem.theme.LocalBottomContentPadding
+import com.quandot.musicplayer.core.designsystem.theme.LocalIsDarkTheme
 import com.quandot.musicplayer.core.designsystem.theme.PredictiveBackEffect
 import com.quandot.musicplayer.core.designsystem.theme.collectWhenActive
 import com.quandot.musicplayer.core.designsystem.theme.paneContentPadding
@@ -80,6 +82,7 @@ import com.quandot.musicplayer.core.designsystem.theme.paneHorizontalInsets
 import com.quandot.musicplayer.core.designsystem.theme.predictiveBackInline
 import com.quandot.musicplayer.core.designsystem.theme.rememberAdaptiveLayoutInfo
 import com.quandot.musicplayer.core.designsystem.theme.rememberPredictiveBackState
+import com.quandot.musicplayer.core.designsystem.theme.themedDrawableRes
 import com.quandot.musicplayer.feature.library.domain.buildBreadcrumbs
 import com.quandot.musicplayer.feature.library.domain.buildDirectoryLevel
 import com.quandot.musicplayer.feature.library.domain.buildStorageVolumes
@@ -748,9 +751,7 @@ private fun StorageVolumeRow(
     val typography = MaterialTheme.typography
     StorageCardShell(
         maxRowWidth = maxRowWidth,
-        icon = volume.type.icon(),
-        iconTint = colorScheme.onPrimaryContainer,
-        iconContainerColor = colorScheme.primaryContainer,
+        iconRes = volume.type.cardIconRes(LocalIsDarkTheme.current),
         onClick = onClick,
     ) {
         Text(
@@ -793,9 +794,7 @@ private fun WebDavAccountEmptyRow(
     val colorScheme = MaterialTheme.colorScheme
     StorageCardShell(
         maxRowWidth = maxRowWidth,
-        icon = Icons.Outlined.CloudQueue,
-        iconTint = colorScheme.onSecondaryContainer,
-        iconContainerColor = colorScheme.secondaryContainer,
+        iconRes = themedDrawableRes(R.drawable.ic_cloud_storage, R.drawable.ic_cloud_storage_light),
         onClick = onClick,
     ) {
         Text(
@@ -820,9 +819,7 @@ private fun WebDavAccountRow(
     val typography = MaterialTheme.typography
     StorageCardShell(
         maxRowWidth = maxRowWidth,
-        icon = Icons.Outlined.Cloud,
-        iconTint = colorScheme.onPrimaryContainer,
-        iconContainerColor = colorScheme.primaryContainer,
+        iconRes = themedDrawableRes(R.drawable.ic_cloud_storage, R.drawable.ic_cloud_storage_light),
         onClick = onClick,
     ) {
         Text(
@@ -847,9 +844,7 @@ private fun WebDavAccountRow(
 @Composable
 private fun StorageCardShell(
     maxRowWidth: Dp?,
-    icon: ImageVector,
-    iconTint: Color,
-    iconContainerColor: Color,
+    @DrawableRes iconRes: Int,
     onClick: () -> Unit,
     textColumn: @Composable ColumnScope.() -> Unit,
 ) {
@@ -865,20 +860,14 @@ private fun StorageCardShell(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(
+        Image(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
             modifier = Modifier
                 .size(48.dp)
-                .clip(VOLUME_ICON_SHAPE)
-                .background(iconContainerColor),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(24.dp),
-            )
-        }
+                .clip(VOLUME_ICON_SHAPE),
+        )
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -894,6 +883,13 @@ private fun StorageCardShell(
 }
 
 // ═══ Private Helpers ═══
+@DrawableRes
+private fun StorageVolumeType.cardIconRes(isDark: Boolean): Int = when (this) {
+    StorageVolumeType.INTERNAL -> if (isDark) R.drawable.ic_internal_storage else R.drawable.ic_internal_storage_light
+    StorageVolumeType.SD_CARD,
+    StorageVolumeType.EXTERNAL_USB -> if (isDark) R.drawable.ic_external_storage else R.drawable.ic_external_storage_light
+}
+
 private fun StorageVolumeType.icon(): ImageVector = when (this) {
     StorageVolumeType.INTERNAL -> Icons.Default.PhoneAndroid
     StorageVolumeType.SD_CARD -> Icons.Default.SdStorage

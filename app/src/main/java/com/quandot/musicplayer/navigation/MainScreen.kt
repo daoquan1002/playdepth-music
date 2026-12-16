@@ -66,6 +66,7 @@ import com.quandot.musicplayer.core.audio.MusicViewModel
 import com.quandot.musicplayer.core.audio.buildAudioOutputUiState
 import com.quandot.musicplayer.core.designsystem.components.FastDropdownOverlayHost
 import com.quandot.musicplayer.core.designsystem.components.MiniPlayer
+import com.quandot.musicplayer.core.designsystem.components.ProvideNoRipple
 import com.quandot.musicplayer.feature.nowplaying.ui.NowPlayingSheet
 import com.quandot.musicplayer.core.common.isUnknownArtistName
 
@@ -268,9 +269,7 @@ fun MainScreen(
 
     val isNowPlayingTransitioningState = remember {
         derivedStateOf {
-            nowPlayingAnim.isRunning ||
-                (nowPlayingDragFractionState.floatValue > ACTIVE_ANIM_THRESHOLD) ||
-                (nowPlayingBackState.progress > ACTIVE_ANIM_THRESHOLD)
+            shouldPauseNowPlayingMotion(isSheetAnimRunning = nowPlayingAnim.isRunning)
         }
     }
 
@@ -388,14 +387,16 @@ fun MainScreen(
                         }
                     }
                     CompositionLocalProvider(LocalScreenVisible provides isLibraryVisible) {
-                        DetailStackOverlay(
-                            viewModel = viewModel,
-                            isTabActive = !showNowPlayingSheet && !showSettingsScreen && !showWebDavManagementScreen,
-                            stack = detailStack,
-                            parallaxTracker = detailParallax,
-                            onPushRoute = onPushDetailRoute,
-                            onPopEntry = onPopDetailEntry,
-                        )
+                        ProvideNoRipple {
+                            DetailStackOverlay(
+                                viewModel = viewModel,
+                                isTabActive = !showNowPlayingSheet && !showSettingsScreen && !showWebDavManagementScreen,
+                                stack = detailStack,
+                                parallaxTracker = detailParallax,
+                                onPushRoute = onPushDetailRoute,
+                                onPopEntry = onPopDetailEntry,
+                            )
+                        }
                     }
                 }
 
@@ -1169,4 +1170,6 @@ internal fun shouldHideBaseLayerForNowPlaying(
         (backProgress <= ACTIVE_ANIM_THRESHOLD)) ||
         (nowPlayingCoverage >= 0.85f)
     )
+
+internal fun shouldPauseNowPlayingMotion(isSheetAnimRunning: Boolean): Boolean = isSheetAnimRunning
 

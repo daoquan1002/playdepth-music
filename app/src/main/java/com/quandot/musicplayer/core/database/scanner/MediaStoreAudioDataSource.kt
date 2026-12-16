@@ -66,11 +66,10 @@ class MediaStoreAudioDataSource(private val context: Context) {
 
     /**
      * Queries all mounted MediaStore audio volumes and emits normalized [ScannedFileCandidate]
-     * entries filtered in Kotlin by extension/MIME, size, duration, and excluded folders.
+     * entries filtered in Kotlin by extension/MIME, size, and duration.
      */
     suspend fun queryAllVolumes(
         minDurationMs: Long,
-        normalizedExcludedFolders: List<String>,
         normalizedCustomScanFolders: List<String> = emptyList()
     ): MediaStoreQueryResult {
         if (!hasAudioReadPermission()) {
@@ -136,7 +135,6 @@ class MediaStoreAudioDataSource(private val context: Context) {
                         cursor = c,
                         volumeUri = volumeUri,
                         minDurationMs = minDurationMs,
-                        normalizedExcludedFolders = normalizedExcludedFolders,
                         normalizedCustomScanFolders = normalizedCustomScanFolders,
                         nomediaCache = nomediaCache,
                         volumePathMap = volumePathMap,
@@ -175,7 +173,6 @@ class MediaStoreAudioDataSource(private val context: Context) {
                         cursor = c,
                         volumeUri = externalUri,
                         minDurationMs = minDurationMs,
-                        normalizedExcludedFolders = normalizedExcludedFolders,
                         normalizedCustomScanFolders = normalizedCustomScanFolders,
                         nomediaCache = nomediaCache,
                         volumePathMap = volumePathMap,
@@ -282,7 +279,6 @@ class MediaStoreAudioDataSource(private val context: Context) {
         cursor: Cursor,
         volumeUri: Uri,
         minDurationMs: Long,
-        normalizedExcludedFolders: List<String>,
         normalizedCustomScanFolders: List<String>,
         nomediaCache: MutableMap<String, Boolean>,
         volumePathMap: Map<String, String>,
@@ -359,9 +355,8 @@ class MediaStoreAudioDataSource(private val context: Context) {
             if (!extMatches && !mimeFallbackMatches) continue
 
             if (resolvedPath.isNotBlank() &&
-                (isPathExcluded(resolvedPath, normalizedExcludedFolders) ||
-                    (!isPathWithinFolders(resolvedPath, normalizedCustomScanFolders) &&
-                        isPathInNomediaDirectory(resolvedPath, nomediaCache)))
+                !isPathWithinFolders(resolvedPath, normalizedCustomScanFolders) &&
+                isPathInNomediaDirectory(resolvedPath, nomediaCache)
             ) {
                 continue
             }

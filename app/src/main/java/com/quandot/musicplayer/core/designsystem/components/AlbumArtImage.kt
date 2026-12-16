@@ -16,6 +16,10 @@
 package com.quandot.musicplayer.core.designsystem.components
 
 // External SDK / Jetpack / third-party libraries
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -32,27 +36,38 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.createBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // Internal modules
 import com.quandot.musicplayer.R
@@ -60,19 +75,106 @@ import com.quandot.musicplayer.core.artwork.AlbumArtManager
 import com.quandot.musicplayer.core.artwork.AlbumArtRequest
 import com.quandot.musicplayer.core.artwork.ArtResolutionBucket
 import com.quandot.musicplayer.core.artwork.toAlbumArtRequest
+import com.quandot.musicplayer.core.common.AppDispatchers
 
 // Domain models & theme tokens (last)
 import com.quandot.musicplayer.core.model.Album
 import com.quandot.musicplayer.core.model.Song
+import com.quandot.musicplayer.core.designsystem.theme.LocalIsDarkTheme
 import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
+import com.quandot.musicplayer.core.designsystem.theme.themedDrawableRes
 
 // ═══ Constants ═══
 private const val HIGH_RES_CROSSFADE_MS = 180
 private const val THUMB_CROSSFADE_MS = 120
 private const val MAX_TRANSIENT_ART_RETRIES = 2
 private const val TRANSIENT_RETRY_BASE_DELAY_MS = 450L
+internal const val EMPTY_COVER_RASTER_SIZE_PX = 512
+private val EMPTY_COVER_DARK_BG_COLOR = Color(0xFF151821)
+private val EMPTY_COVER_LIGHT_BG_COLOR = Color(0xFFDCE4F2)
 private val DEFAULT_SONG_ART_SHAPE = RoundedCornerShape(8.dp)
 private val DEFAULT_ALBUM_ART_SHAPE = RoundedCornerShape(12.dp)
+
+// ═══ Empty Cover Raster Cache ═══
+
+/**
+ * Shared RAM cache holding pre-baked 512x512 `ARGB_8888` bitmaps for `ic_cover_empty` and
+ * `ic_cover_empty_light` so fallback rendering avoids both color banding on subtle gradients
+ * and main-thread VectorDrawable software rasterization.
+ */
+internal object EmptyCoverRasterCache {
+    private val cache = ConcurrentHashMap<Int, ImageBitmap>(2)
+    private val locks = ConcurrentHashMap<Int, Any>(2)
+    private val prewarmScope = CoroutineScope(SupervisorJob() + AppDispatchers.backgroundWorker)
+
+    fun get(@DrawableRes resId: Int): ImageBitmap? = cache[resId]
+
+    fun clearCache() {
+        cache.clear()
+    }
+
+    suspend fun getOrBake(
+        context: Context,
+        @DrawableRes resId: Int,
+        sizePx: Int = EMPTY_COVER_RASTER_SIZE_PX,
+    ): ImageBitmap? {
+        cache[resId]?.let { return it }
+        val appContext = context.applicationContext
+        return withContext(AppDispatchers.backgroundWorker) {
+            bakeIfAbsent(appContext, resId, sizePx)
+        }
+    }
+
+    fun prewarmBackground(context: Context) {
+        if (cache.containsKey(R.drawable.ic_cover_empty) &&
+            cache.containsKey(R.drawable.ic_cover_empty_light)
+        ) {
+            return
+        }
+        val appContext = context.applicationContext
+        prewarmScope.launch {
+            prewarmAsync(appContext)
+        }
+    }
+
+    suspend fun prewarmAsync(context: Context) {
+        val appContext = context.applicationContext
+        withContext(AppDispatchers.backgroundWorker) {
+            bakeIfAbsent(appContext, R.drawable.ic_cover_empty, EMPTY_COVER_RASTER_SIZE_PX)
+            bakeIfAbsent(appContext, R.drawable.ic_cover_empty_light, EMPTY_COVER_RASTER_SIZE_PX)
+        }
+    }
+
+    private fun bakeIfAbsent(
+        appContext: Context,
+        @DrawableRes resId: Int,
+        sizePx: Int,
+    ): ImageBitmap? {
+        cache[resId]?.let { return it }
+        val lock = locks.computeIfAbsent(resId) { Any() }
+        return synchronized(lock) {
+            cache[resId]?.let { return@synchronized it }
+            runCatching {
+                val safeSize = sizePx.coerceAtLeast(1)
+                val drawable = ContextCompat.getDrawable(appContext, resId)?.mutate()
+                    ?: return@runCatching null
+                val bitmap = createBitmap(safeSize, safeSize, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bitmap)
+                drawable.setBounds(0, 0, safeSize, safeSize)
+                drawable.draw(canvas)
+                bitmap.asImageBitmap().also { baked ->
+                    cache[resId] = baked
+                }
+            }.getOrNull()
+        }
+    }
+}
+
+internal fun resolveEmptyCoverDrawableRes(isDarkTheme: Boolean): Int =
+    if (isDarkTheme) R.drawable.ic_cover_empty else R.drawable.ic_cover_empty_light
+
+internal fun resolveEmptyCoverPlaceholderColor(isDarkTheme: Boolean): Color =
+    if (isDarkTheme) EMPTY_COVER_DARK_BG_COLOR else EMPTY_COVER_LIGHT_BG_COLOR
 
 @Immutable
 private data class LoadedArtState(
@@ -335,7 +437,7 @@ fun ArtistAvatarImage(
     modifier: Modifier = Modifier,
 ) {
     Image(
-        painter = painterResource(R.drawable.ic_artist),
+        painter = painterResource(themedDrawableRes(R.drawable.ic_artist, R.drawable.ic_artist_light)),
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = modifier.clip(CircleShape),
@@ -345,10 +447,37 @@ fun ArtistAvatarImage(
 // ═══ Sub-components ═══
 @Composable
 private fun EmptyCoverFallback() {
-    Image(
-        painter = painterResource(R.drawable.ic_cover_empty),
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        modifier = Modifier.fillMaxSize(),
-    )
+    val isDark = LocalIsDarkTheme.current
+    val resId = resolveEmptyCoverDrawableRes(isDark)
+    val syncCached = EmptyCoverRasterCache.get(resId)
+    if (syncCached != null) {
+        Image(
+            bitmap = syncCached,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        return
+    }
+
+    val context = LocalContext.current
+    val bitmapState = produceState<ImageBitmap?>(initialValue = null, key1 = resId) {
+        value = EmptyCoverRasterCache.getOrBake(context, resId)
+    }
+    val bakedBitmap = bitmapState.value
+    if (bakedBitmap != null) {
+        Image(
+            bitmap = bakedBitmap,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+    } else {
+        val placeholderColor = resolveEmptyCoverPlaceholderColor(isDark)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBehind { drawRect(color = placeholderColor) },
+        )
+    }
 }

@@ -144,11 +144,8 @@ fun NowPlayingLyricsPanel(
         syncDelayMs
     }
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val permissionScope = rememberCoroutineScope()
     val repo = remember(context) { LyricsRepository.getInstance(context) }
     val enhancementCoordinator = remember(context) { LyricsEnhancementCoordinator.getInstance(context) }
-    var hasAllFilesAccess by remember { mutableStateOf(value = true) }
     var reloadNonce by remember { mutableIntStateOf(0) }
     var reloadCandidateIndex by remember(song.id, lyricsCacheVersion) { mutableIntStateOf(0) }
     var forceRefreshNext by remember { mutableStateOf(value = false) }
@@ -172,34 +169,6 @@ fun NowPlayingLyricsPanel(
         ?.mode
         ?: defaultDisplayMode
     LaunchedEffect(song.id) { showDelayDialog = false }
-
-    LaunchedEffect(context) {
-        hasAllFilesAccess = withContext(AppDispatchers.backgroundWorker) {
-            PermissionHelper.isAllFilesAccessGranted(context)
-        }
-    }
-
-    // Re-check All Files Access off the Main Thread when returning from Android Settings
-    DisposableEffect(lifecycleOwner, context) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                permissionScope.launch(AppDispatchers.backgroundWorker) {
-                    val nowGranted = PermissionHelper.isAllFilesAccessGranted(context)
-                    withContext(Dispatchers.Main) {
-                        if (nowGranted != hasAllFilesAccess) {
-                            hasAllFilesAccess = nowGranted
-                            if (nowGranted) {
-                                repo.clearMemoryCache()
-                                reloadNonce++
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
 
     val initialCached = remember(song.id, reloadNonce, lyricsCacheVersion) {
         if (forceRefreshNext) null else repo.peekMemoryCache(song.id)
@@ -235,8 +204,8 @@ fun NowPlayingLyricsPanel(
                 candidateIndex = candidateIdx,
             )
             baseLyrics = loaded
-            enhancedLyrics = if (!shouldForce) {
-                enhancementCoordinator.peekMemoryCache(song.id, enhancementConfig) ?: loaded
+            enhancedLyrics = if (!shouldForce && loaded != null) {
+                enhancementCoordinator.peekMemoryCache(song.id, enhancementConfig, expectedDocument = loaded) ?: loaded
             } else {
                 loaded
             }
@@ -360,6 +329,9 @@ fun NowPlayingLyricsPanel(
                 }
             } else {
                 enhancedLyrics = result
+                if (forceByok) {
+                    byokUpgradeNonce = 0
+                }
             }
         } finally {
             isEnhancing = false
@@ -429,19 +401,10 @@ fun NowPlayingLyricsPanel(
                 }
                 LyricsPanelState.EMPTY -> {
                     EmptyLyricsState(
-                        hasAllFilesAccess = hasAllFilesAccess,
                         isCompact = isCompact,
                         primaryContentColor = primaryContentColor,
                         chipContainerColor = chipContainerColor,
                         chipContentColor = chipContentColor,
-                        onRequestFileAccess = {
-                            runCatching {
-                                context.startActivity(
-                                    PermissionHelper.buildAllFilesAccessIntent(context)
-                                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
-                            }
-                        },
                         onReloadLyrics = triggerManualReload,
                     )
                 }
@@ -458,8 +421,7 @@ fun NowPlayingLyricsPanel(
                         val canUpgradeWithByok = enhancementConfig.hasByokApiKey &&
                             !isEnhancing &&
                             rowDisplayMode != LyricsDisplayMode.ORIGINAL_ONLY &&
-                            (resolved.enhancementSource == EnhancementSource.FREE_API ||
-                                resolved.enhancementSource == EnhancementSource.ICU_OFFLINE)
+                            resolved.enhancementSource != EnhancementSource.EMBEDDED
                         SyncedLyricsList(
                             songId = snapshotSongId,
                             lyrics = resolved,
@@ -511,8 +473,7 @@ fun NowPlayingLyricsPanel(
                         val canUpgradeWithByok = enhancementConfig.hasByokApiKey &&
                             !isEnhancing &&
                             rowDisplayMode != LyricsDisplayMode.ORIGINAL_ONLY &&
-                            (resolved.enhancementSource == EnhancementSource.FREE_API ||
-                                resolved.enhancementSource == EnhancementSource.ICU_OFFLINE)
+                            resolved.enhancementSource != EnhancementSource.EMBEDDED
                         StaticLyricsList(
                             songId = snapshotSongId,
                             lyrics = resolved,

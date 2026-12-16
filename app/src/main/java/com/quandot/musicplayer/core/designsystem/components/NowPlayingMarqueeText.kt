@@ -12,7 +12,6 @@ package com.quandot.musicplayer.core.designsystem.components
 import android.os.Build
 import android.view.View
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.Text
@@ -60,8 +59,6 @@ import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
 internal const val MARQUEE_REPEAT_DELAY_MS = 2000
 internal const val MARQUEE_INITIAL_DELAY_MS = 1200
 internal const val MAX_OFFSCREEN_MARQUEE_TEXTURE_PX = 3840
-
-private const val RESET_GLIDE_DURATION_MS = 260
 
 // ═══ Public API / Composable ═══
 
@@ -126,18 +123,7 @@ internal fun MarqueeFadingText(
             .distinctUntilChanged()
             .collectLatest { overflowTextW ->
                 if ((overflowTextW <= 0) || (marqueeIterations <= 0) || !isUiForeground || !isScreenVisible || !animationsEnabled) {
-                    if (scrollAnim.value > 0.5f) {
-                        if (isUiForeground && isScreenVisible && animationsEnabled && (overflowTextW > 0)) {
-                            MarqueeHighRefreshRateVoter.withHighRefreshRate(hostView) {
-                                scrollAnim.animateTo(
-                                    targetValue = 0f,
-                                    animationSpec = tween(durationMillis = RESET_GLIDE_DURATION_MS, easing = FastOutSlowInEasing),
-                                )
-                            }
-                        } else {
-                            scrollAnim.snapTo(0f)
-                        }
-                    } else if (scrollAnim.value != 0f) {
+                    if (shouldResetMarqueePosition(overflowTextW, animationsEnabled, isScreenVisible) && (scrollAnim.value != 0f)) {
                         scrollAnim.snapTo(0f)
                     }
                     return@collectLatest
@@ -431,3 +417,9 @@ private object MarqueeHighRefreshRateVoter {
         }
     }
 }
+
+internal fun shouldResetMarqueePosition(
+    overflowTextW: Int,
+    animationsEnabled: Boolean,
+    isScreenVisible: Boolean,
+): Boolean = (overflowTextW <= 0) || !animationsEnabled || !isScreenVisible

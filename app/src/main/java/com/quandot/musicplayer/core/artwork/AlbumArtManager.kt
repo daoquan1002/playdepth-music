@@ -738,6 +738,25 @@ class AlbumArtManager private constructor(private val appContext: Context) {
                     } catch (_: Throwable) {
                     }
                 }
+                ensureActive()
+                if ((bucket == ArtResolutionBucket.HIGH_RES || bucket == ArtResolutionBucket.ULTRA_RES) &&
+                    getFromL1(req.albumKey, ArtResolutionBucket.CARD) == null &&
+                    !isNegativelyCached(req.albumKey)
+                ) {
+                    val parentBitmap = getFromL1(req.albumKey, bucket)?.bitmap
+                    if (parentBitmap != null && !parentBitmap.isRecycled) {
+                        runCatching {
+                            val derivedCard = scaleDownIfNeeded(
+                                parentBitmap,
+                                ArtResolutionBucket.CARD.maxSizePx,
+                                recycleSource = false
+                            )
+                            if (derivedCard !== parentBitmap) {
+                                putIntoL1(req.albumKey, ArtResolutionBucket.CARD, derivedCard)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -1011,18 +1030,36 @@ class AlbumArtManager private constructor(private val appContext: Context) {
             writeToL2DiskCache(request.albumKey, bucket, decodedBitmap)
             if (rawSourceBytes != null) {
                 writeWebDavBucketFanOutToL2(request.albumKey, bucket, rawSourceBytes)
-            } else if (bucket != ArtResolutionBucket.THUMBNAIL &&
-                getFromL1(request.albumKey, ArtResolutionBucket.THUMBNAIL) == null
-            ) {
-                runCatching {
-                    val derivedThumb = scaleDownIfNeeded(
-                        decodedBitmap,
-                        ArtResolutionBucket.THUMBNAIL.maxSizePx,
-                        recycleSource = false
-                    )
-                    if (derivedThumb !== decodedBitmap) {
-                        putIntoL1(request.albumKey, ArtResolutionBucket.THUMBNAIL, derivedThumb)
-                        writeToL2DiskCache(request.albumKey, ArtResolutionBucket.THUMBNAIL, derivedThumb)
+            } else {
+                // Warm 512px CARD in L1/L2 alongside HIGH_RES/ULTRA_RES so Media3 notifications hit 0ms sync
+                if ((bucket == ArtResolutionBucket.HIGH_RES || bucket == ArtResolutionBucket.ULTRA_RES) &&
+                    getFromL1(request.albumKey, ArtResolutionBucket.CARD) == null
+                ) {
+                    runCatching {
+                        val derivedCard = scaleDownIfNeeded(
+                            decodedBitmap,
+                            ArtResolutionBucket.CARD.maxSizePx,
+                            recycleSource = false
+                        )
+                        if (derivedCard !== decodedBitmap) {
+                            putIntoL1(request.albumKey, ArtResolutionBucket.CARD, derivedCard)
+                            writeToL2DiskCache(request.albumKey, ArtResolutionBucket.CARD, derivedCard)
+                        }
+                    }
+                }
+                if (bucket != ArtResolutionBucket.THUMBNAIL &&
+                    getFromL1(request.albumKey, ArtResolutionBucket.THUMBNAIL) == null
+                ) {
+                    runCatching {
+                        val derivedThumb = scaleDownIfNeeded(
+                            decodedBitmap,
+                            ArtResolutionBucket.THUMBNAIL.maxSizePx,
+                            recycleSource = false
+                        )
+                        if (derivedThumb !== decodedBitmap) {
+                            putIntoL1(request.albumKey, ArtResolutionBucket.THUMBNAIL, derivedThumb)
+                            writeToL2DiskCache(request.albumKey, ArtResolutionBucket.THUMBNAIL, derivedThumb)
+                        }
                     }
                 }
             }
@@ -1099,6 +1136,13 @@ class AlbumArtManager private constructor(private val appContext: Context) {
                     }
                 }
             }
+            artExtractor.findSafFolderCoverUri(resolvedSongUri)?.let { safCoverUri ->
+                when (val decoded = decodeStreamDownsampled(appContext.contentResolver, safCoverUri, targetPx)) {
+                    is ArtFetchResult.Found -> return@async decoded
+                    ArtFetchResult.TransientError -> hadTransientError = true
+                    ArtFetchResult.NotFound -> Unit
+                }
+            }
             return@async if (hadTransientError) ArtFetchResult.TransientError else ArtFetchResult.NotFound
         }
 
@@ -1111,6 +1155,13 @@ class AlbumArtManager private constructor(private val appContext: Context) {
                     ArtFetchResult.TransientError -> hadTransientError = true
                     ArtFetchResult.NotFound -> Unit
                 }
+            }
+        }
+        artExtractor.findSafFolderCoverUri(resolvedSongUri)?.let { safCoverUri ->
+            when (val decoded = decodeStreamDownsampled(appContext.contentResolver, safCoverUri, targetPx)) {
+                is ArtFetchResult.Found -> return@async decoded
+                ArtFetchResult.TransientError -> hadTransientError = true
+                ArtFetchResult.NotFound -> Unit
             }
         }
 

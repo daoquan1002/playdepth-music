@@ -1,21 +1,23 @@
 /**
- * WelcomePermissionComponents — Interactive permission cards, settings redirect reason enums, and color-animated text/icon wrappers.
+ * WelcomePermissionComponents — Interactive scan-mode and permission cards, settings redirect reason enums,
+ * and draw-phase color-animated text/icon wrappers.
  *
  * @remarks
- * Renders permission cards ([PermissionActionCard]) for storage and notification grants during onboarding,
- * using `drawBehind` to interpolate card container and border colors without triggering recomposition passes.
+ * Uses `drawBehind` to interpolate card container and border colors without triggering recomposition passes
+ * during onboarding interactions.
  *
  * @see WelcomeScreen
- * @see WelcomeHeroHeader
  */
 package com.quandot.musicplayer.feature.onboarding.ui.components
 
 // External SDK / Jetpack / third-party libraries
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -28,9 +30,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.RadioButtonChecked
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -52,6 +59,7 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -60,87 +68,85 @@ import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
 import com.quandot.musicplayer.core.designsystem.theme.M3Motion
 import com.quandot.musicplayer.feature.onboarding.ui.WelcomeScreen
 
-
 // ═══ Constants & Enums ═══
 internal const val COLOR_ANIM_DURATION_MS: Int = 300
+private val CARD_SHAPE = RoundedCornerShape(24.dp)
+private val ICON_BADGE_SHAPE = RoundedCornerShape(14.dp)
+private val FOLDER_ROW_SHAPE = RoundedCornerShape(12.dp)
 
 /**
  * Indicates which permission failure caused a redirect to Android system settings.
  */
 enum class SettingsRedirectReason {
-    STORAGE,
-    NOTIFICATION
+    STORAGE
 }
 
-// ═══ Permission Card Composable ═══
+// ═══ Scan Mode Card Composable ═══
 
 /**
- * Interactive card displaying permission details, granted status badges, and request triggers.
+ * Selectable Material 3 card representing a library scan mode on [WelcomeScreen].
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun PermissionActionCard(
+internal fun ScanModeSelectionCard(
     icon: ImageVector,
     title: String,
     description: String,
-    isGranted: Boolean,
-    actionLabel: String,
-    optionalBadge: String?,
-    onClick: () -> Unit,
+    isSelected: Boolean,
+    isReady: Boolean,
+    badge: String? = null,
+    onSelect: () -> Unit,
+    expandedContent: @Composable ColumnScope.() -> Unit,
 ) {
     val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
+    val isHighlighted = isSelected && isReady
     val containerColorState = animateColorAsState(
-        targetValue = if (isGranted) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainer
+        targetValue = when {
+            isHighlighted -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f)
+            isSelected -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.28f)
+            else -> MaterialTheme.colorScheme.surfaceContainer
         },
         animationSpec = M3Motion.effectTween(COLOR_ANIM_DURATION_MS, enabled = animationsEnabled),
-        label = "permCardBg",
+        label = "scanModeCardBg",
     )
     val borderColorState = animateColorAsState(
-        targetValue = if (isGranted) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-        } else {
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)
+        targetValue = when {
+            isSelected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)
         },
         animationSpec = M3Motion.effectTween(COLOR_ANIM_DURATION_MS, enabled = animationsEnabled),
-        label = "permCardBorder",
+        label = "scanModeCardBorder",
     )
     val iconContainerColorState = animateColorAsState(
-        targetValue = if (isGranted) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.secondaryContainer
+        targetValue = when {
+            isHighlighted -> MaterialTheme.colorScheme.primary
+            isSelected -> MaterialTheme.colorScheme.secondaryContainer
+            else -> MaterialTheme.colorScheme.surfaceContainerHighest
         },
         animationSpec = M3Motion.effectTween(COLOR_ANIM_DURATION_MS, enabled = animationsEnabled),
-        label = "permIconBg",
+        label = "scanModeIconBg",
     )
     val iconTintColorState = animateColorAsState(
-        targetValue = if (isGranted) {
-            MaterialTheme.colorScheme.onPrimary
-        } else {
-            MaterialTheme.colorScheme.onSecondaryContainer
+        targetValue = when {
+            isHighlighted -> MaterialTheme.colorScheme.onPrimary
+            isSelected -> MaterialTheme.colorScheme.onSecondaryContainer
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
         animationSpec = M3Motion.effectTween(COLOR_ANIM_DURATION_MS, enabled = animationsEnabled),
-        label = "permIconTint",
+        label = "scanModeIconTint",
     )
-
-    val cardShape = remember { RoundedCornerShape(24.dp) }
-    val iconBadgeShape = remember { RoundedCornerShape(14.dp) }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(cardShape)
+            .clip(CARD_SHAPE)
             .drawBehind {
                 val radiusPx = 24.dp.toPx()
-                val strokePx = 1.dp.toPx()
+                val strokePx = if (isSelected) 1.5.dp.toPx() else 1.dp.toPx()
                 val halfStroke = strokePx * 0.5f
-                val corner = CornerRadius(radiusPx, radiusPx)
                 drawRoundRect(
                     color = containerColorState.value,
-                    cornerRadius = corner,
+                    cornerRadius = CornerRadius(radiusPx, radiusPx),
                 )
                 drawRoundRect(
                     color = borderColorState.value,
@@ -150,7 +156,7 @@ internal fun PermissionActionCard(
                     style = Stroke(width = strokePx),
                 )
             }
-            .clickable(enabled = !isGranted, onClick = onClick),
+            .clickable(onClick = onSelect),
     ) {
         Column(
             modifier = Modifier
@@ -166,14 +172,14 @@ internal fun PermissionActionCard(
                 Box(
                     modifier = Modifier
                         .size(44.dp)
-                        .clip(iconBadgeShape)
+                        .clip(ICON_BADGE_SHAPE)
                         .drawBehind {
                             drawRect(color = iconContainerColorState.value)
                         },
                     contentAlignment = Alignment.Center,
                 ) {
                     AnimatedTintIcon(
-                        imageVector = if (isGranted) Icons.Rounded.CheckCircle else icon,
+                        imageVector = if (isHighlighted) Icons.Rounded.CheckCircle else icon,
                         tintProvider = { iconTintColorState.value },
                         modifier = Modifier.size(22.dp),
                     )
@@ -194,17 +200,17 @@ internal fun PermissionActionCard(
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.align(Alignment.CenterVertically),
                         )
-                        if (optionalBadge != null) {
+                        if (badge != null) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                color = MaterialTheme.colorScheme.primaryContainer,
                                 modifier = Modifier.align(Alignment.CenterVertically),
                             ) {
                                 Text(
-                                    text = optionalBadge,
+                                    text = badge,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                 )
                             }
@@ -217,51 +223,105 @@ internal fun PermissionActionCard(
                         lineHeight = 18.sp,
                     )
                 }
+
+                Icon(
+                    imageVector = if (isSelected) {
+                        Icons.Rounded.RadioButtonChecked
+                    } else {
+                        Icons.Rounded.RadioButtonUnchecked
+                    },
+                    contentDescription = null,
+                    tint = if (isSelected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                    },
+                    modifier = Modifier.size(22.dp),
+                )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (isGranted) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = actionLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                        }
-                    }
-                } else {
-                    FilledTonalButton(
-                        onClick = onClick,
-                        shape = RoundedCornerShape(20.dp),
-                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
-                    ) {
-                        Text(
-                            text = actionLabel,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
+            AnimatedVisibility(visible = isSelected) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    content = expandedContent,
+                )
             }
+        }
+    }
+}
+
+@Composable
+internal fun SelectedSafFolderItemRow(
+    displayName: String,
+    removeContentDescription: String,
+    onRemove: () -> Unit,
+) {
+    Surface(
+        shape = FOLDER_ROW_SHAPE,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Folder,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                onClick = onRemove,
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = removeContentDescription,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun GrantedStatusPill(label: String) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primaryContainer,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.CheckCircle,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
         }
     }
 }

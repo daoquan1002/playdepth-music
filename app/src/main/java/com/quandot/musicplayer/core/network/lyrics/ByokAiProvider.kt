@@ -97,7 +97,8 @@ class ByokAiProvider(
 
                 when (providerType) {
                     ByokProviderType.GEMINI -> executeGemini(inputLines, request)
-                    ByokProviderType.OPENAI_COMPATIBLE -> executeOpenAiCompatible(inputLines, request)
+                    ByokProviderType.OPENAI_COMPATIBLE,
+                    ByokProviderType.OTHER -> executeOpenAiCompatible(inputLines, request)
                     ByokProviderType.DEEPL -> executeDeepL(inputLines, request)
                 }
             }
@@ -122,7 +123,8 @@ class ByokAiProvider(
             )
             val result = when (providerType) {
                 ByokProviderType.GEMINI -> executeGemini(probeLines, probeReq)
-                ByokProviderType.OPENAI_COMPATIBLE -> executeOpenAiCompatible(probeLines, probeReq)
+                ByokProviderType.OPENAI_COMPATIBLE,
+                ByokProviderType.OTHER -> executeOpenAiCompatible(probeLines, probeReq)
                 ByokProviderType.DEEPL -> executeDeepL(probeLines, probeReq)
             }
             result[0]?.tl?.takeIf { it.isNotBlank() } ?: "OK"
@@ -182,8 +184,20 @@ class ByokAiProvider(
         inputLines: List<CompactInputLine>,
         request: EnhancementRequest,
     ): Map<Int, LineEnhancement> {
-        val resolvedModel = model.trim().ifEmpty { ByokProviderType.OPENAI_COMPATIBLE.defaultModel }
-        val resolvedBase = baseUrl.trim().trimEnd('/').ifEmpty { ByokProviderType.OPENAI_COMPATIBLE.defaultBaseUrl }
+        val resolvedModel = model.trim().ifEmpty {
+            if (providerType == ByokProviderType.OTHER) {
+                error("Model is required")
+            } else {
+                ByokProviderType.OPENAI_COMPATIBLE.defaultModel
+            }
+        }
+        val resolvedBase = baseUrl.trim().trimEnd('/').ifEmpty {
+            if (providerType == ByokProviderType.OTHER) {
+                error("Base URL is required")
+            } else {
+                ByokProviderType.OPENAI_COMPATIBLE.defaultBaseUrl
+            }
+        }
         val url = if (resolvedBase.endsWith("/chat/completions")) {
             resolvedBase
         } else {

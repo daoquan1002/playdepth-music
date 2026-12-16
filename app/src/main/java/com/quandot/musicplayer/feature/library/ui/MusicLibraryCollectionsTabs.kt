@@ -36,8 +36,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -62,7 +60,6 @@ import com.quandot.musicplayer.core.designsystem.components.ArtistAvatarImage
 import com.quandot.musicplayer.core.designsystem.components.LibraryFastScroller
 import com.quandot.musicplayer.core.designsystem.components.LocalFastScrollingState
 import com.quandot.musicplayer.core.designsystem.components.rememberIsFastScrolling
-import com.quandot.musicplayer.core.common.isUnknownGenreName
 import com.quandot.musicplayer.core.common.localizedAlbumName
 import com.quandot.musicplayer.core.common.localizedArtistName
 import com.quandot.musicplayer.core.common.localizedGenreName
@@ -75,6 +72,7 @@ import com.quandot.musicplayer.core.model.YearGroup
 import com.quandot.musicplayer.core.designsystem.theme.LocalBottomContentPadding
 import com.quandot.musicplayer.core.designsystem.theme.paneContentPadding
 import com.quandot.musicplayer.core.designsystem.theme.rememberAdaptiveLayoutInfo
+import com.quandot.musicplayer.core.designsystem.theme.themedDrawableRes
 import com.quandot.musicplayer.feature.library.ui.components.CompactCategoryCard
 import com.quandot.musicplayer.feature.library.ui.components.EmptyLibraryMessage
 import com.quandot.musicplayer.feature.library.ui.components.LibraryListTopFade
@@ -90,7 +88,7 @@ fun AlbumsGridView(
     onAlbumClick: (Album) -> Unit,
     albumQualityBadges: Map<Long, SongQualityBadge> = emptyMap(),
     gridState: LazyGridState = rememberLazyGridState(),
-    getBubbleText: ((Int) -> String)? = { idx -> albums.getOrNull(idx)?.indexLetter ?: DEFAULT_INDEX_BUBBLE },
+    getBubbleText: ((Int) -> String)? = { idx -> albums.getOrNull(idx)?.indexLetter.orEmpty() },
 ) {
     if (albums.isEmpty()) {
         EmptyLibraryMessage(stringResource(R.string.empty_no_albums))
@@ -208,7 +206,7 @@ fun ArtistsListView(
     artists: List<Artist>,
     onArtistClick: (Artist) -> Unit = {},
     listState: LazyListState = rememberLazyListState(),
-    getBubbleText: ((Int) -> String)? = { idx -> artists.getOrNull(idx)?.indexLetter ?: DEFAULT_INDEX_BUBBLE },
+    getBubbleText: ((Int) -> String)? = { idx -> artists.getOrNull(idx)?.indexLetter.orEmpty() },
 ) {
     if (artists.isEmpty()) {
         EmptyLibraryMessage(stringResource(R.string.empty_no_artists))
@@ -314,7 +312,7 @@ fun GenresGridView(
     genres: List<Genre>,
     onGenreClick: (Genre) -> Unit,
     gridState: LazyGridState = rememberLazyGridState(),
-    getBubbleText: ((Int) -> String)? = { idx -> genres.getOrNull(idx)?.indexLetter ?: DEFAULT_INDEX_BUBBLE },
+    getBubbleText: ((Int) -> String)? = { idx -> genres.getOrNull(idx)?.indexLetter.orEmpty() },
 ) {
     if (genres.isEmpty()) {
         EmptyLibraryMessage(stringResource(R.string.empty_no_genres))
@@ -323,6 +321,7 @@ fun GenresGridView(
 
     val layout = rememberAdaptiveLayoutInfo()
     val bottomPadding = LocalBottomContentPadding.current
+    val genreIconRes = themedDrawableRes(R.drawable.ic_genre, R.drawable.ic_genre_light)
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyVerticalGrid(
@@ -337,13 +336,9 @@ fun GenresGridView(
             modifier = Modifier.fillMaxSize(),
         ) {
             items(genres, key = { it.name }, contentType = { "genre" }) { genre ->
-                val colorScheme = MaterialTheme.colorScheme
-                val isUnknown = isUnknownGenreName(genre.name)
                 val onClickItem = remember(genre.name, onGenreClick) { { onGenreClick(genre) } }
                 CompactCategoryCard(
-                    icon = Icons.Default.MusicNote,
-                    badgeContainerColor = if (isUnknown) colorScheme.surfaceVariant else colorScheme.primaryContainer,
-                    badgeContentColor = if (isUnknown) colorScheme.onSurfaceVariant else colorScheme.onPrimaryContainer,
+                    iconRes = genreIconRes,
                     title = localizedGenreName(genre.name),
                     songCount = genre.songCount,
                     onClick = onClickItem,
@@ -370,7 +365,7 @@ fun YearsGridView(
     onYearClick: (YearGroup) -> Unit,
     gridState: LazyGridState = rememberLazyGridState(),
     getBubbleText: ((Int) -> String)? = { idx ->
-        years.getOrNull(idx)?.year?.takeIf { it > 0 }?.toString() ?: DEFAULT_INDEX_BUBBLE
+        years.getOrNull(idx)?.year?.takeIf { it > 0 }?.toString().orEmpty()
     },
 ) {
     if (years.isEmpty()) {
@@ -380,6 +375,7 @@ fun YearsGridView(
 
     val layout = rememberAdaptiveLayoutInfo()
     val bottomPadding = LocalBottomContentPadding.current
+    val yearIconRes = themedDrawableRes(R.drawable.ic_year, R.drawable.ic_year_light)
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyVerticalGrid(
@@ -394,14 +390,10 @@ fun YearsGridView(
             modifier = Modifier.fillMaxSize(),
         ) {
             items(years, key = { it.year }, contentType = { "year" }) { yg ->
-                val colorScheme = MaterialTheme.colorScheme
-                val isUnknown = yg.year <= 0
-                val title = if (!isUnknown) yg.year.toString() else stringResource(R.string.year_unknown)
+                val title = if (yg.year > 0) yg.year.toString() else stringResource(R.string.year_unknown)
                 val onClickItem = remember(yg.year, onYearClick) { { onYearClick(yg) } }
                 CompactCategoryCard(
-                    icon = Icons.Default.CalendarToday,
-                    badgeContainerColor = if (isUnknown) colorScheme.surfaceVariant else colorScheme.secondaryContainer,
-                    badgeContentColor = if (isUnknown) colorScheme.onSurfaceVariant else colorScheme.onSecondaryContainer,
+                    iconRes = yearIconRes,
                     title = title,
                     songCount = yg.songCount,
                     onClick = onClickItem,

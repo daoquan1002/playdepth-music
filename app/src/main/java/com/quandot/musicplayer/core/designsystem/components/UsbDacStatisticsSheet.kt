@@ -21,7 +21,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,9 +36,9 @@ import java.util.Locale
 
 // Internal modules
 import com.quandot.musicplayer.R
-import com.quandot.musicplayer.core.audio.UsbDacStatus
 import com.quandot.musicplayer.core.audio.ActiveDspStage
 import com.quandot.musicplayer.core.audio.AudioOutputUiState
+import com.quandot.musicplayer.core.audio.UsbDacStatus
 
 // Domain models & theme tokens (last)
 import com.quandot.musicplayer.core.designsystem.theme.rememberAdaptiveLayoutInfo
@@ -63,9 +63,11 @@ fun UsbDacStatisticsBottomSheet(
 
     val (_, screenHeightDp, _, _, _, isTabletOrExpanded) = rememberAdaptiveLayoutInfo()
     val listState = rememberLazyListState()
+    val controller = rememberAppModalSheetController(onDismissRequest)
 
     AppModalBottomSheet(
         onDismissRequest = onDismissRequest,
+        controller = controller,
         sheetMaxWidth = if (isTabletOrExpanded) 580.dp else BottomSheetDefaults.SheetMaxWidth,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = if (isTabletOrExpanded) SHEET_SHAPE_TABLET else SHEET_SHAPE_PHONE,
@@ -89,42 +91,32 @@ fun UsbDacStatisticsBottomSheet(
                 modifier = Modifier.weight(1f),
             )
             CircleIconButton(
-                onClick = onRefresh,
-                icon = Icons.Default.Refresh,
-                contentDescription = stringResource(R.string.usb_stats_refresh),
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                onClick = { controller.dismiss() },
+                icon = Icons.Default.Close,
+                contentDescription = stringResource(R.string.action_close),
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = MaterialTheme.colorScheme.onSurface,
             )
         }
 
         val sheetCardColor = MaterialTheme.colorScheme.surfaceContainerLow
-        Box(
+        LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxWidth()
-                .sheetScrollDismissGuard(
-                    canScrollBackward = {
-                        (listState.firstVisibleItemIndex > 0) || (listState.firstVisibleItemScrollOffset > 0)
-                    },
-                ) { listState.isScrollInProgress },
+                .heightIn(max = maxListHeight + navBottomPadding),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 4.dp,
+                bottom = 20.dp + navBottomPadding,
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = maxListHeight + navBottomPadding),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 4.dp,
-                    bottom = 20.dp + navBottomPadding,
-                ),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                usbDacStatisticsItems(
-                    audioOutputState = audioOutputState,
-                    cardColor = sheetCardColor,
-                )
-            }
+            usbDacStatisticsItems(
+                audioOutputState = audioOutputState,
+                cardColor = sheetCardColor,
+            )
         }
     }
 }

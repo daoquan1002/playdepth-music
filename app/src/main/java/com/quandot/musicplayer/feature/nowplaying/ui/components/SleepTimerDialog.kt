@@ -38,6 +38,7 @@ import java.util.Locale
 // Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.audio.MusicViewModel
+import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_BUTTON_SHAPE
 import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_PROPERTIES
 import com.quandot.musicplayer.core.designsystem.components.appDialogWidth
 import com.quandot.musicplayer.core.designsystem.components.SyncDialogSystemBars
@@ -258,6 +259,7 @@ fun SleepTimerClockDialog(
                                 ).show()
                                 onDismissRequest()
                             },
+                            shape = APP_DIALOG_BUTTON_SHAPE,
                             colors = ButtonDefaults.textButtonColors(
                                 contentColor = MaterialTheme.colorScheme.error,
                             ),
@@ -272,7 +274,10 @@ fun SleepTimerClockDialog(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = onDismissRequest) {
+                        TextButton(
+                            onClick = onDismissRequest,
+                            shape = APP_DIALOG_BUTTON_SHAPE,
+                        ) {
                             Text(text = stringResource(R.string.action_cancel))
                         }
                         Button(

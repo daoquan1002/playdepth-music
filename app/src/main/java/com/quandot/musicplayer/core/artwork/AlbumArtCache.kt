@@ -19,6 +19,7 @@ import android.content.Context
 import android.content.res.AssetFileDescriptor
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.util.Base64
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -184,6 +185,55 @@ class AlbumArtCache(private val context: Context) {
             }
         } catch (_: Exception) {}
         return null
+    }
+
+    /**
+     * SAF fallback for locating standard folder cover images (`cover.jpg`, `folder.jpg`, etc.)
+     * inside a SAF tree track's parent directory via [DocumentsContract].
+     */
+    fun findSafFolderCoverUri(songContentUri: Uri?): Uri? {
+        if (songContentUri == null || !songContentUri.toString().contains("/tree/")) return null
+        return runCatching {
+            val authority = songContentUri.authority ?: return null
+            val treeDocId = DocumentsContract.getTreeDocumentId(songContentUri) ?: return null
+            val docId = DocumentsContract.getDocumentId(songContentUri) ?: return null
+            val treeUri = DocumentsContract.buildTreeDocumentUri(authority, treeDocId)
+            val parentDocId = when {
+                docId.contains('/') -> docId.substringBeforeLast('/')
+                docId.contains(':') -> docId.substringBefore(':') + ":"
+                else -> treeDocId
+            }
+            val parentFolderName = parentDocId.substringAfterLast('/').substringAfterLast(':')
+            if (parentFolderName.isBlank() || isGenericFolderOrAlbumName(parentFolderName)) {
+                return null
+            }
+
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+            val projection = arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_SIZE
+            )
+            val matchedByLower = HashMap<String, String>()
+            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val sizeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                if (idCol < 0 || nameCol < 0) return@use
+                while (cursor.moveToNext()) {
+                    val id = cursor.getString(idCol) ?: continue
+                    val name = cursor.getString(nameCol) ?: continue
+                    val size = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) cursor.getLong(sizeCol) else 1L
+                    if (size <= 0L) continue
+                    val lower = name.lowercase(Locale.ROOT)
+                    if (lower in STANDARD_COVER_NAMES) {
+                        matchedByLower.putIfAbsent(lower, id)
+                    }
+                }
+            }
+            val bestDocId = STANDARD_COVER_NAMES.firstNotNullOfOrNull { matchedByLower[it] } ?: return null
+            DocumentsContract.buildDocumentUriUsingTree(treeUri, bestDocId)
+        }.getOrNull()
     }
 
     fun formatCacheSize(bytes: Long): String {
@@ -955,7 +1005,7 @@ class AlbumArtCache(private val context: Context) {
 
     private fun parseVorbisCommentPicture(packet: ByteArray): ByteArray? {
         try {
-            var offset = 0
+            var offset: Int
             if (packet.size < 8) return null
 
             if (startsWith(packet, 0, OPUS_TAGS_MAGIC)) {

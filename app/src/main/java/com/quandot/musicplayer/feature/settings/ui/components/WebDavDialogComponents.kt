@@ -71,6 +71,8 @@ import kotlinx.coroutines.launch
 
 // Internal modules
 import com.quandot.musicplayer.core.network.webdav.WebDavUrlUtils
+import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_BUTTON_SHAPE
+import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_FIELD_SHAPE
 import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_PROPERTIES
 import com.quandot.musicplayer.core.designsystem.components.ExpressiveLoadingIndicator
 import com.quandot.musicplayer.core.designsystem.components.appDialogWidth
@@ -258,6 +260,7 @@ internal fun WebDavAccountEditorDialog(
                     onValueChange = { alias = it },
                     label = { Text(stringResource(R.string.webdav_field_alias)) },
                     singleLine = true,
+                    shape = APP_DIALOG_FIELD_SHAPE,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
@@ -268,6 +271,7 @@ internal fun WebDavAccountEditorDialog(
                     },
                     label = { Text(stringResource(R.string.webdav_field_url)) },
                     singleLine = true,
+                    shape = APP_DIALOG_FIELD_SHAPE,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -279,6 +283,7 @@ internal fun WebDavAccountEditorDialog(
                     },
                     label = { Text(stringResource(R.string.webdav_field_base_path)) },
                     singleLine = true,
+                    shape = APP_DIALOG_FIELD_SHAPE,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
@@ -289,6 +294,7 @@ internal fun WebDavAccountEditorDialog(
                     },
                     label = { Text(stringResource(R.string.webdav_field_username)) },
                     singleLine = true,
+                    shape = APP_DIALOG_FIELD_SHAPE,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
@@ -300,6 +306,7 @@ internal fun WebDavAccountEditorDialog(
                     },
                     label = { Text(stringResource(R.string.webdav_field_password)) },
                     singleLine = true,
+                    shape = APP_DIALOG_FIELD_SHAPE,
                     visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     trailingIcon = {
@@ -386,7 +393,7 @@ internal fun WebDavAccountEditorDialog(
                     },
                     enabled = isUrlValid && !isTesting,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = APP_DIALOG_BUTTON_SHAPE,
                 ) {
                     if (isTesting) {
                         ExpressiveLoadingIndicator(
@@ -454,12 +461,16 @@ internal fun WebDavAccountEditorDialog(
                     onSave(buildDraft(), passArg)
                 },
                 enabled = isUrlValid,
+                shape = APP_DIALOG_BUTTON_SHAPE,
             ) {
                 Text(stringResource(R.string.action_save))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                shape = APP_DIALOG_BUTTON_SHAPE,
+            ) {
                 Text(stringResource(R.string.action_cancel))
             }
         },

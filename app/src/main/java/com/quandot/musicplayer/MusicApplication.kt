@@ -23,6 +23,7 @@ import com.quandot.musicplayer.core.common.AppLogManager
 import com.quandot.musicplayer.core.common.PerfTrace
 import com.quandot.musicplayer.core.database.lyrics.LyricsRepository
 import com.quandot.musicplayer.core.designsystem.components.AsyncResourceImageCache
+import com.quandot.musicplayer.core.designsystem.components.EmptyCoverRasterCache
 import com.quandot.musicplayer.core.designsystem.components.FluidPaletteCache
 import com.quandot.musicplayer.core.designsystem.components.ModernArtworkColorCache
 import com.quandot.musicplayer.core.designsystem.components.PortraitBackdropBitmapCache
@@ -38,6 +39,7 @@ class MusicApplication : Application() {
         PerfTrace.section("PD:App:OnCreate") {
             AppLogManager.init(this)
             AlbumArtManager.init(this)
+            EmptyCoverRasterCache.prewarmBackground(this)
         }
     }
 
@@ -46,6 +48,11 @@ class MusicApplication : Application() {
         super.onTrimMemory(level)
         try {
             AlbumArtManager.getInstance(this).onTrimMemory(level)
+            if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+                level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE
+            ) {
+                EmptyCoverRasterCache.clearCache()
+            }
             when {
                 level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
                     level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE -> {

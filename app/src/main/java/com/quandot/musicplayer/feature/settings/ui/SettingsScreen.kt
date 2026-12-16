@@ -68,6 +68,7 @@ import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.common.AppLogManager
 import com.quandot.musicplayer.core.audio.MusicViewModel
 import com.quandot.musicplayer.core.designsystem.components.CircleBackButton
+import com.quandot.musicplayer.core.designsystem.components.ProvideNoRipple
 
 // Domain models & theme tokens (last)
 import com.quandot.musicplayer.core.designsystem.theme.AdaptiveLayoutInfo
@@ -162,6 +163,7 @@ fun SettingsScreen(
         !showAboutScreen &&
         (useTwoPane || activeSubPage == null)
 
+    ProvideNoRipple {
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
@@ -411,6 +413,7 @@ fun SettingsScreen(
                 }
             }
         }
+    }
     }
 }
 

@@ -164,9 +164,7 @@ private const val HAL_PCM_BUFFER_MULTIPLICATION_FACTOR = 4
 private const val HAL_MAX_PCM_BUFFER_BYTES = 960 * 1024 // Cap under 1 MB AudioFlinger heap ceiling at 352.8-384 kHz
 
 private const val STARTUP_PLUG_SUPPRESSION_WINDOW_MS = 2_500L
-private const val REPEAT_ACTION_COALESCE_MS = 180L
 private const val REPEAT_SIDE_EFFECT_DEBOUNCE_MS = 120L
-private const val REPEAT_EOS_SAFETY_MARGIN_MS = 300L
 private const val MAIN_LOOPER_SNAPSHOT_TIMEOUT_MS = 500L
 private const val WAKE_LOCK_TIMEOUT_MS = 12 * 60 * 60 * 1000L
 private const val WAKE_LOCK_TAG = "PlayDepth:UsbDacWakeLock"
@@ -186,6 +184,7 @@ private const val EXTRA_SOURCE_BIT_DEPTH = "source_bit_depth"
 private const val EXTRA_SOURCE_CODEC = "source_codec"
 private const val MAX_DIRECT_FILE_URI_MAP_ENTRIES = 4096
 private const val MIXER_ATTR_CONFIG_DEBOUNCE_MS = 120L
+private const val BUFFERING_NOTIFICATION_COALESCE_MS = 150L
 
 // ═══ Playback Service ═══
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -205,8 +204,14 @@ class PlaybackService : MediaSessionService() {
     private var wifiLock: WifiManager.WifiLock? = null
     private var lastMediaNotification: MediaNotification? = null
     private var isServiceForeground: Boolean = false
+    private var serviceDestroyed: Boolean = false
     private var lastSyncedFgsType: Int? = null
     private var connectedDeviceFgsDenied: Boolean = false
+    private var lastNotifiedMediaId: String? = null
+    private val mainNotificationHandler = Handler(Looper.getMainLooper())
+    private var pendingBufferingNotificationRunnable: Runnable? = null
+    private var pendingBufferingMediaId: String? = null
+    private var bufferingFallbackAllowedOnce: Boolean = false
     private var screenInteractiveReceiverRegistered: Boolean = false
     private var serviceStartElapsedMs = 0L
     private var lastDetachedDspSessionId: Int = C.AUDIO_SESSION_ID_UNSET
@@ -217,9 +222,7 @@ class PlaybackService : MediaSessionService() {
     private var sleepTimerJob: Job? = null
     private var mixerAttrConfigJob: Job? = null
     private var lastAppliedMixerSampleRate: Int = -1
-    private var repeatActionCoalesceJob: Job? = null
     private var repeatSideEffectJob: Job? = null
-    private var pendingActionRepeatMode: Int? = null
     private val screenInteractiveReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
@@ -434,7 +437,7 @@ class PlaybackService : MediaSessionService() {
 
             mediaSession = MediaSession.Builder(this, wrappedSessionPlayer)
                 .setSessionActivity(sessionActivityPendingIntent)
-                .setCallback(createMediaSessionCallback(prefs))
+                .setCallback(createMediaSessionCallback())
                 .setBitmapLoader(createNotificationBitmapLoader())
                 .build()
 
@@ -465,14 +468,61 @@ class PlaybackService : MediaSessionService() {
 
     @androidx.annotation.OptIn(UnstableApi::class)
     override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        val p = player
+        val curMediaId = p?.currentMediaItem?.mediaId
+        val decision = resolveBufferingNotificationAction(
+            isServiceForeground = isServiceForeground,
+            hasLastNotification = lastMediaNotification != null,
+            startInForegroundRequired = startInForegroundRequired,
+            playWhenReady = p?.playWhenReady == true,
+            playbackState = p?.playbackState ?: Player.STATE_IDLE,
+            currentMediaId = curMediaId,
+            bufferingTimeoutElapsed = bufferingFallbackAllowedOnce,
+        )
+        bufferingFallbackAllowedOnce = false
+        if (decision == BufferingNotificationAction.DEFER_BUFFERING) {
+            if (pendingBufferingMediaId != curMediaId || pendingBufferingNotificationRunnable == null) {
+                cancelPendingBufferingNotification()
+                pendingBufferingMediaId = curMediaId
+                val fallback = Runnable {
+                    pendingBufferingNotificationRunnable = null
+                    pendingBufferingMediaId = null
+                    val livePlayer = player
+                    val liveSession = mediaSession
+                    if (!serviceDestroyed &&
+                        isServiceForeground &&
+                        (liveSession != null) &&
+                        (livePlayer != null) &&
+                        livePlayer.playWhenReady &&
+                        (livePlayer.playbackState == Player.STATE_BUFFERING) &&
+                        (livePlayer.currentMediaItem?.mediaId == curMediaId)
+                    ) {
+                        bufferingFallbackAllowedOnce = true
+                        runCatching { onUpdateNotification(liveSession, true) }
+                    }
+                }
+                pendingBufferingNotificationRunnable = fallback
+                mainNotificationHandler.postDelayed(fallback, BUFFERING_NOTIFICATION_COALESCE_MS)
+            }
+            return
+        }
+
+        cancelPendingBufferingNotification()
         super.onUpdateNotification(session, startInForegroundRequired)
+        lastNotifiedMediaId = curMediaId
         if (startInForegroundRequired) {
             isServiceForeground = true
             syncForegroundServiceType(forceAfterMedia3Update = true)
-        } else if ((player?.isPlaying != true) && (player?.playWhenReady != true)) {
+        } else if ((p?.isPlaying != true) && (p?.playWhenReady != true)) {
             isServiceForeground = false
             lastSyncedFgsType = null
         }
+    }
+
+    private fun cancelPendingBufferingNotification() {
+        pendingBufferingNotificationRunnable?.let { mainNotificationHandler.removeCallbacks(it) }
+        pendingBufferingNotificationRunnable = null
+        pendingBufferingMediaId = null
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -509,6 +559,9 @@ class PlaybackService : MediaSessionService() {
     @androidx.annotation.OptIn(UnstableApi::class)
     override fun onDestroy() {
         PDLog.i(PDLog.PLAYBACK, "SVC_DESTROY")
+        serviceDestroyed = true
+        cancelPendingBufferingNotification()
+        bufferingFallbackAllowedOnce = false
         clearListener()
         AppLogManager.serviceSnapshotProvider = null
         usbPermissionGrantedListener?.let { UsbDacManager.removePermissionGrantedListener(it) }
@@ -522,6 +575,7 @@ class PlaybackService : MediaSessionService() {
         isServiceForeground = false
         lastSyncedFgsType = null
         lastMediaNotification = null
+        lastNotifiedMediaId = null
         mixerAttrConfigJob?.cancel()
         mixerAttrConfigJob = null
         notificationArtPrefetchJob?.cancel()
@@ -990,7 +1044,7 @@ class PlaybackService : MediaSessionService() {
 
     // ═══ MediaSession & Notification Artwork ═══
     @androidx.annotation.OptIn(UnstableApi::class)
-    private fun createMediaSessionCallback(prefs: SharedPreferences): MediaSession.Callback {
+    private fun createMediaSessionCallback(): MediaSession.Callback {
         return object : MediaSession.Callback {
             override fun onConnect(
                 session: MediaSession,
@@ -1503,7 +1557,16 @@ class PlaybackService : MediaSessionService() {
             }
             val cached = notificationBitmapCache[desc.cacheKey]
             if ((cached == null) || cached.isRecycled) {
-                descriptors.putIfAbsent(desc.cacheKey, desc)
+                val cardL1 = req?.let { artManager.getFromL1(it.albumKey, ArtResolutionBucket.CARD)?.bitmap }
+                if ((cardL1 != null) &&
+                    !cardL1.isRecycled &&
+                    (cardL1.config != Bitmap.Config.HARDWARE) &&
+                    (max(cardL1.width, cardL1.height) <= NOTIFICATION_ARTWORK_SIZE_PX)
+                ) {
+                    notificationBitmapCache.put(desc.cacheKey, cardL1)
+                } else {
+                    descriptors.putIfAbsent(desc.cacheKey, desc)
+                }
             }
         }
         if (descriptors.isEmpty()) return
@@ -2816,4 +2879,28 @@ class PlaybackService : MediaSessionService() {
             return MediaNotification(mediaNotification.notificationId, rebuilt)
         }
     }
+}
+
+// ═══ Pure Notification Coalescing Logic ═══
+internal enum class BufferingNotificationAction {
+    DISPATCH_NOW,
+    DEFER_BUFFERING,
+}
+
+internal fun resolveBufferingNotificationAction(
+    isServiceForeground: Boolean,
+    hasLastNotification: Boolean,
+    startInForegroundRequired: Boolean,
+    playWhenReady: Boolean,
+    playbackState: Int,
+    currentMediaId: String?,
+    bufferingTimeoutElapsed: Boolean,
+): BufferingNotificationAction {
+    if (!isServiceForeground || !hasLastNotification || !startInForegroundRequired || !playWhenReady) {
+        return BufferingNotificationAction.DISPATCH_NOW
+    }
+    if ((playbackState != Player.STATE_BUFFERING) || bufferingTimeoutElapsed || (currentMediaId == null)) {
+        return BufferingNotificationAction.DISPATCH_NOW
+    }
+    return BufferingNotificationAction.DEFER_BUFFERING
 }

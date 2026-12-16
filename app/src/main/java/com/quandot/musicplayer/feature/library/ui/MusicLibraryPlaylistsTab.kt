@@ -11,6 +11,7 @@
 package com.quandot.musicplayer.feature.library.ui
 
 // External SDK / Jetpack / third-party libraries
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,8 +34,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -51,8 +50,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -64,12 +64,14 @@ import androidx.compose.ui.unit.sp
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.database.MusicDbHelper
 import com.quandot.musicplayer.core.audio.MusicViewModel
+import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_BUTTON_SHAPE
 import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_PROPERTIES
 import com.quandot.musicplayer.core.designsystem.components.FastDropdownMenu
 import com.quandot.musicplayer.core.designsystem.components.FastDropdownMenuItem
 import com.quandot.musicplayer.core.designsystem.components.LibraryFastScroller
 import com.quandot.musicplayer.core.designsystem.components.appDialogWidth
 import com.quandot.musicplayer.core.designsystem.theme.LocalBottomContentPadding
+import com.quandot.musicplayer.core.designsystem.theme.LocalIsDarkTheme
 import com.quandot.musicplayer.core.designsystem.theme.paneContentPadding
 import com.quandot.musicplayer.core.designsystem.theme.rememberAdaptiveLayoutInfo
 import com.quandot.musicplayer.core.common.localizedPlaylistName
@@ -82,13 +84,6 @@ import com.quandot.musicplayer.core.designsystem.components.NoRippleSurface
 
 
 // ═══ Constants & Shapes ═══
-private val FAVORITES_GRADIENT_START = Color(0xFFFF512F)
-private val FAVORITES_GRADIENT_END = Color(0xFFDD2476)
-private val FAVORITES_ICON_BRUSH = Brush.linearGradient(listOf(FAVORITES_GRADIENT_START, FAVORITES_GRADIENT_END))
-private val HISTORY_GRADIENT_START = Color(0xFF4F46E5)
-private val HISTORY_GRADIENT_END = Color(0xFF0EA5E9)
-private val HISTORY_ICON_BRUSH = Brush.linearGradient(listOf(HISTORY_GRADIENT_START, HISTORY_GRADIENT_END))
-
 private val PLAYLIST_CARD_SHAPE = RoundedCornerShape(16.dp)
 private val PLAYLIST_ICON_SHAPE = RoundedCornerShape(12.dp)
 private val PLAYLIST_BADGE_SHAPE = RoundedCornerShape(50)
@@ -121,6 +116,7 @@ fun PlaylistsListView(
 
     val layout = rememberAdaptiveLayoutInfo()
     val bottomPadding = LocalBottomContentPadding.current
+    val isDarkTheme = LocalIsDarkTheme.current
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val moreDesc = stringResource(R.string.action_more)
@@ -158,47 +154,19 @@ fun PlaylistsListView(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        when {
-                            isHistory -> Box(
-                                modifier = Modifier
-                                    .size(52.dp)
-                                    .background(HISTORY_ICON_BRUSH, PLAYLIST_ICON_SHAPE),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.History,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(26.dp),
-                                )
-                            }
-                            pl.isSystem -> Box(
-                                modifier = Modifier
-                                    .size(52.dp)
-                                    .background(FAVORITES_ICON_BRUSH, PLAYLIST_ICON_SHAPE),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Favorite,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(26.dp),
-                                )
-                            }
-                            else -> Box(
-                                modifier = Modifier
-                                    .size(52.dp)
-                                    .background(colorScheme.primaryContainer, PLAYLIST_ICON_SHAPE),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                                    contentDescription = null,
-                                    tint = colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(26.dp),
-                                )
-                            }
+                        val iconRes = when {
+                            isHistory -> if (isDarkTheme) R.drawable.ic_history_playlist else R.drawable.ic_history_playlist_light
+                            pl.isSystem -> if (isDarkTheme) R.drawable.ic_favorite_playlist else R.drawable.ic_favorite_playlist_light
+                            else -> if (isDarkTheme) R.drawable.ic_playlist else R.drawable.ic_playlist_light
                         }
+                        Image(
+                            painter = painterResource(iconRes),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(PLAYLIST_ICON_SHAPE),
+                        )
 
                         Column(modifier = Modifier.weight(1f)) {
                             Row(
@@ -322,12 +290,16 @@ fun PlaylistsListView(
                         }
                     },
                     enabled = newName.isNotBlank(),
+                    shape = APP_DIALOG_BUTTON_SHAPE,
                 ) {
                     Text(stringResource(R.string.action_save))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { playlistToRename = null }) {
+                TextButton(
+                    onClick = { playlistToRename = null },
+                    shape = APP_DIALOG_BUTTON_SHAPE,
+                ) {
                     Text(stringResource(R.string.action_cancel))
                 }
             },
@@ -349,12 +321,16 @@ fun PlaylistsListView(
                         viewModel.deletePlaylist(targetPlaylist.id)
                         playlistToDelete = null
                     },
+                    shape = APP_DIALOG_BUTTON_SHAPE,
                 ) {
                     Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { playlistToDelete = null }) {
+                TextButton(
+                    onClick = { playlistToDelete = null },
+                    shape = APP_DIALOG_BUTTON_SHAPE,
+                ) {
                     Text(stringResource(R.string.action_cancel))
                 }
             },

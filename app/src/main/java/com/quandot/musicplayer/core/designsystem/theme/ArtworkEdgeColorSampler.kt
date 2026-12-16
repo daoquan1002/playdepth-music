@@ -39,8 +39,10 @@ object ArtworkEdgeColorSampler {
     private const val MIN_EDGE_STRIP_PX = 3
     private const val MIN_OPAQUE_ALPHA = 180
     private const val INLIER_KEEP_FRACTION = 0.78f
-    private const val EMPTY_COVER_START_COLOR = 0xFF232733L
-    private const val EMPTY_COVER_END_COLOR = 0xFF151821L
+    private const val EMPTY_COVER_DARK_START_COLOR = 0xFF232733L
+    private const val EMPTY_COVER_DARK_END_COLOR = 0xFF151821L
+    private const val EMPTY_COVER_LIGHT_START_COLOR = 0xFFEAF0F8L
+    private const val EMPTY_COVER_LIGHT_END_COLOR = 0xFFDCE4F2L
 
     private val SRGB_TO_LINEAR_LUT = FloatArray(256) { byte ->
         val v = byte / 255f
@@ -49,11 +51,12 @@ object ArtworkEdgeColorSampler {
 
     /**
      * Synthesizes a 4-edge [ArtworkEdgePalette] matching `ic_cover_empty`'s outer slate backdrop
-     * (`#232733 -> #151821`) so tracks without cover art dissolve seamlessly into Modern mode.
+     * (dark `#232733 -> #151821` or light `#EAF0F8 -> #DCE4F2`) so tracks without cover art
+     * dissolve seamlessly into Modern mode in both themes.
      */
-    fun fromEmptyCover(): ArtworkEdgePalette {
-        val startArgb = EMPTY_COVER_START_COLOR.toInt()
-        val endArgb = EMPTY_COVER_END_COLOR.toInt()
+    fun fromEmptyCover(isDarkTheme: Boolean = true): ArtworkEdgePalette {
+        val startArgb = (if (isDarkTheme) EMPTY_COVER_DARK_START_COLOR else EMPTY_COVER_LIGHT_START_COLOR).toInt()
+        val endArgb = (if (isDarkTheme) EMPTY_COVER_DARK_END_COLOR else EMPTY_COVER_LIGHT_END_COLOR).toInt()
         val sLin = floatArrayOf(
             srgbByteToLinear((startArgb ushr 16) and 0xFF),
             srgbByteToLinear((startArgb ushr 8) and 0xFF),

@@ -96,8 +96,10 @@ import com.quandot.musicplayer.core.designsystem.components.LocalAlbumArtManager
 import com.quandot.musicplayer.core.designsystem.components.lyrics.LyricsDelayConfig
 import com.quandot.musicplayer.core.designsystem.components.lyrics.NowPlayingLyricsPanel
 import com.quandot.musicplayer.core.designsystem.components.MiniPlayer
+import com.quandot.musicplayer.core.designsystem.components.ProvideNoRipple
 import com.quandot.musicplayer.core.designsystem.components.NowPlayingAudioBadgesSlot
 import com.quandot.musicplayer.core.designsystem.components.SongActionBottomSheet
+import com.quandot.musicplayer.core.designsystem.components.SongInfoDialog
 import com.quandot.musicplayer.core.designsystem.components.UsbDacStatisticsBottomSheet
 import com.quandot.musicplayer.feature.nowplaying.ui.components.AudioFluidBackground
 import com.quandot.musicplayer.feature.nowplaying.ui.components.fitFullBleedPortraitCover
@@ -122,6 +124,7 @@ import com.quandot.musicplayer.core.designsystem.components.buildModernColorKey
 import com.quandot.musicplayer.core.designsystem.components.createEmptyModernArtworkColors
 import com.quandot.musicplayer.core.designsystem.components.getOrBakePortraitBackdropBitmap
 import com.quandot.musicplayer.core.designsystem.components.isLandscapeAmbientDark
+import com.quandot.musicplayer.core.designsystem.theme.LocalIsDarkTheme
 import com.quandot.musicplayer.core.designsystem.components.ModernArtworkColorCache
 import com.quandot.musicplayer.core.designsystem.components.resolveAndCacheFluidPalette
 import com.quandot.musicplayer.core.designsystem.components.ModernArtworkColors
@@ -192,6 +195,7 @@ fun NowPlayingSheet(
     isSheetOpen: Boolean = isSheetActive,
     isSheetSettled: Boolean = isSheetActive,
 ) {
+    ProvideNoRipple {
     val (_, _, isLandscape, _, isCompactHeight, isTabletMode) = rememberAdaptiveLayoutInfo()
 
     var showQueueSheet by remember { mutableStateOf(value = false) }
@@ -200,6 +204,7 @@ fun NowPlayingSheet(
     var hasOpenedQueue by remember { mutableStateOf(value = false) }
     var showSleepTimerDialog by remember { mutableStateOf(value = false) }
     var actionSheetSong by remember { mutableStateOf<Song?>(null) }
+    var infoDialogSong by remember { mutableStateOf<Song?>(null) }
     var showUsbDacStatsSheet by remember { mutableStateOf(value = false) }
     val lyricsBackState = rememberPredictiveBackState()
     val queueBackState = rememberPredictiveBackState()
@@ -228,6 +233,7 @@ fun NowPlayingSheet(
             showLyrics = false
             showSleepTimerDialog = false
             actionSheetSong = null
+            infoDialogSong = null
             showUsbDacStatsSheet = false
             lyricsBackState.reset()
             queueBackState.reset()
@@ -269,6 +275,7 @@ fun NowPlayingSheet(
         lyricsAutoScroll,
         lyricsAutoOpenLandscape,
         lyricsAutoDownload,
+        lyricsPreferOnline,
         lyricsWifiOnly,
         lyricsProviders,
         lyricsCacheVersion,
@@ -287,11 +294,12 @@ fun NowPlayingSheet(
     val artCacheVersion = hoistedArtCacheVersion?.value
         ?: artManager.cacheVersion.collectWhenActive(isSheetActive).value
 
-    val lyricsFetchOptions = remember(lyricsAutoDownload, lyricsWifiOnly, lyricsProviders) {
+    val lyricsFetchOptions = remember(lyricsAutoDownload, lyricsPreferOnline, lyricsWifiOnly, lyricsProviders) {
         LyricsFetchOptions(
             autoDownloadOnline = lyricsAutoDownload,
             wifiOnly = lyricsWifiOnly,
             saveSidecar = false,
+            preferOnline = lyricsAutoDownload && lyricsPreferOnline,
             providers = lyricsProviders,
         )
     }
@@ -406,9 +414,10 @@ fun NowPlayingSheet(
         derivedStateOf { showQueueSheet || (queueProgressState.value > 0.001f) }
     }
 
+    val isDarkTheme = LocalIsDarkTheme.current
     val wasSheetActiveForPrefetch = remember { booleanArrayOf(false) }
     val isRepeatAll = repeatMode == Player.REPEAT_MODE_ALL
-    LaunchedEffect(isSheetActive, isModernStyle, song.id, song.instanceId, isShuffle, queue.size, isRepeatAll, artCacheVersion) {
+    LaunchedEffect(isSheetActive, isModernStyle, isDarkTheme, song.id, song.instanceId, isShuffle, queue.size, isRepeatAll, artCacheVersion) {
         val wasActive = wasSheetActiveForPrefetch[0]
         wasSheetActiveForPrefetch[0] = isSheetActive
         if (isSheetActive && queue.isNotEmpty()) {
@@ -438,14 +447,14 @@ fun NowPlayingSheet(
                         }
                         if ((targetIdx in queue.indices) && (targetIdx != idx)) {
                             val neighbor = queue[targetIdx]
-                            val nKey = buildModernColorKey(artCacheVersion, neighbor.toAlbumArtRequest().albumKey)
+                            val nKey = buildModernColorKey(artCacheVersion, neighbor.toAlbumArtRequest().albumKey, isDarkTheme)
                             if (ModernArtworkColorCache.get(nKey) == null) {
                                 neighborSongs.putIfAbsent(nKey, neighbor)
                             }
                         }
                     }
                     for (neighbor in neighborSongs.values) {
-                        resolveAndCacheModernColors(artManager, neighbor, artCacheVersion)
+                        resolveAndCacheModernColors(artManager, neighbor, artCacheVersion, isDarkTheme)
                         if (isAudioFluidActive) {
                             resolveAndCacheFluidPalette(artManager, neighbor, artCacheVersion)
                         }
@@ -459,7 +468,11 @@ fun NowPlayingSheet(
 
     val isUiForeground = LocalIsUiForeground.current.value
     val isMotionTransitioning = com.quandot.musicplayer.core.designsystem.theme.LocalIsMotionTransitioning.current.value
-    val marqueeIterations = if (isSheetActive && isUiForeground && isPlaying && !isMotionTransitioning) Int.MAX_VALUE else 0
+    val marqueeIterations = resolveNowPlayingMarqueeIterations(
+        isActive = isSheetActive,
+        isUiForeground = isUiForeground,
+        isMotionTransitioning = isMotionTransitioning,
+    )
     val lyricsDelayConfig = remember(
         lyricsDelayNormalMs,
         lyricsDelayBluetoothMs,
@@ -574,27 +587,32 @@ fun NowPlayingSheet(
         if (isModernStyle) song.toAlbumArtRequest() else null
     }
     val songColorKey = if (isModernStyle && (songArtRequest != null)) {
+        buildModernColorKey(artCacheVersion, songArtRequest.albumKey, isDarkTheme)
+    } else {
+        ""
+    }
+    val songFluidKey = if (isAudioFluidActive && (songArtRequest != null)) {
         buildModernColorKey(artCacheVersion, songArtRequest.albumKey)
     } else {
         ""
     }
-    val syncCachedColors = remember(isModernStyle, songColorKey, songArtRequest) {
+    val syncCachedColors = remember(isModernStyle, isDarkTheme, songColorKey, songArtRequest) {
         if (!isModernStyle || (songArtRequest == null)) {
             null
         } else {
             ModernArtworkColorCache.get(songColorKey) ?: if (artManager.isKnownMissing(songArtRequest.albumKey)) {
-                createEmptyModernArtworkColors().also { ModernArtworkColorCache.put(songColorKey, it) }
+                createEmptyModernArtworkColors(isDarkTheme).also { ModernArtworkColorCache.put(songColorKey, it) }
             } else {
                 null
             }
         }
     }
-    val syncCachedFluidPalette = remember(isAudioFluidActive, songColorKey, songArtRequest) {
+    val syncCachedFluidPalette = remember(isAudioFluidActive, songFluidKey, songArtRequest) {
         if (!isAudioFluidActive || (songArtRequest == null)) {
             null
         } else {
-            FluidPaletteCache.get(songColorKey) ?: if (artManager.isKnownMissing(songArtRequest.albumKey)) {
-                FluidColorSet.DEFAULT.also { FluidPaletteCache.put(songColorKey, it) }
+            FluidPaletteCache.get(songFluidKey) ?: if (artManager.isKnownMissing(songArtRequest.albumKey)) {
+                FluidColorSet.DEFAULT.also { FluidPaletteCache.put(songFluidKey, it) }
             } else {
                 null
             }
@@ -629,12 +647,12 @@ fun NowPlayingSheet(
         }
     }
 
-    LaunchedEffect(isModernStyle, isAudioFluidActive, isSheetActive, songColorKey) {
+    LaunchedEffect(isModernStyle, isAudioFluidActive, isSheetActive, isDarkTheme, songColorKey, songFluidKey) {
         if (!isSheetActive || songColorKey.isEmpty() || (!isModernStyle && !isAudioFluidActive)) {
             return@LaunchedEffect
         }
         val cachedColors = if (isModernStyle) ModernArtworkColorCache.get(songColorKey) else null
-        val cachedFluid = if (isAudioFluidActive) FluidPaletteCache.get(songColorKey) else null
+        val cachedFluid = if (isAudioFluidActive) FluidPaletteCache.get(songFluidKey) else null
         val needsColors = isModernStyle && (cachedColors == null)
         val needsFluid = isAudioFluidActive && (cachedFluid == null)
         if (!needsColors && !needsFluid) {
@@ -651,7 +669,7 @@ fun NowPlayingSheet(
         }
         val (resolvedColors, resolvedFluid) = coroutineScope {
             val colorsDeferred = if (needsColors) {
-                async { resolveAndCacheModernColors(artManager, song, artCacheVersion) }
+                async { resolveAndCacheModernColors(artManager, song, artCacheVersion, isDarkTheme) }
             } else {
                 null
             }
@@ -1632,21 +1650,11 @@ fun NowPlayingSheet(
     }
 
     if (showUsbDacStatsSheet) {
-        val liveDiagnosticsState = viewModel?.audioOutputDiagnosticsState?.collectWhenActive(active = true)?.value
-            ?: remember(song.id) {
-                buildAudioOutputUiState(
-                    AudioSpecsHelper.getFastFallbackSpecs(song),
-                    UsbDacManager.state.value,
-                )
-            }
-        UsbDacStatisticsBottomSheet(
-            audioOutputState = liveDiagnosticsState,
-            onRefresh = {
-                viewModel?.refreshUsbDacTelemetry() ?: UsbDacManager.refreshStreamTelemetry()
-            },
-        ) {
-            showUsbDacStatsSheet = false
-        }
+        UsbDacStatsFlyoutHost(
+            viewModel = viewModel,
+            song = song,
+            onDismissRequest = { showUsbDacStatsSheet = false },
+        )
     }
 
     val pinnedActionSong = actionSheetSong
@@ -1668,7 +1676,15 @@ fun NowPlayingSheet(
             showPlayNow = false,
             showPlayNext = false,
             showAddToQueue = false,
+            onShowSongInfo = { infoDialogSong = it },
         )
+    }
+
+    infoDialogSong?.let { targetSong ->
+        SongInfoDialog(song = targetSong) {
+            infoDialogSong = null
+        }
+    }
     }
     }
 }
@@ -1687,3 +1703,31 @@ private fun resolveQueueIndex(queue: List<Song>, song: Song): Int {
 }
 
 private fun noOpSongAction(@Suppress("UNUSED_PARAMETER") song: Song) = Unit
+
+internal fun resolveNowPlayingMarqueeIterations(
+    isActive: Boolean,
+    isUiForeground: Boolean,
+    isMotionTransitioning: Boolean,
+): Int = if (isActive && isUiForeground && !isMotionTransitioning) Int.MAX_VALUE else 0
+
+@Composable
+private fun UsbDacStatsFlyoutHost(
+    viewModel: MusicViewModel?,
+    song: Song,
+    onDismissRequest: () -> Unit,
+) {
+    val liveDiagnosticsState = viewModel?.audioOutputDiagnosticsState?.collectWhenActive(active = true)?.value
+        ?: remember(song.id) {
+            buildAudioOutputUiState(
+                AudioSpecsHelper.getFastFallbackSpecs(song),
+                UsbDacManager.state.value,
+            )
+        }
+    UsbDacStatisticsBottomSheet(
+        audioOutputState = liveDiagnosticsState,
+        onRefresh = {
+            viewModel?.refreshUsbDacTelemetry() ?: UsbDacManager.refreshStreamTelemetry()
+        },
+        onDismissRequest = onDismissRequest,
+    )
+}

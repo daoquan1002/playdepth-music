@@ -24,6 +24,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.core.net.toUri
 import kotlinx.coroutines.CoroutineScope
@@ -82,6 +83,7 @@ data class LyricsFetchOptions(
     val autoDownloadOnline: Boolean = true,
     val wifiOnly: Boolean = false,
     val saveSidecar: Boolean = false,
+    val preferOnline: Boolean = false,
     val providers: List<LyricsProviderConfig> = LyricsProviderConfig.defaultList()
 )
 
@@ -111,9 +113,9 @@ class LyricsRepository(
     private val embeddedReader: EmbeddedLyricsReader,
     private val sidecarWriter: SidecarLyricsWriter,
     private val networkStatusProvider: () -> NetworkStatus,
-    @Suppress("UNUSED_PARAMETER") hasAllFilesAccessProvider: () -> Boolean = { true },
     private val sharedHttpClient: OkHttpClient = LrcLibDataSource.defaultOkHttpClient(),
-    private val batchSidecarReader: ((LyricsTrackQuery, List<String>) -> Pair<String, Pair<String, String>>?)? = null
+    private val batchSidecarReader: ((LyricsTrackQuery, List<String>) -> Pair<String, Pair<String, String>>?)? = null,
+    private val appContext: Context? = null
 ) {
     private sealed interface MemoryCacheEntry {
         data class Found(val document: LyricDocument) : MemoryCacheEntry
@@ -185,10 +187,13 @@ class LyricsRepository(
      */
     suspend fun exportSidecarYaml(song: Song, document: LyricDocument): Boolean =
         withContext(Dispatchers.IO) {
-            if (document.isEmpty || song.path.isBlank()) return@withContext false
+            val contentUriStr = song.contentUri.toString()
+            if (document.isEmpty || (song.path.isBlank() && contentUriStr.isBlank())) return@withContext false
             val encoded = YamlLyricsParser.encode(document, includeTimings = document.isSynced)
             writeAndroidSidecar(
+                context = appContext,
                 audioPath = song.path,
+                contentUriString = contentUriStr,
                 rawContent = encoded,
                 format = CachedLyricFormat.YAML,
                 overwrite = true,
@@ -331,57 +336,61 @@ class LyricsRepository(
             }
         }
 
-        // 1. Local sidecar files: .ttml -> .lyricsfile.yaml -> .yaml -> .lrc (direct candidate stat)
-        var deferredTxtSidecar: Pair<String, String>? = null
-        if (batchSidecarReader != null) {
-            val batchHit = batchSidecarReader.invoke(query, SIDECAR_ALL_EXTENSIONS)
-            if (batchHit != null) {
-                if (batchHit.first == "txt") {
-                    deferredTxtSidecar = batchHit.second
-                } else {
-                    val parsed = parseSidecar(batchHit.first, batchHit.second.second, query.durationMs)
+        // When online lyrics are prioritized (and auto-download is enabled), bypass all local
+        // sidecar files and embedded container tags so cached/remote online lyrics are resolved directly.
+        if (!(options.autoDownloadOnline && options.preferOnline)) {
+            // 1. Local sidecar files: .ttml -> .lyricsfile.yaml -> .yaml -> .lrc (direct candidate stat)
+            var deferredTxtSidecar: Pair<String, String>? = null
+            if (batchSidecarReader != null) {
+                val batchHit = batchSidecarReader.invoke(query, SIDECAR_ALL_EXTENSIONS)
+                if (batchHit != null) {
+                    if (batchHit.first == "txt") {
+                        deferredTxtSidecar = batchHit.second
+                    } else {
+                        val parsed = parseSidecar(batchHit.first, batchHit.second.second, query.durationMs)
+                        if (parsed != null && !parsed.isEmpty) {
+                            storeInMemoryCache(query.songId, parsed, genBefore)
+                            return parsed
+                        }
+                    }
+                }
+            } else {
+                for (ext in SIDECAR_PRIORITY_EXTENSIONS) {
+                    val found = sidecarReader.findSidecar(query, ext) ?: continue
+                    val parsed = parseSidecar(ext, found.second, query.durationMs)
                     if (parsed != null && !parsed.isEmpty) {
                         storeInMemoryCache(query.songId, parsed, genBefore)
                         return parsed
                     }
                 }
             }
-        } else {
-            for (ext in SIDECAR_PRIORITY_EXTENSIONS) {
-                val found = sidecarReader.findSidecar(query, ext) ?: continue
-                val parsed = parseSidecar(ext, found.second, query.durationMs)
-                if (parsed != null && !parsed.isEmpty) {
-                    storeInMemoryCache(query.songId, parsed, genBefore)
-                    return parsed
+
+            currentCoroutineContext().ensureActive()
+
+            // 2. Embedded container tags (FLAC/Ogg Vorbis, ID3v2 SYLT/USLT/TXXX, MP4 ©lyr)
+            embeddedReader.extract(query)?.let { embedded ->
+                if (!embedded.isEmpty) {
+                    storeInMemoryCache(query.songId, embedded, genBefore)
+                    return embedded
                 }
             }
-        }
 
-        currentCoroutineContext().ensureActive()
-
-        // 2. Embedded container tags (FLAC/Ogg Vorbis, ID3v2 SYLT/USLT/TXXX, MP4 ©lyr)
-        embeddedReader.extract(query)?.let { embedded ->
-            if (!embedded.isEmpty) {
-                storeInMemoryCache(query.songId, embedded, genBefore)
-                return embedded
+            // 3. Offline plain-text .txt sidecar fallback (reusing batch lookup result when available)
+            val txtSidecar = deferredTxtSidecar ?: if (batchSidecarReader == null) {
+                sidecarReader.findSidecar(query, "txt")
+            } else {
+                null
             }
-        }
-
-        // 3. Offline plain-text .txt sidecar fallback (reusing batch lookup result when available)
-        val txtSidecar = deferredTxtSidecar ?: if (batchSidecarReader == null) {
-            sidecarReader.findSidecar(query, "txt")
-        } else {
-            null
-        }
-        txtSidecar?.let { (_, rawTxt) ->
-            val parsedTxt = LrcLyricsParser.parseLrcOrPlain(
-                rawText = rawTxt,
-                source = LyricSource.SIDECAR_LRC,
-                trackDurationMs = query.durationMs
-            )
-            if (parsedTxt != null && !parsedTxt.isEmpty) {
-                storeInMemoryCache(query.songId, parsedTxt, genBefore)
-                return parsedTxt
+            txtSidecar?.let { (_, rawTxt) ->
+                val parsedTxt = LrcLyricsParser.parseLrcOrPlain(
+                    rawText = rawTxt,
+                    source = LyricSource.SIDECAR_LRC,
+                    trackDurationMs = query.durationMs
+                )
+                if (parsedTxt != null && !parsedTxt.isEmpty) {
+                    storeInMemoryCache(query.songId, parsedTxt, genBefore)
+                    return parsedTxt
+                }
             }
         }
 
@@ -618,23 +627,21 @@ class LyricsRepository(
                 ),
                 lrcLibDataSource = LrcLibDataSource(client = sharedClient),
                 sidecarReader = SidecarLyricsReader { query, ext ->
-                    findAndroidExternalSidecar(appContext, query.path, ext)
+                    findAndroidExternalSidecar(appContext, query.path, query.contentUriString, ext)
                 },
                 embeddedReader = EmbeddedLyricsReader { query ->
                     // Caller via loadLyrics(Song) or query-based fallback
                     extractFromAndroidQuery(appContext, query)
                 },
                 sidecarWriter = SidecarLyricsWriter { query, rawContent, format ->
-                    writeAndroidSidecar(query.path, rawContent, format)
+                    writeAndroidSidecar(appContext, query.path, query.contentUriString, rawContent, format)
                 },
                 networkStatusProvider = { evaluateNetworkStatus(appContext) },
-                hasAllFilesAccessProvider = {
-                    com.quandot.musicplayer.core.common.PermissionHelper.isAllFilesAccessGranted(appContext)
-                },
                 sharedHttpClient = sharedClient,
                 batchSidecarReader = { query, exts ->
-                    findAndroidExternalSidecarBatch(appContext, query.path, exts)
-                }
+                    findAndroidExternalSidecarBatch(appContext, query.path, query.contentUriString, exts)
+                },
+                appContext = appContext
             )
         }
 
@@ -657,9 +664,17 @@ class LyricsRepository(
         private fun findAndroidExternalSidecarBatch(
             context: Context,
             audioPath: String,
+            contentUriString: String,
             extensions: List<String>
         ): Pair<String, Pair<String, String>>? {
-            if (audioPath.isBlank() || extensions.isEmpty()) return null
+            if (extensions.isEmpty()) return null
+
+            // Prefer SAF tree document lookup when the track originates from a user-selected SAF folder
+            if (contentUriString.isNotBlank()) {
+                findSafSidecarBatch(context, contentUriString, audioPath, extensions)?.let { return it }
+            }
+
+            if (audioPath.isBlank()) return null
             val audioFile = File(audioPath)
             val parentDir = audioFile.parentFile
             val baseName = audioFile.nameWithoutExtension
@@ -740,8 +755,14 @@ class LyricsRepository(
         private fun findAndroidExternalSidecar(
             context: Context,
             audioPath: String,
+            contentUriString: String,
             extension: String
         ): Pair<String, String>? {
+            if (contentUriString.isNotBlank()) {
+                findSafSidecarBatch(context, contentUriString, audioPath, listOf(extension))?.let {
+                    return it.second
+                }
+            }
             if (audioPath.isBlank()) return null
             val audioFile = File(audioPath)
             val parentDir = audioFile.parentFile
@@ -779,6 +800,99 @@ class LyricsRepository(
             }
 
             return querySidecarViaMediaStore(context, audioPath, baseName, extension)
+        }
+
+        private fun resolveSafParentTreeAndDocId(audioUri: Uri): Pair<Uri, String>? {
+            val authority = audioUri.authority ?: return null
+            val treeDocId = runCatching { DocumentsContract.getTreeDocumentId(audioUri) }.getOrNull() ?: return null
+            val docId = runCatching { DocumentsContract.getDocumentId(audioUri) }.getOrNull() ?: return null
+            val treeUri = DocumentsContract.buildTreeDocumentUri(authority, treeDocId)
+            val parentDocId = when {
+                docId.contains('/') -> docId.substringBeforeLast('/')
+                docId.contains(':') -> docId.substringBefore(':') + ":"
+                else -> treeDocId
+            }
+            return treeUri to parentDocId
+        }
+
+        private fun resolveAudioBaseName(audioPath: String, audioUri: Uri): String {
+            if (audioPath.isNotBlank()) {
+                val fromPath = File(audioPath).nameWithoutExtension
+                if (fromPath.isNotBlank()) return fromPath
+            }
+            val docId = runCatching { DocumentsContract.getDocumentId(audioUri) }.getOrNull().orEmpty()
+            val fileName = docId.substringAfterLast('/').substringAfterLast(':')
+            return fileName.substringBeforeLast('.', fileName)
+        }
+
+        private fun findSafSidecarBatch(
+            context: Context,
+            contentUriString: String,
+            audioPath: String,
+            extensions: List<String>
+        ): Pair<String, Pair<String, String>>? {
+            if (!contentUriString.contains("/tree/")) return null
+            val audioUri = runCatching { contentUriString.toUri() }.getOrNull() ?: return null
+            val (treeUri, parentDocId) = resolveSafParentTreeAndDocId(audioUri) ?: return null
+            val baseName = resolveAudioBaseName(audioPath, audioUri)
+            if (baseName.isBlank()) return null
+
+            val targetMap = extensions.associateBy { "$baseName.$it".lowercase(Locale.ROOT) }
+            val projection = arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+            )
+
+            fun scanDir(dirDocId: String): Pair<Map<String, Pair<String, String>>, String?> {
+                val found = HashMap<String, Pair<String, String>>()
+                var lyricsSubDirId: String? = null
+                val childrenUri = runCatching {
+                    DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dirDocId)
+                }.getOrNull() ?: return found to null
+
+                runCatching {
+                    context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                        val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                        val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                        val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                        if (idCol < 0 || nameCol < 0) return@use
+                        while (cursor.moveToNext()) {
+                            val id = cursor.getString(idCol) ?: continue
+                            val name = cursor.getString(nameCol) ?: continue
+                            val mime = if (mimeCol >= 0) cursor.getString(mimeCol).orEmpty() else ""
+                            if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                                if (name.equals("lyrics", ignoreCase = true)) {
+                                    lyricsSubDirId = id
+                                }
+                                continue
+                            }
+                            val matchedExt = targetMap[name.lowercase(Locale.ROOT)]
+                            if (matchedExt != null && !found.containsKey(matchedExt)) {
+                                found[matchedExt] = id to name
+                            }
+                        }
+                    }
+                }
+                return found to lyricsSubDirId
+            }
+
+            val (directMatches, lyricsSubDirId) = scanDir(parentDocId)
+            val subMatches = if (directMatches.size < extensions.size && !lyricsSubDirId.isNullOrBlank()) {
+                scanDir(lyricsSubDirId).first
+            } else {
+                emptyMap()
+            }
+
+            for (ext in extensions) {
+                val match = directMatches[ext] ?: subMatches[ext] ?: continue
+                val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, match.first)
+                val text = readStreamText(context, docUri)
+                if (!text.isNullOrBlank()) {
+                    return ext to (match.second to text)
+                }
+            }
+            return null
         }
 
         private fun readSmallTextFile(file: File): String? {
@@ -865,24 +979,50 @@ class LyricsRepository(
         }
 
         private fun writeAndroidSidecar(
+            context: Context?,
             audioPath: String,
+            contentUriString: String,
             rawContent: String,
             format: CachedLyricFormat,
             overwrite: Boolean = false,
         ): Boolean {
-            if (audioPath.isBlank() || rawContent.isBlank()) return false
+            if (rawContent.isBlank()) return false
+            val ext = when (format) {
+                CachedLyricFormat.TTML -> "ttml"
+                CachedLyricFormat.YAML -> "lyricsfile.yaml"
+                CachedLyricFormat.LRC -> "lrc"
+                CachedLyricFormat.PLAIN -> "txt"
+            }
+
+            if (context != null && contentUriString.contains("/tree/")) {
+                val wroteSaf = runCatching {
+                    val audioUri = contentUriString.toUri()
+                    val (treeUri, parentDocId) = resolveSafParentTreeAndDocId(audioUri) ?: return@runCatching false
+                    val baseName = resolveAudioBaseName(audioPath, audioUri)
+                    if (baseName.isBlank()) return@runCatching false
+                    val targetName = "$baseName.$ext"
+                    val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
+                    val createdUri = DocumentsContract.createDocument(
+                        context.contentResolver,
+                        parentDocUri,
+                        "text/plain",
+                        targetName
+                    ) ?: return@runCatching false
+                    context.contentResolver.openOutputStream(createdUri, "wt")?.use { out ->
+                        out.write(rawContent.toByteArray(Charsets.UTF_8))
+                    } ?: return@runCatching false
+                    true
+                }.getOrDefault(false)
+                if (wroteSaf) return true
+            }
+
+            if (audioPath.isBlank()) return false
             return runCatching {
                 val audioFile = File(audioPath)
                 val parentDir = audioFile.parentFile ?: return false
                 val baseName = audioFile.nameWithoutExtension
                 if (baseName.isBlank() || !parentDir.exists() || !parentDir.canWrite()) return false
 
-                val ext = when (format) {
-                    CachedLyricFormat.TTML -> "ttml"
-                    CachedLyricFormat.YAML -> "lyricsfile.yaml"
-                    CachedLyricFormat.LRC -> "lrc"
-                    CachedLyricFormat.PLAIN -> "txt"
-                }
                 val targetFile = File(parentDir, "$baseName.$ext")
                 if (!overwrite && targetFile.exists()) return false
                 targetFile.writeText(rawContent, Charsets.UTF_8)

@@ -12,6 +12,7 @@
 package com.quandot.musicplayer.core.audio
 
 // External SDK / Jetpack / third-party libraries
+import androidx.media3.common.Player
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
@@ -99,5 +100,134 @@ class RapidSkipAndQueueFingerprintTest {
         assertEquals(fpLargeA, fpLargeB)
         assertNotEquals(fpLargeA, fpLargeSize)
         assertNotEquals(fpLargeA, fpLargeMid)
+    }
+
+    @Test
+    fun resolveBufferingNotificationAction_defersOnlyActiveForegroundBufferingWithinWindow() {
+        assertEquals(
+            BufferingNotificationAction.DEFER_BUFFERING,
+            resolveBufferingNotificationAction(
+                isServiceForeground = true,
+                hasLastNotification = true,
+                startInForegroundRequired = true,
+                playWhenReady = true,
+                playbackState = Player.STATE_BUFFERING,
+                currentMediaId = "track_42",
+                bufferingTimeoutElapsed = false,
+            ),
+        )
+        assertEquals(
+            BufferingNotificationAction.DISPATCH_NOW,
+            resolveBufferingNotificationAction(
+                isServiceForeground = false,
+                hasLastNotification = true,
+                startInForegroundRequired = true,
+                playWhenReady = true,
+                playbackState = Player.STATE_BUFFERING,
+                currentMediaId = "track_42",
+                bufferingTimeoutElapsed = false,
+            ),
+        )
+        assertEquals(
+            BufferingNotificationAction.DISPATCH_NOW,
+            resolveBufferingNotificationAction(
+                isServiceForeground = true,
+                hasLastNotification = true,
+                startInForegroundRequired = true,
+                playWhenReady = false,
+                playbackState = Player.STATE_BUFFERING,
+                currentMediaId = "track_42",
+                bufferingTimeoutElapsed = false,
+            ),
+        )
+        assertEquals(
+            BufferingNotificationAction.DISPATCH_NOW,
+            resolveBufferingNotificationAction(
+                isServiceForeground = true,
+                hasLastNotification = true,
+                startInForegroundRequired = true,
+                playWhenReady = true,
+                playbackState = Player.STATE_READY,
+                currentMediaId = "track_42",
+                bufferingTimeoutElapsed = false,
+            ),
+        )
+        assertEquals(
+            BufferingNotificationAction.DISPATCH_NOW,
+            resolveBufferingNotificationAction(
+                isServiceForeground = true,
+                hasLastNotification = true,
+                startInForegroundRequired = true,
+                playWhenReady = true,
+                playbackState = Player.STATE_BUFFERING,
+                currentMediaId = "track_42",
+                bufferingTimeoutElapsed = true,
+            ),
+        )
+    }
+
+    @Test
+    fun resolveSongColorSettleDelayRemainingMs_skipsArtificialDelayWhenNowPlayingCollapsed() {
+        assertEquals(
+            0L,
+            resolveSongColorSettleDelayRemainingMs(
+                shouldDeferForTrackSwitch = true,
+                isNowPlayingExpanded = false,
+                elapsedSinceSwitchMs = 15L,
+                settleDelayMs = 500L,
+            ),
+        )
+        assertEquals(
+            350L,
+            resolveSongColorSettleDelayRemainingMs(
+                shouldDeferForTrackSwitch = true,
+                isNowPlayingExpanded = true,
+                elapsedSinceSwitchMs = 150L,
+                settleDelayMs = 500L,
+            ),
+        )
+        assertEquals(
+            0L,
+            resolveSongColorSettleDelayRemainingMs(
+                shouldDeferForTrackSwitch = true,
+                isNowPlayingExpanded = true,
+                elapsedSinceSwitchMs = 540L,
+                settleDelayMs = 500L,
+            ),
+        )
+        assertEquals(
+            0L,
+            resolveSongColorSettleDelayRemainingMs(
+                shouldDeferForTrackSwitch = false,
+                isNowPlayingExpanded = true,
+                elapsedSinceSwitchMs = 0L,
+                settleDelayMs = 500L,
+            ),
+        )
+    }
+
+    @Test
+    fun coalesceQueueMoves_mergesContinuousDragsAndDropsRoundTrips() {
+        assertEquals(emptyList<Pair<Int, Int>>(), coalesceQueueMoves(emptyList()))
+        assertEquals(
+            listOf(2 to 6),
+            coalesceQueueMoves(listOf(2 to 3, 3 to 4, 4 to 5, 5 to 6)),
+        )
+        assertEquals(
+            listOf(10 to 7),
+            coalesceQueueMoves(listOf(10 to 9, 9 to 8, 8 to 7)),
+        )
+        assertEquals(
+            emptyList<Pair<Int, Int>>(),
+            coalesceQueueMoves(listOf(4 to 5, 5 to 6, 6 to 5, 5 to 4)),
+        )
+        assertEquals(
+            listOf(1 to 3, 5 to 2),
+            coalesceQueueMoves(listOf(1 to 2, 2 to 3, 5 to 4, 4 to 2)),
+        )
+        assertEquals(
+            listOf(3 to 1),
+            coalesceQueueMoves(listOf(-1 to 2, 3 to 3, 3 to 2, 2 to 1)),
+        )
     }
 }

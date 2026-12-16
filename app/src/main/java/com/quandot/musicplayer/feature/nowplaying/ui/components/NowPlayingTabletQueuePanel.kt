@@ -13,6 +13,7 @@ package com.quandot.musicplayer.feature.nowplaying.ui.components
 
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -51,12 +52,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,6 +78,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.delay
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
@@ -82,6 +88,7 @@ import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.artwork.ArtResolutionBucket
 import com.quandot.musicplayer.core.model.Song
 import com.quandot.musicplayer.core.audio.MusicViewModel
+import com.quandot.musicplayer.core.audio.coalesceQueueMoves
 import com.quandot.musicplayer.core.designsystem.theme.LocalIsUiForeground
 import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
 import com.quandot.musicplayer.core.designsystem.theme.M3Motion
@@ -90,6 +97,7 @@ import com.quandot.musicplayer.core.common.localizedArtistName
 import com.quandot.musicplayer.core.common.localizedQueueSource
 import com.quandot.musicplayer.core.common.resolveQueueDisplayPosition
 import com.quandot.musicplayer.core.designsystem.components.AlbumArtImage
+import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_BUTTON_SHAPE
 import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_PROPERTIES
 import com.quandot.musicplayer.core.designsystem.components.appDialogWidth
 import com.quandot.musicplayer.core.designsystem.components.LocalFastScrollingState
@@ -101,6 +109,7 @@ import com.quandot.musicplayer.feature.nowplaying.ui.TABLET_MARQUEE_INITIAL_DELA
 import com.quandot.musicplayer.feature.nowplaying.ui.TABLET_MARQUEE_REPEAT_DELAY_MS
 import com.quandot.musicplayer.feature.nowplaying.ui.TabletLandscapeNowPlaying
 import com.quandot.musicplayer.feature.nowplaying.ui.TabletPortraitNowPlaying
+import com.quandot.musicplayer.feature.nowplaying.ui.resolveNowPlayingMarqueeIterations
 import com.quandot.musicplayer.core.designsystem.components.MarqueeFadingText
 import com.quandot.musicplayer.core.designsystem.components.lyrics.fadingVerticalEdges
 
@@ -146,24 +155,45 @@ internal fun TabletInlineQueuePanel(
     val isUiForeground = LocalIsUiForeground.current.value
     val motionConfigState = LocalMotionConfig.current
     val animationsEnabled = motionConfigState.value.animationsEnabled
-    val currentSongIndex = remember(queue, song, currentQueueIdx) {
-        if ((currentQueueIdx in queue.indices) &&
-            ((queue[currentQueueIdx].id == song.id) ||
-                ((song.instanceId > 0L) && (queue[currentQueueIdx].instanceId == song.instanceId)))
+    var localDragQueue by remember { mutableStateOf<List<Song>?>(null) }
+    var pendingCommittedQueue by remember { mutableStateOf<List<Song>?>(null) }
+    var pendingCommitSourceQueue by remember { mutableStateOf<List<Song>?>(null) }
+    val pendingDragMoves = remember { mutableListOf<Pair<Int, Int>>() }
+    var isDraggingActive by remember { mutableStateOf(value = false) }
+    var lastSyncedShuffleVersion by remember { mutableLongStateOf(queueShuffleVersion) }
+    var lastSyncedQueueSize by remember { mutableIntStateOf(queue.size) }
+
+    val latestQueueState = rememberUpdatedState(queue)
+    val latestViewModel = rememberUpdatedState(viewModel)
+    val latestOnReorderQueue = rememberUpdatedState(onReorderQueue)
+
+    val displayedQueue = when {
+        localDragQueue != null -> localDragQueue!!
+        (pendingCommittedQueue != null) && (queue === pendingCommitSourceQueue) -> pendingCommittedQueue!!
+        else -> queue
+    }
+    val hasPendingLocalOrder = (localDragQueue != null) ||
+        ((pendingCommittedQueue != null) && (queue === pendingCommitSourceQueue))
+
+    val currentSongIndex = remember(displayedQueue, song, currentQueueIdx, hasPendingLocalOrder) {
+        if (!hasPendingLocalOrder &&
+            (currentQueueIdx in displayedQueue.indices) &&
+            ((displayedQueue[currentQueueIdx].id == song.id) ||
+                ((song.instanceId > 0L) && (displayedQueue[currentQueueIdx].instanceId == song.instanceId)))
         ) {
             currentQueueIdx
         } else {
             var found = -1
             if (song.instanceId > 0L) {
-                for (i in queue.indices) {
-                    if (queue[i].instanceId == song.instanceId) {
+                for (i in displayedQueue.indices) {
+                    if (displayedQueue[i].instanceId == song.instanceId) {
                         found = i
                         break
                     }
                 }
             } else {
-                for (i in queue.indices) {
-                    if (queue[i].id == song.id) {
+                for (i in displayedQueue.indices) {
+                    if (displayedQueue[i].id == song.id) {
                         found = i
                         break
                     }
@@ -181,13 +211,90 @@ internal fun TabletInlineQueuePanel(
     val resources = context.applicationContext.resources
     var showCreatePlaylistFromQueueDialog by remember { mutableStateOf(value = false) }
 
+    val commitPendingDrag: () -> Unit = remember {
+        {
+            val movesSnapshot = if (pendingDragMoves.isNotEmpty()) pendingDragMoves.toList() else emptyList()
+            val draggedSnapshot = localDragQueue
+            pendingDragMoves.clear()
+            localDragQueue = null
+            isDraggingActive = false
+            val coalesced = if (movesSnapshot.isNotEmpty()) coalesceQueueMoves(movesSnapshot) else emptyList()
+            if (coalesced.isNotEmpty()) {
+                if (draggedSnapshot != null) {
+                    pendingCommitSourceQueue = latestQueueState.value
+                    pendingCommittedQueue = draggedSnapshot
+                }
+                val vm = latestViewModel.value
+                if (vm != null) {
+                    vm.reorderQueueMoves(coalesced)
+                } else {
+                    val reorderCallback = latestOnReorderQueue.value
+                    for ((fromIdx, toIdx) in coalesced) {
+                        reorderCallback(fromIdx, toIdx)
+                    }
+                }
+            }
+        }
+    }
+
     val reorderableLazyListState = rememberReorderableLazyListState(queueListState) { from, to ->
-        onReorderQueue(from.index, to.index)
-        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        val working = (localDragQueue ?: latestQueueState.value).toMutableList()
+        if ((from.index in working.indices) && (to.index in working.indices) && (from.index != to.index)) {
+            val moved = working.removeAt(from.index)
+            working.add(to.index, moved)
+            localDragQueue = working
+            pendingDragMoves.add(from.index to to.index)
+            pendingCommittedQueue = null
+            pendingCommitSourceQueue = null
+            isDraggingActive = true
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+
+    LaunchedEffect(queue, queueShuffleVersion) {
+        val shuffleChanged = queueShuffleVersion != lastSyncedShuffleVersion
+        val sizeChanged = queue.size != lastSyncedQueueSize
+        lastSyncedShuffleVersion = queueShuffleVersion
+        lastSyncedQueueSize = queue.size
+        if ((shuffleChanged || sizeChanged) && (localDragQueue != null || pendingDragMoves.isNotEmpty())) {
+            // Discard buffered swaps when an external shuffle or mutation invalidates drag indices
+            localDragQueue = null
+            pendingDragMoves.clear()
+            pendingCommittedQueue = null
+            pendingCommitSourceQueue = null
+            isDraggingActive = false
+            return@LaunchedEffect
+        }
+        val srcQueue = pendingCommitSourceQueue
+        if ((pendingCommittedQueue != null) && (srcQueue != null) && (queue !== srcQueue)) {
+            pendingCommittedQueue = null
+            pendingCommitSourceQueue = null
+        }
+    }
+
+    LaunchedEffect(pendingCommittedQueue) {
+        if (pendingCommittedQueue == null) return@LaunchedEffect
+        delay(400.milliseconds)
+        pendingCommittedQueue = null
+        pendingCommitSourceQueue = null
+    }
+
+    LaunchedEffect(reorderableLazyListState.isAnyItemDragging) {
+        if (!reorderableLazyListState.isAnyItemDragging && isDraggingActive) {
+            commitPendingDrag()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (isDraggingActive || pendingDragMoves.isNotEmpty() || (localDragQueue != null)) {
+                commitPendingDrag()
+            }
+        }
     }
 
     LaunchedEffect(isActive) {
-        if (isActive && (currentSongIndex in queue.indices)) {
+        if (isActive && (currentSongIndex in displayedQueue.indices)) {
             val layoutInfo = queueListState.layoutInfo
             if (layoutInfo.visibleItemsInfo.isEmpty()) return@LaunchedEffect
             val viewportTop = layoutInfo.viewportStartOffset
@@ -211,7 +318,7 @@ internal fun TabletInlineQueuePanel(
         prevTrackKey = currentTrackKey
         prevSongIndex = currentSongIndex
 
-        if (!trackChanged || !isActive || (currentSongIndex !in queue.indices)) return@LaunchedEffect
+        if (!trackChanged || !isActive || (currentSongIndex !in displayedQueue.indices)) return@LaunchedEffect
 
         val layoutInfo = queueListState.layoutInfo
         val visibleItems = layoutInfo.visibleItemsInfo
@@ -228,7 +335,7 @@ internal fun TabletInlineQueuePanel(
             ((targetItem.offset + targetItem.size) <= viewportBottom)
         if (isTargetFullyVisible) return@LaunchedEffect
 
-        val wasOldIndexVisible = (oldIndex in queue.indices) && visibleItems.any { it.index == oldIndex }
+        val wasOldIndexVisible = (oldIndex in displayedQueue.indices) && visibleItems.any { it.index == oldIndex }
         val isAdjacentForward = (oldIndex >= 0) && ((currentSongIndex - oldIndex) == 1)
 
         when {
@@ -273,7 +380,7 @@ internal fun TabletInlineQueuePanel(
         wasActiveOnShuffleCheck = true
         if (shouldPinOnShuffle) {
             lastHandledShuffleVersion = queueShuffleVersion
-            if (currentSongIndex in queue.indices) {
+            if (currentSongIndex in displayedQueue.indices) {
                 if (isLivePanelShuffle && animationsEnabled) {
                     listRefreshAlpha.stop()
                     listRefreshAlpha.snapTo(0.18f)
@@ -361,18 +468,22 @@ internal fun TabletInlineQueuePanel(
                         color = rowSecondaryInk,
                     )
                     Spacer(modifier = Modifier.height(if (isCompactRows) 0.dp else 2.dp))
-                    val currentDisplayPosition = resolveQueueDisplayPosition(currentSongIndex, queue.size)
+                    val currentDisplayPosition = resolveQueueDisplayPosition(currentSongIndex, displayedQueue.size)
                     MarqueeFadingText(
                         text = stringResource(
                             R.string.queue_header,
                             localizedQueueSource(queueSource),
                             currentDisplayPosition,
-                            queue.size,
+                            displayedQueue.size,
                         ),
                         style = if (isCompactRows) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = rowPrimaryInk,
-                        marqueeIterations = if (isActive && isUiForeground && isPlaying && !com.quandot.musicplayer.core.designsystem.theme.LocalIsMotionTransitioning.current.value) Int.MAX_VALUE else 0,
+                        marqueeIterations = resolveNowPlayingMarqueeIterations(
+                            isActive = isActive,
+                            isUiForeground = isUiForeground,
+                            isMotionTransitioning = com.quandot.musicplayer.core.designsystem.theme.LocalIsMotionTransitioning.current.value,
+                        ),
                         repeatDelayMillis = TABLET_MARQUEE_REPEAT_DELAY_MS,
                         initialDelayMillis = TABLET_MARQUEE_INITIAL_DELAY_MS,
                         edgeFadeWidth = 18.dp,
@@ -381,7 +492,7 @@ internal fun TabletInlineQueuePanel(
                     )
                 }
 
-                if ((viewModel != null) && queue.isNotEmpty()) {
+                if ((viewModel != null) && displayedQueue.isNotEmpty()) {
                     IconButton(
                         onClick = { showCreatePlaylistFromQueueDialog = true },
                         modifier = Modifier.size(if (isCompactRows) 34.dp else 38.dp),
@@ -445,25 +556,24 @@ internal fun TabletInlineQueuePanel(
                     verticalArrangement = Arrangement.spacedBy(if (isCompactRows) 3.dp else 5.dp),
                 ) {
                     items(
-                        count = queue.size,
+                        count = displayedQueue.size,
                         key = { index ->
-                            val s = queue[index]
+                            val s = displayedQueue[index]
                             if (s.instanceId > 0L) s.instanceId else "${s.id}_$index"
                         },
                         contentType = { "tablet_queue_song" },
                     ) { index ->
-                        val queueSong = queue[index]
+                        val queueSong = displayedQueue[index]
                         val songKey: Any = if (queueSong.instanceId > 0L) queueSong.instanceId else "${queueSong.id}_$index"
                         val isCurrent = index == currentSongIndex
+                        val reorderPlacementModifier = remember {
+                            Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
+                        }
 
                         ReorderableItem(
                             state = reorderableLazyListState,
                             key = songKey,
-                            animateItemModifier = if (reorderableLazyListState.isAnyItemDragging) {
-                                Modifier.animateItem()
-                            } else {
-                                Modifier
-                            },
+                            animateItemModifier = reorderPlacementModifier,
                         ) { isDragging ->
                             val rowBg = when {
                                 isDragging -> draggingRowBg
@@ -471,26 +581,21 @@ internal fun TabletInlineQueuePanel(
                                 else -> Color.Transparent
                             }
                             val titleColor = if (isCurrent) rowAccentInk else rowPrimaryInk
-                            var hasDragged by remember { mutableStateOf(value = false) }
-                            if (isDragging) hasDragged = true
-                            val dragScaleAnim = if (hasDragged) {
-                                remember { Animatable(1f) }.also { anim ->
-                                    LaunchedEffect(isDragging) {
-                                        val target = if (isDragging) 1.025f else 1f
-                                        if (anim.targetValue != target) {
-                                            if (animationsEnabled) {
-                                                anim.animateTo(
-                                                    targetValue = target,
-                                                    animationSpec = M3Motion.snappySpring(visibilityThreshold = 0.001f),
-                                                )
-                                            } else {
-                                                anim.snapTo(target)
-                                            }
-                                        }
+                            val dragScaleState = remember { mutableFloatStateOf(1f) }
+                            LaunchedEffect(isDragging) {
+                                val target = if (isDragging) 1.025f else 1f
+                                if (dragScaleState.floatValue == target) return@LaunchedEffect
+                                if (animationsEnabled) {
+                                    animate(
+                                        initialValue = dragScaleState.floatValue,
+                                        targetValue = target,
+                                        animationSpec = M3Motion.snappySpring(visibilityThreshold = 0.001f),
+                                    ) { value, _ ->
+                                        dragScaleState.floatValue = value
                                     }
+                                } else {
+                                    dragScaleState.floatValue = target
                                 }
-                            } else {
-                                null
                             }
                             val onRowClick = remember(onSelectSongFromQueue, queueSong) {
                                 { onSelectSongFromQueue(queueSong) }
@@ -507,7 +612,7 @@ internal fun TabletInlineQueuePanel(
                                     .fillMaxWidth()
                                     // Consolidate drag scale and row corner clip into one RenderNode
                                     .graphicsLayer {
-                                        val scale = dragScaleAnim?.value ?: 1f
+                                        val scale = dragScaleState.floatValue
                                         scaleX = scale
                                         scaleY = scale
                                         shape = QUEUE_ROW_SHAPE
@@ -600,13 +705,20 @@ internal fun TabletInlineQueuePanel(
                                     )
                                 }
 
-                                IconButton(
+                                Box(
                                     modifier = Modifier
                                         .size(34.dp)
                                         .draggableHandle(
-                                            onDragStarted = { onDragHaptic() },
-                                        ) { onDragHaptic() },
-                                    onClick = {},
+                                            onDragStarted = {
+                                                isDraggingActive = true
+                                                onDragHaptic()
+                                            },
+                                            onDragStopped = {
+                                                onDragHaptic()
+                                                commitPendingDrag()
+                                            },
+                                        ),
+                                    contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.DragHandle,
@@ -667,11 +779,12 @@ internal fun TabletInlineQueuePanel(
             confirmButton = {
                 Button(
                     enabled = playlistName.isNotBlank() && !isCreatingPlaylist,
+                    shape = APP_DIALOG_BUTTON_SHAPE,
                     onClick = {
                         val trimmed = playlistName.trim()
                         if (trimmed.isNotEmpty() && !isCreatingPlaylist) {
                             isCreatingPlaylist = true
-                            viewModel.createPlaylistWithSongs(trimmed, queue) {
+                            viewModel.createPlaylistWithSongs(trimmed, displayedQueue) {
                                 Toast.makeText(
                                     context,
                                     resources.getString(R.string.toast_created_playlist, trimmed),
@@ -686,7 +799,10 @@ internal fun TabletInlineQueuePanel(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showCreatePlaylistFromQueueDialog = false }) {
+                TextButton(
+                    onClick = { showCreatePlaylistFromQueueDialog = false },
+                    shape = APP_DIALOG_BUTTON_SHAPE,
+                ) {
                     Text(stringResource(R.string.action_cancel))
                 }
             },

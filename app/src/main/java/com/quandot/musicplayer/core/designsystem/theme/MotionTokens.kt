@@ -161,10 +161,10 @@ val LocalUiRenderCapabilities = staticCompositionLocalOf {
 }
 
 /**
- * Indicates that a major spatial transition (sheet drag/open/close, [ParallaxSlideOverSlot] glide,
- * or Now Playing panel swap) is currently in flight. Decorative/infinite background loops
- * (marquee scrolling, wavy seekbar phase) pause during the transition window and resume smoothly
- * once settled to prevent multi-layer frame drops at 60/120fps.
+ * Indicates that a programmatic spatial transition (sheet open/close flyout, [ParallaxSlideOverSlot]
+ * glide, or Now Playing panel swap) is currently in flight. Decorative/infinite background loops
+ * (marquee scrolling, wavy seekbar phase, audio-fluid shader) pause during the transition window
+ * and resume smoothly once settled; interactive sheet drag gestures intentionally keep them running.
  */
 val LocalIsMotionTransitioning = staticCompositionLocalOf<State<Boolean>> {
     mutableStateOf(value = false)

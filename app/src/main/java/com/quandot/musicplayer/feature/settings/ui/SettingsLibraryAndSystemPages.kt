@@ -11,8 +11,10 @@
 package com.quandot.musicplayer.feature.settings.ui
 
 // External SDK / Jetpack / third-party libraries
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -88,9 +90,12 @@ import kotlinx.coroutines.withContext
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.common.BackupErrorKind
 import com.quandot.musicplayer.core.common.BackupFormatException
+import com.quandot.musicplayer.core.common.LibraryScanMode
+import com.quandot.musicplayer.core.common.PermissionHelper
 import com.quandot.musicplayer.core.common.AppLogManager
 import com.quandot.musicplayer.core.common.PDLog
 import com.quandot.musicplayer.core.audio.MusicViewModel
+import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_BUTTON_SHAPE
 import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_PROPERTIES
 import com.quandot.musicplayer.core.designsystem.components.ExpressiveLoadingIndicator
 import com.quandot.musicplayer.core.designsystem.components.appDialogWidth
@@ -215,13 +220,7 @@ private fun LyricsEnhancementSettingsCard(
         val langSummary = config.targetLanguage.takeIf { it.isNotBlank() }?.uppercase(Locale.ROOT)
             ?: stringResource(R.string.settings_lyrics_lang_auto)
         val providerSummary = if (config.providerMode == TranslationProviderMode.BYOK) {
-            val profileName = config.activeByokProfileName?.takeIf { it.isNotBlank() }
-                ?: config.byokProvider.name
-            if (config.byokModel.isNotBlank()) {
-                "BYOK · $profileName (${config.byokModel}) · $langSummary"
-            } else {
-                "BYOK · $profileName · $langSummary"
-            }
+            "BYOK · $langSummary"
         } else {
             "${stringResource(R.string.settings_lyrics_provider_free)} · $langSummary"
         }
@@ -391,6 +390,7 @@ private fun LyricsOnlineCacheCard(
 ) {
     val context = LocalContext.current
     val lyricsAutoDownload by viewModel.lyricsAutoDownload.collectAsStateWithLifecycle()
+    val lyricsPreferOnline by viewModel.lyricsPreferOnline.collectAsStateWithLifecycle()
     val lyricsWifiOnly by viewModel.lyricsWifiOnly.collectAsStateWithLifecycle()
     val lyricsProviders by viewModel.lyricsProviders.collectAsStateWithLifecycle()
     val lyricsCacheSizeFormatted by viewModel.lyricsCacheSizeFormatted.collectAsStateWithLifecycle()
@@ -415,6 +415,21 @@ private fun LyricsOnlineCacheCard(
             checked = lyricsAutoDownload,
             onCheckedChange = { viewModel.setLyricsAutoDownload(it) },
         )
+
+        if (lyricsAutoDownload) {
+            HorizontalDivider(
+                color = dividerColor,
+                modifier = Modifier.padding(vertical = 2.dp),
+            )
+
+            SettingsSwitchRow(
+                icon = null,
+                title = stringResource(R.string.settings_lyrics_prefer_online_title),
+                subtitle = stringResource(R.string.settings_lyrics_prefer_online_desc),
+                checked = lyricsPreferOnline,
+                onCheckedChange = { viewModel.setLyricsPreferOnline(it) },
+            )
+        }
 
         HorizontalDivider(
             color = dividerColor,
@@ -493,24 +508,26 @@ internal fun LibrarySubPageContent(
     onOpenWebDav: () -> Unit,
 ) {
     val context = LocalContext.current
-    var showExcludedFoldersDialog by remember { mutableStateOf(false) }
-    var showCustomScanFoldersDialog by remember { mutableStateOf(false) }
+    var showScanFoldersDialog by remember { mutableStateOf(false) }
 
-    val pickExcludedFolderLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocumentTree(),
-    ) { treeUri ->
-        if (treeUri == null) return@rememberLauncherForActivityResult
-        val resolvedPath = resolveDocumentTreeToFilePath(treeUri)
-        if (!resolvedPath.isNullOrBlank()) {
-            viewModel.addExcludedFolder(resolvedPath)
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        if (PermissionHelper.hasAudioReadPermission(context)) {
+            viewModel.setLibraryScanMode(LibraryScanMode.DEFAULT_MEDIASTORE)
         }
     }
 
-    val pickCustomScanFolderLauncher = rememberLauncherForActivityResult(
+    val pickScanFolderLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
     ) { treeUri ->
         if (treeUri == null) return@rememberLauncherForActivityResult
         runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                treeUri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }.recoverCatching {
             context.contentResolver.takePersistableUriPermission(
                 treeUri,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION,
@@ -534,48 +551,51 @@ internal fun LibrarySubPageContent(
         item(key = "library_folders_card", contentType = CONTENT_TYPE_SECTION_CARD) {
             LibraryFoldersCard(
                 viewModel = viewModel,
-                onOpenCustomScanFolders = { showCustomScanFoldersDialog = true },
-                onOpenExcludedFolders = { showExcludedFoldersDialog = true },
+                onSelectScanMode = { mode ->
+                    when (mode) {
+                        LibraryScanMode.DEFAULT_MEDIASTORE -> {
+                            if (PermissionHelper.hasAudioReadPermission(context)) {
+                                viewModel.setLibraryScanMode(mode)
+                            } else {
+                                val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    arrayOf(Manifest.permission.READ_MEDIA_AUDIO)
+                                } else {
+                                    PermissionHelper.legacyStoragePermissions()
+                                }
+                                audioPermissionLauncher.launch(perms)
+                            }
+                        }
+                        LibraryScanMode.FOLDER_SAF -> {
+                            viewModel.setLibraryScanMode(mode)
+                            if (viewModel.safScanUris.value.isEmpty()) {
+                                showScanFoldersDialog = true
+                            }
+                        }
+                    }
+                },
+                onOpenScanFolders = { showScanFoldersDialog = true },
                 onOpenWebDav = onOpenWebDav,
             )
         }
     }
 
-    if (showCustomScanFoldersDialog) {
+    if (showScanFoldersDialog) {
         val customScanFolders by viewModel.customScanFolders.collectAsStateWithLifecycle()
         val safScanUris by viewModel.safScanUris.collectAsStateWithLifecycle()
-        val sortedCustom = remember(customScanFolders, safScanUris) {
+        val sortedFolders = remember(customScanFolders, safScanUris) {
             mergeCustomScanFolderEntries(customScanFolders, safScanUris)
         }
         FolderListManagementDialog(
-            title = stringResource(R.string.settings_custom_scan_folders_title),
-            addButtonLabel = stringResource(R.string.settings_custom_scan_folders_add),
-            emptyLabel = stringResource(R.string.settings_custom_scan_folders_empty),
-            entries = sortedCustom,
+            title = stringResource(R.string.settings_scan_folders_title),
+            addButtonLabel = stringResource(R.string.settings_scan_folders_add),
+            emptyLabel = stringResource(R.string.settings_scan_folders_empty),
+            entries = sortedFolders,
             entryDisplayName = { entry ->
-                Uri.decode(entry)
-                    .substringAfterLast('/')
-                    .substringAfterLast(':')
-                    .ifBlank { entry }
+                PermissionHelper.resolveSafFolderDisplayName(context, entry)
             },
-            onAddClick = { runCatching { pickCustomScanFolderLauncher.launch(null) } },
+            onAddClick = { runCatching { pickScanFolderLauncher.launch(null) } },
             onRemoveEntry = { viewModel.removeCustomScanFolder(it) },
-            onDismiss = { showCustomScanFoldersDialog = false },
-        )
-    }
-
-    if (showExcludedFoldersDialog) {
-        val excludedFolders by viewModel.excludedFolders.collectAsStateWithLifecycle()
-        val sortedExcluded = remember(excludedFolders) { excludedFolders.sorted() }
-        FolderListManagementDialog(
-            title = stringResource(R.string.settings_excluded_folders_title),
-            addButtonLabel = stringResource(R.string.settings_excluded_folders_add),
-            emptyLabel = stringResource(R.string.settings_excluded_folders_empty),
-            entries = sortedExcluded,
-            entryDisplayName = { path -> path.substringAfterLast('/').ifBlank { path } },
-            onAddClick = { runCatching { pickExcludedFolderLauncher.launch(null) } },
-            onRemoveEntry = { viewModel.removeExcludedFolder(it) },
-            onDismiss = { showExcludedFoldersDialog = false },
+            onDismiss = { showScanFoldersDialog = false },
         )
     }
 }
@@ -685,20 +705,21 @@ private fun ShortAudioFilterCard(viewModel: MusicViewModel) {
 @Composable
 private fun LibraryFoldersCard(
     viewModel: MusicViewModel,
-    onOpenCustomScanFolders: () -> Unit,
-    onOpenExcludedFolders: () -> Unit,
+    onSelectScanMode: (LibraryScanMode) -> Unit,
+    onOpenScanFolders: () -> Unit,
     onOpenWebDav: () -> Unit,
 ) {
-    val excludedFolders by viewModel.excludedFolders.collectAsStateWithLifecycle()
+    val scanMode by viewModel.libraryScanMode.collectAsStateWithLifecycle()
     val customScanFolders by viewModel.customScanFolders.collectAsStateWithLifecycle()
     val safScanUris by viewModel.safScanUris.collectAsStateWithLifecycle()
     val webDavAccounts by viewModel.webDavAccounts.collectAsStateWithLifecycle()
 
-    val customFolderCount = remember(customScanFolders, safScanUris) {
+    val selectedFolderCount = remember(customScanFolders, safScanUris) {
         mergeCustomScanFolderEntries(customScanFolders, safScanUris).size
     }
     val colorScheme = MaterialTheme.colorScheme
     val dividerColor = colorScheme.outlineVariant.copy(alpha = 0.28f)
+    val selectedModeIndex = if (scanMode == LibraryScanMode.FOLDER_SAF) 0 else 1
 
     SettingsSectionCard(
         icon = Icons.Outlined.Folder,
@@ -706,56 +727,68 @@ private fun LibraryFoldersCard(
     ) {
         Spacer(modifier = Modifier.height(6.dp))
 
-        SettingsActionRow(
-            icon = null,
-            title = stringResource(R.string.settings_custom_scan_folders_title),
-            subtitle = if (customFolderCount == 0) {
-                stringResource(R.string.settings_custom_scan_folders_desc_none)
+        Text(
+            text = stringResource(R.string.settings_scan_mode_title),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Medium,
+            color = colorScheme.onSurface,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+
+        SettingsSegmentedPill(
+            options = listOf(
+                stringResource(R.string.welcome_scan_mode_folder_title),
+                stringResource(R.string.welcome_scan_mode_default_title),
+            ),
+            selectedIndex = selectedModeIndex,
+            onSelect = { idx ->
+                onSelectScanMode(
+                    if (idx == 0) LibraryScanMode.FOLDER_SAF else LibraryScanMode.DEFAULT_MEDIASTORE,
+                )
+            },
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = if (scanMode == LibraryScanMode.FOLDER_SAF) {
+                stringResource(R.string.settings_scan_mode_folder_desc)
             } else {
-                pluralStringResource(
-                    R.plurals.settings_custom_scan_folders_desc_count,
-                    customFolderCount,
-                    customFolderCount,
-                )
+                stringResource(R.string.settings_scan_mode_default_desc)
             },
-            trailingContent = {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-            },
-            onClick = onOpenCustomScanFolders,
+            style = MaterialTheme.typography.bodySmall,
+            color = colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 8.dp),
         )
 
-        HorizontalDivider(
-            color = dividerColor,
-            modifier = Modifier.padding(vertical = 2.dp),
-        )
+        if (scanMode == LibraryScanMode.FOLDER_SAF) {
+            HorizontalDivider(
+                color = dividerColor,
+                modifier = Modifier.padding(vertical = 2.dp),
+            )
 
-        SettingsActionRow(
-            icon = null,
-            title = stringResource(R.string.settings_excluded_folders_title),
-            subtitle = if (excludedFolders.isEmpty()) {
-                stringResource(R.string.settings_excluded_folders_desc_none)
-            } else {
-                pluralStringResource(
-                    R.plurals.settings_excluded_folders_desc_count,
-                    excludedFolders.size,
-                    excludedFolders.size,
-                )
-            },
-            trailingContent = {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-            },
-            onClick = onOpenExcludedFolders,
-        )
+            SettingsActionRow(
+                icon = null,
+                title = stringResource(R.string.settings_scan_folders_title),
+                subtitle = if (selectedFolderCount == 0) {
+                    stringResource(R.string.settings_scan_folders_desc_none)
+                } else {
+                    pluralStringResource(
+                        R.plurals.settings_scan_folders_desc_count,
+                        selectedFolderCount,
+                        selectedFolderCount,
+                    )
+                },
+                trailingContent = {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
+                onClick = onOpenScanFolders,
+            )
+        }
 
         HorizontalDivider(
             color = dividerColor,
@@ -910,7 +943,10 @@ private fun FolderListManagementDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                shape = APP_DIALOG_BUTTON_SHAPE,
+            ) {
                 Text(stringResource(R.string.action_close))
             }
         },
@@ -1044,12 +1080,16 @@ internal fun DebugSubPageContent(
                             Toast.LENGTH_SHORT,
                         ).show()
                     },
+                    shape = APP_DIALOG_BUTTON_SHAPE,
                 ) {
                     Text(stringResource(R.string.action_clear), color = colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearLogsDialog = false }) {
+                TextButton(
+                    onClick = { showClearLogsDialog = false },
+                    shape = APP_DIALOG_BUTTON_SHAPE,
+                ) {
                     Text(stringResource(R.string.action_cancel))
                 }
             },
@@ -1095,6 +1135,7 @@ internal fun DebugSubPageContent(
                                 Toast.LENGTH_SHORT,
                             ).show()
                         },
+                        shape = APP_DIALOG_BUTTON_SHAPE,
                     ) {
                         Text(stringResource(R.string.action_copy))
                     }
@@ -1103,10 +1144,14 @@ internal fun DebugSubPageContent(
                             logPreviewText = null
                             shareDebugReport()
                         },
+                        shape = APP_DIALOG_BUTTON_SHAPE,
                     ) {
                         Text(stringResource(R.string.action_share))
                     }
-                    TextButton(onClick = { logPreviewText = null }) {
+                    TextButton(
+                        onClick = { logPreviewText = null },
+                        shape = APP_DIALOG_BUTTON_SHAPE,
+                    ) {
                         Text(stringResource(R.string.action_close))
                     }
                 }

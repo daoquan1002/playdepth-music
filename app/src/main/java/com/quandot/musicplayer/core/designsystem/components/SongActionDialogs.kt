@@ -92,6 +92,7 @@ fun SongActionBottomSheet(
     onPlayNow: (() -> Unit)? = null,
     onPlayNext: (() -> Unit)? = null,
     onAddToQueue: (() -> Unit)? = null,
+    onShowSongInfo: ((Song) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val resources = context.applicationContext.resources
@@ -294,7 +295,13 @@ fun SongActionBottomSheet(
                 SheetActionEntry(
                     icon = Icons.Default.Info,
                     title = stringResource(R.string.song_action_info),
-                ) { showSongInfoDialog = true },
+                ) {
+                    if (onShowSongInfo != null) {
+                        sheetController.dismiss { onShowSongInfo(song) }
+                    } else {
+                        showSongInfoDialog = true
+                    }
+                },
             )
             if (!isWebDavTrack) {
                 add(
@@ -312,9 +319,6 @@ fun SongActionBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .sheetScrollDismissGuard(
-                    canScrollBackward = { scrollState.value > 0 },
-                ) { scrollState.isScrollInProgress }
                 .verticalScroll(scrollState)
                 .padding(bottom = 16.dp + navBottomPadding),
         ) {
@@ -418,6 +422,7 @@ fun SongActionBottomSheet(
             confirmButton = {
                 TextButton(
                     enabled = !isDeleting,
+                    shape = APP_DIALOG_BUTTON_SHAPE,
                     onClick = {
                         if (isDeleting) return@TextButton
                         isDeleting = true
@@ -457,6 +462,7 @@ fun SongActionBottomSheet(
             dismissButton = {
                 TextButton(
                     enabled = !isDeleting,
+                    shape = APP_DIALOG_BUTTON_SHAPE,
                     onClick = { showDeleteConfirmDialog = false },
                 ) {
                     Text(stringResource(R.string.action_cancel))
@@ -569,7 +575,10 @@ fun SongInfoDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                shape = APP_DIALOG_BUTTON_SHAPE,
+            ) {
                 Text(stringResource(R.string.action_close))
             }
         },

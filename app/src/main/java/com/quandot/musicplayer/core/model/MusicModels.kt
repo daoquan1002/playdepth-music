@@ -20,6 +20,11 @@ import java.text.Collator
 import java.text.Normalizer
 import java.util.Locale
 
+// Internal modules
+import com.quandot.musicplayer.core.common.isUnknownAlbumName
+import com.quandot.musicplayer.core.common.isUnknownArtistName
+import com.quandot.musicplayer.core.common.isUnknownGenreName
+
 // ═══ Constants ═══
 private val INDEX_LETTER_CACHE = Array(26) { ('A' + it).toString() }
 private val LOCALIZED_COLLATOR = ThreadLocal<Pair<String, Collator>>()
@@ -217,7 +222,7 @@ data class Album(
     val colorStart: Long = DEFAULT_ALBUM_GRADIENT_START,
     val colorEnd: Long = DEFAULT_ALBUM_GRADIENT_END,
     val year: Int = 0,
-    val indexLetter: String = computeIndexLetter(title),
+    val indexLetter: String = if (isUnknownAlbumName(title)) "" else computeIndexLetter(title),
     val sampleSongUri: Uri? = null,
     val sampleSongPath: String = ""
 )
@@ -228,7 +233,7 @@ data class Artist(
     val name: String,
     val songCount: Int,
     val albumCount: Int,
-    val indexLetter: String = computeIndexLetter(name)
+    val indexLetter: String = if (isUnknownArtistName(name)) "" else computeIndexLetter(name)
 )
 
 @Immutable
@@ -236,14 +241,14 @@ data class Folder(
     val name: String,
     val path: String,
     val songCount: Int,
-    val indexLetter: String = computeIndexLetter(name)
+    val indexLetter: String = if (isUnknownGenreName(name)) "" else computeIndexLetter(name)
 )
 
 @Immutable
 data class Genre(
     val name: String,
     val songCount: Int,
-    val indexLetter: String = computeIndexLetter(name)
+    val indexLetter: String = if (isUnknownGenreName(name)) "" else computeIndexLetter(name)
 )
 
 @Immutable

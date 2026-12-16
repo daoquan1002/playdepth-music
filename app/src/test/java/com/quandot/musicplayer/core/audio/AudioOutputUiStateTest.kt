@@ -74,7 +74,7 @@ class AudioOutputUiStateTest {
             assertTrue(softwareVolumeBypassed)
             assertEquals("UAC 2.0", uacVersionLabel)
             assertEquals("Bit-Perfect", audioPathBadge)
-            assertEquals("96 kHz/24-bit", wireFormatLabel)
+            assertEquals("24-bit/96 kHz", wireFormatLabel)
             assertTrue(activeDspStages.isEmpty())
         }
 
@@ -144,7 +144,7 @@ class AudioOutputUiStateTest {
             assertTrue(isBitExactRoute)
             assertEquals("UAC 1.0", uacVersionLabel)
             assertEquals("DoP", audioPathBadge)
-            assertEquals("176.4 kHz/24-bit", wireFormatLabel)
+            assertEquals("24-bit/176.4 kHz", wireFormatLabel)
         }
     }
 

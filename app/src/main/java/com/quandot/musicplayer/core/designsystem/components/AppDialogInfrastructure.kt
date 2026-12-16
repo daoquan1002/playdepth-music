@@ -4,7 +4,7 @@
  * @remarks
  * Encapsulates adaptive dialog sizing ([appDialogWidth]), synchronous modal window system bar edge-to-edge
  * synchronization ([SyncDialogSystemBars]), edge-to-edge bottom sheet scaffolding ([AppModalBottomSheet]),
- * scroll-to-dismiss isolation ([sheetScrollDismissGuard]), and action row items ([SongActionItem], [InfoRow]).
+ * pill-only drag isolation, and action row items ([SongActionItem], [InfoRow]).
  *
  * @see SongActionBottomSheet
  * @see UsbDacStatisticsBottomSheet
@@ -21,14 +21,18 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
@@ -46,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -73,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -87,6 +93,8 @@ private val COMPACT_ACTION_SHAPE = RoundedCornerShape(12.dp)
 // ═══ Dialog Properties & Width Modifiers ═══
 
 internal val APP_DIALOG_PROPERTIES = DialogProperties(usePlatformDefaultWidth = false)
+internal val APP_DIALOG_FIELD_SHAPE = RoundedCornerShape(12.dp)
+internal val APP_DIALOG_BUTTON_SHAPE = RoundedCornerShape(14.dp)
 
 /**
  * Applies the uniform dialog width and safe viewport max-height across the app when paired with
@@ -207,14 +215,20 @@ internal class AppModalSheetController(
     private val scope: CoroutineScope,
     private val animationsEnabled: Boolean,
     private val onDismissRequest: () -> Unit,
+    private val isDismissingRef: BooleanArray = booleanArrayOf(false),
+    private val allowGestureDismissRef: BooleanArray = booleanArrayOf(true),
 ) {
-    private var isDismissing = false
+    var allowGestureDismiss: Boolean
+        get() = allowGestureDismissRef[0]
+        set(value) {
+            allowGestureDismissRef[0] = value
+        }
 
     fun dismiss(afterDismiss: (() -> Unit)? = null) {
-        if (isDismissing) return
-        isDismissing = true
+        if (isDismissingRef[0]) return
+        isDismissingRef[0] = true
         if (!animationsEnabled) {
-            isDismissing = false
+            isDismissingRef[0] = false
             onDismissRequest()
             afterDismiss?.invoke()
             return
@@ -227,18 +241,35 @@ internal class AppModalSheetController(
                 onDismissRequest()
                 afterDismiss?.invoke()
             } finally {
-                isDismissing = false
+                isDismissingRef[0] = false
             }
         }
     }
 }
+
+internal fun shouldAllowSheetValueChange(
+    targetIsHidden: Boolean,
+    isProgrammaticDismiss: Boolean,
+    allowGestureDismiss: Boolean,
+): Boolean = !targetIsHidden || isProgrammaticDismiss || allowGestureDismiss
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun rememberAppModalSheetController(
     onDismissRequest: () -> Unit,
 ): AppModalSheetController {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isDismissingRef = remember { booleanArrayOf(false) }
+    val allowGestureDismissRef = remember { booleanArrayOf(true) }
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { target ->
+            shouldAllowSheetValueChange(
+                targetIsHidden = target == SheetValue.Hidden,
+                isProgrammaticDismiss = isDismissingRef[0],
+                allowGestureDismiss = allowGestureDismissRef[0],
+            )
+        },
+    )
     val scope = rememberCoroutineScope()
     val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
     return remember(sheetState, scope, animationsEnabled, onDismissRequest) {
@@ -247,6 +278,8 @@ internal fun rememberAppModalSheetController(
             scope = scope,
             animationsEnabled = animationsEnabled,
             onDismissRequest = onDismissRequest,
+            isDismissingRef = isDismissingRef,
+            allowGestureDismissRef = allowGestureDismissRef,
         )
     }
 }
@@ -264,6 +297,7 @@ internal fun AppModalBottomSheet(
     sheetMaxWidth: Dp = BottomSheetDefaults.SheetMaxWidth,
     shape: Shape = BottomSheetDefaults.ExpandedShape,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    dragHandleOnly: Boolean = true,
     content: @Composable ColumnScope.(navBottomPadding: Dp) -> Unit,
 ) {
     val horizontalSafeInsets = WindowInsets.navigationBars
@@ -278,12 +312,56 @@ internal fun AppModalBottomSheet(
         sheetMaxWidth = sheetMaxWidth,
         shape = shape,
         containerColor = containerColor,
+        dragHandle = {
+            if (dragHandleOnly) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .trackSheetGestureOrigin(controller, allowDismiss = false)
+                            .blockSheetVerticalDrag(),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 24.dp)
+                            .trackSheetGestureOrigin(controller, allowDismiss = true),
+                    ) {
+                        BottomSheetDefaults.DragHandle()
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .trackSheetGestureOrigin(controller, allowDismiss = false)
+                            .blockSheetVerticalDrag(),
+                    )
+                }
+            } else {
+                BottomSheetDefaults.DragHandle()
+            }
+        },
         contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
     ) {
         SyncDialogSystemBars(edgeToEdge = true)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(
+                    if (dragHandleOnly) {
+                        Modifier
+                            .trackSheetGestureOrigin(controller, allowDismiss = false)
+                            .nestedScroll(SheetHandleOnlyNestedScrollConnection)
+                            .blockSheetVerticalDrag()
+                    } else {
+                        Modifier
+                    },
+                )
                 .windowInsetsPadding(horizontalSafeInsets),
         ) {
             content(navBottomPadding)
@@ -291,90 +369,48 @@ internal fun AppModalBottomSheet(
     }
 }
 
-// ═══ Scroll-to-Dismiss Isolation Guard ═══
+internal object SheetHandleOnlyNestedScrollConnection : NestedScrollConnection {
+    override fun onPostScroll(
+        consumed: Offset,
+        available: Offset,
+        source: NestedScrollSource,
+    ): Offset = if (available.y != 0f) Offset(0f, available.y) else Offset.Zero
 
-/**
- * Tracks touch/scroll provenance so an inner scrollable container inside a bottom sheet can only
- * drag or fling the sheet closed when a fresh gesture begins with the list resting at its top edge.
- */
-internal class SheetScrollDismissGuard {
-    private var allowSheetPullDown = true
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+        if (available.y != 0f) Velocity(0f, available.y) else Velocity.Zero
+}
 
-    fun onPointerDown(canScrollBackward: Boolean, isScrollInProgress: Boolean) {
-        allowSheetPullDown = !canScrollBackward && !isScrollInProgress
-    }
-
-    fun onPostScroll(
-        consumedY: Float,
-        availableY: Float,
-        canScrollBackward: Boolean,
-        isFling: Boolean,
-    ): Float {
-        if (consumedY != 0f) {
-            allowSheetPullDown = false
-        }
-        if (availableY <= 0f) return 0f
-        if (!allowSheetPullDown || canScrollBackward || isFling) {
-            return availableY
-        }
-        return 0f
-    }
-
-    fun onPostFling(availableVelocityY: Float, canScrollBackward: Boolean): Float {
-        if (availableVelocityY <= 0f) return 0f
-        if (!allowSheetPullDown || canScrollBackward) {
-            return availableVelocityY
-        }
-        return 0f
+@OptIn(ExperimentalMaterial3Api::class)
+private fun Modifier.trackSheetGestureOrigin(
+    controller: AppModalSheetController,
+    allowDismiss: Boolean,
+): Modifier = pointerInput(controller, allowDismiss) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        controller.allowGestureDismiss = allowDismiss
     }
 }
 
-/**
- * Prevents inner list scrolling or flinging back to the top from leaking downward delta/velocity
- * into [ModalBottomSheet] and accidentally dragging the sheet closed mid-scroll.
- */
-@Composable
-internal fun Modifier.sheetScrollDismissGuard(
-    canScrollBackward: () -> Boolean,
-    isScrollInProgress: () -> Boolean,
-): Modifier {
-    val guard = remember { SheetScrollDismissGuard() }
-    val connection = remember(guard) {
-        object : NestedScrollConnection {
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource,
-            ): Offset {
-                val consumedByGuard = guard.onPostScroll(
-                    consumedY = consumed.y,
-                    availableY = available.y,
-                    canScrollBackward = canScrollBackward(),
-                    isFling = source != NestedScrollSource.UserInput,
-                )
-                return if (consumedByGuard != 0f) Offset(0f, consumedByGuard) else Offset.Zero
-            }
-
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                val consumedY = guard.onPostFling(
-                    availableVelocityY = available.y,
-                    canScrollBackward = canScrollBackward(),
-                )
-                return if (consumedY != 0f) Velocity(0f, consumedY) else Velocity.Zero
+private fun Modifier.blockSheetVerticalDrag(): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val touchSlop = viewConfiguration.touchSlop
+        val startY = down.position.y
+        var locking = false
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Main)
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (!change.pressed) break
+            if (!change.isConsumed) {
+                if (!locking && (abs(change.position.y - startY) >= touchSlop)) {
+                    locking = true
+                }
+                if (locking) {
+                    change.consume()
+                }
             }
         }
     }
-    return this
-        .pointerInput(guard) {
-            awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                guard.onPointerDown(
-                    canScrollBackward = canScrollBackward(),
-                    isScrollInProgress = isScrollInProgress(),
-                )
-            }
-        }
-        .nestedScroll(connection)
 }
 
 // ═══ Action Sheet Items & Rows ═══

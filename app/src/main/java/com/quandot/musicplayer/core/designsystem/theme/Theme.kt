@@ -10,6 +10,7 @@
 package com.quandot.musicplayer.core.designsystem.theme
 
 import android.os.Build
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -23,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -86,6 +88,19 @@ internal val LIGHT_COLOR_SCHEME = lightColorScheme(
 )
 
 // ═══ Public Composable ═══
+val LocalIsDarkTheme = staticCompositionLocalOf { true }
+
+/**
+ * Resolves a dark- or light-theme drawable resource based on the active [MusicPlayerTheme] mode,
+ * including in-app light/dark overrides that do not mutate the system `uiMode`.
+ */
+@Composable
+@DrawableRes
+fun themedDrawableRes(
+    @DrawableRes darkRes: Int,
+    @DrawableRes lightRes: Int,
+): Int = if (LocalIsDarkTheme.current) darkRes else lightRes
+
 @Composable
 fun MusicPlayerTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -113,6 +128,7 @@ fun MusicPlayerTheme(
     val renderCapabilities = rememberUiRenderCapabilities()
 
     CompositionLocalProvider(
+        LocalIsDarkTheme provides darkTheme,
         LocalMotionConfig provides motionConfigState,
         LocalUiRenderCapabilities provides renderCapabilities
     ) {

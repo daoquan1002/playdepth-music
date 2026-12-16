@@ -143,8 +143,11 @@ internal suspend fun getOrBakePortraitBackdropBitmap(key: PortraitBackdropKey): 
 internal fun buildModernColorKey(cacheVersion: Long, albumKey: String): String =
     "${cacheVersion}_$albumKey"
 
-internal fun createEmptyModernArtworkColors(): ModernArtworkColors {
-    val emptyEdges = ArtworkEdgeColorSampler.fromEmptyCover()
+internal fun buildModernColorKey(cacheVersion: Long, albumKey: String, isDarkTheme: Boolean): String =
+    "${cacheVersion}_${if (isDarkTheme) "d" else "l"}_$albumKey"
+
+internal fun createEmptyModernArtworkColors(isDarkTheme: Boolean = true): ModernArtworkColors {
+    val emptyEdges = ArtworkEdgeColorSampler.fromEmptyCover(isDarkTheme)
     val emptyDark = isLandscapeAmbientDark(emptyEdges)
     return ModernArtworkColors(
         edges = emptyEdges,
@@ -158,9 +161,10 @@ internal suspend fun resolveAndCacheModernColors(
     artManager: AlbumArtManager,
     song: Song,
     cacheVersion: Long,
+    isDarkTheme: Boolean = true,
 ): ModernArtworkColors {
     val request = song.toAlbumArtRequest()
-    val key = buildModernColorKey(cacheVersion, request.albumKey)
+    val key = buildModernColorKey(cacheVersion, request.albumKey, isDarkTheme)
     ModernArtworkColorCache.get(key)?.let { return it }
     val extracted = withContext(AppDispatchers.backgroundWorker) {
         val bitmap = artManager.loadBitmap(request, ArtResolutionBucket.THUMBNAIL)
@@ -181,7 +185,7 @@ internal suspend fun resolveAndCacheModernColors(
                 },
             )
         } else {
-            createEmptyModernArtworkColors()
+            createEmptyModernArtworkColors(isDarkTheme)
         }
     }
     ModernArtworkColorCache.put(key, extracted)

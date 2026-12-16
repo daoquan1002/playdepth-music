@@ -65,7 +65,6 @@ import com.quandot.musicplayer.core.model.Song
 private const val FAVORITE_ACCENT_HEX = 0xFFE91E63L
 private val DIALOG_SHAPE = RoundedCornerShape(28.dp)
 private val PLAYLIST_PICKER_ROW_SHAPE = RoundedCornerShape(12.dp)
-private val PLAYLIST_FIELD_SHAPE = RoundedCornerShape(12.dp)
 
 // ═══ Add To Playlist Dialog ═══
 
@@ -138,12 +137,18 @@ fun AddToPlaylistDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = { showCreateDialog = true }) {
+            TextButton(
+                onClick = { showCreateDialog = true },
+                shape = APP_DIALOG_BUTTON_SHAPE,
+            ) {
                 Text("+ ${stringResource(R.string.playlist_create_new)}")
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                shape = APP_DIALOG_BUTTON_SHAPE,
+            ) {
                 Text(stringResource(R.string.action_close))
             }
         },
@@ -200,7 +205,7 @@ fun CreatePlaylistDialog(
                 onValueChange = { name = it },
                 label = { Text(stringResource(R.string.dialog_playlist_name_label)) },
                 singleLine = true,
-                shape = PLAYLIST_FIELD_SHAPE,
+                shape = APP_DIALOG_FIELD_SHAPE,
                 modifier = Modifier.fillMaxWidth(),
             )
         },
@@ -218,12 +223,16 @@ fun CreatePlaylistDialog(
                     }
                 },
                 enabled = name.isNotBlank() && !isCreating,
+                shape = APP_DIALOG_BUTTON_SHAPE,
             ) {
                 Text(stringResource(R.string.action_create))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                shape = APP_DIALOG_BUTTON_SHAPE,
+            ) {
                 Text(stringResource(R.string.action_cancel))
             }
         },

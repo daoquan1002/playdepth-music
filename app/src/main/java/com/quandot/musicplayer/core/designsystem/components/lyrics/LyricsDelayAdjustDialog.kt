@@ -34,6 +34,7 @@ import kotlin.math.roundToInt
 
 // Internal modules
 import com.quandot.musicplayer.R
+import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_BUTTON_SHAPE
 import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_PROPERTIES
 import com.quandot.musicplayer.core.designsystem.components.appDialogWidth
 
@@ -94,7 +95,10 @@ internal fun LyricsDelayAdjustDialog(
                         Text(text = "-50 ms", style = MaterialTheme.typography.labelMedium)
                     }
                     if (delayMs != 0) {
-                        TextButton(onClick = { onDelayChange(0) }) {
+                        TextButton(
+                            onClick = { onDelayChange(0) },
+                            shape = APP_DIALOG_BUTTON_SHAPE,
+                        ) {
                             Text(
                                 text = stringResource(R.string.settings_lyrics_delay_reset),
                                 fontWeight = FontWeight.SemiBold,
@@ -112,7 +116,10 @@ internal fun LyricsDelayAdjustDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                shape = APP_DIALOG_BUTTON_SHAPE,
+            ) {
                 Text(stringResource(R.string.action_close))
             }
         },

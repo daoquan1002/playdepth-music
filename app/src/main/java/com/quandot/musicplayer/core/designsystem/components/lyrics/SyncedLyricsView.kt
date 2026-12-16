@@ -96,6 +96,7 @@ private val SYNC_PILL_SHAPE = RoundedCornerShape(50)
 private const val WORD_SYNC_INTERPOLATION_CAP_MS = 280L
 private const val WORD_SYNC_SEEK_SNAP_THRESHOLD_MS = 250L
 private const val WORD_SYNC_BACKWARD_HOLD_TOLERANCE_MS = 80L
+private const val WORD_SYNC_MIN_FRAME_INTERVAL_MS = 14L // Margin below 16.6ms VSync prevents Choreographer jitter from halving to 30fps on 60Hz
 
 // ═══ Synced (Line & Word-by-Word) Lyrics List Composable ═══
 
@@ -322,9 +323,16 @@ private fun SyncedLyricsContent(
             }
             if (isPlaying && animationsEnabled) {
                 launch {
+                    var lastCommitFrameMs = 0L
                     while (true) {
-                        withFrameMillis {
+                        withFrameMillis { frameMs ->
                             if (!hasClockAdvancedRef[0]) return@withFrameMillis
+                            if ((lastCommitFrameMs != 0L) &&
+                                ((frameMs - lastCommitFrameMs) < WORD_SYNC_MIN_FRAME_INTERVAL_MS)
+                            ) {
+                                return@withFrameMillis
+                            }
+                            lastCommitFrameMs = frameMs
                             val elapsed = (SystemClock.uptimeMillis() - anchorPosRef[1])
                                 .coerceIn(0L, WORD_SYNC_INTERPOLATION_CAP_MS)
                             val nextPos = anchorPosRef[0] + elapsed

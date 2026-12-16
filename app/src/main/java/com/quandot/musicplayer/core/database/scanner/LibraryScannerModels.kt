@@ -19,6 +19,7 @@ import java.io.File
 import java.util.Locale
 
 // Domain models & theme tokens (last)
+import com.quandot.musicplayer.core.common.LibraryScanMode
 import com.quandot.musicplayer.core.model.Album
 import com.quandot.musicplayer.core.model.Song
 
@@ -132,8 +133,8 @@ data class SongUpsertEntry(
  * Configuration passed into each incremental or full scan run.
  */
 data class LibraryScanConfig(
+    val scanMode: LibraryScanMode = LibraryScanMode.DEFAULT_MEDIASTORE,
     val minDurationMs: Long = DEFAULT_MIN_DURATION_MS,
-    val excludedFolders: Set<String> = emptySet(),
     val customScanFolders: Set<String> = emptySet(),
     val safTreeUris: Set<String> = emptySet(),
     val forceFullMetadataRefresh: Boolean = false,
@@ -193,9 +194,6 @@ fun isPathWithinFolders(filePath: String, normalizedFolders: List<String>): Bool
                 normPath[folder.length] == '/')
     }
 }
-
-fun isPathExcluded(filePath: String, normalizedExcludedFolders: List<String>): Boolean =
-    isPathWithinFolders(filePath, normalizedExcludedFolders)
 
 private const val NOMEDIA_FILE_NAME = ".nomedia"
 

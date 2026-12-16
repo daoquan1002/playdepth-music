@@ -47,6 +47,7 @@ import kotlinx.coroutines.withContext
 import com.quandot.musicplayer.core.database.MusicDbHelper
 import com.quandot.musicplayer.core.artwork.computeSongArtworkKey
 import com.quandot.musicplayer.core.artwork.isGenericAlbumOrFolderName
+import com.quandot.musicplayer.core.common.LibraryScanMode
 import com.quandot.musicplayer.core.common.PDLog
 import com.quandot.musicplayer.core.common.PerfTrace
 
@@ -205,9 +206,6 @@ class HybridLibraryScanner(
         try {
             currentCoroutineContext().ensureActive()
 
-            val normalizedExcluded = config.excludedFolders
-                .map(::normalizePathKey)
-                .filter { it.isNotBlank() }
             val normalizedCustomScan = config.customScanFolders
                 .map(::normalizePathKey)
                 .filter { it.isNotBlank() }
@@ -218,28 +216,30 @@ class HybridLibraryScanner(
             }
             currentCoroutineContext().ensureActive()
 
-            // 2. Run Tier 1 (MediaStore) and Tier 2 (Direct File / SAF) discovery concurrently
-            val (tier1Result, tier2Candidates) = coroutineScope {
-                val t1 = async {
-                    mediaStoreSource.queryAllVolumes(
+            // 2. Discover audio candidates strictly according to the active LibraryScanMode
+            val tier1Result: MediaStoreQueryResult
+            val tier2Candidates: List<ScannedFileCandidate>
+            val discoverySucceeded: Boolean
+            when (config.scanMode) {
+                LibraryScanMode.FOLDER_SAF -> {
+                    val safResult = directFileSource.traverseSafTrees(config.safTreeUris)
+                    tier1Result = MediaStoreQueryResult(candidates = emptyList(), querySucceeded = true)
+                    tier2Candidates = safResult.candidates
+                    discoverySucceeded = safResult.anyTreeAccessible
+                }
+                LibraryScanMode.DEFAULT_MEDIASTORE -> {
+                    tier1Result = mediaStoreSource.queryAllVolumes(
                         minDurationMs = config.minDurationMs,
-                        normalizedExcludedFolders = normalizedExcluded,
                         normalizedCustomScanFolders = normalizedCustomScan
                     )
+                    tier2Candidates = emptyList()
+                    discoverySucceeded = tier1Result.querySucceeded
                 }
-                val t2 = async {
-                    directFileSource.traverse(
-                        normalizedExcludedFolders = normalizedExcluded,
-                        customScanFolders = config.customScanFolders,
-                        safTreeUris = config.safTreeUris
-                    )
-                }
-                t1.await() to t2.await()
             }
             currentCoroutineContext().ensureActive()
 
-            // Guard against catastrophic DB wipe if Tier 1 MediaStore failed completely
-            if (!tier1Result.querySucceeded &&
+            // Guard against catastrophic DB wipe if the active discovery source failed completely
+            if (!discoverySucceeded &&
                 tier1Result.candidates.isEmpty() &&
                 tier2Candidates.isEmpty() &&
                 existingFingerprints.isNotEmpty()
@@ -685,7 +685,7 @@ class HybridLibraryScanner(
                 sampleSongPath = representativeSong.path
             )
         }.sortedWith(
-            compareBy<Album> { if (isUnknownAlbumName(it.title)) 0 else 1 }
+            compareBy<Album> { if (isUnknownAlbumName(it.title)) 1 else 0 }
                 .thenBy(NATURAL_TEXT_COMPARATOR) { it.title }
         )
     }

@@ -515,15 +515,12 @@ internal fun InstrumentalLyricsState(
 
 @Composable
 internal fun EmptyLyricsState(
-    hasAllFilesAccess: Boolean,
     isCompact: Boolean,
     primaryContentColor: Color,
     chipContainerColor: Color,
     chipContentColor: Color,
-    onRequestFileAccess: () -> Unit,
     onReloadLyrics: () -> Unit,
 ) {
-    val needsAllFilesPrompt = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) && !hasAllFilesAccess
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -554,51 +551,25 @@ internal fun EmptyLyricsState(
             textAlign = TextAlign.Center,
         )
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        FilledTonalButton(
+            onClick = onReloadLyrics,
+            shape = LYRICS_ACTION_BUTTON_SHAPE,
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = chipContainerColor,
+                contentColor = chipContentColor,
+            ),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
         ) {
-            FilledTonalButton(
-                onClick = onReloadLyrics,
-                shape = LYRICS_ACTION_BUTTON_SHAPE,
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = chipContainerColor,
-                    contentColor = chipContentColor,
-                ),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = stringResource(R.string.lyrics_reload_action),
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-
-            if (needsAllFilesPrompt) {
-                OutlinedButton(
-                    onClick = onRequestFileAccess,
-                    shape = LYRICS_ACTION_BUTTON_SHAPE,
-                    border = BorderStroke(1.dp, primaryContentColor.copy(alpha = 0.24f)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = primaryContentColor),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.FolderOpen,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.lyrics_grant_files_action),
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
+            Icon(
+                imageVector = Icons.Default.Refresh,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = stringResource(R.string.lyrics_reload_action),
+                fontWeight = FontWeight.SemiBold,
+            )
         }
     }
 }

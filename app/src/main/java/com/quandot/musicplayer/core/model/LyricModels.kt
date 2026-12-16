@@ -63,6 +63,10 @@ enum class ByokProviderType(
         defaultModel = "",
         defaultBaseUrl = "https://api-free.deepl.com",
     ),
+    OTHER(
+        defaultModel = "",
+        defaultBaseUrl = "",
+    ),
 }
 
 @Serializable
@@ -75,6 +79,18 @@ data class TranslationProviderProfile(
     val baseUrl: String = providerType.defaultBaseUrl,
 )
 
+@Serializable
+@Immutable
+data class FreeTranslationServerProfile(
+    val id: String,
+    val alias: String,
+    val endpointUrl: String,
+) {
+    companion object {
+        const val GOOGLE_TRANSLATE_ID = "default_google_translate"
+    }
+}
+
 @Immutable
 data class LyricsEnhancementConfig(
     val autoTransliterate: Boolean = false,
@@ -83,6 +99,7 @@ data class LyricsEnhancementConfig(
     val targetLanguage: String = "", // Blank means follow device locale (fallback "vi")
     val providerMode: TranslationProviderMode = TranslationProviderMode.FREE,
     val freeCustomEndpoint: String = "",
+    val activeFreeServerId: String = FreeTranslationServerProfile.GOOGLE_TRANSLATE_ID,
     val byokProvider: ByokProviderType = ByokProviderType.GEMINI,
     val byokModel: String = ByokProviderType.GEMINI.defaultModel,
     val byokBaseUrl: String = ByokProviderType.GEMINI.defaultBaseUrl,
