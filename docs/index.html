@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PlayDepth Music</title>
+  <meta name="description" content="PlayDepth - A lightweight, modern music player for Android." />
+  <!-- Favicon: PlayDepth SVG Logo -->
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='9' y1='49' x2='55' y2='16' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%235E4595'/%3E%3Cstop offset='52%25' stop-color='%23385E96'/%3E%3Cstop offset='100%25' stop-color='%231E6F95'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='9' y='20.5' width='6.2' height='23' rx='3.1' fill='url(%23g)'/%3E%3Crect x='19.2' y='15.5' width='6.2' height='33' rx='3.1' fill='url(%23g)'/%3E%3Cpath d='M29.5 18C29.5 14.9 33 13.1 35.6 14.9L53.4 29C55.5 30.5 55.5 33.5 53.4 35L35.6 49.1C33 50.9 29.5 49.1 29.5 46V18Z' fill='url(%23g)'/%3E%3C/svg%3E"
+  />
+  <!-- Fonts: Inter, Cabin & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cabin:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+            cabin: ['Cabin', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            paper: '#F7F7F5',
+            ink: '#111111',
+            obsidian: '#0C0D10',
+            surface: '#13151A',
+            accent: '#2D6294',
+          },
+        },
+      },
+    };
+  </script>
+</head>
+
+<body class="bg-paper text-ink dark:bg-obsidian dark:text-[#F2F2F0] font-sans antialiased selection:bg-[#2D6294]/20 overflow-x-hidden transition-colors duration-200">
+
+  <!-- ==================== HEADER ==================== -->
+  <header class="sticky top-0 z-40 w-full bg-paper/85 dark:bg-obsidian/85 backdrop-blur-md border-b border-neutral-200/80 dark:border-neutral-800/70">
+    <div class="max-w-4xl mx-auto px-5 sm:px-8 h-14 flex items-center justify-between gap-4">
+      <!-- PlayDepth Icon Only -->
+      <a href="#" class="flex items-center focus:outline-none group" aria-label="PlayDepth">
+        <svg class="w-7 h-7 shrink-0 transition-transform duration-200 group-hover:scale-105" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="pdLogoGrad" x1="9" y1="49" x2="55" y2="16" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#5E4595" />
+              <stop offset="52%" stop-color="#385E96" />
+              <stop offset="100%" stop-color="#1E6F95" />
+            </linearGradient>
+          </defs>
+          <rect x="9" y="20.5" width="6.2" height="23" rx="3.1" fill="url(#pdLogoGrad)" />
+          <rect x="19.2" y="15.5" width="6.2" height="33" rx="3.1" fill="url(#pdLogoGrad)" />
+          <path d="M29.5 18.0C29.5 14.9 33.0 13.1 35.6 14.9L53.4 29.0C55.5 30.5 55.5 33.5 53.4 35.0L35.6 49.1C33.0 50.9 29.5 49.1 29.5 46.0V18.0Z" fill="url(#pdLogoGrad)" />
+        </svg>
+      </a>
+
+      <!-- Utility Controls -->
+      <div class="flex items-center gap-1.5">
+        <button id="langToggle" type="button" aria-label="Switch Language" class="px-2.5 py-1.5 rounded-md text-xs font-mono text-neutral-500 dark:text-neutral-400 hover:text-ink dark:hover:text-white hover:bg-neutral-200/60 dark:hover:bg-neutral-800/70 transition-colors">
+          VI
+        </button>
+
+        <button id="themeToggle" type="button" aria-label="Toggle Theme" class="p-2 rounded-md text-neutral-500 dark:text-neutral-400 hover:text-ink dark:hover:text-white hover:bg-neutral-200/60 dark:hover:bg-neutral-800/70 transition-colors">
+          <svg class="w-4 h-4 hidden dark:block" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+          </svg>
+          <svg class="w-4 h-4 block dark:hidden" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- ==================== HERO ==================== -->
+    <section class="max-w-4xl mx-auto px-5 sm:px-8 min-h-[calc(100svh-3.5rem)] py-6 sm:py-8 flex items-center">
+      <div class="w-full grid grid-cols-1 md:grid-cols-12 gap-6 sm:gap-8 md:gap-12 items-center">
+
+        <!-- Left: Direct Title & Links -->
+        <div class="md:col-span-7 text-center md:text-left">
+          <div class="flex flex-col md:flex-row items-center md:items-baseline justify-center md:justify-start gap-1.5 md:gap-3 mb-3 md:mb-5">
+            <h1 class="font-cabin text-3xl sm:text-4xl md:text-5xl font-semibold tracking-[-0.02em] leading-[1.08] text-ink dark:text-white">
+              PlayDepth
+            </h1>
+            <span class="font-mono text-xs text-neutral-500 dark:text-neutral-400 tracking-tight">v1.3.4-final</span>
+          </div>
+
+          <p class="text-sm sm:text-[15px] md:text-base text-neutral-600 dark:text-neutral-400 leading-relaxed max-w-md mx-auto md:mx-0 mb-5 md:mb-8" data-i18n="hero.desc">
+            A lightweight, modern music player for Android.
+          </p>
+
+          <div class="flex flex-wrap items-center justify-center md:justify-start gap-2.5 sm:gap-3">
+            <a href="https://github.com/daoquan1002/playdepth-music/releases" target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-2 sm:py-2.5 rounded-lg text-sm font-medium bg-ink text-white dark:bg-white dark:text-ink hover:opacity-85 transition-opacity">
+              <span data-i18n="hero.download">Download</span>
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M7 17 17 7M7 7h10v10"></path>
+              </svg>
+            </a>
+
+            <a href="https://github.com/daoquan1002/playdepth-music" target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-center px-4 py-2 sm:py-2.5 rounded-lg text-sm font-medium border border-neutral-300 dark:border-neutral-700 text-ink dark:text-neutral-200 hover:bg-neutral-200/50 dark:hover:bg-neutral-800/60 transition-colors">
+              GitHub
+            </a>
+
+            <a href="https://t.me/playdepth" target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-center px-3 py-2 sm:py-2.5 text-sm text-neutral-500 dark:text-neutral-400 hover:text-ink dark:hover:text-white transition-colors">
+              Telegram
+            </a>
+          </div>
+        </div>
+
+        <!-- Right: Viewport-Fitted App Preview -->
+        <div class="md:col-span-5 flex flex-col items-center md:items-end">
+          <div class="flex flex-col items-center">
+            <button id="heroPreviewBtn" type="button" class="lightbox-trigger inline-block rounded-[1.5rem] md:rounded-[1.85rem] overflow-hidden border-[4px] md:border-[5px] border-neutral-900 dark:border-neutral-800 bg-neutral-900 shadow-lg focus:outline-none" data-src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/2.jpg" data-caption="Now Playing">
+              <img
+                id="heroPreviewImg"
+                src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/2.jpg"
+                alt="PlayDepth Now Playing"
+                class="h-[44svh] min-h-[220px] max-h-[380px] md:h-[min(68svh,520px)] md:max-h-[calc(100svh-11rem)] w-auto block"
+                onerror="this.onerror=null;this.src='https://placehold.co/540x1170/12141a/e5e5e5?text=PlayDepth';"
+              />
+            </button>
+
+            <div class="flex items-center justify-center gap-4 mt-3 text-xs">
+              <button type="button" class="hero-tab text-ink dark:text-white font-medium" data-img="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/2.jpg" data-alt="Now Playing" data-i18n="hero.tab1">
+                Now Playing
+              </button>
+              <span class="text-neutral-300 dark:text-neutral-700">/</span>
+              <button type="button" class="hero-tab text-neutral-400 dark:text-neutral-500 hover:text-ink dark:hover:text-neutral-300 transition-colors" data-img="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/1.jpg" data-alt="Library" data-i18n="hero.tab2">
+                Library
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== FEATURES ==================== -->
+    <section id="features" class="border-t border-neutral-200/80 dark:border-neutral-800/70">
+      <div class="max-w-4xl mx-auto px-5 sm:px-8 py-14 sm:py-16">
+        <div class="divide-y divide-neutral-200/80 dark:divide-neutral-800/70">
+          <div class="py-5 first:pt-0 grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-8">
+            <h2 class="sm:col-span-4 text-sm font-medium text-ink dark:text-white" data-i18n="f.1.t">Bit-Perfect USB DAC</h2>
+            <p class="sm:col-span-8 text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed" data-i18n="f.1.d">
+              Direct userspace UAC 1.0 / 2.0 / 3.0 output bypassing Android resampling. Supports async feedback clock sync, UAC hardware volume, and Native DSD / DoP / DSD-to-PCM.
+            </p>
+          </div>
+
+          <div class="py-5 grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-8">
+            <h2 class="sm:col-span-4 text-sm font-medium text-ink dark:text-white" data-i18n="f.2.t">Audio Formats</h2>
+            <p class="sm:col-span-8 text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed" data-i18n="f.2.d">
+              FLAC, WAV (up to 32-bit float), AIFF/AIFC, DSF/DFF (DSD), ALAC, APE, WMA, MP3, AAC, and Opus.
+            </p>
+          </div>
+
+          <div class="py-5 grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-8">
+            <h2 class="sm:col-span-4 text-sm font-medium text-ink dark:text-white" data-i18n="f.3.t">Offline Library</h2>
+            <p class="sm:col-span-8 text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed" data-i18n="f.3.d">
+              Hybrid MediaStore and filesystem scanner, playlists, deduplicated artwork cache, synced/static lyrics, and audio spec inspection.
+            </p>
+          </div>
+
+          <div class="py-5 grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-8">
+            <h2 class="sm:col-span-4 text-sm font-medium text-ink dark:text-white" data-i18n="f.4.t">Material 3 UI</h2>
+            <p class="sm:col-span-8 text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed" data-i18n="f.4.d">
+              Built with Jetpack Compose for phones and tablets, featuring Classic and Modern edge-to-edge Now Playing themes.
+            </p>
+          </div>
+
+          <div class="py-5 last:pb-0 grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-8">
+            <h2 class="sm:col-span-4 text-sm font-medium text-ink dark:text-white" data-i18n="f.5.t">Diagnostics & Open Source</h2>
+            <p class="sm:col-span-8 text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed" data-i18n="f.5.d">
+              Real-time USB DAC telemetry, ring-buffered debug logger, and auditable open-source code under GPL-3.0.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SCREENSHOTS ==================== -->
+    <section id="screenshots" class="border-t border-neutral-200/80 dark:border-neutral-800/70">
+      <div class="max-w-4xl mx-auto px-5 sm:px-8 py-14 sm:py-16 space-y-5">
+        <button type="button" class="lightbox-trigger block w-full rounded-2xl overflow-hidden border border-neutral-200 dark:border-neutral-800 bg-neutral-900 focus:outline-none" data-src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/3.jpg" data-caption="Landscape & Tablet">
+          <img
+            src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/3.jpg"
+            alt="PlayDepth Landscape"
+            loading="lazy"
+            class="w-full h-auto block"
+            onerror="this.onerror=null;this.src='https://placehold.co/1200x540/12141a/e5e5e5?text=PlayDepth';"
+          />
+        </button>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+          <div class="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-surface p-6 flex justify-center">
+            <button type="button" class="lightbox-trigger block w-full max-w-[225px] rounded-[1.6rem] overflow-hidden border-[5px] border-neutral-900 dark:border-neutral-800 focus:outline-none" data-src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/1.jpg" data-caption="Library">
+              <img
+                src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/1.jpg"
+                alt="PlayDepth Library"
+                loading="lazy"
+                class="w-full h-auto block"
+                onerror="this.onerror=null;this.src='https://placehold.co/540x1170/12141a/e5e5e5?text=Library';"
+              />
+            </button>
+          </div>
+
+          <div class="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-surface p-6 flex justify-center">
+            <button type="button" class="lightbox-trigger block w-full max-w-[225px] rounded-[1.6rem] overflow-hidden border-[5px] border-neutral-900 dark:border-neutral-800 focus:outline-none" data-src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/2.jpg" data-caption="Now Playing">
+              <img
+                src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/2.jpg"
+                alt="PlayDepth Now Playing"
+                loading="lazy"
+                class="w-full h-auto block"
+                onerror="this.onerror=null;this.src='https://placehold.co/540x1170/12141a/e5e5e5?text=Now+Playing';"
+              />
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== SPECS ==================== -->
+    <section id="specs" class="border-t border-neutral-200/80 dark:border-neutral-800/70">
+      <div class="max-w-4xl mx-auto px-5 sm:px-8 py-14 sm:py-16">
+        <dl class="divide-y divide-neutral-200/80 dark:divide-neutral-800/70 text-sm">
+          <div class="py-3.5 first:pt-0 grid grid-cols-1 sm:grid-cols-12 gap-1 sm:gap-8">
+            <dt class="sm:col-span-4 text-neutral-500 dark:text-neutral-400" data-i18n="specs.os">OS Requirement</dt>
+            <dd class="sm:col-span-8 font-mono text-[13px]">Android 8.0+ (arm64-v8a, armeabi-v7a)</dd>
+          </div>
+          <div class="py-3.5 grid grid-cols-1 sm:grid-cols-12 gap-1 sm:gap-8">
+            <dt class="sm:col-span-4 text-neutral-500 dark:text-neutral-400" data-i18n="specs.dacs">Tested USB DACs</dt>
+            <dd class="sm:col-span-8">FiiO KA11, FiiO KA3</dd>
+          </div>
+          <div class="py-3.5 grid grid-cols-1 sm:grid-cols-12 gap-1 sm:gap-8">
+            <dt class="sm:col-span-4 text-neutral-500 dark:text-neutral-400" data-i18n="specs.devices">Tested Devices</dt>
+            <dd class="sm:col-span-8">POCO M4 Pro 5G, Redmi Note 3 Pro, vivo Y21</dd>
+          </div>
+          <div class="py-3.5 last:pb-0 grid grid-cols-1 sm:grid-cols-12 gap-1 sm:gap-8">
+            <dt class="sm:col-span-4 text-neutral-500 dark:text-neutral-400" data-i18n="specs.license">License</dt>
+            <dd class="sm:col-span-8 font-mono text-[13px]">GPL-3.0</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== MINIMAL FOOTER (QUAN. WORKS SVG + COPYRIGHT YEAR ONLY) ==================== -->
+  <footer class="border-t border-neutral-200/80 dark:border-neutral-800/70">
+    <div class="max-w-4xl mx-auto px-5 sm:px-8 py-12 flex flex-col items-center justify-center gap-3 text-ink dark:text-white">
+      <!-- Complete Quan. Works Logo (Emblem + Wordmark in Single SVG) -->
+      <svg class="h-5 sm:h-6 w-auto" viewBox="0 0 1080 220" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Quan. Works">
+        <path
+          fill="currentColor"
+          fill-rule="evenodd"
+          d="M213.8,29.5L213.8,163.5L213.8,190.5C213.8,195.4 214.5,200.8 213.1,205.5C212.3,208.2 210.6,210.3 208.5,212.2C206.6,214 204.1,215.2 201.5,215.7L163.5,215.9L49.5,215.9L13.7,215.7C11.3,215.2 8.9,214 7,212.5C1.3,207.8 1.7,201.2 1.7,194.5L1.7,160.5L1.8,46.5L1.8,25.5L2.3,14.7C3.1,11.8 5.2,8.8 7.7,7L13.6,4.3L56.5,4.1L156.5,4.1L188.5,4.1C192.9,4.1 198.2,3.3 202.5,4.5C215,8.1 213.8,19.1 213.8,29.5ZM17.5,144.5C20.3,143.5 22.7,141.7 25.5,140.5C31.9,137.7 39.5,136.3 46.5,137.3C66.4,140.1 82.3,157.9 80.9,178.5C80.4,186.3 77.2,193.1 73,199.5C84.3,207.9 111.9,207.8 125.5,205.2C172.2,196.3 205.5,155 204.3,107.5C204,96.7 202.5,85.4 197.9,75.5L189.5,79.8C181.6,83.1 172.8,83.8 164.5,81.9C144.9,77.3 131.8,57.3 135.2,37.5C136.3,31.2 139.2,25.9 142.3,20.5C131,12.7 110.8,12.5 97.5,13.8C46.8,18.7 6.6,66.6 11.3,117.5C12.2,126.7 13.8,136 17.5,144.5ZM79.5,51L166.9,138.5L136.5,169C130.3,164.3 125,158.3 119.5,152.7L95.5,128.8L48.7,81.5L65.3,64.5C69.9,59.9 74.4,55 79.5,51ZM957.5,51.5L971.5,51.6C972.4,57.4 972,63.6 972,69.5L972.3,119.5C975.3,117.9 977.4,114.3 979.6,111.5C985,104.3 990.9,95.1 997.5,89.2C1003,89 1008.8,88.6 1014.1,89.5L988.1,123.5C995.5,137 1007.8,147.8 1014.8,161.5L998.5,161.7C995,158.6 992.5,154.4 989.7,150.6C984.3,143 979,134.5 972.5,127.9C970.5,138.8 973.2,150.4 971.5,161.4L957,161.5C956,153.7 956.6,145.4 956.6,137.5L956.6,90.5L956.6,66.5C956.6,61.5 956.1,56.2 957.5,51.5ZM366.5,137.1L353.8,124.5C355.3,116.1 356.4,108.1 354.4,99.7C353,93.5 350.7,87.4 346.5,82.6C342.9,78.6 338.7,75.5 333.5,73.9C329.3,72.5 324.9,72.3 320.5,72.4C281.8,72.8 277.4,136.2 310.5,146.5C317.8,148.7 325.1,148.1 332.5,147.2L343.9,158.5C339,161.9 332.4,162.9 326.5,163.3C308.5,164.3 291.9,158.3 281,143.4C267.6,125.1 268.2,92.7 282.5,75.1C300.6,52.9 336.8,50.2 357.5,70.4C373.9,86.4 377.8,117.3 366.5,137.1ZM680.9,59.5C686.1,58.6 692.1,58.7 697.3,59.5L718.5,135.9C722.6,130.2 724.2,121.4 726.2,114.5L735.9,83.5C738.2,75.9 739.8,67.2 743.5,60.1C747.8,59.8 752.2,59.6 756.4,60.5L772.7,110.7C774.8,117.3 777.5,129.4 781.5,134.4L802.1,59.5C807.5,58.8 813.1,58.8 818.5,59.4L803.2,113.5L795.3,140.7C793.3,147.6 791.8,154.9 788.8,161.5L774.5,161.7C771.8,156.3 770.4,150.3 768.5,144.5L756.3,106.5C754.3,100.3 753,93.3 749.5,87.8C746.4,94.3 744.9,101.7 742.6,108.5L732.3,140.5C730.3,147.3 728.7,155.5 725.1,161.5C720,162 714.4,162.2 709.5,161.1L680.9,59.5ZM528.5,151.3L526.5,162.9C518.9,163.2 510.5,162.6 506.5,155C504.9,152 505.9,147.8 505.6,144.5L504.2,125.5C503.6,114.2 506.1,101.7 490.5,101L481.5,101.9C477.6,102.7 474,104.5 470.5,106.3C469,102.5 468.8,98.6 468.4,94.5C473.4,91.6 478.8,89.9 484.4,88.7C489,87.7 493.8,87.8 498.5,88.1C521,89.5 519.4,114.2 519.4,130.5C519.5,134.9 518.4,146.6 522,149.5L528.5,151.3ZM603.6,161.5L589.1,161.5C586.9,151.3 588.3,136.3 588.3,125.5C588.3,120.2 588.6,114.5 586.6,109.5C585.4,106.8 583.6,104.1 581,102.5C574.5,98.8 558.7,100.7 555.6,108.5C554.1,112.4 555.1,120.2 555.2,124.5L554.8,161.5L540.5,161.7C538.4,152.6 539.7,141.9 539.7,132.5L540.1,89.5C544.2,89 548.3,89.1 552.5,89.2L554.5,94.4C560.1,92.2 565.2,88.7 571.5,88.1C603.7,85.3 604,110.3 604,134.5L603.6,161.5ZM892.4,125.5C892,133.8 890.5,142.1 885.5,148.9C873.2,165.8 845,168.2 830.1,153.5C822.5,146 819.3,135.9 819.1,125.5C819.3,114.2 823.2,103 832.1,95.5C847.6,82.5 874.7,85.4 886,102.7C890.5,109.7 892.1,117.3 892.4,125.5ZM945.5,87.8C946,92.7 945.4,98.2 944.5,103.1C937.4,103.4 928.9,103.2 924.5,110C922.9,112.5 923.9,121.2 923.9,124.5L923.5,161.1C919,162.5 913.2,161.9 908.5,161.6C907,151.5 908,140.7 908,130.5L908.3,89.5C912.7,88.9 917.1,89 921.5,89.2C922.1,92.3 922.2,95.1 923.5,97.9C930.3,92 936.1,87.4 945.5,87.8ZM1070,92.5C1070.1,97 1069.8,101.1 1068.5,105.4C1061.4,101.2 1053.9,97.6 1045.5,99.3C1039.6,100.5 1035.1,106.7 1038.9,112.3C1040.6,114.8 1043.8,116.1 1046.5,117.2C1056.3,121.3 1069.2,124.2 1073.1,135.5C1074.6,139.9 1074.2,145.1 1072.4,149.4C1065,167.8 1036.2,164.8 1021.8,157.5C1022,153.2 1022.4,149 1023.5,144.8C1032.2,148.7 1040.8,152.6 1050.5,150.5C1057,149.2 1061,142.3 1056.1,136.7C1048.3,127.9 1029.4,130.3 1023.8,116.6C1022,112.1 1021.9,105.7 1023.8,101.3C1031.3,84.1 1055.8,85.3 1070,92.5ZM385.9,89.5C390.6,88.7 395.7,89 400.5,89.2C402.4,103.1 397.9,132.3 404,143.2C408.9,151.9 427.2,152.5 431.9,143.3C434,139.2 432.7,132.1 432.7,127.5L433,89.5C437.7,88.7 442.7,89 447.5,89.3C449,100.7 447.9,112.9 447.9,124.5L447.6,161.5L434.5,161.8L432.5,156.7C428.3,159.1 424.4,161.5 419.5,162.5C414,163.6 407.8,163 402.5,161.1C383.7,154.4 385.6,131.6 385.6,115.5L385.9,89.5ZM835,125.5C835.1,132.6 836.5,139.6 841.5,144.9C849.4,153.3 865.4,151.6 871.9,142.6C875.5,137.4 876.4,131.6 876.5,125.5C876.4,120 875.8,114.7 872.9,109.8C866.9,99.5 850.7,96.8 842,105.5C836.6,110.8 835.2,118.2 835,125.5ZM494.5,116.9C495.4,120.1 495.7,123.2 495.8,126.5C490,128.4 483.2,129.4 479.5,135C478.1,137.2 477.8,139.9 478,142.5C478.6,152.3 489.5,152.1 496.5,149.8C497.3,153.1 497.3,156.1 497,159.5C482.9,166.9 463.7,162.5 461.9,144.5C461.5,140.4 462,136.1 463.9,132.5C469.9,121.4 483.3,118.8 494.5,116.9ZM337.5,121.6L355.2,138.5L370.8,154.5L361.7,163.5L339,141.5L328.5,130.6C331.2,127.3 334.1,124.1 337.5,121.6ZM621.1,144.5L636.5,144.3C637.8,149.7 637.7,156 636.8,161.5L621,161.5C620.1,156.2 619.9,149.7 621.1,144.5Z"
+        />
+      </svg>
+
+      <!-- Copyright Symbol + Dynamic Device Year -->
+      <p class="text-xs font-mono text-neutral-500 dark:text-neutral-400">
+        &copy; <span id="currentYear"></span>
+      </p>
+    </div>
+  </footer>
+
+  <!-- ==================== LIGHTBOX MODAL ==================== -->
+  <div id="lightbox" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 backdrop-blur-sm p-4 sm:p-8" role="dialog" aria-modal="true" aria-label="Image Preview">
+    <button id="lightboxClose" type="button" aria-label="Close" class="absolute top-4 right-4 sm:top-6 sm:right-6 p-2.5 rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"></path>
+      </svg>
+    </button>
+    <div class="max-w-5xl max-h-[88vh] flex flex-col items-center">
+      <img id="lightboxImg" src="" alt="Preview" class="max-w-full max-h-[82vh] rounded-xl shadow-2xl object-contain" />
+    </div>
+  </div>
+
+  <!-- ==================== SCRIPT ==================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      // ---------- 1. Current Year from Visitor's Device ----------
+      const yearEl = document.getElementById('currentYear');
+      if (yearEl) {
+        yearEl.textContent = new Date().getFullYear();
+      }
+
+      // ---------- 2. Bilingual Support (VI / EN) ----------
+      const dict = {
+        vi: {
+          'hero.desc': 'Trình phát nhạc nhẹ và hiện đại cho Android.',
+          'hero.download': 'Tải về',
+          'hero.tab1': 'Đang phát',
+          'hero.tab2': 'Thư viện',
+          'f.1.t': 'USB DAC Bit-Perfect',
+          'f.1.d': 'Xuất âm trực tiếp qua UAC 1.0 / 2.0 / 3.0 ở tầng userspace, bỏ qua AudioFlinger. Hỗ trợ đồng bộ xung nhịp bất đồng bộ, điều khiển âm lượng phần cứng UAC và Native DSD / DoP / DSD-to-PCM.',
+          'f.2.t': 'Định dạng âm thanh',
+          'f.2.d': 'FLAC, WAV (tới 32-bit float), AIFF/AIFC, DSF/DFF (DSD), ALAC, APE, WMA, MP3, AAC và Opus.',
+          'f.3.t': 'Thư viện Offline',
+          'f.3.d': 'Quét kết hợp MediaStore và thư mục gốc, quản lý danh sách phát, bộ nhớ đệm ảnh bìa chống trùng lặp, lời bài hát đồng bộ và xem chi tiết thông số tệp nhạc.',
+          'f.4.t': 'Giao diện Material 3',
+          'f.4.d': 'Viết bằng Jetpack Compose cho điện thoại và máy tính bảng, gồm hai chủ đề Đang phát: Classic và Modern.',
+          'f.5.t': 'Chẩn đoán & Mã nguồn mở',
+          'f.5.d': 'Theo dõi telemetry USB DAC theo thời gian thực, ghi nhật ký vòng đệm để gỡ lỗi và công khai toàn bộ mã nguồn theo giấy phép GPL-3.0.',
+          'specs.os': 'Hệ điều hành',
+          'specs.dacs': 'USB DAC đã kiểm thử',
+          'specs.devices': 'Thiết bị đã kiểm thử',
+          'specs.license': 'Giấy phép',
+        },
+        en: {
+          'hero.desc': 'A lightweight, modern music player for Android.',
+          'hero.download': 'Download',
+          'hero.tab1': 'Now Playing',
+          'hero.tab2': 'Library',
+          'f.1.t': 'Bit-Perfect USB DAC',
+          'f.1.d': 'Direct userspace UAC 1.0 / 2.0 / 3.0 output bypassing Android resampling. Supports async feedback clock sync, UAC hardware volume, and Native DSD / DoP / DSD-to-PCM.',
+          'f.2.t': 'Audio Formats',
+          'f.2.d': 'FLAC, WAV (up to 32-bit float), AIFF/AIFC, DSF/DFF (DSD), ALAC, APE, WMA, MP3, AAC, and Opus.',
+          'f.3.t': 'Offline Library',
+          'f.3.d': 'Hybrid MediaStore and filesystem scanner, playlists, deduplicated artwork cache, synced/static lyrics, and audio spec inspection.',
+          'f.4.t': 'Material 3 UI',
+          'f.4.d': 'Built with Jetpack Compose for phones and tablets, featuring Classic and Modern edge-to-edge Now Playing themes.',
+          'f.5.t': 'Diagnostics & Open Source',
+          'f.5.d': 'Real-time USB DAC telemetry, ring-buffered debug logger, and auditable open-source code under GPL-3.0.',
+          'specs.os': 'OS Requirement',
+          'specs.dacs': 'Tested USB DACs',
+          'specs.devices': 'Tested Devices',
+          'specs.license': 'License',
+        },
+      };
+
+      let lang = 'en';
+      const langBtn = document.getElementById('langToggle');
+
+      function setLang(next) {
+        try {
+          lang = next;
+          document.documentElement.lang = lang;
+          document.querySelectorAll('[data-i18n]').forEach((el) => {
+            const key = el.getAttribute('data-i18n');
+            if (dict[lang][key]) el.textContent = dict[lang][key];
+          });
+          if (langBtn) langBtn.textContent = lang === 'vi' ? 'EN' : 'VI';
+        } catch (err) {
+          console.error(err);
+        }
+      }
+
+      if (langBtn) {
+        langBtn.addEventListener('click', () => setLang(lang === 'vi' ? 'en' : 'vi'));
+      }
+
+      // ---------- 3. Theme Toggle ----------
+      const themeBtn = document.getElementById('themeToggle');
+      const root = document.documentElement;
+
+      try {
+        const saved = localStorage.getItem('playdepth-theme');
+        const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (saved === 'dark' || (!saved && prefersDark)) root.classList.add('dark');
+      } catch (_) {}
+
+      if (themeBtn) {
+        themeBtn.addEventListener('click', () => {
+          const isDark = root.classList.toggle('dark');
+          try {
+            localStorage.setItem('playdepth-theme', isDark ? 'dark' : 'light');
+          } catch (_) {}
+        });
+      }
+
+      // ---------- 4. Hero Preview Switcher ----------
+      const heroTabs = document.querySelectorAll('.hero-tab');
+      const heroImg = document.getElementById('heroPreviewImg');
+      const heroPreviewBtn = document.getElementById('heroPreviewBtn');
+
+      heroTabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+          const src = tab.getAttribute('data-img');
+          const alt = tab.getAttribute('data-alt');
+          if (!heroImg || !src) return;
+
+          heroImg.src = src;
+          heroImg.alt = alt || 'PlayDepth';
+          if (heroPreviewBtn) {
+            heroPreviewBtn.setAttribute('data-src', src);
+          }
+
+          heroTabs.forEach((t) => {
+            t.classList.remove('text-ink', 'dark:text-white', 'font-medium');
+            t.classList.add('text-neutral-400', 'dark:text-neutral-500');
+          });
+          tab.classList.remove('text-neutral-400', 'dark:text-neutral-500');
+          tab.classList.add('text-ink', 'dark:text-white', 'font-medium');
+        });
+      });
+
+      // ---------- 6. Lightbox ----------
+      const lightbox = document.getElementById('lightbox');
+      const lightboxImg = document.getElementById('lightboxImg');
+      const lightboxClose = document.getElementById('lightboxClose');
+
+      function openLightbox(src) {
+        if (!lightbox || !lightboxImg) return;
+        lightboxImg.src = src;
+        lightbox.classList.remove('hidden');
+        lightbox.classList.add('flex');
+        document.body.style.overflow = 'hidden';
+      }
+
+      function closeLightbox() {
+        if (!lightbox) return;
+        lightbox.classList.add('hidden');
+        lightbox.classList.remove('flex');
+        document.body.style.overflow = '';
+      }
+
+      document.querySelectorAll('.lightbox-trigger').forEach((btn) => {
+        btn.addEventListener('click', () => openLightbox(btn.getAttribute('data-src')));
+      });
+
+      if (lightboxClose) lightboxClose.addEventListener('click', closeLightbox);
+      if (lightbox) {
+        lightbox.addEventListener('click', (e) => {
+          if (e.target === lightbox) closeLightbox();
+        });
+      }
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeLightbox();
+      });
+    })();
+  </script>
+</body>
+</html>
