@@ -168,7 +168,6 @@
 
     <!-- Settings Screen -->
     <string name="settings_title">设置</string>
-    <string name="settings_about_title">关于</string>
     <string name="settings_version_text">版本 v%1$s (%2$d)</string>
     <string name="about_app_tagline">一款轻量、现代化的 Android 音乐播放器。</string>
     <string name="about_driver_section_title">音频驱动程序</string>
@@ -203,12 +202,12 @@
     <string name="settings_theme_system">跟随系统</string>
     <string name="settings_theme_light">浅色</string>
     <string name="settings_theme_dark">深色</string>
-    <string name="settings_color_title">调色板</string>
-    <string name="settings_color_dynamic">动态配色（壁纸）</string>
-    <string name="settings_color_default">默认</string>
-    <string name="settings_song_color_title">封面自适应主题</string>
-    <string name="settings_song_color_desc">从当前曲目封面提取 Material You 调色板。</string>
+    <string name="settings_color_theme_title">配色主题</string>
+    <string name="settings_color_theme_gold">Gold</string>
+    <string name="settings_color_theme_cobalt">Cobalt</string>
+    <string name="settings_color_theme_monet">Monet</string>
     <string name="settings_app_wallpaper_title">应用壁纸</string>
+    <string name="settings_app_wallpaper_master_switch_title">启用应用壁纸</string>
     <string name="settings_app_wallpaper_preview_text">这是一段文字预览示例</string>
     <string name="settings_app_wallpaper_empty_hint">未选择图片</string>
     <string name="settings_app_wallpaper_transparency_title">背景透明度</string>
@@ -242,10 +241,8 @@
     <string name="toast_timer_track_end">播放将在当前曲目结束后暂停</string>
     <string name="toast_timer_scheduled">播放将在 %1$s 暂停</string>
     <string name="settings_autoplay_title">连接设备时自动播放</string>
-    <string name="settings_autoplay_desc">连接耳机或 USB DAC 时自动恢复播放。</string>
     <string name="settings_keep_screen_title">保持屏幕常亮</string>
-    <string name="settings_keep_screen_desc">打开正在播放界面时防止屏幕休眠。</string>
-    <string name="settings_usb_dac_section_title">USB DAC</string>
+    <string name="settings_usb_dac_section_title">USB 独占</string>
     <string name="settings_usb_dac_title">USB 独占模式</string>
     <string name="settings_usb_dac_desc_disconnected">绕过 AudioFlinger 和 SRC，直接向 USB DAC 输出 Bit-Perfect 音频。</string>
     <string name="settings_usb_dac_desc_permission">%1$s • 点击下方授予 USB 权限</string>
@@ -268,7 +265,7 @@
     <string name="usb_stats_label_source_format">源文件</string>
     <string name="usb_stats_label_dac_output">DAC 输出格式</string>
     <string name="usb_stats_label_transport_mode">传输模式</string>
-    <string name="usb_stats_label_dsp_stages">当前 DSP 阶段</string>
+    <string name="usb_stats_label_dsp_stages">当前处理阶段</string>
     <string name="usb_stats_label_hw_volume">硬件音量</string>
     <string name="usb_stats_label_sw_vol_bypass">SW 音量直通</string>
     <string name="usb_stats_label_volume_level">音量级别</string>
@@ -292,11 +289,11 @@
     <string name="usb_stats_bypass_inactive">衰减中 (64 位软件)</string>
     <string name="usb_stats_hw_vol_supported">UAC Feature Unit (%1$s)</string>
     <string name="usb_stats_hw_vol_sw_fallback">不可用 (64 位软件回退)</string>
-    <string name="usb_stats_dsp_none_bypass">无 (Bit-Perfect 直通)</string>
+    <string name="usb_stats_dsp_none_bypass">无</string>
     <string name="usb_stats_muted_suffix">已静音</string>
     <string name="usb_dac_hud_direct">USB 独占</string>
     <string name="usb_stats_refresh">刷新</string>
-    <string name="settings_usb_dsp_section_title">DSD 与备用 DSP</string>
+    <string name="settings_usb_dsp_section_title">DSD 与转换器</string>
     <string name="settings_usb_dsd_mode_title">DSD 输出模式</string>
     <string name="settings_usb_dsd_mode_desc">选择传输至 DAC 的 DSD 模式，不支持时自动回退。</string>
     <string name="settings_usb_dsd_mode_auto">自动</string>
@@ -322,12 +319,12 @@
     <string name="settings_battery_opt_title">无限制后台活动</string>
     <string name="settings_battery_opt_exempt">已豁免电池优化</string>
     <string name="settings_battery_opt_restricted">受限制 • 点击以关闭优化</string>
-    <string name="settings_library_title">媒体库管理</string>
+    <string name="settings_library_title">媒体库统计</string>
     <string name="settings_library_stats">%1$s • %2$s</string>
     <string name="settings_rescan_title">重新扫描音乐库</string>
     <string name="settings_rescan_scanning">正在扫描设备存储…</string>
     <string name="settings_rescan_desc">已同步</string>
-    <string name="settings_lyrics_title">歌词</string>
+    <string name="settings_lyrics_title">外观与操作</string>
     <string name="settings_lyrics_font_size_title">歌词字号</string>
     <string name="settings_lyrics_size_small">小</string>
     <string name="settings_lyrics_size_medium">中</string>
@@ -387,19 +384,20 @@
 
     <!-- Settings Categories & Backup/Restore -->
     <string name="settings_cat_appearance_title">外观</string>
+    <string name="settings_look_and_feel_title">外观与体验</string>
     <string name="settings_cat_playback_title">播放选项</string>
+    <string name="settings_cat_audio_title">音频</string>
     <string name="settings_cat_lyrics_title">歌词</string>
     <string name="settings_cat_library_title">媒体库管理</string>
     <string name="settings_cat_debug_title">调试</string>
     <string name="settings_cat_backup_title">备份与恢复</string>
     <string name="settings_backup_section_title">数据备份与恢复</string>
-    <string name="settings_backup_info">包含应用设置、自定义播放列表、收藏曲目和收听历史。</string>
+    <string name="settings_backup_info">包含应用设置、均衡器 (DSP) 配置文件与自定义配置、歌词翻译与 BYOK API 密钥、WebDAV 服务器与密码、自定义壁纸、播放列表、收藏及播放历史。</string>
     <string name="settings_backup_create_title">创建备份文件</string>
     <string name="settings_backup_restore_title">从备份恢复</string>
     <string name="toast_backup_saved">备份保存成功</string>
-    <string name="toast_backup_restored">备份已恢复 (%1$s, %2$s)</string>
     <string name="toast_backup_error">备份 / 恢复失败：%1$s</string>
-    <string name="settings_amoled_title">AMOLED 模式</string>
+    <string name="settings_amoled_title">单色背景模式</string>
     <string name="settings_amoled_desc">在深色和浅色主题中使用纯黑和纯白高对比度</string>
     <string name="settings_now_playing_style_title">正在播放界面样式</string>
     <string name="settings_now_playing_style_modern">现代</string>
@@ -573,7 +571,7 @@
     <string name="settings_lyrics_provider_byok">BYOK AI</string>
     <string name="settings_lyrics_byok_provider_title">服务商</string>
     <string name="settings_lyrics_byok_gemini">Gemini</string>
-    <string name="settings_lyrics_byok_openai">OpenAI 兼容</string>
+    <string name="settings_lyrics_byok_openai">OpenAI</string>
     <string name="settings_lyrics_byok_deepl">DeepL</string>
     <string name="settings_lyrics_byok_other">其他</string>
     <string name="settings_lyrics_byok_model_label">模型</string>
@@ -598,5 +596,241 @@
     <string name="settings_lyrics_target_lang_device_hint">跟随设备语言 (%1$s)</string>
     <string name="settings_lyrics_target_lang_code_hint">2 位 ISO 代码，留空跟随设备语言。</string>
     <string name="toast_lyrics_translate_failed">无法翻译歌词</string>
+    <string name="toast_lyrics_online_not_found">未找到在线歌词</string>
     <string name="translation_free_powered_by_google">由 Google 翻译提供支持</string>
+
+    <!-- Audiophile DSP & Equalizer -->
+    <string name="dsp_screen_title">均衡器</string>
+    <string name="dsp_master_switch_title">启用均衡器</string>
+    <string name="dsp_action_delete_preset">删除预设</string>
+    <string name="dsp_crossfeed_title">耳机交叉馈送 (BS2B)</string>
+    <string name="dsp_crossfeed_preset_default">默认</string>
+    <string name="dsp_crossfeed_preset_chumoy">Chu Moy</string>
+    <string name="dsp_crossfeed_preset_meier">Jan Meier</string>
+    <string name="dsp_crossfeed_preset_custom">自定义</string>
+    <string name="dsp_crossfeed_cutoff_label">截止频率</string>
+    <string name="dsp_crossfeed_feed_label">交叉馈送强度</string>
+    <string name="dsp_stereo_tools_title">平衡、立体声与保护</string>
+    <string name="dsp_balance_title">声道平衡</string>
+    <string name="dsp_balance_center">居中</string>
+    <string name="dsp_mono_title">单声道合并</string>
+    <string name="dsp_mono_desc">将左右声道等比例混合为双单声道输出。</string>
+    <string name="dsp_swap_lr_title">交换 L/R 声道</string>
+    <string name="dsp_swap_lr_desc">互换左声道与右声道立体声信号。</string>
+    <string name="dsp_invert_phase_title">相位反转 (180°)</string>
+    <string name="dsp_invert_phase_desc">反转输出波形的绝对相位极性。</string>
+    <string name="dsp_limiter_title">透明软限幅器</string>
+    <string name="dsp_limiter_desc">柔和压制超过 -0.5 dBFS 的峰值，防止刺耳的数字削波失真。</string>
+    <string name="dsp_save_preset_dialog_title">保存配置</string>
+    <string name="dsp_save_preset_hint">配置名称</string>
+    <string name="dsp_autoeq_import_title">导入 AutoEq / EqualizerAPO</string>
+    <string name="dsp_autoeq_pick_file">选择 ParametricEQ.txt 文件</string>
+    <string name="dsp_autoeq_preset_name_optional">保存为配置（可选）</string>
+    <string name="dsp_autoeq_paste_hint">粘贴 ParametricEQ.txt 内容</string>
+    <string name="dsp_autoeq_import_success">已导入 %1$d 个 PEQ 滤波器</string>
+    <string name="dsp_autoeq_import_invalid">未找到有效的 Preamp 或 Filter 行</string>
+    <string name="dsp_autoeq_export_title">导出 AutoEq ParametricEQ.txt</string>
+    <string name="dsp_autoeq_copied">已将 AutoEq 配置复制到剪贴板</string>
+    <string name="dsp_exact_freq_title">频段 %1$d 频率</string>
+    <string name="dsp_cd_reset_eq">重置图示均衡器</string>
+    <string name="dsp_cd_reset_crossfeed">重置交叉馈送</string>
+    <string name="dsp_cd_reset_stereo">重置平衡与立体声</string>
+    <string name="dsp_geq_title">图示均衡器</string>
+    <string name="dsp_peq_page_title">参量均衡器</string>
+    <string name="dsp_cd_reset_peq">重置参量均衡器</string>
+    <string name="dsp_preset_default">默认</string>
+    <string name="dsp_preset_custom">自定义</string>
+    <string name="dsp_pill_save">保存</string>
+    <string name="dsp_pill_import">导入</string>
+    <string name="dsp_pill_share">分享</string>
+    <string name="dsp_action_apply">应用</string>
+    <string name="dsp_autoeq_copy_short">复制</string>
+    <string name="dsp_geq_amp_label">前级</string>
+    <string name="dsp_presets_dialog_title">配置</string>
+    <string name="dsp_geq_import_title">导入图形 EQ</string>
+    <string name="dsp_geq_import_hint">支持 AutoEq/EqualizerAPO 文本。非 ISO 频率将吸附至最近的频段 (31 Hz – 16 kHz)。</string>
+    <string name="dsp_geq_import_success">已导入 %1$d 个图示均衡器频段</string>
+    <string name="dsp_geq_import_snapped_warn">已将 %1$d 个滤波器吸附/截断至 10 段 ISO。如需精确曲线请使用参量均衡器。</string>
+    <string name="dsp_peq_import_truncated">已导入 %1$d 个滤波器（已忽略多余的 %2$d 个；最多 10 段）</string>
+    <string name="dsp_geq_export_title">导出图示均衡器 (.txt)</string>
+    <string name="dsp_geq_exact_amp_title">前置增益 (Amp)</string>
+    <string name="dsp_geq_exact_band_title">%1$s Hz 增益</string>
+    <string name="dsp_peq_preamp_label">前置增益</string>
+    <string name="dsp_peq_frequency_label">频率</string>
+    <string name="dsp_peq_q_label">Q</string>
+    <string name="dsp_peq_gain_label">增益</string>
+    <string name="dsp_peq_type_label">类型</string>
+    <string name="dsp_peq_band_enable_label">启用频段 %1$d</string>
+    <string name="dsp_peq_reset_band">重置</string>
+    <string name="dsp_band_label">频段 %1$d</string>
+    <string name="dsp_exact_q_title">频段 %1$d Q 值</string>
+    <string name="dsp_exact_gain_title">频段 %1$d 增益</string>
+    <string name="dsp_filter_peaking">峰值 (Peaking)</string>
+    <string name="dsp_filter_low_shelf">低架 (Low Shelf)</string>
+    <string name="dsp_filter_high_shelf">高架 (High Shelf)</string>
+    <string name="dsp_filter_low_pass">低通 (Low Pass)</string>
+    <string name="dsp_filter_high_pass">高通 (High Pass)</string>
+    <string name="dsp_filter_band_pass">带通 (Band Pass)</string>
+    <string name="dsp_filter_bypass">关闭（直通）</string>
+    <string name="dsp_device_speaker">扬声器</string>
+    <string name="dsp_device_wired">有线耳机</string>
+    <string name="dsp_device_bluetooth">蓝牙</string>
+    <string name="dsp_device_usb_dac">USB DAC</string>
+    <string name="dsp_device_status_connected">已连接</string>
+    <string name="dsp_device_preview_banner">正在编辑 %1$s • 当前通过 %2$s 播放</string>
+    <string name="dsp_device_switch_back">使用 %1$s</string>
+
+    <!-- Playback Options Sub-Page -->
+    <string name="settings_playback_bypassed_note">Bit-Perfect / DSD 播放时自动直通跳过</string>
+    <string name="settings_pb_card_playback_title">过渡与播放</string>
+    <string name="settings_pb_gapless_title">无缝播放</string>
+    <string name="settings_pb_gapless_desc">连续播放曲目，之间无停顿间隙。</string>
+    <string name="settings_pb_fade_play_pause_title">播放/暂停淡入淡出</string>
+    <string name="settings_pb_fade_play_pause_desc">使用短暂的音量渐变（约 200 ms）以消除爆音。</string>
+    <string name="settings_pb_skip_silence_title">跳过静音</string>
+    <string name="settings_pb_skip_silence_desc">自动跳过曲目之间或内部的静音片段。</string>
+
+    <string name="settings_pb_card_queue_title">队列与控制</string>
+    <string name="settings_pb_restore_title">恢复播放会话</string>
+    <string name="settings_pb_restore_off">关闭</string>
+    <string name="settings_pb_restore_queue">恢复队列与播放进度</string>
+    <string name="settings_pb_restore_play">恢复并自动播放</string>
+    <string name="settings_pb_tap_action_title">点击曲目时</string>
+    <string name="settings_pb_tap_play_list">播放整个列表</string>
+    <string name="settings_pb_tap_insert_next">插入至“下一首播放”</string>
+    <string name="settings_pb_tap_play_single">仅播放所选曲目</string>
+    <string name="settings_pb_headset_buttons_title">耳机与蓝牙按键</string>
+    <string name="settings_pb_headset_buttons_desc">锁屏状态下支持单击、双击或三击线控按键操作。</string>
+
+    <string name="settings_pb_card_device_title">设备连接</string>
+    <string name="settings_pb_autoplay_off">关闭</string>
+    <string name="settings_pb_autoplay_wired_usb">有线与 USB DAC</string>
+    <string name="settings_pb_autoplay_bt">仅蓝牙</string>
+    <string name="settings_pb_autoplay_all">所有设备</string>
+    <string name="settings_pb_pause_disconnect_title">断开连接时暂停</string>
+    <string name="settings_pb_pause_disconnect_desc">拔出有线耳机/USB DAC 或断开蓝牙连接时自动暂停。</string>
+
+    <string name="settings_pb_card_display_title">显示与后台</string>
+    <string name="settings_pb_keep_screen_off">关闭</string>
+    <string name="settings_pb_keep_screen_playing">播放时保持常亮</string>
+    <string name="settings_pb_keep_screen_now_playing">在“正在播放”界面始终常亮</string>
+
+    <!-- Compressor -->
+    <string name="dsp_compressor_title">压缩器</string>
+    <string name="dsp_cd_reset_compressor">重置压缩器</string>
+    <string name="dsp_compressor_attack_label">启动时间</string>
+    <string name="dsp_compressor_release_label">释放时间</string>
+    <string name="dsp_compressor_ratio_label">压缩比</string>
+    <string name="dsp_compressor_freq_label">频率</string>
+    <string name="dsp_compressor_threshold_label">阈值</string>
+    <string name="dsp_compressor_gain_label">增益</string>
+    <string name="dsp_crossfeed_preset_subtle">轻柔 (Subtle)</string>
+    <string name="dsp_crossfeed_preset_nearfield">近场监听 (Nearfield)</string>
+
+    <!-- PlayDepth Speaker Boost & Surround -->
+    <string name="dsp_surround_title">环绕声</string>
+    <string name="dsp_cd_reset_surround">重置环绕声</string>
+    <string name="dsp_surround_preset_natural">自然</string>
+    <string name="dsp_surround_preset_music">音乐</string>
+    <string name="dsp_surround_preset_cinema">影院</string>
+    <string name="dsp_surround_width">声场宽度</string>
+    <string name="history_playlist_name">播放历史</string>
+    <string name="playlist_history_desc">自动生成的播放历史</string>
+    <string name="history_clear_title">清空播放历史？</string>
+    <string name="history_clear_msg">确定要清空全部播放历史吗？设备上的歌曲不会被删除。</string>
+    <string name="history_cleared_toast">播放历史已清空</string>
+    <string name="history_removed_song_toast">已从播放历史中移除歌曲</string>
+    <string name="song_action_remove_history">从播放历史中移除</string>
+    <string name="lyrics_attribution_provider">歌词来自 %1$s</string>
+    <string name="lyrics_attribution_submitter">由 %1$s 整理</string>
+    <string name="toast_backup_restored_summary">备份已恢复 (%1$s)</string>
+    <string name="toast_backup_restored_eq_item">均衡器</string>
+    <string name="toast_backup_error_empty">所选备份文件为空</string>
+    <string name="toast_backup_error_invalid">备份文件无效或不受支持</string>
+    <string name="toast_backup_error_corrupt">备份文件已损坏或无法读取</string>
+    <plurals name="webdav_account_count">
+        <item quantity="other">%1$d 个 WebDAV 服务器</item>
+    </plurals>
+    <plurals name="lyrics_byok_key_count">
+        <item quantity="other">%1$d 个 API 密钥</item>
+    </plurals>
+
+    <!-- Listening History Play Count -->
+    <string name="sort_option_most_played">播放最多</string>
+    <string name="sort_option_least_played">播放最少</string>
+    <plurals name="history_play_count">
+        <item quantity="other">已听 %d 次</item>
+    </plurals>
+
+    <string name="welcome_perm_notif_title">播放通知</string>
+    <string name="welcome_perm_notif_desc">在后台播放音乐时，于通知栏和锁屏界面显示播放控制按钮。</string>
+    <string name="welcome_perm_notif_optional">可选</string>
+
+    <!-- Bluetooth A2DP Codec Control & LDAC Auto-Match -->
+    <string name="bt_perm_grant_btn">授予权限</string>
+    <string name="bt_perm_open_settings_btn">打开应用设置</string>
+    <string name="bt_connected_device_title">已连接设备</string>
+    <string name="bt_settings_card_title">蓝牙设置</string>
+    <string name="bt_auto_card_title">Auto-Match</string>
+    <string name="bt_device_none">未连接蓝牙设备</string>
+    <string name="bt_device_battery">电量 %d%%</string>
+    <string name="bt_device_volume">媒体音量 %1$d / %2$d</string>
+    <string name="bt_refresh">刷新</string>
+    <string name="bt_diag_card_title">诊断</string>
+    <string name="bt_diag_access_rw">读 / 写</string>
+    <string name="bt_diag_access_ro">只读</string>
+    <string name="bt_diag_access_none">不可用</string>
+    <string name="bt_diag_switching">正在应用并验证…</string>
+    <string name="bt_result_applied">已应用（已验证）</string>
+    <string name="bt_result_partial">已回退 / 部分应用：%s</string>
+    <string name="bt_result_restricted">被系统拦截：%s</string>
+    <string name="bt_result_failed">失败：%s</string>
+    <string name="bt_manual_card_title">手动编解码器控制</string>
+    <string name="bt_manual_codec">音频编解码器</string>
+    <string name="bt_manual_sample_rate">音频采样率</string>
+    <string name="bt_manual_bit_depth">音频位深</string>
+    <string name="bt_manual_channel_mode">音频声道模式</string>
+    <string name="bt_manual_ldac_quality">LDAC 播放质量</string>
+    <string name="bt_manual_playback_quality">播放质量</string>
+    <string name="bt_quality_high">高音质（%s）</string>
+    <string name="bt_quality_mid">均衡（%s）</string>
+    <string name="bt_quality_low">连接优先（%s）</string>
+    <string name="bt_quality_abr">自适应（ABR）</string>
+    <string name="bt_quality_keep_current">保持当前</string>
+    <string name="bt_manual_unavailable">连接支持读取编解码器状态的蓝牙设备即可解锁手动设置。</string>
+    <string name="bt_auto_enable_title">启用 Auto-Match</string>
+    <string name="bt_auto_enable_desc">为 LDAC / LHDC 自动匹配音源格式</string>
+    <string name="bt_auto_match_rate_title">匹配采样率</string>
+    <string name="bt_auto_match_rate_desc">优先匹配整数倍采样率系列（44.1/88.2 与 48/96/192 kHz）</string>
+    <string name="bt_auto_match_bits_title">匹配位深</string>
+    <string name="bt_auto_match_bits_desc">在耳机支持范围内应用所选位深策略</string>
+    <string name="bt_auto_bits_policy_title">位深策略</string>
+    <string name="bt_policy_exact">精确匹配（16→16、24→24、32→32）</string>
+    <string name="bt_policy_cap_24">上限 24-bit（推荐）</string>
+    <string name="bt_policy_min_24">最低 24-bit（DSP 余量）</string>
+    <string name="bt_policy_min_32">最低 32-bit（DSP 余量）</string>
+    <string name="bt_auto_ldac_quality_title">首选 LDAC 质量</string>
+    <string name="bt_auto_preferred_quality_title">首选播放质量</string>
+    <string name="bt_auto_force_stereo_title">强制立体声</string>
+    <string name="bt_auto_force_stereo_desc">耳机支持时始终请求立体声</string>
+    <string name="bt_auto_switch_ldac_title">自动切换至 LDAC/LHDC</string>
+    <string name="bt_auto_switch_ldac_desc">当当前使用其他编解码器且耳机支持时，自动切换至 LDAC 或 LHDC</string>
+    <string name="bt_auto_warmup_title">LDAC/LHDC 播放延迟</string>
+    <string name="bt_auto_warmup_desc">切换编解码器时输出数字静音，避免歌曲开头丢失</string>
+    <string name="bt_auto_keep_config_title">强制保持配置</string>
+    <string name="bt_auto_keep_config_desc">若系统意外更改设置，则尝试恢复上次应用的配置（限制重试次数）</string>
+
+    <!-- WebDAV TOFU SSL Pinning -->
+    <string name="webdav_ssl_pin_title">信任服务器证书？</string>
+    <string name="webdav_ssl_pin_desc">此 HTTPS 服务器使用的证书未受 Android 信任。信任并固定到此主机前，请核对下方的 SHA-256 指纹。</string>
+    <string name="webdav_ssl_pin_host">主机</string>
+    <string name="webdav_ssl_pin_subject">主题</string>
+    <string name="webdav_ssl_pin_issuer">颁发者</string>
+    <string name="webdav_ssl_pin_validity">有效期 (UTC)</string>
+    <string name="webdav_ssl_pin_fingerprint">SHA-256 指纹</string>
+    <string name="webdav_ssl_pin_confirm">信任并固定</string>
+    <string name="webdav_ssl_pinned_badge">SSL 已固定</string>
+    <string name="webdav_ssl_reconfirm_badge">验证 SSL</string>
+    <string name="webdav_ssl_pin_required_hint">测试连接或保存以验证并固定服务器证书。</string>
+    <string name="webdav_ssl_pinned_status">已固定证书：%1$s</string>
 </resources>

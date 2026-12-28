@@ -1,24 +1,13 @@
-/**
- * WebDavBrowserModels — Navigation breadcrumb models, directory entry sorters, and file size formatters for WebDAV browsing.
- *
- * @remarks
- * Encapsulates WebDAV sort modes ([WebDavSortMode]), breadcrumb path parser ([buildWebDavBreadcrumbs]),
- * and directory/audio natural sorter ([sortWebDavEntries]).
- *
- * @see WebDavBrowserView
- */
+/** WebDavBrowserModels — Navigation breadcrumb models, directory entry sorters, and file size formatters for WebDAV browsing. */
 package com.quandot.musicplayer.core.designsystem.components
 
-// External SDK / Jetpack / third-party libraries
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import java.util.Locale
 
-// Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.network.webdav.WebDavUrlUtils
 
-// Domain models & theme tokens
 import com.quandot.musicplayer.core.model.NATURAL_TEXT_COMPARATOR
 import com.quandot.musicplayer.core.model.Song
 import com.quandot.musicplayer.core.model.WebDavEntry

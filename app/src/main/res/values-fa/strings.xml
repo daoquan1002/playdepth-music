@@ -168,7 +168,6 @@
 
     <!-- Settings Screen -->
     <string name="settings_title">تنظیمات</string>
-    <string name="settings_about_title">درباره</string>
     <string name="settings_version_text">نسخه v%1$s (%2$d)</string>
     <string name="about_app_tagline">پخش‌کننده موسیقی سبک و مدرن برای Android.</string>
     <string name="about_driver_section_title">درایور صدا</string>
@@ -203,12 +202,12 @@
     <string name="settings_theme_system">سیستم</string>
     <string name="settings_theme_light">روشن</string>
     <string name="settings_theme_dark">تیره</string>
-    <string name="settings_color_title">پالت رنگ</string>
-    <string name="settings_color_dynamic">پویا (تصویر زمینه)</string>
-    <string name="settings_color_default">پیش‌فرض</string>
-    <string name="settings_song_color_title">پوسته تطبیقی با جلد</string>
-    <string name="settings_song_color_desc">استخراج پالت رنگی Material You از تصویر جلد قطعه در حال پخش.</string>
+    <string name="settings_color_theme_title">پوسته رنگی</string>
+    <string name="settings_color_theme_gold">Gold</string>
+    <string name="settings_color_theme_cobalt">Cobalt</string>
+    <string name="settings_color_theme_monet">Monet</string>
     <string name="settings_app_wallpaper_title">تصویر زمینه برنامه</string>
+    <string name="settings_app_wallpaper_master_switch_title">فعال‌سازی پس‌زمینه برنامه</string>
     <string name="settings_app_wallpaper_preview_text">این یک نمونه متن است</string>
     <string name="settings_app_wallpaper_empty_hint">تصویری انتخاب نشده است</string>
     <string name="settings_app_wallpaper_transparency_title">شفافیت پس‌زمینه</string>
@@ -242,10 +241,8 @@
     <string name="toast_timer_track_end">پخش پس از قطعه فعلی متوقف می‌شود</string>
     <string name="toast_timer_scheduled">پخش در ساعت %1$s متوقف می‌شود</string>
     <string name="settings_autoplay_title">پخش خودکار هنگام اتصال</string>
-    <string name="settings_autoplay_desc">ازسرگیری خودکار پخش هنگام اتصال هدفون یا USB DAC.</string>
     <string name="settings_keep_screen_title">روشن ماندن صفحه</string>
-    <string name="settings_keep_screen_desc">جلوگیری از خاموش شدن نمایشگر هنگام باز بودن صفحه در حال پخش.</string>
-    <string name="settings_usb_dac_section_title">USB DAC</string>
+    <string name="settings_usb_dac_section_title">USB انحصاری</string>
     <string name="settings_usb_dac_title">حالت انحصاری USB</string>
     <string name="settings_usb_dac_desc_disconnected">ارسال مستقیم صدای Bit-Perfect به USB DAC با دور زدن AudioFlinger و SRC.</string>
     <string name="settings_usb_dac_desc_permission">%1$s • برای اعطای مجوز USB در زیر ضربه بزنید</string>
@@ -268,7 +265,7 @@
     <string name="usb_stats_label_source_format">فایل منبع</string>
     <string name="usb_stats_label_dac_output">قالب خروجی DAC</string>
     <string name="usb_stats_label_transport_mode">حالت انتقال</string>
-    <string name="usb_stats_label_dsp_stages">مراحل فعال DSP</string>
+    <string name="usb_stats_label_dsp_stages">مراحل فعال پردازش</string>
     <string name="usb_stats_label_hw_volume">صدای سخت‌افزاری</string>
     <string name="usb_stats_label_sw_vol_bypass">دور زدن ولوم SW</string>
     <string name="usb_stats_label_volume_level">سطح صدا</string>
@@ -292,11 +289,11 @@
     <string name="usb_stats_bypass_inactive">تضعیف (۶۴ بیتی SW)</string>
     <string name="usb_stats_hw_vol_supported">واحد ویژگی UAC (%1$s)</string>
     <string name="usb_stats_hw_vol_sw_fallback">در دسترس نیست (پشتیبان نرم‌افزاری ۶۴ بیتی)</string>
-    <string name="usb_stats_dsp_none_bypass">هیچ (دور زدن Bit-Perfect)</string>
+    <string name="usb_stats_dsp_none_bypass">هیچ</string>
     <string name="usb_stats_muted_suffix">بی‌صدا</string>
     <string name="usb_dac_hud_direct">USB انحصاری</string>
     <string name="usb_stats_refresh">به‌روزرسانی</string>
-    <string name="settings_usb_dsp_section_title">DSD و DSP جایگزین</string>
+    <string name="settings_usb_dsp_section_title">DSD و مبدل</string>
     <string name="settings_usb_dsd_mode_title">حالت خروجی DSD</string>
     <string name="settings_usb_dsd_mode_desc">انتخاب حالت انتقال DSD به DAC همراه با تغییر خودکار در صورت پشتیبانی نشدن.</string>
     <string name="settings_usb_dsd_mode_auto">خودکار</string>
@@ -322,12 +319,12 @@
     <string name="settings_battery_opt_title">فعالیت نامحدود پس‌زمینه</string>
     <string name="settings_battery_opt_exempt">معاف از بهینه‌سازی باتری</string>
     <string name="settings_battery_opt_restricted">محدود • برای غیرفعال‌سازی ضربه بزنید</string>
-    <string name="settings_library_title">مدیریت کتابخانه</string>
+    <string name="settings_library_title">آمار کتابخانه</string>
     <string name="settings_library_stats">%1$s • %2$s</string>
     <string name="settings_rescan_title">اسکن مجدد کتابخانه موسیقی</string>
     <string name="settings_rescan_scanning">در حال اسکن حافظه دستگاه…</string>
     <string name="settings_rescan_desc">همگام‌سازی‌شده</string>
-    <string name="settings_lyrics_title">متن آهنگ</string>
+    <string name="settings_lyrics_title">ظاهر و عملکرد</string>
     <string name="settings_lyrics_font_size_title">اندازه متن آهنگ</string>
     <string name="settings_lyrics_size_small">کوچک</string>
     <string name="settings_lyrics_size_medium">متوسط</string>
@@ -387,19 +384,20 @@
 
     <!-- Settings Categories & Backup/Restore -->
     <string name="settings_cat_appearance_title">ظاهر</string>
+    <string name="settings_look_and_feel_title">ظاهر و احساس</string>
     <string name="settings_cat_playback_title">گزینه‌های پخش</string>
+    <string name="settings_cat_audio_title">صدا</string>
     <string name="settings_cat_lyrics_title">متن آهنگ‌ها</string>
     <string name="settings_cat_library_title">مدیریت کتابخانه</string>
     <string name="settings_cat_debug_title">اشکال‌زدایی</string>
     <string name="settings_cat_backup_title">پشتیبان‌گیری و بازیابی</string>
     <string name="settings_backup_section_title">پشتیبان‌گیری و بازیابی داده‌ها</string>
-    <string name="settings_backup_info">شامل تنظیمات برنامه، لیست‌های پخش سفارشی، قطعات مورد علاقه و تاریخچه شنیدن است.</string>
+    <string name="settings_backup_info">شامل تنظیمات برنامه، پروفایل‌های اکولایزر (DSP) و پیکربندی‌های سفارشی، ترجمه متن و کلیدهای API BYOK، سرورها و رمزهای عبور WebDAV، تصویر زمینه سفارشی، لیست‌های پخش، علاقه‌مندی‌ها و تاریخچه پخش.</string>
     <string name="settings_backup_create_title">ایجاد فایل پشتیبان</string>
     <string name="settings_backup_restore_title">بازیابی از نسخه پشتیبان</string>
     <string name="toast_backup_saved">نسخه پشتیبان با موفقیت ذخیره شد</string>
-    <string name="toast_backup_restored">نسخه پشتیبان بازیابی شد (%1$s، %2$s)</string>
     <string name="toast_backup_error">پشتیبان‌گیری / بازیابی ناموفق بود: %1$s</string>
-    <string name="settings_amoled_title">حالت AMOLED</string>
+    <string name="settings_amoled_title">حالت پس‌زمینه تک‌رنگ</string>
     <string name="settings_amoled_desc">کنتراست مشکی خالص و سفید خالص در پوسته‌های تیره و روشن</string>
     <string name="settings_now_playing_style_title">سبک صفحه «در حال پخش»</string>
     <string name="settings_now_playing_style_modern">مدرن</string>
@@ -588,7 +586,7 @@
     <string name="settings_lyrics_provider_byok">BYOK AI</string>
     <string name="settings_lyrics_byok_provider_title">ارائه‌دهنده</string>
     <string name="settings_lyrics_byok_gemini">Gemini</string>
-    <string name="settings_lyrics_byok_openai">سازگار با OpenAI</string>
+    <string name="settings_lyrics_byok_openai">OpenAI</string>
     <string name="settings_lyrics_byok_deepl">DeepL</string>
     <string name="settings_lyrics_byok_other">سایر</string>
     <string name="settings_lyrics_byok_model_label">مدل</string>
@@ -613,5 +611,244 @@
     <string name="settings_lyrics_target_lang_device_hint">استفاده از زبان دستگاه (%1$s)</string>
     <string name="settings_lyrics_target_lang_code_hint">کد ۲ حرفی ISO. برای زبان دستگاه خالی بگذارید.</string>
     <string name="toast_lyrics_translate_failed">ترجمه متن آهنگ ممکن نیست</string>
+    <string name="toast_lyrics_online_not_found">متن آنلاین آهنگ پیدا نشد</string>
     <string name="translation_free_powered_by_google">ارائه‌شده توسط Google Translate</string>
+
+    <!-- Audiophile DSP & Equalizer -->
+    <string name="dsp_screen_title">اکولایزر</string>
+    <string name="dsp_master_switch_title">فعال‌سازی اکولایزر</string>
+    <string name="dsp_action_delete_preset">حذف پیش‌تنظیم</string>
+    <string name="dsp_crossfeed_title">کراس‌فید هدفون (BS2B)</string>
+    <string name="dsp_crossfeed_preset_default">پیش‌فرض</string>
+    <string name="dsp_crossfeed_preset_chumoy">Chu Moy</string>
+    <string name="dsp_crossfeed_preset_meier">Jan Meier</string>
+    <string name="dsp_crossfeed_preset_custom">سفارشی</string>
+    <string name="dsp_crossfeed_cutoff_label">فرکانس قطع</string>
+    <string name="dsp_crossfeed_feed_label">سطح کراس‌فید</string>
+    <string name="dsp_stereo_tools_title">بالانس، استریو و محافظت</string>
+    <string name="dsp_balance_title">بالانس کانال‌ها</string>
+    <string name="dsp_balance_center">مرکز</string>
+    <string name="dsp_mono_title">تبدیل به مونو</string>
+    <string name="dsp_mono_desc">کانال‌های چپ و راست را به‌طور مساوی به دو-مونو جمع می‌کند.</string>
+    <string name="dsp_swap_lr_title">جابه‌جایی کانال‌های L/R</string>
+    <string name="dsp_swap_lr_desc">جای کانال‌های استریوی چپ و راست را عوض می‌کند.</string>
+    <string name="dsp_invert_phase_title">معکوس کردن فاز (180°)</string>
+    <string name="dsp_invert_phase_desc">قطبیت فاز مطلق شکل‌موج خروجی را معکوس می‌کند.</string>
+    <string name="dsp_limiter_title">محدودکننده نرم شفاف</string>
+    <string name="dsp_limiter_desc">پیک‌های بالاتر از -0.5 dBFS را به‌نرمی گرد می‌کند تا از کلیپینگ دیجیتال جلوگیری شود.</string>
+    <string name="dsp_save_preset_dialog_title">ذخیره پیکربندی</string>
+    <string name="dsp_save_preset_hint">نام پیکربندی</string>
+    <string name="dsp_autoeq_import_title">ورود AutoEq / EqualizerAPO</string>
+    <string name="dsp_autoeq_pick_file">انتخاب فایل ParametricEQ.txt</string>
+    <string name="dsp_autoeq_preset_name_optional">ذخیره به‌عنوان پیکربندی (اختیاری)</string>
+    <string name="dsp_autoeq_paste_hint">محتوای ParametricEQ.txt را جای‌گذاری کنید</string>
+    <string name="dsp_autoeq_import_success">%1$d فیلتر PEQ وارد شد</string>
+    <string name="dsp_autoeq_import_invalid">هیچ خط معتبر Preamp یا Filter یافت نشد</string>
+    <string name="dsp_autoeq_export_title">خروجی AutoEq ParametricEQ.txt</string>
+    <string name="dsp_autoeq_copied">پروفایل AutoEq در کلیپ‌بورد کپی شد</string>
+    <string name="dsp_exact_freq_title">فرکانس باند %1$d</string>
+    <string name="dsp_cd_reset_eq">بازنشانی EQ گرافیکی</string>
+    <string name="dsp_cd_reset_crossfeed">بازنشانی کراس‌فید</string>
+    <string name="dsp_cd_reset_stereo">بازنشانی بالانس و استریو</string>
+    <string name="dsp_geq_title">EQ گرافیکی</string>
+    <string name="dsp_peq_page_title">EQ پارامتریک</string>
+    <string name="dsp_cd_reset_peq">بازنشانی EQ پارامتریک</string>
+    <string name="dsp_preset_default">پیش‌فرض</string>
+    <string name="dsp_preset_custom">سفارشی</string>
+    <string name="dsp_pill_save">ذخیره</string>
+    <string name="dsp_pill_import">ورود</string>
+    <string name="dsp_pill_share">اشتراک‌گذاری</string>
+    <string name="dsp_action_apply">اعمال</string>
+    <string name="dsp_autoeq_copy_short">کپی</string>
+    <string name="dsp_geq_amp_label">تقویت</string>
+    <string name="dsp_presets_dialog_title">پیکربندی‌ها</string>
+    <string name="dsp_geq_import_title">وارد کردن اکولایزر گرافیکی</string>
+    <string name="dsp_geq_import_hint">متن AutoEq/EqualizerAPO را می‌پذیرد. فرکانس‌های غیر ISO به نزدیک‌ترین باند (31 Hz – 16 kHz) متصل می‌شوند.</string>
+    <string name="dsp_geq_import_success">%1$d باند EQ گرافیکی وارد شد</string>
+    <string name="dsp_geq_import_snapped_warn">%1$d فیلتر به ۱۰ باند ISO گرد شد. برای منحنی دقیق از EQ پارامتریک استفاده کنید.</string>
+    <string name="dsp_peq_import_truncated">%1$d فیلتر وارد شد (%2$d مورد اضافه نادیده گرفته شد؛ حداکثر ۱۰ باند)</string>
+    <string name="dsp_geq_export_title">خروجی EQ گرافیکی (.txt)</string>
+    <string name="dsp_geq_exact_amp_title">پیش‌تقویت (Amp)</string>
+    <string name="dsp_geq_exact_band_title">گین %1$s Hz</string>
+    <string name="dsp_peq_preamp_label">پیش‌تقویت</string>
+    <string name="dsp_peq_frequency_label">فرکانس</string>
+    <string name="dsp_peq_q_label">Q</string>
+    <string name="dsp_peq_gain_label">گین</string>
+    <string name="dsp_peq_type_label">نوع</string>
+    <string name="dsp_peq_band_enable_label">فعال‌سازی باند %1$d</string>
+    <string name="dsp_peq_reset_band">بازنشانی</string>
+    <string name="dsp_band_label">باند %1$d</string>
+    <string name="dsp_exact_q_title">ضریب Q باند %1$d</string>
+    <string name="dsp_exact_gain_title">گین باند %1$d</string>
+    <string name="dsp_filter_peaking">پیکینگ (Peaking)</string>
+    <string name="dsp_filter_low_shelf">شلف پایین</string>
+    <string name="dsp_filter_high_shelf">شلف بالا</string>
+    <string name="dsp_filter_low_pass">پایین‌گذر</string>
+    <string name="dsp_filter_high_pass">بالاگذر</string>
+    <string name="dsp_filter_band_pass">میان‌گذر</string>
+    <string name="dsp_filter_bypass">خاموش (عبور مستقیم)</string>
+    <string name="dsp_device_speaker">بلندگو</string>
+    <string name="dsp_device_wired">هدفون</string>
+    <string name="dsp_device_bluetooth">Bluetooth</string>
+    <string name="dsp_device_usb_dac">USB DAC</string>
+    <string name="dsp_device_status_connected">متصل</string>
+    <string name="dsp_device_preview_banner">ویرایش %1$s • در حال پخش از %2$s</string>
+    <string name="dsp_device_switch_back">استفاده از %1$s</string>
+
+    <!-- Playback Options Sub-Page -->
+    <string name="settings_playback_bypassed_note">در حالت Bit-Perfect / DSD دور زده می‌شود</string>
+    <string name="settings_pb_card_playback_title">انتقال‌ها و پخش</string>
+    <string name="settings_pb_gapless_title">پخش بدون وقفه</string>
+    <string name="settings_pb_gapless_desc">پخش پیوسته آهنگ‌های متوالی بدون فاصله سکوت.</string>
+    <string name="settings_pb_fade_play_pause_title">محوشدن هنگام پخش / مکث</string>
+    <string name="settings_pb_fade_play_pause_desc">تغییر کوتاه ولوم (~200 ms) برای جلوگیری از صدای تق.</string>
+    <string name="settings_pb_skip_silence_title">رد کردن سکوت</string>
+    <string name="settings_pb_skip_silence_desc">حذف خودکار بخش‌های ساکت بین یا داخل آهنگ‌ها.</string>
+
+    <string name="settings_pb_card_queue_title">صف و کنترل‌ها</string>
+    <string name="settings_pb_restore_title">بازیابی جلسه پخش</string>
+    <string name="settings_pb_restore_off">خاموش</string>
+    <string name="settings_pb_restore_queue">بازیابی صف و موقعیت</string>
+    <string name="settings_pb_restore_play">بازیابی و پخش خودکار</string>
+    <string name="settings_pb_tap_action_title">هنگام ضربه روی آهنگ</string>
+    <string name="settings_pb_tap_play_list">پخش کل لیست</string>
+    <string name="settings_pb_tap_insert_next">افزودن به پخش بعدی</string>
+    <string name="settings_pb_tap_play_single">پخش فقط آهنگ انتخاب‌شده</string>
+    <string name="settings_pb_headset_buttons_title">دکمه‌های هدست و Bluetooth</string>
+    <string name="settings_pb_headset_buttons_desc">پشتیبانی از کنترل ۱، ۲ یا ۳ ضربه هنگام خاموش بودن صفحه.</string>
+
+    <string name="settings_pb_card_device_title">اتصال دستگاه</string>
+    <string name="settings_pb_autoplay_off">خاموش</string>
+    <string name="settings_pb_autoplay_wired_usb">سیمی و USB DAC</string>
+    <string name="settings_pb_autoplay_bt">فقط Bluetooth</string>
+    <string name="settings_pb_autoplay_all">همه دستگاه‌ها</string>
+    <string name="settings_pb_pause_disconnect_title">مکث هنگام قطع اتصال</string>
+    <string name="settings_pb_pause_disconnect_desc">مکث هنگام جدا کردن کابل سیمی/USB DAC یا قطع Bluetooth.</string>
+
+    <string name="settings_pb_card_display_title">نمایشگر و پس‌زمینه</string>
+    <string name="settings_pb_keep_screen_off">خاموش</string>
+    <string name="settings_pb_keep_screen_playing">هنگام پخش</string>
+    <string name="settings_pb_keep_screen_now_playing">همیشه در صفحه در حال پخش</string>
+
+    <!-- Compressor -->
+    <string name="dsp_compressor_title">کمپرسور</string>
+    <string name="dsp_cd_reset_compressor">بازنشانی کمپرسور</string>
+    <string name="dsp_compressor_attack_label">حمله</string>
+    <string name="dsp_compressor_release_label">رهاسازی</string>
+    <string name="dsp_compressor_ratio_label">نسبت</string>
+    <string name="dsp_compressor_freq_label">فرکانس</string>
+    <string name="dsp_compressor_threshold_label">آستانه</string>
+    <string name="dsp_compressor_gain_label">بهره</string>
+    <string name="dsp_crossfeed_preset_subtle">ملایم (Subtle)</string>
+    <string name="dsp_crossfeed_preset_nearfield">مانیتور استودیو نزدیک</string>
+
+    <!-- PlayDepth Speaker Boost & Surround -->
+    <string name="dsp_surround_title">صدای فراگیر</string>
+    <string name="dsp_cd_reset_surround">بازنشانی صدای فراگیر</string>
+    <string name="dsp_surround_preset_natural">طبیعی</string>
+    <string name="dsp_surround_preset_music">موسیقی</string>
+    <string name="dsp_surround_preset_cinema">سینما</string>
+    <string name="dsp_surround_width">گستردگی فضا</string>
+    <string name="history_playlist_name">تاریخچه پخش</string>
+    <string name="playlist_history_desc">تاریخچه پخش ایجاد شده به‌صورت خودکار</string>
+    <string name="history_clear_title">پاک کردن تاریخچه پخش؟</string>
+    <string name="history_clear_msg">آیا مطمئن هستید که می‌خواهید تمام تاریخچه پخش را پاک کنید؟ آهنگ‌های دستگاه شما حذف نمی‌شوند.</string>
+    <string name="history_cleared_toast">تاریخچه پخش پاک شد</string>
+    <string name="history_removed_song_toast">آهنگ از تاریخچه پخش حذف شد</string>
+    <string name="song_action_remove_history">حذف از تاریخچه پخش</string>
+    <string name="lyrics_attribution_provider">متن آهنگ از %1$s</string>
+    <string name="lyrics_attribution_submitter">گردآوری‌شده توسط %1$s</string>
+    <string name="toast_backup_restored_summary">نسخه پشتیبان بازیابی شد (%1$s)</string>
+    <string name="toast_backup_restored_eq_item">اکولایزر</string>
+    <string name="toast_backup_error_empty">فایل پشتیبان انتخاب‌شده خالی است</string>
+    <string name="toast_backup_error_invalid">فایل پشتیبان نامعتبر یا پشتیبانی‌نشده است</string>
+    <string name="toast_backup_error_corrupt">فایل پشتیبان خراب است یا خوانده نمی‌شود</string>
+    <plurals name="webdav_account_count">
+        <item quantity="one">%1$d سرور WebDAV</item>
+        <item quantity="other">%1$d سرور WebDAV</item>
+    </plurals>
+    <plurals name="lyrics_byok_key_count">
+        <item quantity="one">%1$d کلید API</item>
+        <item quantity="other">%1$d کلید API</item>
+    </plurals>
+
+    <!-- Listening History Play Count -->
+    <string name="sort_option_most_played">پرشنیده‌ترین</string>
+    <string name="sort_option_least_played">کم‌شنیده‌ترین</string>
+    <plurals name="history_play_count">
+        <item quantity="one">%d بار شنیده شده</item>
+        <item quantity="other">%d بار شنیده شده</item>
+    </plurals>
+
+    <string name="welcome_perm_notif_title">اعلان‌های پخش</string>
+    <string name="welcome_perm_notif_desc">کنترل‌های پخش را هنگام پخش موسیقی در پس‌زمینه در نوار اعلان و صفحه قفل نمایش می‌دهد.</string>
+    <string name="welcome_perm_notif_optional">اختیاری</string>
+
+    <!-- Bluetooth A2DP Codec Control & LDAC Auto-Match -->
+    <string name="bt_perm_grant_btn">اعطای مجوز</string>
+    <string name="bt_perm_open_settings_btn">باز کردن تنظیمات برنامه</string>
+    <string name="bt_connected_device_title">دستگاه متصل</string>
+    <string name="bt_settings_card_title">تنظیمات بلوتوث</string>
+    <string name="bt_auto_card_title">Auto-Match</string>
+    <string name="bt_device_none">هیچ دستگاه بلوتوثی متصل نیست</string>
+    <string name="bt_device_battery">باتری %d%%</string>
+    <string name="bt_device_volume">صدای رسانه %1$d / %2$d</string>
+    <string name="bt_refresh">تازه‌سازی</string>
+    <string name="bt_diag_card_title">عیب‌یابی</string>
+    <string name="bt_diag_access_rw">خواندن / نوشتن</string>
+    <string name="bt_diag_access_ro">فقط خواندنی</string>
+    <string name="bt_diag_access_none">ناموجود</string>
+    <string name="bt_diag_switching">در حال اعمال و بررسی…</string>
+    <string name="bt_result_applied">اعمال شد (تأیید شده)</string>
+    <string name="bt_result_partial">بازگردانده شده / جزئی: %s</string>
+    <string name="bt_result_restricted">مسدود شده توسط سیستم: %s</string>
+    <string name="bt_result_failed">ناموفق: %s</string>
+    <string name="bt_manual_card_title">کنترل دستی کدک</string>
+    <string name="bt_manual_codec">کدک صدا</string>
+    <string name="bt_manual_sample_rate">نرخ نمونه‌برداری صدا</string>
+    <string name="bt_manual_bit_depth">عمق بیت صدا</string>
+    <string name="bt_manual_channel_mode">حالت کانال صدا</string>
+    <string name="bt_manual_ldac_quality">کیفیت پخش LDAC</string>
+    <string name="bt_manual_playback_quality">کیفیت پخش</string>
+    <string name="bt_quality_high">بالا (%s)</string>
+    <string name="bt_quality_mid">متعادل (%s)</string>
+    <string name="bt_quality_low">پایداری اتصال (%s)</string>
+    <string name="bt_quality_abr">تطبیقی (ABR)</string>
+    <string name="bt_quality_keep_current">حفظ حالت فعلی</string>
+    <string name="bt_manual_unavailable">یک دستگاه بلوتوث با وضعیت کدک قابل خواندن متصل کنید تا تنظیمات دستی باز شود.</string>
+    <string name="bt_auto_enable_title">فعال‌سازی Auto-Match</string>
+    <string name="bt_auto_enable_desc">تطبیق خودکار فرمت منبع صوتی برای LDAC / LHDC</string>
+    <string name="bt_auto_match_rate_title">تطبیق نرخ نمونه‌برداری</string>
+    <string name="bt_auto_match_rate_desc">ترجیح خانواده‌های مضرب صحیح (44.1/88.2 در برابر 48/96/192 kHz)</string>
+    <string name="bt_auto_match_bits_title">تطبیق عمق بیت</string>
+    <string name="bt_auto_match_bits_desc">اعمال سیاست عمق بیت انتخاب‌شده بر اساس توانایی هدفون</string>
+    <string name="bt_auto_bits_policy_title">سیاست عمق بیت</string>
+    <string name="bt_policy_exact">دقیق (16→16، 24→24، 32→32)</string>
+    <string name="bt_policy_cap_24">حداکثر 24 بیت (پیشنهادی)</string>
+    <string name="bt_policy_min_24">حداقل 24 بیت (فضای سر DSP)</string>
+    <string name="bt_policy_min_32">حداقل 32-bit (فضای DSP)</string>
+    <string name="bt_auto_ldac_quality_title">کیفیت ترجیحی LDAC</string>
+    <string name="bt_auto_preferred_quality_title">کیفیت پخش ترجیحی</string>
+    <string name="bt_auto_force_stereo_title">اجبار استریو</string>
+    <string name="bt_auto_force_stereo_desc">در صورت پشتیبانی هدست همیشه استریو درخواست شود</string>
+    <string name="bt_auto_switch_ldac_title">تغییر خودکار به LDAC/LHDC</string>
+    <string name="bt_auto_switch_ldac_desc">تغییر خودکار به LDAC یا LHDC در صورت فعال بودن کدک دیگر و پشتیبانی هدفون</string>
+    <string name="bt_auto_warmup_title">تأخیر پخش LDAC/LHDC</string>
+    <string name="bt_auto_warmup_desc">پخش سکوت دیجیتال هنگام تغییر کدک برای جلوگیری از حذف لحظات ابتدایی آهنگ</string>
+    <string name="bt_auto_keep_config_title">اجبار پیکربندی</string>
+    <string name="bt_auto_keep_config_desc">در صورت تغییر غیرمنتظره توسط سیستم‌عامل، تلاش برای بازیابی آخرین پیکربندی اعمال‌شده (تعداد محدود)</string>
+
+    <!-- WebDAV TOFU SSL Pinning -->
+    <string name="webdav_ssl_pin_title">اعتماد به گواهی سرور؟</string>
+    <string name="webdav_ssl_pin_desc">این سرور HTTPS از گواهی‌ای استفاده می‌کند که مورد اعتماد Android نیست. پیش از اعتماد و سنجاق کردن آن، اثر انگشت SHA-256 زیر را بررسی کنید.</string>
+    <string name="webdav_ssl_pin_host">میزبان</string>
+    <string name="webdav_ssl_pin_subject">موضوع</string>
+    <string name="webdav_ssl_pin_issuer">صادرکننده</string>
+    <string name="webdav_ssl_pin_validity">اعتبار (UTC)</string>
+    <string name="webdav_ssl_pin_fingerprint">اثر انگشت SHA-256</string>
+    <string name="webdav_ssl_pin_confirm">اعتماد و سنجاق</string>
+    <string name="webdav_ssl_pinned_badge">SSL سنجاق‌شده</string>
+    <string name="webdav_ssl_reconfirm_badge">بررسی SSL</string>
+    <string name="webdav_ssl_pin_required_hint">برای بررسی و سنجاق کردن گواهی، اتصال را آزمایش یا ذخیره کنید.</string>
+    <string name="webdav_ssl_pinned_status">گواهی سنجاق‌شده: %1$s</string>
 </resources>

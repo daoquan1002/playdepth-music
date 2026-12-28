@@ -34,11 +34,9 @@ class WebDavOfflineCacheTest {
         evictor.onSpanAdded(cache, spanB)
         assertTrue(removedKeys.isEmpty())
 
-        // Adding 100B exceeds 250B -> oldest span (spanA) must be evicted
         evictor.onSpanAdded(cache, spanC)
         assertEquals(listOf("webdav://acc/a.flac"), removedKeys)
 
-        // Shrinking cap dynamically to 100B must immediately evict spanB, keeping newest spanC
         evictor.updateMaxBytes(cache, 100L)
         assertEquals(listOf("webdav://acc/a.flac", "webdav://acc/b.flac"), removedKeys)
     }
@@ -58,11 +56,9 @@ class WebDavOfflineCacheTest {
         evictor.onSpanAdded(cache, unlockedSecond)
         evictor.onSpanAdded(cache, newest)
 
-        // lockedOldest cannot be removed, so unlockedSecond must be evicted instead
         assertFalse(removedKeys.contains("webdav://acc/locked.flac"))
         assertEquals(listOf("webdav://acc/older.flac"), removedKeys)
 
-        // Disabling auto-clean (Long.MAX_VALUE) preserves newly added spans
         evictor.updateMaxBytes(cache, Long.MAX_VALUE)
         evictor.onSpanAdded(cache, CacheSpan("webdav://acc/huge.flac", 0L, 10_000L, 50L, null))
         assertEquals(1, removedKeys.size)

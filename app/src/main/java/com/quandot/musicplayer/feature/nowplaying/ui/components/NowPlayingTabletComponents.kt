@@ -1,10 +1,6 @@
 /**
  * NowPlayingTabletComponents — Shared hero stage, framed cover card, floating controls row,
  * play morph button, and pill toggle button used by Tablet Now Playing presentations.
- *
- * @remarks
- * Extracted from [TabletLandscapeNowPlaying] with identical signatures, `Offscreen` glide flattening,
- * and `Outline`-based shape morphing.
  */
 package com.quandot.musicplayer.feature.nowplaying.ui.components
 
@@ -34,13 +30,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -52,21 +49,20 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import kotlinx.coroutines.flow.StateFlow
 
-// Internal modules
 import com.quandot.musicplayer.R
-import com.quandot.musicplayer.core.artwork.ArtResolutionBucket
-import com.quandot.musicplayer.core.model.Song
 import com.quandot.musicplayer.core.audio.AudioOutputUiState
-import com.quandot.musicplayer.core.designsystem.theme.LocalUiRenderCapabilities
 import com.quandot.musicplayer.core.common.localizedArtistName
-import com.quandot.musicplayer.core.designsystem.components.AlbumArtImage
+import com.quandot.musicplayer.core.designsystem.components.MarqueeFadingText
 import com.quandot.musicplayer.core.designsystem.components.NowPlayingAudioBadgesSlot
 import com.quandot.musicplayer.core.designsystem.components.NowPlayingPalette
+import com.quandot.musicplayer.core.designsystem.components.noRippleClickable
 import com.quandot.musicplayer.feature.nowplaying.ui.TABLET_MARQUEE_INITIAL_DELAY_MS
 import com.quandot.musicplayer.feature.nowplaying.ui.TABLET_MARQUEE_REPEAT_DELAY_MS
-import com.quandot.musicplayer.feature.nowplaying.ui.TabletLandscapeNowPlaying
-import com.quandot.musicplayer.core.designsystem.components.MarqueeFadingText
-import com.quandot.musicplayer.core.designsystem.components.noRippleClickable
+
+import com.quandot.musicplayer.core.designsystem.theme.LocalIsMotionTransitioning
+import com.quandot.musicplayer.core.designsystem.theme.LocalScreenVisible
+import com.quandot.musicplayer.core.designsystem.theme.LocalUiRenderCapabilities
+import com.quandot.musicplayer.core.model.Song
 
 private const val TABLET_FAVORITE_HEART_HEX = 0xFFF5576CL
 
@@ -102,6 +98,11 @@ internal fun LandscapeHeroStageBlock(
     heroLiftPxProvider: () -> Float,
     onPathBadgeClick: () -> Unit,
     modifier: Modifier = Modifier,
+    fromArtBitmap: ImageBitmap? = null,
+    toArtBitmap: ImageBitmap? = null,
+    artFadeProgressState: State<Float>? = null,
+    isCrossfading: Boolean = false,
+    useSynchronizedArt: Boolean = false,
 ) {
     Column(
         modifier = modifier
@@ -130,6 +131,11 @@ internal fun LandscapeHeroStageBlock(
             isModernStyle = isModernStyle,
             palette = heroPalette,
             showShadow = false,
+            fromArtBitmap = fromArtBitmap,
+            toArtBitmap = toArtBitmap,
+            artFadeProgressState = artFadeProgressState,
+            isCrossfading = isCrossfading,
+            useSynchronizedArt = useSynchronizedArt,
         )
 
         TabletCenteredHeroInfo(
@@ -164,6 +170,12 @@ internal fun TabletFramedCoverCard(
     isModernStyle: Boolean,
     palette: NowPlayingPalette,
     showShadow: Boolean = true,
+    maxSide: Dp = 420.dp,
+    fromArtBitmap: ImageBitmap? = null,
+    toArtBitmap: ImageBitmap? = null,
+    artFadeProgressState: State<Float>? = null,
+    isCrossfading: Boolean = false,
+    useSynchronizedArt: Boolean = false,
 ) {
     val coverScaleState = rememberCoverPlayScale(isPlaying)
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
@@ -175,12 +187,7 @@ internal fun TabletFramedCoverCard(
     val sizeMod = if (size != null) {
         Modifier.size(size)
     } else {
-        Modifier.fitSquare(maxSide = 420.dp)
-    }
-    val resolutionBucket = if (isModernStyle) {
-        ArtResolutionBucket.ULTRA_RES
-    } else {
-        ArtResolutionBucket.HIGH_RES
+        Modifier.fitSquare(maxSide = maxSide)
     }
     val shadowPx = if (showShadow && !LocalUiRenderCapabilities.current.isLowRamDevice) {
         with(LocalDensity.current) { (if (isModernStyle) 4.dp else 3.dp).toPx() }
@@ -198,12 +205,17 @@ internal fun TabletFramedCoverCard(
             clip = true
         },
     ) {
-        AlbumArtImage(
+        val isScreenVisible = LocalScreenVisible.current
+        val isMotionTransitioning = LocalIsMotionTransitioning.current.value
+        SynchronizedCoverArtwork(
             song = song,
-            icon = Icons.Default.Album,
-            bucket = resolutionBucket,
-            shape = RectangleShape,
-            enableCrossfade = true,
+            fromArtBitmap = fromArtBitmap,
+            toArtBitmap = toArtBitmap,
+            artFadeProgressState = artFadeProgressState,
+            isCrossfading = isCrossfading,
+            useSynchronizedArt = useSynchronizedArt,
+            isScreenVisible = isScreenVisible,
+            isMotionTransitioning = isMotionTransitioning,
             modifier = Modifier.fillMaxSize(),
         )
         Box(
@@ -345,7 +357,6 @@ internal fun TabletFloatingControlsRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        // Left Utilities: Lyrics + Favorite
         Row(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
@@ -365,16 +376,14 @@ internal fun TabletFloatingControlsRow(
                 onClick = onToggleLike,
                 modifier = Modifier.size(pillHeight),
             ) {
-                Icon(
-                    imageVector = if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                    contentDescription = stringResource(R.string.cd_favorite),
-                    tint = if (isLiked) Color(TABLET_FAVORITE_HEART_HEX) else palette.secondaryContentColor,
+                NowPlayingFavoriteHeartIcon(
+                    isLiked = isLiked,
+                    palette = palette,
                     modifier = Modifier.size(21.dp),
                 )
             }
         }
 
-        // Center Transport Controls
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (isCompact) 4.dp else 8.dp),
@@ -443,7 +452,6 @@ internal fun TabletFloatingControlsRow(
             }
         }
 
-        // Right Utilities: Sleep Timer + Queue
         Row(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,

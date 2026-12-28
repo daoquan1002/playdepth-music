@@ -1,81 +1,112 @@
-/**
- * MusicApplication — Application entrypoint configuring diagnostics, [AlbumArtManager], and memory trimming.
- *
- * @remarks
- * Initializes `AppLogManager` and [AlbumArtManager] before any Activity or `MediaSessionService`
- * starts so cold-start diagnostics and the dedicated 13% heap L1 + WebP L2 artwork cache are
- * ready immediately, while avoiding any duplicate image-loader cache pools.
- *
- * @see AlbumArtManager
- * @see AppLogManager
- */
+/** MusicApplication — Application entrypoint configuring diagnostics, [AlbumArtManager], and memory trimming. */
 package com.quandot.musicplayer
 
-// External SDK / Jetpack / third-party libraries
+import android.app.ActivityManager
 import android.app.Application
 import android.content.ComponentCallbacks2
+import android.content.Context
+import android.os.Build
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import org.lsposed.hiddenapibypass.HiddenApiBypass
 
-// Internal modules
 import com.quandot.musicplayer.core.artwork.AlbumArtManager
 import com.quandot.musicplayer.core.audio.AudioReactiveAnalyzer
 import com.quandot.musicplayer.core.audio.AudioSpecsHelper
+import com.quandot.musicplayer.core.common.AppDispatchers
 import com.quandot.musicplayer.core.common.AppLogManager
+import com.quandot.musicplayer.core.common.PDLog
 import com.quandot.musicplayer.core.common.PerfTrace
 import com.quandot.musicplayer.core.database.lyrics.LyricsRepository
+import com.quandot.musicplayer.core.designsystem.color.AlbumColorPaletteCache
 import com.quandot.musicplayer.core.designsystem.components.AsyncResourceImageCache
 import com.quandot.musicplayer.core.designsystem.components.EmptyCoverRasterCache
-import com.quandot.musicplayer.core.designsystem.components.FluidPaletteCache
-import com.quandot.musicplayer.core.designsystem.components.ModernArtworkColorCache
 import com.quandot.musicplayer.core.designsystem.components.PortraitBackdropBitmapCache
-import com.quandot.musicplayer.core.designsystem.theme.MaterialYouColorEngine
 import com.quandot.musicplayer.core.network.webdav.WebDavLibraryScanner
 import com.quandot.musicplayer.feature.settings.data.OpenSourceLicenses
 
 // ═══ Application ═══
 class MusicApplication : Application() {
 
+    companion object {
+        fun trimUiHiddenCaches(context: android.content.Context) {
+            val appCtx = context.applicationContext
+            runCatching {
+                AlbumArtManager.getInstance(appCtx).onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+                AudioReactiveAnalyzer.trimMemory()
+                OpenSourceLicenses.clearCaches()
+                PortraitBackdropBitmapCache.clearCache()
+                EmptyCoverRasterCache.clearCache()
+                AsyncResourceImageCache.clearCache()
+            }.onFailure { err ->
+                PDLog.w(PDLog.UI, "TRIM_UI_HIDDEN_ERR", "err=${err.message}")
+            }
+        }
+
+        /**
+         * Supervised process-lifetime scope for final persistence flushes that must outlive
+         * `ViewModel.onCleared()` without leaking ad-hoc unsupervised `CoroutineScope`s.
+         */
+        val persistenceScope: CoroutineScope = CoroutineScope(
+            SupervisorJob() + AppDispatchers.ioWorker + CoroutineExceptionHandler { _, t ->
+                PDLog.e(PDLog.PLAYBACK, "PERSISTENCE_SCOPE_ERR", "err=${t.message}", t)
+            },
+        )
+    }
+
     override fun onCreate() {
         super.onCreate()
         PerfTrace.section("PD:App:OnCreate") {
+            exemptBluetoothHiddenApis()
             AppLogManager.init(this)
             AlbumArtManager.init(this)
+            val isLowRam = runCatching {
+                (getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
+            }.getOrDefault(defaultValue = false)
+            PortraitBackdropBitmapCache.configure(isLowRam = isLowRam)
             EmptyCoverRasterCache.prewarmBackground(this)
         }
     }
 
-    @Suppress("DEPRECATION")
+    private fun exemptBluetoothHiddenApis() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+        runCatching {
+            HiddenApiBypass.addHiddenApiExemptions(
+                "Landroid/bluetooth/BluetoothA2dp;",
+                "Landroid/bluetooth/BluetoothCodecConfig;",
+                "Landroid/bluetooth/BluetoothCodecConfig\$Builder;",
+                "Landroid/bluetooth/BluetoothCodecStatus;",
+                "Landroid/bluetooth/BluetoothCodecType;",
+                "Landroid/bluetooth/BluetoothDevice;",
+            )
+        }.onFailure { err ->
+            PDLog.w(PDLog.BLUETOOTH, "HIDDEN_API_EXEMPT_FAIL", "err=${err.message}")
+        }
+    }
+
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         try {
             AlbumArtManager.getInstance(this).onTrimMemory(level)
-            if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
-                level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE
-            ) {
+            if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+                EmptyCoverRasterCache.clearCache()
+                AsyncResourceImageCache.clearCache()
+                AudioSpecsHelper.clearCache()
+                AudioReactiveAnalyzer.trimMemory()
+                WebDavLibraryScanner.clearProbeCache()
+                LyricsRepository.getInstance(this).clearMemoryCache()
+                OpenSourceLicenses.clearCaches()
+                PortraitBackdropBitmapCache.clearCache()
+                AlbumColorPaletteCache.clearCache()
+            } else if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+                AudioReactiveAnalyzer.trimMemory()
+                OpenSourceLicenses.clearCaches()
+                PortraitBackdropBitmapCache.clearCache()
                 EmptyCoverRasterCache.clearCache()
             }
-            when {
-                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
-                    level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE -> {
-                    AsyncResourceImageCache.clearCache()
-                    AudioSpecsHelper.clearCache()
-                    AudioReactiveAnalyzer.trimMemory()
-                    WebDavLibraryScanner.clearProbeCache()
-                    LyricsRepository.getInstance(this).clearMemoryCache()
-                    OpenSourceLicenses.clearCaches()
-                    PortraitBackdropBitmapCache.clearCache()
-                    ModernArtworkColorCache.clearCache()
-                    FluidPaletteCache.clearCache()
-                    MaterialYouColorEngine.clearCaches()
-                }
-                level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
-                    level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
-                    level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> {
-                    AudioReactiveAnalyzer.trimMemory()
-                    OpenSourceLicenses.clearCaches()
-                    PortraitBackdropBitmapCache.clearCache()
-                }
-            }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            PDLog.w(PDLog.UI, "TRIM_MEMORY_ERR", "level=$level err=${e.message}")
         }
     }
 }

@@ -1,15 +1,4 @@
-/**
- * LyricsPlusDataSource — HTTP client for the open-source LyricsPlus (YouLy+) V2 lyrics API.
- *
- * @remarks
- * Queries public LyricsPlus V2 mirrors (`/v2/lyrics/get`) with automatic mirror fallback and
- * parses both KpoeTools (`time`/`duration`/`syllabus`) and standard (`startTime`/`endTime`/`syllables`)
- * word-by-word and line-synced JSON schemas. Serializes resolved documents to Lyricsfile v1.0 YAML
- * for unified offline caching and sidecar export.
- *
- * @see LyricsRepository
- * @see YamlLyricsParser
- */
+/** LyricsPlusDataSource — HTTP client for the open-source LyricsPlus (YouLy+) V2 lyrics API. */
 package com.quandot.musicplayer.core.network.lyrics
 
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +25,11 @@ import com.quandot.musicplayer.core.model.LyricSource
 import com.quandot.musicplayer.core.model.LyricWord
 import com.quandot.musicplayer.core.common.isUnknownAlbumName
 import com.quandot.musicplayer.core.common.isUnknownArtistName
+import com.quandot.musicplayer.core.network.awaitCancellable
+import com.quandot.musicplayer.core.network.readUtf8Bounded
+import com.quandot.musicplayer.core.database.lyrics.LyricLineSanitizer
 import com.quandot.musicplayer.core.database.lyrics.LyricsRepository
+import com.quandot.musicplayer.core.database.lyrics.WordTimingSanitizer
 import com.quandot.musicplayer.core.database.lyrics.YamlLyricsParser
 
 // ═══ Constants ═══
@@ -45,9 +38,8 @@ private const val PLAYDEPTH_REPO_URL = "https://github.com/daoquan1002/playdepth
 private const val DEFAULT_TRAILING_LINE_DURATION_MS = 5_000L
 
 private val LYRICSPLUS_MIRRORS = listOf(
-    "https://lyricsplus.prjktla.workers.dev",
     "https://lyricsplus.binimum.org",
-    "https://lyricsplus.atomix.one"
+    "https://lyricsplus.prjktla.workers.dev"
 )
 
 // ═══ LyricsPlus Client ═══
@@ -95,13 +87,18 @@ class LyricsPlusDataSource(
                 .build()
 
             try {
-                client.newCall(request).execute().use { response ->
+                client.newCall(request).awaitCancellable().use { response ->
                     when {
                         response.code == 404 -> {
-                            anyNotFound = true
+                            val errBody = response.body?.readUtf8Bounded(2 * 1024 * 1024).orEmpty()
+                            if (errBody.contains("cloudflare", ignoreCase = true) && errBody.contains("Error 10", ignoreCase = true)) {
+                                lastError = "HTTP 404 (Cloudflare error)"
+                            } else {
+                                anyNotFound = true
+                            }
                         }
                         response.isSuccessful -> {
-                            val body = response.body?.string().orEmpty()
+                            val body = response.body?.readUtf8Bounded(2 * 1024 * 1024).orEmpty()
                             val parsed = parseV2Response(body, query)
                             if (parsed != null) {
                                 return@withContext parsed
@@ -118,8 +115,10 @@ class LyricsPlusDataSource(
             }
         }
 
+        val finalError = lastError
         if (anyNotFound) LrcLibOutcome.NotFound
-        else LrcLibOutcome.TransientError(lastError ?: "LyricsPlus unavailable")
+        else if (finalError != null) LrcLibOutcome.TransientError(finalError)
+        else LrcLibOutcome.TransientError("LyricsPlus unavailable")
     }
 
     // ═══ V2 JSON Parsing ═══
@@ -230,31 +229,45 @@ class LyricsPlusDataSource(
         }
 
         if (lines.isEmpty()) return null
-        val sortedLines = lines.sortedBy { it.startMs }
-        val finalized = sortedLines.mapIndexed { idx, line ->
+        val sortedRaw = lines.sortedBy { it.startMs }
+        val (checkedLines, downgradedToLineSync) = WordTimingSanitizer.downgradeCorruptedWordSync(sortedRaw)
+        val dedupedLines = LyricLineSanitizer.deduplicateAndSort(checkedLines)
+        val sanitizedFinalized = dedupedLines.mapIndexed { idx, line ->
+            val nextStart = (idx + 1 until dedupedLines.size)
+                .asSequence()
+                .map { dedupedLines[it].startMs }
+                .firstOrNull { it > line.startMs }
             val resolvedEnd = if (line.endMs > line.startMs) {
                 line.endMs
             } else {
-                val nextStart = sortedLines.getOrNull(idx + 1)?.startMs?.takeIf { it > line.startMs }
                 when {
                     nextStart != null -> nextStart
                     query.durationMs > line.startMs -> query.durationMs
                     else -> line.startMs + DEFAULT_TRAILING_LINE_DURATION_MS
                 }
             }
-            val fixedWords = line.words.mapIndexed { wIdx, w ->
-                val wEnd = if (w.endMs > w.startMs) {
-                    w.endMs
-                } else {
-                    line.words.getOrNull(wIdx + 1)?.startMs?.takeIf { it > w.startMs }
-                        ?: resolvedEnd.coerceAtLeast(w.startMs)
+            if (downgradedToLineSync || line.words.isEmpty()) {
+                if (resolvedEnd != line.endMs) line.copy(endMs = resolvedEnd) else line
+            } else {
+                val fixedWords = line.words.mapIndexed { wIdx, w ->
+                    val wEnd = if (w.endMs > w.startMs) {
+                        w.endMs
+                    } else {
+                        line.words.getOrNull(wIdx + 1)?.startMs?.takeIf { it > w.startMs }
+                            ?: resolvedEnd.coerceAtLeast(w.startMs)
+                    }
+                    if (wEnd != w.endMs) w.copy(endMs = wEnd) else w
                 }
-                if (wEnd != w.endMs) w.copy(endMs = wEnd) else w
+                val (sanitizedWords, finalEndMs) = WordTimingSanitizer.sanitize(
+                    words = fixedWords,
+                    lineEndMs = resolvedEnd,
+                    nextLineStartMs = nextStart,
+                )
+                line.copy(endMs = finalEndMs, words = sanitizedWords)
             }
-            line.copy(endMs = resolvedEnd, words = fixedWords)
         }
 
-        val allWords = finalized.flatMap { it.words }
+        val allWords = sanitizedFinalized.flatMap { it.words }
         val hasIdenticalWordTimings = if (allWords.size > 1) {
             val firstStart = allWords.first().startMs
             val firstEnd = allWords.first().endMs
@@ -262,7 +275,7 @@ class LyricsPlusDataSource(
         } else {
             false
         }
-        val hasWords = !hasIdenticalWordTimings && finalized.any { line ->
+        val hasWords = !hasIdenticalWordTimings && sanitizedFinalized.any { line ->
             line.words.any { w -> w.startMs > 0L || w.endMs > 0L }
         }
         val metadata = LyricMetadata(
@@ -272,7 +285,7 @@ class LyricsPlusDataSource(
             providerName = "LyricsPlus",
             providerUrl = LYRICSPLUS_REPO_URL
         )
-        val occupiedStarts = finalized.asSequence().map { it.startMs }.toHashSet()
+        val occupiedStarts = sanitizedFinalized.asSequence().map { it.startMs }.toHashSet()
         val blankTimestampsMs = rawBlankTimestamps
             .asSequence()
             .filter { it !in occupiedStarts }
@@ -280,7 +293,7 @@ class LyricsPlusDataSource(
             .sorted()
             .toList()
         val rawDocument = LyricDocument(
-            lines = finalized,
+            lines = sanitizedFinalized,
             source = LyricSource.LRCLIB_REMOTE,
             isWordSynced = hasWords,
             isInstrumental = false,

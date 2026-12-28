@@ -1,23 +1,27 @@
-/**
- * WebDavBrowserView — Reusable Material 3 WebDAV directory & Hi-Res audio browser.
- *
- * @remarks
- * Shares the unified Files-tab folder layout, breadcrumb bar, borderless song rows, fast scroller,
- * and empty-state error feedback with local storage browsing. Supports loading skeletons,
- * directory-scoped track search, and syncing selected folders into PlayDepth's library.
- *
- * @see com.quandot.musicplayer.feature.library.ui.FoldersListView
- */
+/** WebDavBrowserView — Reusable Material 3 WebDAV directory & Hi-Res audio browser. */
 package com.quandot.musicplayer.feature.library.ui.components
 
-// External SDK / Jetpack / third-party libraries
+import android.widget.Toast
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -30,17 +34,39 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.LibraryAddCheck
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.LibraryAdd
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.Typography
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -49,25 +75,29 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.widget.Toast
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import java.util.Locale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-// Internal modules
 import com.quandot.musicplayer.R
+import com.quandot.musicplayer.core.artwork.ArtResolutionBucket
+import com.quandot.musicplayer.core.artwork.toAlbumArtRequest
 import com.quandot.musicplayer.core.audio.MusicViewModel
 import com.quandot.musicplayer.core.common.AppDispatchers
 import com.quandot.musicplayer.core.common.isUnknownArtistName
 import com.quandot.musicplayer.core.common.localizedAlbumName
 import com.quandot.musicplayer.core.common.localizedArtistName
+import com.quandot.musicplayer.core.common.runSuspendCatching
 import com.quandot.musicplayer.core.designsystem.components.CircleBackButton
 import com.quandot.musicplayer.core.designsystem.components.ExpressiveLoadingIndicator
 import com.quandot.musicplayer.core.designsystem.components.FastDropdownMenu
 import com.quandot.musicplayer.core.designsystem.components.FastDropdownMenuItem
+import com.quandot.musicplayer.core.designsystem.components.LazyListArtPrefetchEffect
 import com.quandot.musicplayer.core.designsystem.components.LibraryFastScroller
 import com.quandot.musicplayer.core.designsystem.components.LocalFastScrollingState
 import com.quandot.musicplayer.core.designsystem.components.SongActionBottomSheet
@@ -75,23 +105,14 @@ import com.quandot.musicplayer.core.designsystem.components.SongInfoDialog
 import com.quandot.musicplayer.core.designsystem.components.WebDavAudioListItem
 import com.quandot.musicplayer.core.designsystem.components.WebDavSortMode
 import com.quandot.musicplayer.core.designsystem.components.buildWebDavBreadcrumbs
+import com.quandot.musicplayer.core.designsystem.components.enumStateSaver
 import com.quandot.musicplayer.core.designsystem.components.formatFileSizeCompact
 import com.quandot.musicplayer.core.designsystem.components.horizontalFadingEdge
 import com.quandot.musicplayer.core.designsystem.components.localizedLabel
 import com.quandot.musicplayer.core.designsystem.components.noRippleClickable
 import com.quandot.musicplayer.core.designsystem.components.rememberIsFastScrolling
 import com.quandot.musicplayer.core.designsystem.components.sortWebDavEntries
-import com.quandot.musicplayer.core.network.webdav.WebDavHttpException
-import com.quandot.musicplayer.core.network.webdav.WebDavUrlUtils
-import com.quandot.musicplayer.feature.library.domain.matchesFileBrowserTrackFields
-
-// Domain models & theme tokens (last)
-import com.quandot.musicplayer.core.model.Song
-import com.quandot.musicplayer.core.model.WebDavAccount
-import com.quandot.musicplayer.core.model.WebDavBrowseState
-import com.quandot.musicplayer.core.model.WebDavEntry
-import com.quandot.musicplayer.core.model.WebDavErrorKind
-import com.quandot.musicplayer.core.model.computeStableWebDavSongId
+import com.quandot.musicplayer.core.designsystem.theme.AdaptiveLayoutInfo
 import com.quandot.musicplayer.core.designsystem.theme.LocalAppWallpaperState
 import com.quandot.musicplayer.core.designsystem.theme.LocalBottomContentPadding
 import com.quandot.musicplayer.core.designsystem.theme.LocalIsUiForeground
@@ -104,24 +125,35 @@ import com.quandot.musicplayer.core.designsystem.theme.paneHorizontalInsets
 import com.quandot.musicplayer.core.designsystem.theme.predictiveBackInline
 import com.quandot.musicplayer.core.designsystem.theme.rememberAdaptiveLayoutInfo
 import com.quandot.musicplayer.core.designsystem.theme.rememberPredictiveBackState
+import com.quandot.musicplayer.core.model.Song
+import com.quandot.musicplayer.core.model.WebDavAccount
+import com.quandot.musicplayer.core.model.WebDavBrowseState
+import com.quandot.musicplayer.core.model.WebDavEntry
+import com.quandot.musicplayer.core.model.WebDavErrorKind
+import com.quandot.musicplayer.core.model.computeStableWebDavSongId
+import com.quandot.musicplayer.core.network.webdav.WebDavHttpException
+import com.quandot.musicplayer.core.network.webdav.WebDavUrlUtils
+import com.quandot.musicplayer.feature.library.domain.matchesFileBrowserTrackFields
 
 // ═══ Constants ═══
-private const val WEBDAV_ASYNC_SORT_THRESHOLD = 150
-private val WEBDAV_RETRY_BTN_SHAPE = RoundedCornerShape(12.dp)
+internal const val WEBDAV_ASYNC_SORT_THRESHOLD = 150
+
+internal val WEBDAV_RETRY_BTN_SHAPE = RoundedCornerShape(12.dp)
 
 // ═══ Composable ═══
 @Composable
 fun WebDavBrowserView(
     account: WebDavAccount,
     viewModel: MusicViewModel,
+    modifier: Modifier = Modifier,
     searchQuery: String = "",
     isActiveOnTop: Boolean = true,
     onNavigateToAlbum: (Long) -> Unit = {},
     onNavigateToArtist: (String) -> Unit = {},
     onExitToRoot: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val layout = rememberAdaptiveLayoutInfo()
     val bottomPadding = LocalBottomContentPadding.current
     val scope = rememberCoroutineScope()
@@ -131,14 +163,12 @@ fun WebDavBrowserView(
     val rootBoundary = remember(account.basePath) {
         WebDavUrlUtils.normalizeRemotePath(account.basePath)
     }
-    var currentPath by rememberSaveable(account.id) {
-        mutableStateOf(rootBoundary)
-    }
-    var browseState by remember(account.id) {
-        mutableStateOf<WebDavBrowseState>(WebDavBrowseState.Loading)
-    }
+    var currentPath by rememberSaveable(account.id) { mutableStateOf(rootBoundary) }
+    var browseState by remember(account.id) { mutableStateOf<WebDavBrowseState>(WebDavBrowseState.Loading) }
     var retryJob by remember(account.id) { mutableStateOf<Job?>(null) }
-    var sortMode by rememberSaveable(account.id) { mutableStateOf(WebDavSortMode.DEFAULT) }
+    var sortMode by rememberSaveable(account.id, stateSaver = enumStateSaver(WebDavSortMode.DEFAULT)) {
+        mutableStateOf(WebDavSortMode.DEFAULT)
+    }
     var showSortMenu by remember { mutableStateOf(false) }
     var actionTarget by remember { mutableStateOf<Pair<WebDavEntry, Song>?>(null) }
     var infoDialogSong by remember { mutableStateOf<Song?>(null) }
@@ -146,18 +176,22 @@ fun WebDavBrowserView(
     val currentSongState = viewModel.currentSong.collectWhenActive(isActiveOnTop)
     val allSongsById by viewModel.songsByIdMap.collectWhenActive(isActiveOnTop)
     val isPlayingState = viewModel.isPlaying.collectWhenActive(isActiveOnTop)
+    val lifecycleOwner = LocalLifecycleOwner.current
     val isSyncingCurrentAccount by produceState(
         initialValue = false,
         account.id,
         isActiveOnTop,
         viewModel,
+        lifecycleOwner,
     ) {
         value = account.id in viewModel.webDavSyncingAccountIds.value
         if (!isActiveOnTop) return@produceState
-        viewModel.webDavSyncingAccountIds
-            .map { account.id in it }
-            .distinctUntilChanged()
-            .collect { value = it }
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.webDavSyncingAccountIds
+                .map { account.id in it }
+                .distinctUntilChanged()
+                .collect { value = it }
+        }
     }
 
     suspend fun loadDirectory(targetPath: String, forceRefresh: Boolean) {
@@ -170,10 +204,7 @@ fun WebDavBrowserView(
             },
             onFailure = { err ->
                 val kind = (err as? WebDavHttpException)?.kind ?: WebDavErrorKind.NETWORK_ERROR
-                WebDavBrowseState.Error(
-                    kind = kind,
-                    message = err.message ?: "Error",
-                )
+                WebDavBrowseState.Error(kind = kind, message = err.message ?: "Error")
             },
         )
     }
@@ -185,11 +216,7 @@ fun WebDavBrowserView(
 
     fun navigateUp() {
         val parent = WebDavUrlUtils.parentRemotePath(currentPath, rootBoundary)
-        if (parent == null) {
-            onExitToRoot()
-        } else {
-            currentPath = parent
-        }
+        if (parent == null) onExitToRoot() else currentPath = parent
     }
 
     val backState = rememberPredictiveBackState()
@@ -207,7 +234,7 @@ fun WebDavBrowserView(
     LaunchedEffect(currentPath, breadcrumbs.size) {
         val targetIndex = breadcrumbs.size
         if (targetIndex > 0) {
-            runCatching { breadcrumbListState.animateScrollToItem(targetIndex) }
+            runSuspendCatching { breadcrumbListState.animateScrollToItem(targetIndex) }
         }
     }
 
@@ -228,7 +255,6 @@ fun WebDavBrowserView(
             derivedStateOf { breadcrumbListState.canScrollForward }
         }
 
-        // ── Breadcrumb & Navigation Bar ──
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -309,7 +335,6 @@ fun WebDavBrowserView(
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            // Scan-folder toggle icon button
             Box(
                 modifier = Modifier
                     .size(36.dp)
@@ -319,7 +344,7 @@ fun WebDavBrowserView(
                         role = Role.Button,
                         onClick = {
                             viewModel.toggleWebDavScanFolder(account.id, currentPath) { added ->
-                                val msg = context.getString(
+                                val msg = resources.getString(
                                     if (added) R.string.webdav_scan_folder_added else R.string.webdav_scan_folder_removed,
                                 )
                                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
@@ -345,7 +370,6 @@ fun WebDavBrowserView(
 
             Spacer(modifier = Modifier.width(6.dp))
 
-            // Sort menu button
             Box {
                 Box(
                     modifier = Modifier
@@ -413,212 +437,29 @@ fun WebDavBrowserView(
             pathScrollStates.getOrPut(currentPath) { LazyListState() }
         }
 
-        // ── Directory Content ──
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-        ) {
-            when (val state = browseState) {
-                WebDavBrowseState.Idle,
-                WebDavBrowseState.Loading -> {
-                    WebDavSkeletonList(
-                        horizontalPadding = layout.horizontalPadding,
-                        bottomPadding = bottomPadding,
-                        maxContentWidth = maxRowWidth,
-                    )
-                }
-
-                is WebDavBrowseState.Error -> {
-                    WebDavErrorEmptyState(
-                        kind = state.kind,
-                        detail = state.message,
-                        bottomPadding = bottomPadding,
-                        onRetry = {
-                            retryJob?.cancel()
-                            retryJob = scope.launch {
-                                loadDirectory(currentPath, forceRefresh = true)
-                            }
-                        },
-                    )
-                }
-
-                is WebDavBrowseState.Content -> {
-                    val trimmedQuery = remember(searchQuery) { searchQuery.trim() }
-                    val isSearching = trimmedQuery.isNotEmpty()
-                    val normalizedScanFolders = remember(account.scanFolders) {
-                        account.scanFolders.mapTo(HashSet()) { WebDavUrlUtils.normalizeRemotePath(it) }
-                    }
-                    val syncSortedEntries = remember(state.entries, sortMode, allSongsById, account.id) {
-                        if (state.entries.size < WEBDAV_ASYNC_SORT_THRESHOLD) {
-                            sortAndWrapWebDavEntries(state.entries, sortMode, account.id, allSongsById)
-                        } else {
-                            null
-                        }
-                    }
-                    val asyncSortedEntries by produceState<Pair<List<WebDavEntry>, List<WebDavAudioListItem>>?>(
-                        initialValue = syncSortedEntries,
-                        state.entries,
-                        sortMode,
-                        allSongsById,
-                        account.id,
-                    ) {
-                        value = syncSortedEntries ?: withContext(AppDispatchers.backgroundWorker) {
-                            sortAndWrapWebDavEntries(state.entries, sortMode, account.id, allSongsById)
-                        }
-                    }
-                    val (sortedDirectories, sortedAudioItems) = syncSortedEntries
-                        ?: asyncSortedEntries
-                        ?: (emptyList<WebDavEntry>() to emptyList())
-                    // Search strictly within audio files inside the current directory (never subfolders)
-                    val directories = if (isSearching) emptyList() else sortedDirectories
-                    val audioItems by produceState(
-                        initialValue = if (trimmedQuery.isEmpty()) sortedAudioItems else emptyList(),
-                        sortedAudioItems,
-                        trimmedQuery,
-                        allSongsById,
-                        account,
-                    ) {
-                        value = if (trimmedQuery.isEmpty()) {
-                            sortedAudioItems
-                        } else {
-                            withContext(AppDispatchers.backgroundWorker) {
-                                sortedAudioItems.filter { item ->
-                                    val resolvedSong = allSongsById[item.songId]
-                                        ?: viewModel.buildWebDavSongForBrowse(account, item.entry)
-                                    matchesFileBrowserTrackFields(
-                                        title = resolvedSong.title,
-                                        artist = resolvedSong.artist,
-                                        album = resolvedSong.album,
-                                        fileName = item.entry.name,
-                                        query = trimmedQuery,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    val audioFiles = remember(audioItems) { audioItems.map { it.entry } }
-                    val folderLabel = remember(currentPath, account.alias) {
-                        currentPath.substringAfterLast('/').ifBlank { account.alias }
-                    }
-                    val moreDesc = stringResource(R.string.action_more)
-                    val folderTitleStyle = remember(typography) {
-                        typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    val songTitleStyle = remember(typography) {
-                        typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                    }
-                    val songTitleCurrentStyle = remember(typography) {
-                        typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    }
-                    val songSubtitleStyle = remember(typography) {
-                        typography.bodySmall.copy(fontSize = 12.sp)
-                    }
-
-                    if (directories.isEmpty() && audioItems.isEmpty()) {
-                        EmptyLibraryMessage(
-                            message = stringResource(
-                                if (isSearching) R.string.empty_no_files_or_folders else R.string.webdav_empty_folder,
-                            ),
-                            icon = Icons.Outlined.FolderOpen,
-                        )
-                    } else {
-                        key(currentPath) {
-                            val isFastScrolling = rememberIsFastScrolling(activeListState)
-                            Box(modifier = Modifier.fillMaxSize()) {
-                                CompositionLocalProvider(LocalFastScrollingState provides isFastScrolling) {
-                                    LazyColumn(
-                                        state = activeListState,
-                                        contentPadding = paneContentPadding(
-                                            baseHorizontal = layout.horizontalPadding,
-                                            bottom = bottomPadding,
-                                        ),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier.fillMaxSize(),
-                                    ) {
-                                        items(
-                                            items = directories,
-                                            key = { "wdir_${it.remotePath}" },
-                                            contentType = { "folder_node" },
-                                        ) { dir ->
-                                            val isDirScanned = normalizedScanFolders.contains(dir.remotePath)
-                                            val onDirClick = remember(dir.remotePath) { { currentPath = dir.remotePath } }
-                                            FolderDirectoryCard(
-                                                name = dir.name,
-                                                subtitle = if (isDirScanned) stringResource(R.string.webdav_scan_included) else null,
-                                                subtitleColor = colorScheme.primary,
-                                                maxRowWidth = maxRowWidth,
-                                                titleStyle = folderTitleStyle,
-                                                onClick = onDirClick,
-                                            )
-                                        }
-
-                                        items(
-                                            items = audioItems,
-                                            key = { "waudio_${it.entry.remotePath}" },
-                                            contentType = { "folder_song" },
-                                        ) { audioItem ->
-                                            val fileEntry = audioItem.entry
-                                            val songId = audioItem.songId
-                                            val isCurrent by remember(songId, currentSongState) {
-                                                derivedStateOf { currentSongState.value?.id == songId }
-                                            }
-                                            val isCurrentPlaying by remember(songId, currentSongState, isPlayingState) {
-                                                derivedStateOf { (currentSongState.value?.id == songId) && isPlayingState.value }
-                                            }
-                                            val activeCurrentSong by remember(songId, currentSongState) {
-                                                derivedStateOf { currentSongState.value?.takeIf { it.id == songId } }
-                                            }
-                                            val mappedSong = allSongsById[songId]
-                                            val songObj = remember(fileEntry.remotePath, activeCurrentSong, mappedSong, account) {
-                                                activeCurrentSong
-                                                    ?: mappedSong
-                                                    ?: viewModel.buildWebDavSongForBrowse(account, fileEntry)
-                                            }
-                                            val onTrackClick = remember(account, fileEntry, audioFiles, folderLabel, viewModel) {
-                                                { viewModel.playWebDavTrack(account, fileEntry, audioFiles, folderLabel) }
-                                            }
-                                            val onMoreClick = remember(fileEntry, songObj) {
-                                                { actionTarget = fileEntry to songObj }
-                                            }
-                                            val hasResolvedMeta = songObj.duration > 0L || !isUnknownArtistName(songObj.artist)
-                                            val subtitleText = if (hasResolvedMeta) {
-                                                "${localizedArtistName(songObj.artist)} • ${localizedAlbumName(songObj.album)}"
-                                            } else {
-                                                buildWebDavEntryFallbackSubtitle(fileEntry)
-                                            }
-                                            FolderSongItemRow(
-                                                song = songObj,
-                                                displayTitle = songObj.title,
-                                                subtitle = subtitleText,
-                                                isCurrent = isCurrent,
-                                                isCurrentPlaying = isCurrentPlaying,
-                                                maxRowWidth = maxRowWidth,
-                                                titleStyle = songTitleStyle,
-                                                titleCurrentStyle = songTitleCurrentStyle,
-                                                subtitleStyle = songSubtitleStyle,
-                                                moreContentDescription = moreDesc,
-                                                onClick = onTrackClick,
-                                                onMoreClick = onMoreClick,
-                                            )
-                                        }
-                                    }
-                                }
-
-                                LibraryListTopFade(listState = activeListState)
-
-                                LibraryFastScroller(
-                                    listState = activeListState,
-                                    modifier = Modifier.align(Alignment.TopEnd),
-                                    getBubbleText = null,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        WebDavDirectoryContent(
+            account = account,
+            browseState = browseState,
+            currentPath = currentPath,
+            searchQuery = searchQuery,
+            sortMode = sortMode,
+            allSongsById = allSongsById,
+            activeListState = activeListState,
+            currentSongState = currentSongState,
+            isPlayingState = isPlayingState,
+            viewModel = viewModel,
+            layout = layout,
+            bottomPadding = bottomPadding,
+            maxRowWidth = maxRowWidth,
+            colorScheme = colorScheme,
+            typography = typography,
+            onRetry = {
+                retryJob?.cancel()
+                retryJob = scope.launch { loadDirectory(currentPath, forceRefresh = true) }
+            },
+            onSelectDirectory = { currentPath = it },
+            onSetActionTarget = { actionTarget = it },
+        )
     }
 
     actionTarget?.let { (entry, song) ->
@@ -639,15 +480,9 @@ fun WebDavBrowserView(
                 actionTarget = null
                 onNavigateToArtist(artistName)
             },
-            onPlayNow = {
-                viewModel.playWebDavTrack(account, entry, folderAudioEntries, folderLabel)
-            },
-            onPlayNext = {
-                viewModel.playWebDavEntryNext(account, entry)
-            },
-            onAddToQueue = {
-                viewModel.addWebDavEntryToQueue(account, entry)
-            },
+            onPlayNow = { viewModel.playWebDavTrack(account, entry, folderAudioEntries, folderLabel) },
+            onPlayNext = { viewModel.playWebDavEntryNext(account, entry) },
+            onAddToQueue = { viewModel.addWebDavEntryToQueue(account, entry) },
             onShowSongInfo = { infoDialogSong = it },
         )
     }
@@ -659,15 +494,252 @@ fun WebDavBrowserView(
     }
 }
 
-// ═══ Skeleton, Error & Helpers ═══
+// ═══ Directory Content ═══
+@Composable
+internal fun ColumnScope.WebDavDirectoryContent(
+    account: WebDavAccount,
+    browseState: WebDavBrowseState,
+    currentPath: String,
+    searchQuery: String,
+    sortMode: WebDavSortMode,
+    allSongsById: Map<Long, Song>,
+    activeListState: LazyListState,
+    currentSongState: State<Song?>,
+    isPlayingState: State<Boolean>,
+    viewModel: MusicViewModel,
+    layout: AdaptiveLayoutInfo,
+    bottomPadding: Dp,
+    maxRowWidth: Dp?,
+    colorScheme: ColorScheme,
+    typography: Typography,
+    onRetry: () -> Unit,
+    onSelectDirectory: (String) -> Unit,
+    onSetActionTarget: (Pair<WebDavEntry, Song>?) -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth(),
+    ) {
+        when (val state = browseState) {
+            WebDavBrowseState.Idle,
+            WebDavBrowseState.Loading -> {
+                WebDavSkeletonList(
+                    horizontalPadding = layout.horizontalPadding,
+                    bottomPadding = bottomPadding,
+                    maxContentWidth = maxRowWidth,
+                )
+            }
 
-private fun buildWebDavEntryFallbackSubtitle(entry: WebDavEntry): String {
+            is WebDavBrowseState.Error -> {
+                WebDavErrorEmptyState(
+                    kind = state.kind,
+                    detail = state.message,
+                    bottomPadding = bottomPadding,
+                    onRetry = onRetry,
+                )
+            }
+
+            is WebDavBrowseState.Content -> {
+                val trimmedQuery = remember(searchQuery) { searchQuery.trim() }
+                val isSearching = trimmedQuery.isNotEmpty()
+                val normalizedScanFolders = remember(account.scanFolders) {
+                    account.scanFolders.mapTo(HashSet()) { WebDavUrlUtils.normalizeRemotePath(it) }
+                }
+                val syncSortedEntries = remember(state.entries, sortMode, allSongsById, account.id) {
+                    if (state.entries.size < WEBDAV_ASYNC_SORT_THRESHOLD) {
+                        sortAndWrapWebDavEntries(state.entries, sortMode, account.id, allSongsById)
+                    } else {
+                        null
+                    }
+                }
+                val asyncSortedEntries by produceState<Pair<List<WebDavEntry>, List<WebDavAudioListItem>>?>(
+                    initialValue = syncSortedEntries,
+                    state.entries,
+                    sortMode,
+                    allSongsById,
+                    account.id,
+                ) {
+                    value = syncSortedEntries ?: withContext(AppDispatchers.backgroundWorker) {
+                        sortAndWrapWebDavEntries(state.entries, sortMode, account.id, allSongsById)
+                    }
+                }
+                val (sortedDirectories, sortedAudioItems) = syncSortedEntries
+                    ?: asyncSortedEntries
+                    ?: (emptyList<WebDavEntry>() to emptyList())
+                val directories = if (isSearching) emptyList() else sortedDirectories
+                val audioItems by produceState(
+                    initialValue = if (trimmedQuery.isEmpty()) sortedAudioItems else emptyList(),
+                    sortedAudioItems,
+                    trimmedQuery,
+                    allSongsById,
+                    account,
+                ) {
+                    value = if (trimmedQuery.isEmpty()) {
+                        sortedAudioItems
+                    } else {
+                        withContext(AppDispatchers.backgroundWorker) {
+                            sortedAudioItems.filter { item ->
+                                val resolvedSong = allSongsById[item.songId]
+                                    ?: viewModel.buildWebDavSongForBrowse(account, item.entry)
+                                matchesFileBrowserTrackFields(
+                                    title = resolvedSong.title,
+                                    artist = resolvedSong.artist,
+                                    album = resolvedSong.album,
+                                    fileName = item.entry.name,
+                                    query = trimmedQuery,
+                                )
+                            }
+                        }
+                    }
+                }
+                val audioFiles = remember(audioItems) { audioItems.map { it.entry } }
+                val folderLabel = remember(currentPath, account.alias) {
+                    currentPath.substringAfterLast('/').ifBlank { account.alias }
+                }
+                val moreDesc = stringResource(R.string.action_more)
+                val folderTitleStyle = remember(typography) {
+                    typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+                val songTitleStyle = remember(typography) {
+                    typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                }
+                val songTitleCurrentStyle = remember(typography) {
+                    typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+                val songSubtitleStyle = remember(typography) {
+                    typography.bodySmall.copy(fontSize = 12.sp)
+                }
+
+                if (directories.isEmpty() && audioItems.isEmpty()) {
+                    EmptyLibraryMessage(
+                        message = stringResource(
+                            if (isSearching) R.string.empty_no_files_or_folders else R.string.webdav_empty_folder,
+                        ),
+                        icon = Icons.Outlined.FolderOpen,
+                    )
+                } else {
+                    key(currentPath) {
+                        val isFastScrolling = rememberIsFastScrolling(activeListState)
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            CompositionLocalProvider(LocalFastScrollingState provides isFastScrolling) {
+                                LazyListArtPrefetchEffect(
+                                    listState = activeListState,
+                                    itemCount = audioItems.size,
+                                    bucket = ArtResolutionBucket.THUMBNAIL,
+                                    aheadCount = 6,
+                                    behindCount = 3,
+                                    stepThreshold = 3,
+                                    maxRemotePreloads = 4,
+                                    itemIndexOffset = directories.size,
+                                    requestAtIndex = { idx ->
+                                        audioItems.getOrNull(idx)?.let { item ->
+                                            val resolvedSong = allSongsById[item.songId]
+                                                ?: viewModel.buildWebDavSongForBrowse(account, item.entry)
+                                            resolvedSong.toAlbumArtRequest()
+                                        }
+                                    },
+                                )
+                                LazyColumn(
+                                    state = activeListState,
+                                    contentPadding = paneContentPadding(
+                                        baseHorizontal = layout.horizontalPadding,
+                                        bottom = bottomPadding,
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    items(
+                                        items = directories,
+                                        key = { "wdir_${it.remotePath}" },
+                                        contentType = { "folder_node" },
+                                    ) { dir ->
+                                        val isDirScanned = normalizedScanFolders.contains(dir.remotePath)
+                                        val onDirClick = remember(dir.remotePath) { { onSelectDirectory(dir.remotePath) } }
+                                        FolderDirectoryCard(
+                                            name = dir.name,
+                                            subtitle = if (isDirScanned) stringResource(R.string.webdav_scan_included) else null,
+                                            subtitleColor = colorScheme.primary,
+                                            maxRowWidth = maxRowWidth,
+                                            titleStyle = folderTitleStyle,
+                                            onClick = onDirClick,
+                                        )
+                                    }
+
+                                    items(
+                                        items = audioItems,
+                                        key = { "waudio_${it.entry.remotePath}" },
+                                        contentType = { "folder_song" },
+                                    ) { audioItem ->
+                                        val fileEntry = audioItem.entry
+                                        val songId = audioItem.songId
+                                        val isCurrent by remember(songId, currentSongState) {
+                                            derivedStateOf { currentSongState.value?.id == songId }
+                                        }
+                                        val isCurrentPlaying by remember(songId, currentSongState, isPlayingState) {
+                                            derivedStateOf { (currentSongState.value?.id == songId) && isPlayingState.value }
+                                        }
+                                        val activeCurrentSong by remember(songId, currentSongState) {
+                                            derivedStateOf { currentSongState.value?.takeIf { it.id == songId } }
+                                        }
+                                        val mappedSong = allSongsById[songId]
+                                        val songObj = remember(fileEntry.remotePath, activeCurrentSong, mappedSong, account) {
+                                            activeCurrentSong
+                                                ?: mappedSong
+                                                ?: viewModel.buildWebDavSongForBrowse(account, fileEntry)
+                                        }
+                                        val onTrackClick = remember(account, fileEntry, audioFiles, folderLabel, viewModel) {
+                                            { viewModel.playWebDavTrack(account, fileEntry, audioFiles, folderLabel) }
+                                        }
+                                        val onMoreClick = remember(fileEntry, songObj) {
+                                            { onSetActionTarget(fileEntry to songObj) }
+                                        }
+                                        val hasResolvedMeta = songObj.duration > 0L || !isUnknownArtistName(songObj.artist)
+                                        val subtitleText = if (hasResolvedMeta) {
+                                            "${localizedArtistName(songObj.artist)} • ${localizedAlbumName(songObj.album)}"
+                                        } else {
+                                            buildWebDavEntryFallbackSubtitle(fileEntry)
+                                        }
+                                        FolderSongItemRow(
+                                            song = songObj,
+                                            displayTitle = songObj.title,
+                                            subtitle = subtitleText,
+                                            isCurrent = isCurrent,
+                                            isCurrentPlaying = isCurrentPlaying,
+                                            maxRowWidth = maxRowWidth,
+                                            titleStyle = songTitleStyle,
+                                            titleCurrentStyle = songTitleCurrentStyle,
+                                            subtitleStyle = songSubtitleStyle,
+                                            moreContentDescription = moreDesc,
+                                            onClick = onTrackClick,
+                                            onMoreClick = onMoreClick,
+                                        )
+                                    }
+                                }
+                            }
+
+                            LibraryFastScroller(
+                                listState = activeListState,
+                                modifier = Modifier.align(Alignment.TopEnd),
+                                getBubbleText = null,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ═══ Skeleton, Error & Helpers ═══
+internal fun buildWebDavEntryFallbackSubtitle(entry: WebDavEntry): String {
     val extLabel = entry.name.substringAfterLast('.', "").uppercase(Locale.ROOT)
     val sizeLabel = if (entry.sizeBytes > 0L) formatFileSizeCompact(entry.sizeBytes) else ""
     return listOf(extLabel, sizeLabel).filter { it.isNotBlank() }.joinToString(" • ")
 }
 
-private fun sortAndWrapWebDavEntries(
+internal fun sortAndWrapWebDavEntries(
     entries: List<WebDavEntry>,
     sortMode: WebDavSortMode,
     accountId: String,
@@ -687,7 +759,7 @@ private fun sortAndWrapWebDavEntries(
 }
 
 @Composable
-private fun WebDavSkeletonList(
+internal fun WebDavSkeletonList(
     horizontalPadding: Dp,
     bottomPadding: Dp,
     maxContentWidth: Dp?,
@@ -724,7 +796,6 @@ private fun WebDavSkeletonList(
                     .fillMaxWidth()
                     .height(64.dp)
                     .graphicsLayer {
-                        // Solid rounded card with no children: modulate alpha directly without an offscreen buffer
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                         alpha = alphaState?.value ?: 0.55f
                     }
@@ -736,7 +807,7 @@ private fun WebDavSkeletonList(
 }
 
 @Composable
-private fun WebDavErrorEmptyState(
+internal fun WebDavErrorEmptyState(
     kind: WebDavErrorKind,
     detail: String,
     bottomPadding: Dp,
@@ -757,12 +828,7 @@ private fun WebDavErrorEmptyState(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(
-                start = 32.dp,
-                top = 16.dp,
-                end = 32.dp,
-                bottom = bottomPadding + 48.dp,
-            ),
+            .padding(start = 32.dp, top = 16.dp, end = 32.dp, bottom = bottomPadding + 48.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

@@ -1,24 +1,10 @@
-/**
- * LibraryScannerModels — Data-layer contracts for PlayDepth's two-tier incremental library scanner.
- *
- * @remarks
- * Separates lightweight filesystem/MediaStore discovery candidates ([ScannedFileCandidate]) and
- * persisted SQLite change-detection fingerprints ([SongFingerprint]) from immutable UI domain
- * models so unchanged tracks are skipped in RAM with zero per-file I/O.
- *
- * @see HybridLibraryScanner
- * @see MediaStoreAudioDataSource
- * @see DirectFileAudioDataSource
- * @see AudioMetadataParser
- */
+/** LibraryScannerModels — Data-layer contracts for PlayDepth's two-tier incremental library scanner. */
 package com.quandot.musicplayer.core.database.scanner
 
-// External SDK / Jetpack / third-party libraries
 import android.net.Uri
 import java.io.File
 import java.util.Locale
 
-// Domain models & theme tokens (last)
 import com.quandot.musicplayer.core.common.LibraryScanMode
 import com.quandot.musicplayer.core.model.Album
 import com.quandot.musicplayer.core.model.Song
@@ -248,7 +234,6 @@ fun isPathInNomediaDirectory(
 }
 
 fun computeStableSyntheticSongId(pathOrUriKey: String): Long {
-    // 61-bit FNV-1a style positive hash flagged with SYNTHETIC_SONG_ID_FLAG to minimize collisions
     var hash = 0xcbf29ce484222325UL.toLong()
     for (ch in pathOrUriKey) {
         hash = (hash xor ch.code.toLong()) * 0x100000001b3L

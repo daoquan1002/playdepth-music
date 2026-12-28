@@ -1,17 +1,6 @@
-/**
- * SleepTimerDialog — Material 3 24-hour time input dialog for scheduling playback auto-stop.
- *
- * @remarks
- * Seeds the 24-hour [TimeInput] fields to either the active scheduled shutoff time or
- * `now + 30 min`, computes live countdown previews across midnight, and provides quick offset
- * chips alongside end-of-track stop mode.
- *
- * @see com.quandot.musicplayer.feature.nowplaying.ui.NowPlayingSheet
- * @see MusicViewModel.setSleepTimerUntil
- */
+/** SleepTimerDialog — Material 3 24-hour time input dialog for scheduling playback auto-stop. */
 package com.quandot.musicplayer.feature.nowplaying.ui.components
 
-// External SDK / Jetpack / third-party libraries
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
@@ -23,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -35,14 +25,34 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Calendar
 import java.util.Locale
 
-// Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.audio.MusicViewModel
 import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_BUTTON_SHAPE
 import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_PROPERTIES
+import com.quandot.musicplayer.core.designsystem.components.Material3SystemScrollbar
+import com.quandot.musicplayer.core.designsystem.components.rememberIsScrollable
 import com.quandot.musicplayer.core.designsystem.components.appDialogWidth
 import com.quandot.musicplayer.core.designsystem.components.SyncDialogSystemBars
 
+
+// ═══ Pure Helpers ═══
+
+/** Formats the wall-clock target time `HH:mm` for a quick timer offset of [minutes] from [nowMs]. */
+internal fun resolveQuickSleepTimerTargetFormatted(
+    minutes: Int,
+    nowMs: Long = System.currentTimeMillis(),
+): String {
+    val targetCal = Calendar.getInstance().apply {
+        timeInMillis = nowMs
+        add(Calendar.MINUTE, minutes.coerceAtLeast(1))
+    }
+    return String.format(
+        Locale.US,
+        "%02d:%02d",
+        targetCal[Calendar.HOUR_OF_DAY],
+        targetCal[Calendar.MINUTE],
+    )
+}
 
 // ═══ Public Dialog ═══
 @OptIn(ExperimentalMaterial3Api::class)
@@ -59,7 +69,6 @@ fun SleepTimerClockDialog(
 
     val isTimerActive = (sleepTimerMinutes == SLEEP_TIMER_END_OF_TRACK) || (sleepTimerMinutes > 0)
 
-    // Seed initial clock time to active scheduled time, or current time + 30 min
     val initialCal = remember {
         Calendar.getInstance().apply {
             if (sleepTimerTargetEpochMs > System.currentTimeMillis()) {
@@ -70,19 +79,18 @@ fun SleepTimerClockDialog(
         }
     }
 
-    var seedHour by remember { mutableIntStateOf(initialCal[Calendar.HOUR_OF_DAY]) }
-    var seedMinute by remember { mutableIntStateOf(initialCal[Calendar.MINUTE]) }
-    var dialSeedNonce by remember { mutableIntStateOf(0) }
+    var seedHour by rememberSaveable { mutableIntStateOf(initialCal[Calendar.HOUR_OF_DAY]) }
+    var seedMinute by rememberSaveable { mutableIntStateOf(initialCal[Calendar.MINUTE]) }
+    var dialSeedNonce by rememberSaveable { mutableIntStateOf(0) }
+    var selectedQuickMinutes by rememberSaveable { mutableStateOf<Int?>(null) }
 
     val applyQuickOffset: (Int) -> Unit = { addMinutes ->
         val cal = Calendar.getInstance().apply {
             add(Calendar.MINUTE, addMinutes)
-            if ((this[Calendar.SECOND] > 0) || (this[Calendar.MILLISECOND] > 0)) {
-                add(Calendar.MINUTE, 1)
-            }
         }
         seedHour = cal[Calendar.HOUR_OF_DAY]
         seedMinute = cal[Calendar.MINUTE]
+        selectedQuickMinutes = addMinutes
         dialSeedNonce++
     }
 
@@ -107,10 +115,28 @@ fun SleepTimerClockDialog(
                 )
             }
 
-            val (hours, minutes, isTomorrow) = computeShutoffPreview(
-                selectedHour = timePickerState.hour,
-                selectedMinute = timePickerState.minute,
-            )
+            val nowTickMs by produceState(initialValue = System.currentTimeMillis()) {
+                while (true) {
+                    kotlinx.coroutines.delay(1_000L)
+                    value = System.currentTimeMillis()
+                }
+            }
+            val effectiveQuickMinutes = selectedQuickMinutes?.takeIf {
+                (timePickerState.hour == seedHour) && (timePickerState.minute == seedMinute)
+            }
+            val (hours, minutes, isTomorrow) = if (effectiveQuickMinutes != null) {
+                ShutoffPreview(
+                    hours = effectiveQuickMinutes / 60,
+                    minutes = effectiveQuickMinutes % 60,
+                    isTomorrow = false,
+                )
+            } else {
+                nowTickMs
+                computeShutoffPreview(
+                    selectedHour = timePickerState.hour,
+                    selectedMinute = timePickerState.minute,
+                )
+            }
             val formattedTime = String.format(
                 Locale.US,
                 "%02d:%02d",
@@ -141,14 +167,21 @@ fun SleepTimerClockDialog(
                 )
             }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 18.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                // Header row
+            val dialogScroll = rememberScrollState()
+            val showScrollbar = rememberIsScrollable(dialogScroll)
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(dialogScroll)
+                        .padding(
+                            start = 20.dp,
+                            top = 18.dp,
+                            bottom = 18.dp,
+                            end = if (showScrollbar) 28.dp else 20.dp,
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -177,10 +210,7 @@ fun SleepTimerClockDialog(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Material 3 24-hour time input
                 val pickerColors = TimePickerDefaults.colors(
-                    clockDialColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    selectorColor = MaterialTheme.colorScheme.primary,
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     timeSelectorSelectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                     timeSelectorUnselectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -194,7 +224,6 @@ fun SleepTimerClockDialog(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Live shutoff preview
                 Text(
                     text = previewText,
                     style = MaterialTheme.typography.bodyMedium,
@@ -205,7 +234,6 @@ fun SleepTimerClockDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Quick offset & track-end chips
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -215,14 +243,17 @@ fun SleepTimerClockDialog(
                 ) {
                     QuickTimerChip(
                         label = stringResource(R.string.sleep_timer_quick_15m),
+                        highlighted = effectiveQuickMinutes == 15,
                         onClick = { applyQuickOffset(15) },
                     )
                     QuickTimerChip(
                         label = stringResource(R.string.sleep_timer_quick_30m),
+                        highlighted = effectiveQuickMinutes == 30,
                         onClick = { applyQuickOffset(30) },
                     )
                     QuickTimerChip(
                         label = stringResource(R.string.sleep_timer_quick_60m),
+                        highlighted = effectiveQuickMinutes == 60,
                         onClick = { applyQuickOffset(60) },
                     )
                     QuickTimerChip(
@@ -242,7 +273,6 @@ fun SleepTimerClockDialog(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Action buttons
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -282,13 +312,19 @@ fun SleepTimerClockDialog(
                         }
                         Button(
                             onClick = {
-                                viewModel.setSleepTimerUntil(
-                                    hour = timePickerState.hour,
-                                    minute = timePickerState.minute,
-                                )
+                                val confirmedFormattedTime = if (effectiveQuickMinutes != null) {
+                                    viewModel.setSleepTimer(effectiveQuickMinutes)
+                                    resolveQuickSleepTimerTargetFormatted(effectiveQuickMinutes)
+                                } else {
+                                    viewModel.setSleepTimerUntil(
+                                        hour = timePickerState.hour,
+                                        minute = timePickerState.minute,
+                                    )
+                                    formattedTime
+                                }
                                 Toast.makeText(
                                     context,
-                                    resources.getString(R.string.toast_timer_scheduled, formattedTime),
+                                    resources.getString(R.string.toast_timer_scheduled, confirmedFormattedTime),
                                     Toast.LENGTH_SHORT,
                                 ).show()
                                 onDismissRequest()
@@ -302,6 +338,14 @@ fun SleepTimerClockDialog(
                         }
                     }
                 }
+            }
+                Material3SystemScrollbar(
+                    scrollState = dialogScroll,
+                    alwaysVisible = true,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .padding(top = 12.dp, bottom = 12.dp, end = 4.dp),
+                )
             }
         }
     }

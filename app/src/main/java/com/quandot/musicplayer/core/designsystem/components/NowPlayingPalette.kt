@@ -1,18 +1,6 @@
-/**
- * NowPlayingPalette — Backdrop bitmap baking, palette generation, and artwork color caching engine.
- *
- * @remarks
- * Pre-renders the 5-pass Modern portrait ambient backdrop into a low-res offscreen bitmap so sheet
- * expansion and seekbar scrubs blit a single bilinear texture. Calculates contrast-safe landscape accent
- * colors and maintains an LRU cache of extracted artwork edge palettes.
- *
- * @see ArtworkEdgePalette
- * @see MaterialYouColorEngine
- * @see com.quandot.musicplayer.feature.nowplaying.ui.NowPlayingSheet
- */
+/** NowPlayingPalette — Backdrop bitmap baking, landscape stabilization, and UI ink helpers. */
 package com.quandot.musicplayer.core.designsystem.components
 
-// External SDK / Jetpack / third-party libraries
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -25,23 +13,21 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.createBitmap
-import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 
-// Internal modules
-import com.quandot.musicplayer.core.artwork.AlbumArtManager
-import com.quandot.musicplayer.core.artwork.ArtResolutionBucket
-import com.quandot.musicplayer.core.artwork.toAlbumArtRequest
-import com.quandot.musicplayer.core.common.PerfTrace
-import com.quandot.musicplayer.core.designsystem.theme.ArtworkEdgeColorSampler
-import com.quandot.musicplayer.core.designsystem.theme.ArtworkEdgePalette
-import com.quandot.musicplayer.core.designsystem.theme.MaterialYouColorEngine
 import com.quandot.musicplayer.core.common.AppDispatchers
-
-// Domain models & theme tokens
-import com.quandot.musicplayer.core.model.Song
+import com.quandot.musicplayer.core.common.PerfTrace
+import com.quandot.musicplayer.core.designsystem.color.ArtworkEdgePalette
+import com.quandot.musicplayer.core.designsystem.color.relativeLuminance
 
 // ═══ Backdrop Rendering Constants ═══
 internal const val AMBIENT_LUMINANCE_THRESHOLD: Double = 0.45
+internal const val PORTRAIT_UNCLAMPED_LUMINANCE_THRESHOLD: Double = 0.45
 internal const val LANDSCAPE_VERT_WASH_ALPHA: Float = 0.40f
 internal const val LANDSCAPE_VERT_TOP_STOP: Float = 0.36f
 internal const val LANDSCAPE_VERT_BOTTOM_STOP: Float = 0.64f
@@ -55,16 +41,8 @@ private const val PORTRAIT_BACKDROP_HEIGHT_PX: Int = 600
 internal enum class PortraitCenterSlot {
     COVER,
     LYRICS,
-    QUEUE
+    QUEUE,
 }
-
-@Immutable
-internal data class ModernArtworkColors(
-    val edges: ArtworkEdgePalette?,
-    val seedArgb: Int?,
-    val landscapeIsDarkAmbient: Boolean? = null,
-    val landscapeEdges: ArtworkEdgePalette? = null,
-)
 
 @Immutable
 internal data class NowPlayingPalette(
@@ -76,6 +54,11 @@ internal data class NowPlayingPalette(
     val chipContainerColor: Color,
     val chipContentColor: Color,
     val activePillContainerColor: Color,
+    val playButtonContainerColor: Color = accentColor,
+    val playButtonContentColor: Color = onAccentColor,
+    val seekbarActiveColor: Color = accentColor,
+    val topBarButtonContainerColor: Color = chipContainerColor,
+    val topBarButtonContentColor: Color = chipContentColor,
 )
 
 @Immutable
@@ -85,35 +68,34 @@ internal data class PortraitBackdropKey(
     val coverBottomFraction: Float,
 )
 
-// ═══ Cache Engine ═══
-
-internal object ModernArtworkColorCache {
-    private const val MAX_ENTRIES = 160
-    private val map = object : LinkedHashMap<String, ModernArtworkColors>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ModernArtworkColors>?): Boolean =
-            size > MAX_ENTRIES
-    }
-
-    fun get(key: String): ModernArtworkColors? = synchronized(map) { map[key] }
-
-    fun put(key: String, value: ModernArtworkColors) {
-        synchronized(map) { map[key] = value }
-    }
-
-    fun clearCache() {
-        synchronized(map) { map.clear() }
-    }
-}
+// ═══ Backdrop Bitmap Cache ═══
 
 /**
  * Bounded LRU cache of pre-baked 270x600 Modern portrait backdrops so reopening the sheet or
  * skipping back/forth hits memory immediately without re-running software gradient passes.
  */
 internal object PortraitBackdropBitmapCache {
-    private const val MAX_ENTRIES = 12
+    internal const val DEFAULT_MAX_ENTRIES = 12
+    internal const val LOW_RAM_MAX_ENTRIES = 4
+
+    @Volatile
+    private var maxEntries: Int = DEFAULT_MAX_ENTRIES
+
     private val map = object : LinkedHashMap<PortraitBackdropKey, ImageBitmap>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<PortraitBackdropKey, ImageBitmap>?): Boolean =
-            size > MAX_ENTRIES
+            size > maxEntries
+    }
+
+    fun configure(isLowRam: Boolean) {
+        val nextMax = resolvePortraitBackdropMaxEntries(isLowRam)
+        synchronized(map) {
+            maxEntries = nextMax
+            val iter = map.entries.iterator()
+            while ((map.size > nextMax) && iter.hasNext()) {
+                iter.next()
+                iter.remove()
+            }
+        }
     }
 
     fun get(key: PortraitBackdropKey): ImageBitmap? = synchronized(map) { map[key] }
@@ -127,69 +109,31 @@ internal object PortraitBackdropBitmapCache {
     }
 }
 
+internal fun resolvePortraitBackdropMaxEntries(isLowRam: Boolean): Int =
+    if (isLowRam) PortraitBackdropBitmapCache.LOW_RAM_MAX_ENTRIES else PortraitBackdropBitmapCache.DEFAULT_MAX_ENTRIES
+
+private val portraitBackdropBakeScope = CoroutineScope(SupervisorJob() + AppDispatchers.backgroundWorker)
+private val inFlightPortraitBackdropBakes = ConcurrentHashMap<PortraitBackdropKey, Deferred<ImageBitmap>>()
+
 internal suspend fun getOrBakePortraitBackdropBitmap(key: PortraitBackdropKey): ImageBitmap {
     PortraitBackdropBitmapCache.get(key)?.let { return it }
-    val baked = withContext(AppDispatchers.backgroundWorker) {
-        bakeModernPortraitBackdropBitmap(
+    val created = portraitBackdropBakeScope.async(start = CoroutineStart.LAZY) {
+        val baked = bakeModernPortraitBackdropBitmap(
             edgePalette = key.edgePalette,
             coverTopFraction = key.coverTopFraction,
             coverBottomFraction = key.coverBottomFraction,
         )
+        PortraitBackdropBitmapCache.put(key, baked)
+        baked
     }
-    PortraitBackdropBitmapCache.put(key, baked)
-    return baked
-}
-
-internal fun buildModernColorKey(cacheVersion: Long, albumKey: String): String =
-    "${cacheVersion}_$albumKey"
-
-internal fun buildModernColorKey(cacheVersion: Long, albumKey: String, isDarkTheme: Boolean): String =
-    "${cacheVersion}_${if (isDarkTheme) "d" else "l"}_$albumKey"
-
-internal fun createEmptyModernArtworkColors(isDarkTheme: Boolean = true): ModernArtworkColors {
-    val emptyEdges = ArtworkEdgeColorSampler.fromEmptyCover(isDarkTheme)
-    val emptyDark = isLandscapeAmbientDark(emptyEdges)
-    return ModernArtworkColors(
-        edges = emptyEdges,
-        seedArgb = MaterialYouColorEngine.extractEmptyCoverSeedArgb(),
-        landscapeIsDarkAmbient = emptyDark,
-        landscapeEdges = stabilizeEdgePaletteForLandscape(emptyEdges, emptyDark),
-    )
-}
-
-internal suspend fun resolveAndCacheModernColors(
-    artManager: AlbumArtManager,
-    song: Song,
-    cacheVersion: Long,
-    isDarkTheme: Boolean = true,
-): ModernArtworkColors {
-    val request = song.toAlbumArtRequest()
-    val key = buildModernColorKey(cacheVersion, request.albumKey, isDarkTheme)
-    ModernArtworkColorCache.get(key)?.let { return it }
-    val extracted = withContext(AppDispatchers.backgroundWorker) {
-        val bitmap = artManager.loadBitmap(request, ArtResolutionBucket.THUMBNAIL)
-        if (bitmap != null) {
-            val edges = ArtworkEdgeColorSampler.extractFourEdgeColors(bitmap)
-            val darkAmbient = edges?.let { isLandscapeAmbientDark(it) }
-            ModernArtworkColors(
-                edges = edges,
-                seedArgb = MaterialYouColorEngine.extractSeedColorArgbCached(
-                    cacheKey = "${cacheVersion}_${request.albumKey}",
-                    bitmap = bitmap,
-                ),
-                landscapeIsDarkAmbient = darkAmbient,
-                landscapeEdges = if ((edges != null) && (darkAmbient != null)) {
-                    stabilizeEdgePaletteForLandscape(edges, darkAmbient)
-                } else {
-                    null
-                },
-            )
-        } else {
-            createEmptyModernArtworkColors(isDarkTheme)
-        }
+    val active = inFlightPortraitBackdropBakes.putIfAbsent(key, created) ?: created
+    if (active === created) {
+        created.invokeOnCompletion { inFlightPortraitBackdropBakes.remove(key, created) }
+        created.start()
+    } else {
+        created.cancel()
     }
-    ModernArtworkColorCache.put(key, extracted)
-    return extracted
+    return active.await()
 }
 
 // ═══ Backdrop Bitmap Baking & Color Calculations ═══
@@ -295,15 +239,13 @@ internal fun sampleLandscapeBackdropArgb(
     return blended or (0xFF shl 24)
 }
 
-/**
- * Determines unified light/dark monochrome ink polarity across the landscape canvas.
- */
+/** Determines unified light/dark monochrome ink polarity across the landscape canvas. */
 internal fun isLandscapeAmbientDark(edges: ArtworkEdgePalette): Boolean {
-    val leftLum = ColorUtils.calculateLuminance(edges.leftArgb or (0xFF shl 24))
-    val unifiedLum = ColorUtils.calculateLuminance(edges.unifiedArgb or (0xFF shl 24))
-    val rightLum = ColorUtils.calculateLuminance(edges.rightArgb or (0xFF shl 24))
-    val topLum = ColorUtils.calculateLuminance(edges.topArgb or (0xFF shl 24))
-    val bottomLum = ColorUtils.calculateLuminance(edges.bottomArgb or (0xFF shl 24))
+    val leftLum = relativeLuminance(edges.leftArgb or (0xFF shl 24))
+    val unifiedLum = relativeLuminance(edges.unifiedArgb or (0xFF shl 24))
+    val rightLum = relativeLuminance(edges.rightArgb or (0xFF shl 24))
+    val topLum = relativeLuminance(edges.topArgb or (0xFF shl 24))
+    val bottomLum = relativeLuminance(edges.bottomArgb or (0xFF shl 24))
     val weightedLum =
         (unifiedLum * 0.35) +
             (leftLum * 0.25) +
@@ -368,26 +310,4 @@ internal fun resolveUnifiedMonochromeInk(isDarkAmbient: Boolean): Pair<Color, Co
     val primaryInk = if (isDarkAmbient) Color.White else Color(0xFF141416)
     val secondaryInk = primaryInk.copy(alpha = if (isDarkAmbient) 0.80f else 0.76f)
     return primaryInk to secondaryInk
-}
-
-internal fun resolveLandscapeSafeAccent(
-    rawAccent: Color,
-    primaryInk: Color,
-    isDarkAmbient: Boolean,
-    controlsBgArgb: Int,
-): Color {
-    val opaqueBg = controlsBgArgb or (0xFF shl 24)
-    val rowOverlayAlpha = if (isDarkAmbient) 41 else 31
-    val activeRowBg = ColorUtils.compositeColors(
-        ColorUtils.setAlphaComponent(primaryInk.toArgb(), rowOverlayAlpha),
-        opaqueBg,
-    ) or (0xFF shl 24)
-    val accentArgb = rawAccent.toArgb() or (0xFF shl 24)
-    val accentLum = ColorUtils.calculateLuminance(accentArgb)
-    val polarityMatches = if (isDarkAmbient) accentLum > 0.35 else accentLum < 0.30
-    val minContrast = minOf(
-        ColorUtils.calculateContrast(accentArgb, opaqueBg),
-        ColorUtils.calculateContrast(accentArgb, activeRowBg),
-    )
-    return if (polarityMatches && (minContrast >= 4.2)) rawAccent else primaryInk
 }

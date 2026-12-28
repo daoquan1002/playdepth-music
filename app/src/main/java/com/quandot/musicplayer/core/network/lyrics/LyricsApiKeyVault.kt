@@ -1,16 +1,6 @@
-/**
- * LyricsApiKeyVault — Android Keystore AES-256-GCM encrypted vault for BYOK translation API keys.
- *
- * @remarks
- * Reuses [AndroidKeyStoreAesGcmCipher] with an isolated KeyStore alias and private SharedPreferences
- * file so user-supplied Gemini, OpenAI-compatible, and DeepL API keys are never persisted in
- * plain-text DataStore/SharedPreferences or logged via `PDLog`.
- *
- * @see AndroidKeyStoreAesGcmCipher
- */
+/** LyricsApiKeyVault — Android Keystore AES-256-GCM encrypted vault for BYOK translation API keys. */
 package com.quandot.musicplayer.core.network.lyrics
 
-// External SDK / Jetpack / third-party libraries
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
@@ -18,12 +8,10 @@ import android.util.Base64
 import androidx.core.content.edit
 import java.util.concurrent.ConcurrentHashMap
 
-// Internal modules
 import com.quandot.musicplayer.core.common.PDLog
 import com.quandot.musicplayer.core.network.webdav.AndroidKeyStoreAesGcmCipher
 import com.quandot.musicplayer.core.network.webdav.SecretCipher
 
-// Domain models & theme tokens
 import com.quandot.musicplayer.core.model.ByokProviderType
 
 // ═══ Constants ═══

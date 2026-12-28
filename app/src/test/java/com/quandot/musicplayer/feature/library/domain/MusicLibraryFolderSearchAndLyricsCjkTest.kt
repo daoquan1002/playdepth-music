@@ -1,26 +1,13 @@
-/**
- * MusicLibraryFolderSearchAndLyricsCjkTest — JVM unit tests for Files tab search and static CJK lyrics weighting.
- *
- * @remarks
- * Verifies directory-scoped searching across nested folders and filename/metadata predicates
- * while excluding WebDAV entries, and validates Han/Kana/Hangul/Bopomofo detection for static lyrics.
- *
- * @see searchDirectoryLevel
- * @see matchesFileBrowserTrackFields
- * @see containsCjkIdeographOrSyllable
- */
+/** MusicLibraryFolderSearchAndLyricsCjkTest — JVM unit tests for Files tab search and static CJK lyrics weighting. */
 package com.quandot.musicplayer.feature.library.domain
 
-// External SDK / Jetpack / third-party libraries
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// Internal modules
 import com.quandot.musicplayer.core.designsystem.components.lyrics.containsCjkIdeographOrSyllable
 
-// Domain models & theme tokens (last)
 import com.quandot.musicplayer.core.model.Folder
 
 // ═══ Unit Tests ═══

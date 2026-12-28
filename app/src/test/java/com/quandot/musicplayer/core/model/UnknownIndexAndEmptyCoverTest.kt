@@ -1,9 +1,16 @@
+/** UnknownIndexAndEmptyCoverTest — Unit tests for unknown entity indexing and empty-cover album palettes. */
 package com.quandot.musicplayer.core.model
 
-import com.quandot.musicplayer.core.designsystem.theme.ArtworkEdgeColorSampler
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+import com.quandot.musicplayer.core.designsystem.color.AlbumColorExtractor
+import com.quandot.musicplayer.core.designsystem.color.ArtworkEdgeColorSampler
+import com.quandot.musicplayer.core.designsystem.theme.AppColorTheme
+
+// ═══ Test Suite ═══
 
 class UnknownIndexAndEmptyCoverTest {
 
@@ -26,17 +33,22 @@ class UnknownIndexAndEmptyCoverTest {
     }
 
     @Test
-    fun emptyCoverEdgePaletteReflectsDarkAndLightTheme() {
-        val dark = ArtworkEdgeColorSampler.fromEmptyCover(isDarkTheme = true)
-        val light = ArtworkEdgeColorSampler.fromEmptyCover(isDarkTheme = false)
+    fun emptyCoverEdgePaletteReflectsCobaltAndGoldColorThemes() {
+        val cobalt = ArtworkEdgeColorSampler.fromEmptyCover(AppColorTheme.COBALT)
+        val gold = ArtworkEdgeColorSampler.fromEmptyCover(AppColorTheme.GOLD)
 
-        assertEquals(0xFF232733.toInt(), dark.topLeftArgb)
-        assertEquals(0xFF151821.toInt(), dark.bottomRightArgb)
-        assertEquals(0xFFEAF0F8.toInt(), light.topLeftArgb)
-        assertEquals(0xFFDCE4F2.toInt(), light.bottomRightArgb)
+        assertEquals(0xFF232733.toInt(), cobalt.topLeftArgb)
+        assertEquals(0xFF151821.toInt(), cobalt.bottomRightArgb)
+        assertEquals(0xFFDCD8CC.toInt(), gold.topLeftArgb)
+        assertEquals(0xFFEAE7DE.toInt(), gold.bottomRightArgb)
 
-        val darkLuma = ((dark.unifiedArgb ushr 16) and 0xFF)
-        val lightLuma = ((light.unifiedArgb ushr 16) and 0xFF)
-        assertTrue(lightLuma > darkLuma + 150)
+        val cobaltLuma = ((cobalt.unifiedArgb ushr 16) and 0xFF)
+        val goldLuma = ((gold.unifiedArgb ushr 16) and 0xFF)
+        assertTrue(goldLuma > (cobaltLuma + 150))
+
+        val cobaltAlbum = AlbumColorExtractor.fromEmptyCover(AppColorTheme.COBALT)
+        val goldAlbum = AlbumColorExtractor.fromEmptyCover(AppColorTheme.GOLD)
+        assertTrue(cobaltAlbum.landscapeIsDarkAmbient)
+        assertFalse(goldAlbum.landscapeIsDarkAmbient)
     }
 }

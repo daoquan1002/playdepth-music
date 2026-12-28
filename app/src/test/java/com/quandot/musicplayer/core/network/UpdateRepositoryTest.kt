@@ -128,4 +128,22 @@ class UpdateRepositoryTest {
         val result = createRepository().checkForUpdate()
         assertTrue(result is UpdateCheckResult.Error)
     }
+
+    @Test
+    fun checkForUpdate_rejectsInsecureNonLoopbackVersionUrlAndDownloadUrl() = runBlocking {
+        val insecureRepo = UpdateRepository(
+            versionJsonUrl = "http://example.com/version.json",
+            currentVersionCode = 116,
+            ioDispatcher = Dispatchers.Unconfined,
+        )
+        assertTrue(insecureRepo.checkForUpdate() is UpdateCheckResult.Error)
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"version":"2.0.0","versionCode":200,"url":"http://example.com/app.apk"}"""),
+        )
+        val result = createRepository(currentVersionCode = 116).checkForUpdate()
+        assertTrue(result is UpdateCheckResult.Error)
+    }
 }

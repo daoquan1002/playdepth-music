@@ -1,19 +1,6 @@
-/**
- * PermissionHelper — Dynamic runtime permission and SAF folder-mode access evaluator.
- *
- * @remarks
- * Always queries Android permission APIs and persisted SAF URI grants live without caching so
- * runtime revocations or returns from System Settings take effect immediately. Separates pure
- * API-level decision logic ([evaluateStorageStatus]) from [Context] lookups so both scan modes
- * ([LibraryScanMode.FOLDER_SAF] without audio permission, and [LibraryScanMode.DEFAULT_MEDIASTORE]
- * with API-tiered audio permission) remain deterministically unit-testable.
- *
- * @see com.quandot.musicplayer.OnboardingActivity
- * @see com.quandot.musicplayer.MainActivity
- */
+/** PermissionHelper — Dynamic runtime permission and SAF folder-mode access evaluator. */
 package com.quandot.musicplayer.core.common
 
-// External SDK / Jetpack / third-party libraries
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -25,15 +12,19 @@ import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-// Internal modules
 import com.quandot.musicplayer.R
 
 // ═══ Constants ═══
 private const val PREFS_NAME = "music_playback_prefs"
 private const val PREF_WELCOME_COMPLETED = "welcome_onboarding_completed"
 private const val PREF_LIBRARY_SCAN_MODE = "library_scan_mode"
+private const val SAF_DISPLAY_NAME_CACHE_MAX = 256
 private const val PREF_SAF_SCAN_URIS = "saf_scan_uris"
+private const val PREF_NOTIFICATION_PERMISSION_PROMPTED = "notification_permission_prompted"
 
 // ═══ Models & Steps ═══
 enum class LibraryScanMode(val prefValue: String) {
@@ -62,7 +53,8 @@ data class StoragePermissionStatus(
 
 data class WelcomePermissionState(
     val storage: StoragePermissionStatus,
-    val safFolderUris: List<String> = emptyList()
+    val safFolderUris: List<String> = emptyList(),
+    val notificationsGranted: Boolean = true,
 ) {
     /** Folder mode requires >= 1 persisted SAF folder; Default mode requires audio permission. */
     val allRequiredGranted: Boolean
@@ -120,34 +112,22 @@ object PermissionHelper {
     fun hasPersistedSafFolders(context: Context): Boolean =
         getPersistedSafTreeUris(context).isNotEmpty()
 
+    private val safDisplayNameCache = ConcurrentHashMap<String, String>()
+
     /**
-     * Resolves a human-readable folder name for a SAF tree URI or filesystem path, never exposing
-     * raw `content://` URIs when a document display name or volume/path segment can be derived.
+     * Pure non-IPC fallback display name for a SAF tree URI or filesystem path, safe to invoke
+     * directly on the main thread during initial composition before async lookup completes.
      */
-    fun resolveSafFolderDisplayName(context: Context, rawEntry: String): String {
+    fun resolveSafFolderFallbackName(context: Context, rawEntry: String): String {
         val trimmed = rawEntry.trim()
         if (trimmed.isBlank()) return ""
+        safDisplayNameCache[trimmed]?.let { return it }
         if (!trimmed.startsWith("content://", ignoreCase = true)) {
             val norm = trimmed.replace('\\', '/').trimEnd('/')
             return norm.substringAfterLast('/').ifBlank { norm }
         }
 
         val uri = runCatching { trimmed.toUri() }.getOrNull() ?: return trimmed
-
-        // 1. Try authoritative DocumentsContract DISPLAY_NAME for the selected tree root
-        val queriedName = runCatching {
-            val treeDocId = DocumentsContract.getTreeDocumentId(uri)
-            val docUri = DocumentsContract.buildDocumentUriUsingTree(uri, treeDocId)
-            val proj = arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-            context.contentResolver.query(docUri, proj, null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) cursor.getString(0)?.trim() else null
-            }
-        }.getOrNull()
-        if (!queriedName.isNullOrBlank() && !queriedName.equals("primary", ignoreCase = true)) {
-            return queriedName
-        }
-
-        // 2. Parse tree document ID (e.g. "primary:Music/FLAC", "primary:", "home:Audio", "XXXX-XXXX:")
         val treeDocId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
             ?: Uri.decode(trimmed).substringAfter("tree/", "")
         val decodedDocId = Uri.decode(treeDocId)
@@ -167,12 +147,83 @@ object PermissionHelper {
         }
     }
 
+    /**
+     * Resolves and caches a SAF tree folder display name off the main thread on [Dispatchers.IO].
+     */
+    suspend fun resolveSafFolderDisplayNameAsync(context: Context, rawEntry: String): String {
+        val trimmed = rawEntry.trim()
+        if (trimmed.isBlank()) return ""
+        safDisplayNameCache[trimmed]?.let { return it }
+        if (!trimmed.startsWith("content://", ignoreCase = true)) {
+            return resolveSafFolderFallbackName(context, trimmed)
+        }
+        val appCtx = context.applicationContext
+        val resolved = withContext(Dispatchers.IO) {
+            resolveSafFolderDisplayName(appCtx, trimmed)
+        }
+        if (resolved.isNotBlank()) {
+            if (safDisplayNameCache.size >= SAF_DISPLAY_NAME_CACHE_MAX) {
+                safDisplayNameCache.clear()
+            }
+            safDisplayNameCache[trimmed] = resolved
+        }
+        return resolved
+    }
+
+    /**
+     * Resolves a human-readable folder name for a SAF tree URI or filesystem path, never exposing
+     * raw `content://` URIs when a document display name or volume/path segment can be derived.
+     */
+    fun resolveSafFolderDisplayName(context: Context, rawEntry: String): String {
+        val trimmed = rawEntry.trim()
+        if (trimmed.isBlank()) return ""
+        safDisplayNameCache[trimmed]?.let { return it }
+        if (!trimmed.startsWith("content://", ignoreCase = true)) {
+            return resolveSafFolderFallbackName(context, trimmed)
+        }
+
+        val uri = runCatching { trimmed.toUri() }.getOrNull() ?: return trimmed
+
+        val queriedName = runCatching {
+            val treeDocId = DocumentsContract.getTreeDocumentId(uri)
+            val docUri = DocumentsContract.buildDocumentUriUsingTree(uri, treeDocId)
+            val proj = arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            context.contentResolver.query(docUri, proj, null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0)?.trim() else null
+            }
+        }.getOrNull()
+        if (!queriedName.isNullOrBlank() && !queriedName.equals("primary", ignoreCase = true)) {
+            return queriedName
+        }
+
+        return resolveSafFolderFallbackName(context, trimmed)
+    }
+
     fun hasAudioReadPermission(context: Context): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             isGranted(context, Manifest.permission.READ_MEDIA_AUDIO)
         } else {
             isGranted(context, Manifest.permission.READ_EXTERNAL_STORAGE)
         }
+
+    fun hasNotificationPermission(context: Context): Boolean =
+        (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) ||
+            isGranted(context, Manifest.permission.POST_NOTIFICATIONS)
+
+    fun hasPromptedNotificationPermission(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(PREF_NOTIFICATION_PERMISSION_PROMPTED, false)
+
+    fun markNotificationPermissionPrompted(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit { putBoolean(PREF_NOTIFICATION_PERMISSION_PROMPTED, true) }
+    }
+
+    fun shouldPromptNotificationPermission(
+        sdkInt: Int,
+        granted: Boolean,
+        alreadyPrompted: Boolean,
+    ): Boolean = (sdkInt >= Build.VERSION_CODES.TIRAMISU) && !granted && !alreadyPrompted
 
     fun canEnterMainActivity(context: Context): Boolean =
         isWelcomeCompleted(context) && hasAllRequiredPermissions(context)
@@ -188,7 +239,8 @@ object PermissionHelper {
                 scanMode = scanMode,
                 hasPersistedSafFolders = safUris.isNotEmpty()
             ),
-            safFolderUris = safUris
+            safFolderUris = safUris,
+            notificationsGranted = hasNotificationPermission(context),
         )
     }
 

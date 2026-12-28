@@ -1,19 +1,9 @@
-/**
- * SettingsLibraryAndSystemPages — Lyrics, Library, Debug Logs, and Backup/Restore settings sub-pages.
- *
- * @remarks
- * Each sub-page scopes its own `StateFlow` subscriptions, folder/document launchers, and modal
- * dialogs so root [SettingsScreen] stays completely free of inactive observers and SAF launchers.
- *
- * @see SettingsScreen
- * @see AppLogManager
- */
+/** SettingsLibraryAndSystemPages — Library scan, Debug Logs, and Backup/Restore settings sub-pages. */
 package com.quandot.musicplayer.feature.settings.ui
 
-// External SDK / Jetpack / third-party libraries
 import android.Manifest
+import android.content.ClipData
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -33,23 +24,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.outlined.AvTimer
-import androidx.compose.material.icons.outlined.BugReport
-import androidx.compose.material.icons.outlined.CloudDownload
-import androidx.compose.material.icons.outlined.FilterAlt
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.SettingsBackupRestore
-import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -58,23 +41,23 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,424 +65,52 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-// Internal modules
 import com.quandot.musicplayer.R
-import com.quandot.musicplayer.core.common.BackupErrorKind
-import com.quandot.musicplayer.core.common.BackupFormatException
-import com.quandot.musicplayer.core.common.LibraryScanMode
-import com.quandot.musicplayer.core.common.PermissionHelper
-import com.quandot.musicplayer.core.common.AppLogManager
-import com.quandot.musicplayer.core.common.PDLog
 import com.quandot.musicplayer.core.audio.MusicViewModel
-import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_BUTTON_SHAPE
-import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_PROPERTIES
-import com.quandot.musicplayer.core.designsystem.components.ExpressiveLoadingIndicator
-import com.quandot.musicplayer.core.designsystem.components.appDialogWidth
 import com.quandot.musicplayer.core.audio.mergeCustomScanFolderEntries
 import com.quandot.musicplayer.core.audio.resolveDocumentTreeToFilePath
 import com.quandot.musicplayer.core.common.AppDispatchers
-
-// Domain models & theme tokens (last)
-import com.quandot.musicplayer.core.model.LibraryScanState
-import com.quandot.musicplayer.core.model.TranslationProviderMode
+import com.quandot.musicplayer.core.common.AppLogManager
+import com.quandot.musicplayer.core.common.LibraryScanMode
+import com.quandot.musicplayer.core.common.PDLog
+import com.quandot.musicplayer.core.common.PermissionHelper
+import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_BUTTON_SHAPE
+import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_PROPERTIES
+import com.quandot.musicplayer.core.designsystem.components.ExpressiveLoadingIndicator
+import com.quandot.musicplayer.core.designsystem.components.Material3SystemScrollbar
+import com.quandot.musicplayer.core.designsystem.components.appDialogWidth
+import com.quandot.musicplayer.core.designsystem.components.rememberIsScrollable
 import com.quandot.musicplayer.core.designsystem.theme.AdaptiveLayoutInfo
-import com.quandot.musicplayer.feature.settings.ui.components.formatLogSize
-import com.quandot.musicplayer.feature.settings.ui.components.LyricsDelaySeekbarRow
+import com.quandot.musicplayer.core.model.LibraryScanState
 import com.quandot.musicplayer.feature.settings.ui.components.SettingsActionRow
 import com.quandot.musicplayer.feature.settings.ui.components.SettingsSectionCard
 import com.quandot.musicplayer.feature.settings.ui.components.SettingsSegmentedCard
 import com.quandot.musicplayer.feature.settings.ui.components.SettingsSegmentedPill
 import com.quandot.musicplayer.feature.settings.ui.components.SettingsSwitchRow
+import com.quandot.musicplayer.feature.settings.ui.components.formatLogSize
 
 // ═══ Constants & Shapes ═══
-private const val LYRICS_FONT_SMALL = "small"
-private const val LYRICS_FONT_MEDIUM = "medium"
-private const val LYRICS_FONT_LARGE = "large"
-private const val LYRICS_ALIGN_LEFT = "left"
-private const val LYRICS_ALIGN_CENTER = "center"
+internal const val DEFAULT_MIN_DURATION_SEC = 10
 
-private const val DEFAULT_MIN_DURATION_SEC = 10
-private val DURATION_FILTER_OPTIONS_SEC = listOf(0, 10, 15, 30, 60)
+internal val DURATION_FILTER_OPTIONS_SEC = listOf(0, 10, 15, 30, 60)
 
-private const val MIME_TYPE_TEXT_PLAIN = "text/plain"
-private const val MIME_TYPE_JSON = "application/json"
+internal const val MIME_TYPE_TEXT_PLAIN = "text/plain"
 
-private const val CONTENT_TYPE_SECTION_CARD = "settings_section_card"
-private const val CONTENT_TYPE_LYRICS_DELAY = "lyrics_delay_card"
+internal const val MIME_TYPE_JSON = "application/json"
 
-private val DIALOG_SHAPE = RoundedCornerShape(28.dp)
-private val DIALOG_ACTION_SHAPE = RoundedCornerShape(16.dp)
-private val DIALOG_ITEM_SHAPE = RoundedCornerShape(14.dp)
+internal const val CONTENT_TYPE_SECTION_CARD = "settings_section_card"
 
-// ═══ Lyrics Sub-Page ═══
+internal val DIALOG_SHAPE = RoundedCornerShape(28.dp)
 
-@Composable
-internal fun LyricsSubPageContent(
-    viewModel: MusicViewModel,
-    modifier: Modifier = Modifier,
-    contentPadding: PaddingValues,
-    onOpenLyricsProviders: () -> Unit,
-    onOpenTranslationProviders: () -> Unit,
-) {
-    LazyColumn(
-        modifier = modifier,
-        contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        item(key = "lyrics_settings_card", contentType = CONTENT_TYPE_SECTION_CARD) {
-            LyricsDisplaySettingsCard(viewModel = viewModel)
-        }
-        item(key = "lyrics_delay_card", contentType = CONTENT_TYPE_LYRICS_DELAY) {
-            LyricsDelaySettingsCard(viewModel = viewModel)
-        }
-        item(key = "lyrics_enhancement_card", contentType = CONTENT_TYPE_SECTION_CARD) {
-            LyricsEnhancementSettingsCard(
-                viewModel = viewModel,
-                onOpenTranslationProviders = onOpenTranslationProviders,
-            )
-        }
-        item(key = "lyrics_online_cache_card", contentType = CONTENT_TYPE_SECTION_CARD) {
-            LyricsOnlineCacheCard(
-                viewModel = viewModel,
-                onOpenLyricsProviders = onOpenLyricsProviders,
-            )
-        }
-    }
-}
+internal val DIALOG_ACTION_SHAPE = RoundedCornerShape(16.dp)
 
-@Composable
-private fun LyricsEnhancementSettingsCard(
-    viewModel: MusicViewModel,
-    onOpenTranslationProviders: () -> Unit,
-) {
-    val config by viewModel.lyricsEnhancementConfig.collectAsStateWithLifecycle()
-    val colorScheme = MaterialTheme.colorScheme
-    val dividerColor = colorScheme.outlineVariant.copy(alpha = 0.28f)
-
-    SettingsSectionCard(
-        icon = Icons.Outlined.Translate,
-        title = stringResource(R.string.settings_lyrics_enhance_section_title),
-    ) {
-        Spacer(modifier = Modifier.height(6.dp))
-
-        SettingsSwitchRow(
-            icon = null,
-            title = stringResource(R.string.settings_lyrics_auto_translit_title),
-            subtitle = stringResource(R.string.settings_lyrics_auto_translit_desc),
-            checked = config.autoTransliterate,
-            onCheckedChange = { viewModel.setLyricsAutoTransliterate(it) },
-        )
-
-        if (config.autoTransliterate) {
-            HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 2.dp))
-            SettingsSwitchRow(
-                icon = null,
-                title = stringResource(R.string.settings_lyrics_pinyin_tones_title),
-                subtitle = stringResource(R.string.settings_lyrics_pinyin_tones_desc),
-                checked = config.keepPinyinDiacritics,
-                onCheckedChange = { viewModel.setLyricsKeepPinyinDiacritics(it) },
-            )
-        }
-
-        HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 2.dp))
-
-        SettingsSwitchRow(
-            icon = null,
-            title = stringResource(R.string.settings_lyrics_auto_translate_title),
-            subtitle = stringResource(R.string.settings_lyrics_auto_translate_desc),
-            checked = config.autoTranslate,
-            onCheckedChange = { viewModel.setLyricsAutoTranslate(it) },
-        )
-
-        HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 2.dp))
-
-        val langSummary = config.targetLanguage.takeIf { it.isNotBlank() }?.uppercase(Locale.ROOT)
-            ?: stringResource(R.string.settings_lyrics_lang_auto)
-        val providerSummary = if (config.providerMode == TranslationProviderMode.BYOK) {
-            "BYOK · $langSummary"
-        } else {
-            "${stringResource(R.string.settings_lyrics_provider_free)} · $langSummary"
-        }
-
-        SettingsActionRow(
-            icon = null,
-            title = stringResource(R.string.translation_providers_title),
-            subtitle = providerSummary,
-            trailingContent = {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-            },
-            onClick = onOpenTranslationProviders,
-        )
-    }
-}
-
-@Composable
-private fun LyricsDisplaySettingsCard(viewModel: MusicViewModel) {
-    val lyricsFontSize by viewModel.lyricsFontSize.collectAsStateWithLifecycle()
-    val lyricsAlignment by viewModel.lyricsAlignment.collectAsStateWithLifecycle()
-    val lyricsAutoScroll by viewModel.lyricsAutoScroll.collectAsStateWithLifecycle()
-    val lyricsAutoOpenLandscape by viewModel.lyricsAutoOpenLandscape.collectAsStateWithLifecycle()
-    val colorScheme = MaterialTheme.colorScheme
-    val dividerColor = colorScheme.outlineVariant.copy(alpha = 0.28f)
-
-    SettingsSectionCard(
-        icon = Icons.AutoMirrored.Filled.Article,
-        title = stringResource(R.string.settings_lyrics_title),
-    ) {
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Text(
-            text = stringResource(R.string.settings_lyrics_font_size_title),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            color = colorScheme.onSurface,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        SettingsSegmentedPill(
-            options = listOf(
-                stringResource(R.string.settings_lyrics_size_small),
-                stringResource(R.string.settings_lyrics_size_medium),
-                stringResource(R.string.settings_lyrics_size_large),
-            ),
-            selectedIndex = when (lyricsFontSize) {
-                LYRICS_FONT_SMALL -> 0
-                LYRICS_FONT_LARGE -> 2
-                else -> 1
-            },
-            onSelect = { idx ->
-                val mode = when (idx) {
-                    0 -> LYRICS_FONT_SMALL
-                    2 -> LYRICS_FONT_LARGE
-                    else -> LYRICS_FONT_MEDIUM
-                }
-                viewModel.setLyricsFontSize(mode)
-            },
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Text(
-            text = stringResource(R.string.settings_lyrics_align_title),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            color = colorScheme.onSurface,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        SettingsSegmentedPill(
-            options = listOf(
-                stringResource(R.string.settings_lyrics_align_left),
-                stringResource(R.string.settings_lyrics_align_center),
-            ),
-            selectedIndex = if (lyricsAlignment == LYRICS_ALIGN_CENTER) 1 else 0,
-            onSelect = { idx ->
-                viewModel.setLyricsAlignment(
-                    if (idx == 1) LYRICS_ALIGN_CENTER else LYRICS_ALIGN_LEFT,
-                )
-            },
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        HorizontalDivider(
-            color = dividerColor,
-            modifier = Modifier.padding(vertical = 4.dp),
-        )
-
-        SettingsSwitchRow(
-            icon = null,
-            title = stringResource(R.string.settings_lyrics_autoscroll_title),
-            subtitle = stringResource(R.string.settings_lyrics_autoscroll_desc),
-            checked = lyricsAutoScroll,
-            onCheckedChange = { viewModel.setLyricsAutoScroll(it) },
-        )
-
-        HorizontalDivider(
-            color = dividerColor,
-            modifier = Modifier.padding(vertical = 2.dp),
-        )
-
-        SettingsSwitchRow(
-            icon = null,
-            title = stringResource(R.string.settings_lyrics_auto_open_landscape_title),
-            subtitle = stringResource(R.string.settings_lyrics_auto_open_landscape_desc),
-            checked = lyricsAutoOpenLandscape,
-            onCheckedChange = { viewModel.setLyricsAutoOpenLandscape(it) },
-        )
-    }
-}
-
-@Composable
-private fun LyricsDelaySettingsCard(viewModel: MusicViewModel) {
-    val delayNormalMs by viewModel.lyricsDelayNormalMs.collectAsStateWithLifecycle()
-    val delayBluetoothMs by viewModel.lyricsDelayBluetoothMs.collectAsStateWithLifecycle()
-    val delayBitPerfectMs by viewModel.lyricsDelayBitPerfectMs.collectAsStateWithLifecycle()
-    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
-
-    SettingsSectionCard(
-        icon = Icons.Outlined.AvTimer,
-        title = stringResource(R.string.settings_lyrics_delay_section_title),
-    ) {
-        Spacer(modifier = Modifier.height(10.dp))
-
-        LyricsDelaySeekbarRow(
-            icon = null,
-            title = stringResource(R.string.settings_lyrics_delay_normal_title),
-            delayMs = delayNormalMs,
-            onDelayChange = { viewModel.setLyricsDelayNormalMs(it) },
-        )
-
-        HorizontalDivider(
-            color = dividerColor,
-            modifier = Modifier.padding(vertical = 8.dp),
-        )
-
-        LyricsDelaySeekbarRow(
-            icon = null,
-            title = stringResource(R.string.settings_lyrics_delay_bt_title),
-            delayMs = delayBluetoothMs,
-            onDelayChange = { viewModel.setLyricsDelayBluetoothMs(it) },
-        )
-
-        HorizontalDivider(
-            color = dividerColor,
-            modifier = Modifier.padding(vertical = 8.dp),
-        )
-
-        LyricsDelaySeekbarRow(
-            icon = null,
-            title = stringResource(R.string.settings_lyrics_delay_bp_title),
-            delayMs = delayBitPerfectMs,
-            onDelayChange = { viewModel.setLyricsDelayBitPerfectMs(it) },
-        )
-    }
-}
-
-@Composable
-private fun LyricsOnlineCacheCard(
-    viewModel: MusicViewModel,
-    onOpenLyricsProviders: () -> Unit,
-) {
-    val context = LocalContext.current
-    val lyricsAutoDownload by viewModel.lyricsAutoDownload.collectAsStateWithLifecycle()
-    val lyricsPreferOnline by viewModel.lyricsPreferOnline.collectAsStateWithLifecycle()
-    val lyricsWifiOnly by viewModel.lyricsWifiOnly.collectAsStateWithLifecycle()
-    val lyricsProviders by viewModel.lyricsProviders.collectAsStateWithLifecycle()
-    val lyricsCacheSizeFormatted by viewModel.lyricsCacheSizeFormatted.collectAsStateWithLifecycle()
-
-    LaunchedEffect(Unit) {
-        viewModel.refreshLyricsCacheSize()
-    }
-
-    val colorScheme = MaterialTheme.colorScheme
-    val dividerColor = colorScheme.outlineVariant.copy(alpha = 0.28f)
-
-    SettingsSectionCard(
-        icon = Icons.Outlined.CloudDownload,
-        title = stringResource(R.string.settings_lyrics_online_section_title),
-    ) {
-        Spacer(modifier = Modifier.height(6.dp))
-
-        SettingsSwitchRow(
-            icon = null,
-            title = stringResource(R.string.settings_lyrics_auto_download_title),
-            subtitle = stringResource(R.string.settings_lyrics_auto_download_desc),
-            checked = lyricsAutoDownload,
-            onCheckedChange = { viewModel.setLyricsAutoDownload(it) },
-        )
-
-        if (lyricsAutoDownload) {
-            HorizontalDivider(
-                color = dividerColor,
-                modifier = Modifier.padding(vertical = 2.dp),
-            )
-
-            SettingsSwitchRow(
-                icon = null,
-                title = stringResource(R.string.settings_lyrics_prefer_online_title),
-                subtitle = stringResource(R.string.settings_lyrics_prefer_online_desc),
-                checked = lyricsPreferOnline,
-                onCheckedChange = { viewModel.setLyricsPreferOnline(it) },
-            )
-        }
-
-        HorizontalDivider(
-            color = dividerColor,
-            modifier = Modifier.padding(vertical = 2.dp),
-        )
-
-        SettingsSwitchRow(
-            icon = null,
-            title = stringResource(R.string.settings_lyrics_wifi_only_title),
-            subtitle = stringResource(R.string.settings_lyrics_wifi_only_desc),
-            checked = lyricsWifiOnly,
-            enabled = lyricsAutoDownload,
-            onCheckedChange = { viewModel.setLyricsWifiOnly(it) },
-        )
-
-        HorizontalDivider(
-            color = dividerColor,
-            modifier = Modifier.padding(vertical = 2.dp),
-        )
-
-        val activeProviderNames = remember(lyricsProviders) {
-            lyricsProviders.filter { it.enabled }.joinToString(", ") { it.name }
-        }
-        SettingsActionRow(
-            icon = null,
-            title = stringResource(R.string.settings_lyrics_providers_title),
-            subtitle = if (activeProviderNames.isBlank()) {
-                stringResource(R.string.settings_lyrics_providers_desc_none)
-            } else {
-                stringResource(R.string.settings_lyrics_providers_desc_active, activeProviderNames)
-            },
-            trailingContent = {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-            },
-            onClick = onOpenLyricsProviders,
-        )
-
-        HorizontalDivider(
-            color = dividerColor,
-            modifier = Modifier.padding(vertical = 2.dp),
-        )
-
-        SettingsActionRow(
-            icon = null,
-            title = stringResource(R.string.settings_lyrics_clear_cache_title),
-            subtitle = stringResource(
-                R.string.settings_lyrics_clear_cache_desc,
-                lyricsCacheSizeFormatted,
-            ),
-            iconTint = colorScheme.error,
-            titleColor = colorScheme.error,
-            onClick = {
-                viewModel.clearLyricsCache()
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.toast_lyrics_cache_cleared),
-                    Toast.LENGTH_SHORT,
-                ).show()
-            },
-        )
-    }
-}
+internal val DIALOG_ITEM_SHAPE = RoundedCornerShape(14.dp)
 
 // ═══ Library Sub-Page ═══
-
 @Composable
 internal fun LibrarySubPageContent(
     viewModel: MusicViewModel,
@@ -590,9 +201,8 @@ internal fun LibrarySubPageContent(
             addButtonLabel = stringResource(R.string.settings_scan_folders_add),
             emptyLabel = stringResource(R.string.settings_scan_folders_empty),
             entries = sortedFolders,
-            entryDisplayName = { entry ->
-                PermissionHelper.resolveSafFolderDisplayName(context, entry)
-            },
+            entryDisplayName = { entry -> PermissionHelper.resolveSafFolderFallbackName(context, entry) },
+            entryDisplayNameAsync = { entry -> PermissionHelper.resolveSafFolderDisplayNameAsync(context, entry) },
             onAddClick = { runCatching { pickScanFolderLauncher.launch(null) } },
             onRemoveEntry = { viewModel.removeCustomScanFolder(it) },
             onDismiss = { showScanFoldersDialog = false },
@@ -601,17 +211,14 @@ internal fun LibrarySubPageContent(
 }
 
 @Composable
-private fun LibraryStorageCard(viewModel: MusicViewModel) {
+internal fun LibraryStorageCard(viewModel: MusicViewModel) {
     val allSongs by viewModel.allSongs.collectAsStateWithLifecycle()
     val albums by viewModel.albums.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
     val scanState by viewModel.scanState.collectAsStateWithLifecycle()
     val colorScheme = MaterialTheme.colorScheme
 
-    SettingsSectionCard(
-        icon = Icons.Outlined.Storage,
-        title = stringResource(R.string.settings_library_title),
-    ) {
+    SettingsSectionCard(title = stringResource(R.string.settings_library_title)) {
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
@@ -673,19 +280,20 @@ private fun LibraryStorageCard(viewModel: MusicViewModel) {
                         }
                     }
                 }
-            } else null,
+            } else {
+                null
+            },
             onClick = { viewModel.loadMusic(forceRescan = true) },
         )
     }
 }
 
 @Composable
-private fun ShortAudioFilterCard(viewModel: MusicViewModel) {
+internal fun ShortAudioFilterCard(viewModel: MusicViewModel) {
     val minAudioDurationSec by viewModel.minAudioDurationSec.collectAsStateWithLifecycle()
     val selectedIdx = DURATION_FILTER_OPTIONS_SEC.indexOf(minAudioDurationSec).takeIf { it >= 0 } ?: 1
 
     SettingsSegmentedCard(
-        icon = Icons.Outlined.FilterAlt,
         title = stringResource(R.string.settings_short_filter_title),
         options = listOf(
             stringResource(R.string.settings_filter_0s),
@@ -703,7 +311,7 @@ private fun ShortAudioFilterCard(viewModel: MusicViewModel) {
 }
 
 @Composable
-private fun LibraryFoldersCard(
+internal fun LibraryFoldersCard(
     viewModel: MusicViewModel,
     onSelectScanMode: (LibraryScanMode) -> Unit,
     onOpenScanFolders: () -> Unit,
@@ -721,10 +329,7 @@ private fun LibraryFoldersCard(
     val dividerColor = colorScheme.outlineVariant.copy(alpha = 0.28f)
     val selectedModeIndex = if (scanMode == LibraryScanMode.FOLDER_SAF) 0 else 1
 
-    SettingsSectionCard(
-        icon = Icons.Outlined.Folder,
-        title = stringResource(R.string.settings_folders_title),
-    ) {
+    SettingsSectionCard(title = stringResource(R.string.settings_folders_title)) {
         Spacer(modifier = Modifier.height(6.dp))
 
         Text(
@@ -761,11 +366,7 @@ private fun LibraryFoldersCard(
         )
 
         if (scanMode == LibraryScanMode.FOLDER_SAF) {
-            HorizontalDivider(
-                color = dividerColor,
-                modifier = Modifier.padding(vertical = 2.dp),
-            )
-
+            HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 2.dp))
             SettingsActionRow(
                 icon = null,
                 title = stringResource(R.string.settings_scan_folders_title),
@@ -790,10 +391,7 @@ private fun LibraryFoldersCard(
             )
         }
 
-        HorizontalDivider(
-            color = dividerColor,
-            modifier = Modifier.padding(vertical = 2.dp),
-        )
+        HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 2.dp))
 
         SettingsActionRow(
             icon = null,
@@ -821,12 +419,13 @@ private fun LibraryFoldersCard(
 }
 
 @Composable
-private fun FolderListManagementDialog(
+internal fun FolderListManagementDialog(
     title: String,
     addButtonLabel: String,
     emptyLabel: String,
     entries: List<String>,
     entryDisplayName: (String) -> String,
+    entryDisplayNameAsync: (suspend (String) -> String)? = null,
     onAddClick: () -> Unit,
     onRemoveEntry: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -840,12 +439,7 @@ private fun FolderListManagementDialog(
         properties = APP_DIALOG_PROPERTIES,
         containerColor = colorScheme.surfaceContainerHigh,
         shape = DIALOG_SHAPE,
-        title = {
-            Text(
-                text = title,
-                fontWeight = FontWeight.Bold,
-            )
-        },
+        title = { Text(text = title, fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -883,61 +477,84 @@ private fun FolderListManagementDialog(
                         modifier = Modifier.padding(vertical = 8.dp),
                     )
                 } else {
-                    LazyColumn(
+                    val folderListState = rememberLazyListState()
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f, fill = false)
                             .heightIn(max = 260.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        items(
-                            count = entries.size,
-                            key = { entries[it] },
-                            contentType = { "folder_entry" },
-                        ) { index ->
-                            val entry = entries[index]
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(DIALOG_ITEM_SHAPE)
-                                    .background(colorScheme.surfaceContainer)
-                                    .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Folder,
-                                    contentDescription = null,
-                                    tint = colorScheme.primary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = entryDisplayName(entry),
-                                        style = typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = entry,
-                                        style = typography.labelSmall,
-                                        color = colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                IconButton(onClick = { onRemoveEntry(entry) }) {
+                        val showScrollbar = rememberIsScrollable(folderListState)
+                        LazyColumn(
+                            state = folderListState,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(end = if (showScrollbar) 16.dp else 0.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            items(
+                                count = entries.size,
+                                key = { entries[it] },
+                                contentType = { "folder_entry" },
+                            ) { index ->
+                                val entry = entries[index]
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(DIALOG_ITEM_SHAPE)
+                                        .background(colorScheme.surfaceContainer)
+                                        .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
                                     Icon(
-                                        imageVector = Icons.Default.Close,
-                                        contentDescription = stringResource(R.string.action_delete),
-                                        tint = colorScheme.error,
-                                        modifier = Modifier.size(18.dp),
+                                        imageVector = Icons.Default.Folder,
+                                        contentDescription = null,
+                                        tint = colorScheme.primary,
+                                        modifier = Modifier.size(20.dp),
                                     )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        val resolvedName by produceState(
+                                            initialValue = entryDisplayName(entry),
+                                            entry,
+                                            entryDisplayNameAsync,
+                                        ) {
+                                            if (entryDisplayNameAsync != null) {
+                                                value = entryDisplayNameAsync(entry)
+                                            }
+                                        }
+                                        Text(
+                                            text = resolvedName,
+                                            style = typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = entry,
+                                            style = typography.labelSmall,
+                                            color = colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    IconButton(onClick = { onRemoveEntry(entry) }) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = stringResource(R.string.action_delete),
+                                            tint = colorScheme.error,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
+                        Material3SystemScrollbar(
+                            listState = folderListState,
+                            alwaysVisible = true,
+                            modifier = Modifier.matchParentSize(),
+                        )
                     }
                 }
             }
@@ -954,7 +571,6 @@ private fun FolderListManagementDialog(
 }
 
 // ═══ Debug Logs Sub-Page ═══
-
 @Composable
 internal fun DebugSubPageContent(
     layout: AdaptiveLayoutInfo,
@@ -962,8 +578,9 @@ internal fun DebugSubPageContent(
     contentPadding: PaddingValues,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val coroutineScope = rememberCoroutineScope()
-    val clipboardManager = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
 
     var showClearLogsDialog by remember { mutableStateOf(false) }
     var logPreviewText by remember { mutableStateOf<String?>(null) }
@@ -984,12 +601,14 @@ internal fun DebugSubPageContent(
                         out.write(report.toByteArray(Charsets.UTF_8))
                     } ?: error("Cannot open output stream")
                 }
-                Toast.makeText(context, context.getString(R.string.toast_logs_saved), Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, resources.getString(R.string.toast_logs_saved), Toast.LENGTH_SHORT).show()
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (t: Throwable) {
                 PDLog.e(PDLog.UI, "LOG_SAVE_ERR", "err=${t.message}", t)
                 Toast.makeText(
                     context,
-                    context.getString(R.string.toast_logs_error, t.message ?: "error"),
+                    resources.getString(R.string.toast_logs_error, t.message ?: "error"),
                     Toast.LENGTH_LONG,
                 ).show()
             } finally {
@@ -1005,16 +624,16 @@ internal fun DebugSubPageContent(
                 val shareIntent = withContext(AppDispatchers.backgroundWorker) {
                     AppLogManager.createShareLogIntent(context)
                 }
-                val chooser = Intent.createChooser(
-                    shareIntent,
-                    context.getString(R.string.share_log_chooser_title),
+                context.startActivity(
+                    Intent.createChooser(shareIntent, resources.getString(R.string.share_log_chooser_title)),
                 )
-                context.startActivity(chooser)
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (t: Throwable) {
                 PDLog.e(PDLog.UI, "LOG_SHARE_ERR", "err=${t.message}", t)
                 Toast.makeText(
                     context,
-                    context.getString(R.string.toast_logs_error, t.message ?: "error"),
+                    resources.getString(R.string.toast_logs_error, t.message ?: "error"),
                     Toast.LENGTH_LONG,
                 ).show()
             } finally {
@@ -1030,7 +649,7 @@ internal fun DebugSubPageContent(
             PDLog.e(PDLog.UI, "LOG_PICKER_ERR", "err=${t.message}", t)
             Toast.makeText(
                 context,
-                context.getString(R.string.toast_logs_error, t.message ?: "error"),
+                resources.getString(R.string.toast_logs_error, t.message ?: "error"),
                 Toast.LENGTH_LONG,
             ).show()
         }
@@ -1076,7 +695,7 @@ internal fun DebugSubPageContent(
                         AppLogManager.clearLogs()
                         Toast.makeText(
                             context,
-                            context.getString(R.string.toast_logs_cleared),
+                            resources.getString(R.string.toast_logs_cleared),
                             Toast.LENGTH_SHORT,
                         ).show()
                     },
@@ -1108,30 +727,52 @@ internal fun DebugSubPageContent(
             shape = DIALOG_SHAPE,
             title = { Text(stringResource(R.string.dialog_logs_preview_title), fontWeight = FontWeight.Bold) },
             text = {
-                Text(
-                    text = preview,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp,
-                    color = colorScheme.onSurface,
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 100.dp, max = if (layout.isShortLandscape) 170.dp else 380.dp)
                         .clip(DIALOG_ACTION_SHAPE)
-                        .background(colorScheme.surface)
-                        .verticalScroll(vScroll)
-                        .horizontalScroll(hScroll)
-                        .padding(12.dp),
-                )
+                        .background(colorScheme.surface),
+                ) {
+                    val showScrollbar = rememberIsScrollable(vScroll)
+                    Text(
+                        text = preview,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = colorScheme.onSurface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(vScroll)
+                            .horizontalScroll(hScroll)
+                            .padding(
+                                start = 12.dp,
+                                top = 12.dp,
+                                bottom = 12.dp,
+                                end = if (showScrollbar) 24.dp else 12.dp,
+                            ),
+                    )
+                    Material3SystemScrollbar(
+                        scrollState = vScroll,
+                        alwaysVisible = true,
+                        modifier = Modifier
+                            .matchParentSize()
+                            .padding(top = 4.dp, bottom = 4.dp, end = 4.dp),
+                    )
+                }
             },
             confirmButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(
                         onClick = {
-                            clipboardManager.setText(AnnotatedString(preview))
+                            coroutineScope.launch {
+                                clipboard.setClipEntry(
+                                    ClipData.newPlainText("logs", preview).toClipEntry(),
+                                )
+                            }
                             Toast.makeText(
                                 context,
-                                context.getString(R.string.toast_logs_copied),
+                                resources.getString(R.string.toast_logs_copied),
                                 Toast.LENGTH_SHORT,
                             ).show()
                         },
@@ -1161,7 +802,7 @@ internal fun DebugSubPageContent(
 }
 
 @Composable
-private fun DebugLogsCard(
+internal fun DebugLogsCard(
     isExportingLogs: Boolean,
     onPreviewLogs: () -> Unit,
     onShareLogs: () -> Unit,
@@ -1176,21 +817,15 @@ private fun DebugLogsCard(
     val colorScheme = MaterialTheme.colorScheme
     val dividerColor = colorScheme.outlineVariant.copy(alpha = 0.28f)
 
-    SettingsSectionCard(
-        icon = Icons.Outlined.BugReport,
-        title = stringResource(R.string.settings_logs_title),
-    ) {
+    SettingsSectionCard(title = stringResource(R.string.settings_logs_title)) {
         Spacer(modifier = Modifier.height(6.dp))
 
         SettingsSwitchRow(
             icon = null,
             title = stringResource(R.string.settings_logs_toggle_title),
             subtitle = pluralStringResource(
-                if (debugLogStats.enabled) {
-                    R.plurals.settings_logs_toggle_desc_on
-                } else {
-                    R.plurals.settings_logs_toggle_desc_off
-                },
+                if (debugLogStats.enabled) R.plurals.settings_logs_toggle_desc_on
+                else R.plurals.settings_logs_toggle_desc_off,
                 debugLogStats.lineCount,
                 debugLogStats.lineCount,
                 formattedLogSize,
@@ -1202,10 +837,7 @@ private fun DebugLogsCard(
             },
         )
 
-        HorizontalDivider(
-            color = dividerColor,
-            modifier = Modifier.padding(vertical = 2.dp),
-        )
+        HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 2.dp))
 
         SettingsActionRow(
             icon = null,
@@ -1214,10 +846,7 @@ private fun DebugLogsCard(
             onClick = onPreviewLogs,
         )
 
-        HorizontalDivider(
-            color = dividerColor,
-            modifier = Modifier.padding(vertical = 2.dp),
-        )
+        HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 2.dp))
 
         SettingsActionRow(
             icon = null,
@@ -1226,14 +855,13 @@ private fun DebugLogsCard(
             enabled = !isExportingLogs,
             trailingContent = if (isExportingLogs) {
                 { ExpressiveLoadingIndicator(modifier = Modifier.size(22.dp)) }
-            } else null,
+            } else {
+                null
+            },
             onClick = onShareLogs,
         )
 
-        HorizontalDivider(
-            color = dividerColor,
-            modifier = Modifier.padding(vertical = 2.dp),
-        )
+        HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 2.dp))
 
         SettingsActionRow(
             icon = null,
@@ -1243,10 +871,7 @@ private fun DebugLogsCard(
             onClick = onSaveLogs,
         )
 
-        HorizontalDivider(
-            color = dividerColor,
-            modifier = Modifier.padding(vertical = 2.dp),
-        )
+        HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 2.dp))
 
         SettingsActionRow(
             icon = null,
@@ -1260,7 +885,6 @@ private fun DebugLogsCard(
 }
 
 // ═══ Backup & Restore Sub-Page ═══
-
 @Composable
 internal fun BackupRestoreSubPageContent(
     viewModel: MusicViewModel,
@@ -1268,119 +892,30 @@ internal fun BackupRestoreSubPageContent(
     contentPadding: PaddingValues,
 ) {
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
-    var isProcessingBackup by remember { mutableStateOf(false) }
+    val resources = LocalResources.current
+    val isProcessingBackup by viewModel.isBackupProcessing.collectAsStateWithLifecycle()
 
     val createBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument(MIME_TYPE_JSON),
     ) { targetUri ->
-        if (targetUri == null) return@rememberLauncherForActivityResult
-        coroutineScope.launch {
-            isProcessingBackup = true
-            try {
-                val backupJson = viewModel.buildBackupJsonString()
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(targetUri)?.use { out ->
-                        out.write(backupJson.toByteArray(Charsets.UTF_8))
-                    } ?: error("Cannot open output stream")
-                }
-                Toast.makeText(context, context.getString(R.string.toast_backup_saved), Toast.LENGTH_SHORT).show()
-            } catch (t: Throwable) {
-                PDLog.e(PDLog.UI, "BACKUP_CREATE_ERR", "err=${t.message}", t)
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.toast_backup_error, t.message ?: "error"),
-                    Toast.LENGTH_LONG,
-                ).show()
-            } finally {
-                isProcessingBackup = false
-            }
-        }
+        if (targetUri != null) viewModel.exportBackupToUri(targetUri)
     }
 
     val restoreBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { sourceUri ->
-        if (sourceUri == null) return@rememberLauncherForActivityResult
-        coroutineScope.launch {
-            isProcessingBackup = true
-            try {
-                val jsonContent = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(sourceUri)?.use { input ->
-                        input.bufferedReader(Charsets.UTF_8).readText()
-                    } ?: error("Cannot open input stream")
-                }
-                val result = viewModel.restoreFromBackupDetailed(jsonContent)
-                val playlistsText = context.resources.getQuantityString(
-                    R.plurals.playlist_count,
-                    result.playlistsCount,
-                    result.playlistsCount,
-                )
-                val favoritesText = context.resources.getQuantityString(
-                    R.plurals.favorite_count,
-                    result.favoritesCount,
-                    result.favoritesCount,
-                )
-                val message = if (result.webDavAccountsCount > 0) {
-                    val webDavText = context.resources.getQuantityString(
-                        R.plurals.webdav_account_count,
-                        result.webDavAccountsCount,
-                        result.webDavAccountsCount,
-                    )
-                    context.getString(
-                        R.string.toast_backup_restored_with_webdav,
-                        playlistsText,
-                        favoritesText,
-                        webDavText,
-                    )
-                } else {
-                    context.getString(R.string.toast_backup_restored, playlistsText, favoritesText)
-                }
-                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-            } catch (err: BackupFormatException) {
-                PDLog.e(PDLog.UI, "BACKUP_RESTORE_FORMAT_ERR", "kind=${err.kind} err=${err.message}", err)
-                val msg = when (err.kind) {
-                    BackupErrorKind.EMPTY_FILE -> context.getString(R.string.toast_backup_error_empty)
-                    BackupErrorKind.CORRUPTED_OR_INVALID_ENCRYPTED -> context.getString(R.string.toast_backup_error_corrupt)
-                    BackupErrorKind.INVALID_FORMAT,
-                    BackupErrorKind.UNSUPPORTED_VERSION -> context.getString(R.string.toast_backup_error_invalid)
-                }
-                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-            } catch (t: Throwable) {
-                PDLog.e(PDLog.UI, "BACKUP_RESTORE_ERR", "err=${t.message}", t)
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.toast_backup_error, t.message ?: "error"),
-                    Toast.LENGTH_LONG,
-                ).show()
-            } finally {
-                isProcessingBackup = false
-            }
-        }
+        if (sourceUri != null) viewModel.importBackupFromUri(sourceUri)
     }
 
-    val launchCreateBackup: () -> Unit = {
+    val launchBackupPicker: (Boolean, () -> Unit) -> Unit = { isCreate, launch ->
         try {
-            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-            createBackupLauncher.launch("PlayDepth_Backup_$stamp.json")
+            launch()
         } catch (t: Throwable) {
-            PDLog.e(PDLog.UI, "BACKUP_PICKER_ERR", "mode=create err=${t.message}", t)
+            val tag = if (isCreate) "mode=create" else "mode=restore"
+            PDLog.e(PDLog.UI, "BACKUP_PICKER_ERR", "$tag err=${t.message}", t)
             Toast.makeText(
                 context,
-                context.getString(R.string.toast_backup_error, t.message ?: "error"),
-                Toast.LENGTH_LONG,
-            ).show()
-        }
-    }
-
-    val launchRestoreBackup: () -> Unit = {
-        try {
-            restoreBackupLauncher.launch(arrayOf(MIME_TYPE_JSON, "*/*"))
-        } catch (t: Throwable) {
-            PDLog.e(PDLog.UI, "BACKUP_PICKER_ERR", "mode=restore err=${t.message}", t)
-            Toast.makeText(
-                context,
-                context.getString(R.string.toast_backup_error, t.message ?: "error"),
+                resources.getString(R.string.toast_backup_error, t.message ?: "error"),
                 Toast.LENGTH_LONG,
             ).show()
         }
@@ -1393,10 +928,7 @@ internal fun BackupRestoreSubPageContent(
     ) {
         item(key = "backup_restore_card", contentType = CONTENT_TYPE_SECTION_CARD) {
             val colorScheme = MaterialTheme.colorScheme
-            SettingsSectionCard(
-                icon = Icons.Outlined.SettingsBackupRestore,
-                title = stringResource(R.string.settings_backup_section_title),
-            ) {
+            SettingsSectionCard(title = stringResource(R.string.settings_backup_section_title)) {
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Text(
@@ -1412,8 +944,15 @@ internal fun BackupRestoreSubPageContent(
                     enabled = !isProcessingBackup,
                     trailingContent = if (isProcessingBackup) {
                         { ExpressiveLoadingIndicator(modifier = Modifier.size(22.dp)) }
-                    } else null,
-                    onClick = launchCreateBackup,
+                    } else {
+                        null
+                    },
+                    onClick = {
+                        launchBackupPicker(true) {
+                            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                            createBackupLauncher.launch("PlayDepth_Backup_$stamp.json")
+                        }
+                    },
                 )
 
                 HorizontalDivider(
@@ -1425,7 +964,11 @@ internal fun BackupRestoreSubPageContent(
                     icon = null,
                     title = stringResource(R.string.settings_backup_restore_title),
                     enabled = !isProcessingBackup,
-                    onClick = launchRestoreBackup,
+                    onClick = {
+                        launchBackupPicker(false) {
+                            restoreBackupLauncher.launch(arrayOf(MIME_TYPE_JSON, "*/*"))
+                        }
+                    },
                 )
             }
         }

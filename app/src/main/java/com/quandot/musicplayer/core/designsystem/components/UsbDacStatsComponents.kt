@@ -1,16 +1,6 @@
-/**
- * UsbDacStatsComponents — Reusable card containers, metric rows, dividers, and formatters for USB DAC telemetry.
- *
- * @remarks
- * Renders USB DAC pipeline metric cards ([UsbStatsSectionCard]), key-value rows ([UsbStatRow]), and formats
- * async feedback clock sync modes ([formatClockSyncLabel]) and supported sample rate lists ([formatSampleRateList]).
- *
- * @see UsbDacStatisticsBottomSheet
- * @see com.quandot.musicplayer.core.audio.AudioOutputUiState
- */
+/** UsbDacStatsComponents — Reusable card containers, metric rows, dividers, and formatters for USB DAC telemetry. */
 package com.quandot.musicplayer.core.designsystem.components
 
-// External SDK / Jetpack / third-party libraries
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -30,7 +20,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-// Internal modules
 import com.quandot.musicplayer.core.audio.UsbDacNative
 import com.quandot.musicplayer.core.audio.AudioSpecsHelper
 

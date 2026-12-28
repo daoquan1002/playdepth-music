@@ -1,24 +1,11 @@
-/**
- * YamlLyricsParser — Lyricsfile v1.0 YAML parser backed by `kotlinx.serialization` and `kaml`.
- *
- * @remarks
- * Supports the LRCLIB / LRCGET 2.0 YAML Lyricsfile specification (`version`, `metadata`, `lines`,
- * and per-word `words` timings) with `strictMode = false` so unknown future schema extensions are
- * safely ignored without breaking deserialization.
- *
- * @see LyricDocument
- * @see TtmlLyricsParser
- * @see LrcLyricsParser
- */
+/** YamlLyricsParser — Lyricsfile v1.0 YAML parser backed by `kotlinx.serialization` and `kaml`. */
 package com.quandot.musicplayer.core.database.lyrics
 
-// External SDK / Jetpack / third-party libraries
 import com.charleskorn.kaml.Yaml
 import com.charleskorn.kaml.YamlConfiguration
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-// Domain models & theme tokens
 import com.quandot.musicplayer.core.model.EnhancementSource
 import com.quandot.musicplayer.core.model.LyricDocument
 import com.quandot.musicplayer.core.model.LyricLine
@@ -174,24 +161,17 @@ object YamlLyricsParser {
                     LyricWord(
                         startMs = wStart,
                         endMs = wEnd,
-                        // Preserve leading/trailing whitespace verbatim for word-by-word rendering
                         text = wordText
                     )
                 }
             }
 
-            val (parsedWords, lineEndMs) = if (!isAllStaticUnset) {
-                WordTimingSanitizer.sanitize(rawParsedWords, rawLineEndMs, nextLineStart)
-            } else {
-                rawParsedWords to rawLineEndMs
-            }
-
             resolvedLines.add(
                 LyricLine(
                     startMs = startMs,
-                    endMs = lineEndMs,
+                    endMs = rawLineEndMs,
                     text = trimmedText,
-                    words = parsedWords,
+                    words = rawParsedWords,
                     agent = item.agent?.trim()?.takeIf { it.isNotEmpty() },
                     isBackgroundVocal = item.isBackgroundVocal,
                     translation = item.translation?.trim()?.takeIf { it.isNotEmpty() },
@@ -242,7 +222,37 @@ object YamlLyricsParser {
             line.words.any { w -> w.startMs > 0L || (w.endMs != null && w.endMs > 0L) }
         }
 
-        val occupiedStarts = resolvedLines.asSequence().map { it.startMs }.toHashSet()
+        val (finalLines, downgradedToLineSync) = if (isAllStaticUnset) {
+            resolvedLines to false
+        } else {
+            val (checkedLines, downgraded) = WordTimingSanitizer.downgradeCorruptedWordSync(resolvedLines)
+            val deduped = LyricLineSanitizer.deduplicateAndSort(checkedLines)
+            if (downgraded) {
+                deduped to true
+            } else {
+                val sanitized = deduped.mapIndexed { idx, line ->
+                    val nextStart = (idx + 1 until deduped.size)
+                        .asSequence()
+                        .map { deduped[it].startMs }
+                        .firstOrNull { it > line.startMs }
+                    val (sanitizedWords, finalEndMs) = WordTimingSanitizer.sanitize(
+                        words = line.words,
+                        lineEndMs = line.endMs,
+                        nextLineStartMs = nextStart,
+                    )
+                    if ((finalEndMs != line.endMs) || (sanitizedWords != line.words)) {
+                        line.copy(endMs = finalEndMs, words = sanitizedWords)
+                    } else {
+                        line
+                    }
+                }
+                sanitized to false
+            }
+        }
+
+        val effectiveWordSynced = !downgradedToLineSync && isWordSynced
+
+        val occupiedStarts = finalLines.asSequence().map { it.startMs }.toHashSet()
         val blankTimestampsMs = rawBlankTimestamps
             .asSequence()
             .filter { it !in occupiedStarts }
@@ -250,14 +260,14 @@ object YamlLyricsParser {
             .sorted()
             .toList()
 
-        val hasEmbeddedEnhancement = resolvedLines.any {
+        val hasEmbeddedEnhancement = finalLines.any {
             !it.translation.isNullOrBlank() || !it.romanization.isNullOrBlank()
         }
 
         return LyricDocument(
-            lines = resolvedLines,
+            lines = finalLines,
             source = source,
-            isWordSynced = isWordSynced,
+            isWordSynced = effectiveWordSynced,
             isInstrumental = false,
             metadata = metadata,
             blankTimestampsMs = blankTimestampsMs,

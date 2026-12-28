@@ -1,19 +1,4 @@
-/**
- * pd_log — Lightweight structured logging macros and lock-free RT telemetry for playdepth_usbdac.
- *
- * @remarks
- * Unifies native C++/JNI log tags under `PD:NativeAudio` and `PD:JniBridge` with compile-time
- * `NDEBUG` stripping for `PD_LOGD*`.
- *
- * Real-Time Audio Safety Contract:
- *   - `PD_LOG*` macros MUST NEVER be called inside `UsbAudioDriver::streamingLoop()`,
- *     `ClockSyncEngine` RT callbacks, `AudioDspPipeline` hot loops, or `UsbTransport` URB paths.
- *   - The RT ISO thread records anomalies and transitions exclusively through [PdRtTelemetry],
- *     using a non-blocking single-writer seqlock (`seq` incremented with `memory_order_release`
- *     before and after atomic payload writes; RT thread never spins or waits).
- *   - Only off-RT threads (`drainNativeLogs`, `closeStreamLocked`, `setPaused`) read snapshots
- *     and retry if `(seq1 & 1) != 0 || seq1 != seq2`.
- */
+/** pd_log — Lightweight structured logging macros and lock-free RT telemetry for playdepth_usbdac. */
 #pragma once
 
 #include <android/log.h>
@@ -41,7 +26,6 @@ struct PdScopedTrace {
 #define PD_TAG_NATIVE_AUDIO "PD:NativeAudio"
 #define PD_TAG_JNI_BRIDGE   "PD:JniBridge"
 
-// Optional sink callback to mirror native log lines into UsbAudioDriver's bounded ring buffer.
 using PdNativeLogSinkFn = void (*)(char level, const char* tag, const char* msg, void* ctx);
 
 namespace pdlog {
@@ -76,7 +60,7 @@ inline void emit(
     }
 }
 
-} // namespace pdlog
+}
 
 // ═══ Non-RT Structured Logging Macros (NEVER call from RT ISO thread) ═══
 #define PD_LOGE_SINK(tag, sink, ctx, fmt, ...) \
@@ -93,7 +77,6 @@ inline void emit(
 #define PD_LOGD_SINK(tag, sink, ctx, fmt, ...) ((void)0)
 #endif
 
-// Convenience macro for modules without a ring-buffer sink (e.g., JNI boundary)
 #define PD_LOGE(tag, fmt, ...) PD_LOGE_SINK(tag, nullptr, nullptr, fmt, ##__VA_ARGS__)
 
 // ═══ Lock-Free RT Telemetry & Non-Blocking Seqlock Event Latch ═══
@@ -102,12 +85,12 @@ struct PdRtEventSnapshot {
     int64_t fbLockActualU6 = 0;
     int fbLockDriftPpmX10 = 0;
 
-    int watchdogReason = 0; // 1=submitErr, 2=pktErr, 3=timeout
+    int watchdogReason = 0;
     int watchdogCodeA = 0;
     int watchdogCodeB = 0;
     uint32_t watchdogLen = 0;
 
-    int disconnectSource = 0; // 1=submit, 2=poll, 3=reap
+    int disconnectSource = 0;
     int disconnectErrno = 0;
 
     int64_t lastStallGapMs = 0;
@@ -139,14 +122,11 @@ struct PdRtTelemetry {
     static constexpr uint32_t EVENT_SUBMIT_ERR   = 1u << 5;
     static constexpr uint32_t EVENT_DISCONNECT   = 1u << 6;
 
-    // Seqlock sequence counter: even = stable, odd = RT write in progress.
     std::atomic<uint32_t> seq{0u};
     std::atomic<uint32_t> eventMask{0u};
 
-    // Monotonic RT counters (reset on stream open)
     std::atomic<int64_t> outUrbRecoveryCount{0};
 
-    // Atomic payload fields (written only by RT ISO thread inside beginWrite/endWrite)
     std::atomic<int64_t> fbLockNominalU6{0};
     std::atomic<int64_t> fbLockActualU6{0};
     std::atomic<int> fbLockDriftPpmX10{0};
@@ -231,7 +211,6 @@ struct PdRtTelemetry {
         mtkFallbackUrbs.store(urbs, std::memory_order_relaxed);
         mtkFallbackPkts.store(pkts, std::memory_order_relaxed);
         mtkFallbackLatUs.store(latUs, std::memory_order_relaxed);
-        // Clear any transient submit error bit superseded by successful MTK fallback
         eventMask.fetch_and(~EVENT_SUBMIT_ERR, std::memory_order_acq_rel);
         endRtWrite(s, EVENT_MTK_FALLBACK);
     }
@@ -298,7 +277,6 @@ struct PdRtTelemetry {
         const uint32_t mask = eventMask.exchange(0u, std::memory_order_acq_rel);
         if (mask == 0u) return 0u;
 
-        // Bounded retry on torn reads; guarantees snapshot population even if RT is continuously bursting.
         bool populated = false;
         for (int attempt = 0; attempt < MAX_SEQLOCK_ATTEMPTS; ++attempt) {
             const uint32_t seq1 = seq.load(std::memory_order_acquire);

@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
     id("io.gitlab.arturbosch.detekt")
@@ -29,8 +30,8 @@ android {
         applicationId = "com.quandot.playdepth.music"
         minSdk = 26
         targetSdk = 36
-        versionCode = 122
-        versionName = "1.3.4-final"
+        versionCode = 124
+        versionName = "1.4.0-rc"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -137,10 +138,8 @@ android {
         disable += listOf(
             "GradleDependency",
             "NewerVersionAvailable",
-            "OldTargetApi",
             "AndroidGradlePluginVersion",
             "ChromeOsAbiSupport",
-            "SelectedPhotoAccess",
         )
     }
 }
@@ -156,7 +155,10 @@ baselineProfile {
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
-        freeCompilerArgs.add("-Xjvm-default=all")
+        freeCompilerArgs.addAll(
+            "-jvm-default=no-compatibility",
+            "-Xbackend-threads=4",
+        )
     }
 }
 
@@ -171,13 +173,13 @@ composeCompiler {
 }
 
 dependencies {
-    implementation("androidx.core:core-ktx:1.15.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
-    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.core:core-ktx:1.17.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
+    implementation("androidx.activity:activity-compose:1.11.0")
 
     // Compose BOM & Material 3
-    val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
+    val composeBom = platform("androidx.compose:compose-bom:2025.11.01")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
@@ -186,13 +188,13 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
 
     // Preferences
-    implementation("androidx.datastore:datastore-preferences:1.1.1")
+    implementation("androidx.datastore:datastore-preferences:1.1.7")
 
-    // Media3 (ExoPlayer + MediaSession + FFmpeg SW Decoder)
-    implementation("androidx.media3:media3-exoplayer:1.5.0")
-    implementation("androidx.media3:media3-session:1.5.0")
-    implementation("androidx.media3:media3-common:1.5.0")
-    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
+    // Media3 (ExoPlayer + MediaSession + self-built FFmpeg 7.1.4 SW Decoder AAR)
+    implementation("androidx.media3:media3-exoplayer:1.9.0")
+    implementation("androidx.media3:media3-session:1.9.0")
+    implementation("androidx.media3:media3-common:1.9.0")
+    implementation(files("libs/media3-decoder-ffmpeg-1.9.0.aar"))
 
     // ART Baseline Profile & Perfetto/System Tracing for Release compilation
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
@@ -200,12 +202,15 @@ dependencies {
     baselineProfile(project(":baselineprofile"))
 
     // Reorderable LazyColumn (Calvin-LL/Reorderable)
-    implementation("sh.calvin.reorderable:reorderable:2.4.3")
+    implementation("sh.calvin.reorderable:reorderable:2.5.1")
 
     // Networking & Serialization (LRCLIB client + YAML Lyricsfile + cache index)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
-    implementation("com.charleskorn.kaml:kaml:0.61.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+    implementation("com.charleskorn.kaml:kaml:0.104.0")
+
+    // Hidden API bypass for direct Bluetooth A2DP codec control (no Root / no Shizuku)
+    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.1")
 
     // Unit testing
     testImplementation("junit:junit:4.13.2")

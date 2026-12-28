@@ -1,18 +1,6 @@
-/**
- * WebDavXmlParser — Namespace-agnostic WebDAV PROPFIND XML multistatus parser.
- *
- * @remarks
- * Uses `XmlPullParser` with `isNamespaceAware = true` so `D:`, `d:`, `DAV:`, and default-namespace
- * responses from Nextcloud, OwnCloud, Synology, QNAP, OpenList/Alist, and Koofr parse identically
- * on both Android and JVM unit tests (`kxml2`). Filters out the queried directory itself (`self`)
- * and normalizes `<href>` paths relative to the account's `serverUrl` path prefix.
- *
- * @see WebDavClient
- * @see WebDavUrlUtils
- */
+/** WebDavXmlParser — Namespace-agnostic WebDAV PROPFIND XML multistatus parser. */
 package com.quandot.musicplayer.core.network.webdav
 
-// External SDK / Jetpack / third-party libraries
 import java.io.StringReader
 import java.net.URI
 import java.text.SimpleDateFormat
@@ -24,10 +12,8 @@ import java.util.TimeZone
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 
-// Internal modules
 import com.quandot.musicplayer.core.database.scanner.isSupportedAudioName
 
-// Domain models & theme tokens (last)
 import com.quandot.musicplayer.core.model.NATURAL_TEXT_COMPARATOR
 import com.quandot.musicplayer.core.model.WebDavEntry
 
@@ -113,7 +99,7 @@ object WebDavXmlParser {
                     when {
                         localName == "href" && !inPropstat -> {
                             href = parser.nextText().trim()
-                            depth-- // nextText consumes END_TAG
+                            depth--
                         }
                         localName == "propstat" -> {
                             inPropstat = true
@@ -170,10 +156,20 @@ object WebDavXmlParser {
                         localName == "propstat" -> {
                             val bag = currentPropBag
                             if (bag != null) {
-                                if (currentPropStatusOk && activeProp == null) {
-                                    activeProp = bag
-                                } else if (fallbackProp == null) {
-                                    fallbackProp = bag
+                                if (currentPropStatusOk) {
+                                    val existing = activeProp
+                                    if (existing == null) {
+                                        activeProp = bag
+                                    } else {
+                                        existing.mergeFrom(bag)
+                                    }
+                                } else {
+                                    val existingFallback = fallbackProp
+                                    if (existingFallback == null) {
+                                        fallbackProp = bag
+                                    } else {
+                                        existingFallback.mergeFrom(bag)
+                                    }
                                 }
                             }
                             currentPropBag = null
@@ -229,10 +225,10 @@ object WebDavXmlParser {
         }
 
         val decoded = WebDavUrlUtils.decodePathSegments(rawPath)
-        val stripped = if (serverPrefix.isNotEmpty() && decoded.startsWith(serverPrefix, ignoreCase = false)) {
-            val rest = decoded.substring(serverPrefix.length)
-            if (rest.isEmpty()) "/" else WebDavUrlUtils.normalizeRemotePath(rest)
-        } else if (serverPrefix.isNotEmpty() && decoded.startsWith(serverPrefix, ignoreCase = true)) {
+        val hasPrefixBoundary = serverPrefix.isNotEmpty() &&
+            decoded.startsWith(serverPrefix, ignoreCase = true) &&
+            (decoded.length == serverPrefix.length || decoded[serverPrefix.length] == '/')
+        val stripped = if (hasPrefixBoundary) {
             val rest = decoded.substring(serverPrefix.length)
             if (rest.isEmpty()) "/" else WebDavUrlUtils.normalizeRemotePath(rest)
         } else {
@@ -269,5 +265,14 @@ object WebDavXmlParser {
         var contentType: String = "",
         var etag: String = "",
         var displayName: String = ""
-    )
+    ) {
+        fun mergeFrom(other: MutablePropBag) {
+            if (other.isDirectory) isDirectory = true
+            if (sizeBytes <= 0L && other.sizeBytes > 0L) sizeBytes = other.sizeBytes
+            if (lastModifiedSec <= 0L && other.lastModifiedSec > 0L) lastModifiedSec = other.lastModifiedSec
+            if (contentType.isBlank() && other.contentType.isNotBlank()) contentType = other.contentType
+            if (etag.isBlank() && other.etag.isNotBlank()) etag = other.etag
+            if (displayName.isBlank() && other.displayName.isNotBlank()) displayName = other.displayName
+        }
+    }
 }

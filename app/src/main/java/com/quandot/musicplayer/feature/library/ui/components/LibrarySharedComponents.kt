@@ -1,19 +1,9 @@
-/**
- * LibrarySharedComponents — Shared top fade overlays, empty library placeholders, and compact category cards.
- *
- * @remarks
- * Renders top list gradient fade overlays ([LibraryListTopFade]), empty library state placeholders ([EmptyLibraryMessage]),
- * and compact category cards ([CompactCategoryCard]) used across music library tabs.
- *
- * @see MusicLibraryScreen
- * @see MusicLibraryCollectionsTabs
- */
+/** LibrarySharedComponents — Shared top fade overlays, empty library placeholders, and compact category cards. */
 package com.quandot.musicplayer.feature.library.ui.components
 
-// External SDK / Jetpack / third-party libraries
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -21,12 +11,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,16 +29,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.audio.AudioSpecsHelper
 import com.quandot.musicplayer.core.audio.SongQualityBadge
@@ -56,8 +46,8 @@ import com.quandot.musicplayer.core.designsystem.components.DSD_BADGE_COLOR
 import com.quandot.musicplayer.core.designsystem.components.HI_RES_BADGE_COLOR
 import com.quandot.musicplayer.core.designsystem.components.HQ_BADGE_COLOR
 import com.quandot.musicplayer.core.designsystem.theme.LocalBottomContentPadding
+import com.quandot.musicplayer.core.designsystem.theme.ThemedArtworkIcon
 
-// Domain models & theme tokens
 import com.quandot.musicplayer.core.model.Song
 import com.quandot.musicplayer.feature.library.ui.MusicLibraryScreen
 
@@ -67,26 +57,20 @@ import com.quandot.musicplayer.core.designsystem.components.NoRippleSurface
 private val CATEGORY_CARD_SHAPE = RoundedCornerShape(16.dp)
 private val CATEGORY_BADGE_SHAPE = RoundedCornerShape(10.dp)
 private val QUALITY_BADGE_SHAPE = RoundedCornerShape(4.dp)
+internal val SONG_ROW_ITEM_GAP = 14.dp
+private val MORE_ICON_INNER_INSET = 10.dp
+private val MORE_BUTTON_SIDE_PADDING = 4.dp
+internal val SONG_ROW_MORE_END_OFFSET = 4.dp
+internal val SONG_ROW_DURATION_END_OFFSET =
+    (MORE_ICON_INNER_INSET + MORE_BUTTON_SIDE_PADDING + SONG_ROW_MORE_END_OFFSET - SONG_ROW_ITEM_GAP)
+        .coerceAtLeast(0.dp)
 
 // ═══ Top List Fade Overlays ═══
 
 /**
  * Soft top edge fade shown beneath the action bar once a library list scrolls.
  */
-@Suppress("UNUSED_PARAMETER")
-@Composable
-internal fun BoxScope.LibraryListTopFade(listState: LazyListState) {
-    // Disabled bottom edge fade overlay beneath the action bar for crisp flat list edges
-}
 
-/**
- * Soft top edge fade shown beneath the action bar once a library grid scrolls.
- */
-@Suppress("UNUSED_PARAMETER")
-@Composable
-internal fun BoxScope.LibraryListTopFade(gridState: LazyGridState) {
-    // Disabled bottom edge fade overlay beneath the action bar for crisp flat list edges
-}
 
 // ═══ Empty Library State Placeholder ═══
 
@@ -156,8 +140,8 @@ internal fun CompactCategoryCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Image(
-                painter = painterResource(iconRes),
+            ThemedArtworkIcon(
+                iconRes = iconRes,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -249,6 +233,36 @@ internal fun SongDurationColumn(
             color = durationColor,
             maxLines = 1,
             softWrap = false,
+        )
+    }
+}
+
+/**
+ * Compact trailing overflow button aligned so the visible three dots have balanced horizontal
+ * padding matching [SONG_ROW_ITEM_GAP].
+ */
+@Composable
+internal fun SongRowMoreButton(
+    contentDescription: String,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    endOffset: Dp = SONG_ROW_MORE_END_OFFSET,
+) {
+    Box(
+        modifier = modifier
+            .size(width = 24.dp + (MORE_BUTTON_SIDE_PADDING * 2), height = 40.dp)
+            .offset(x = endOffset)
+            .clickable(
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Default.MoreVert,
+            contentDescription = contentDescription,
+            tint = tint,
         )
     }
 }

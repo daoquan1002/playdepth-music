@@ -1,18 +1,4 @@
-/**
- * uac_descriptor — Raw USB Audio Class (UAC 1.0 / 2.0 / 3.0) descriptor parser and topology resolver.
- *
- * @remarks
- * Walks raw concatenated USB descriptors sequentially by `bLength` because Android's
- * `UsbDeviceConnection.getRawDescriptors()` returns an unparsed byte stream that may
- * prepend the Device descriptor (`0x01`) or span multiple USB configurations on dual-mode
- * UAC1/UAC2 DACs. Resolves the playback signal graph backwards from Speaker/Headphone
- * Output Terminals (`0x03xx`) so Feature Unit hardware volume and Clock Source frequency
- * control transfers never target microphone capture paths on hybrid USB DAC/headset dongles.
- *
- * @see uac_descriptor.h
- * @see UsbAudioDriver
- * @see AudioDspPipeline
- */
+/** uac_descriptor — Raw USB Audio Class (UAC 1.0 / 2.0 / 3.0) descriptor parser and topology resolver. */
 
 // ═══ Includes ═══
 #include "uac_descriptor.h"
@@ -44,7 +30,6 @@ constexpr uint8_t USB_PROTO_UAC1 = 0x00u;
 constexpr uint8_t USB_PROTO_UAC2 = 0x20u;
 constexpr uint8_t USB_PROTO_UAC3 = 0x30u;
 
-// AudioControl CS_INTERFACE subtypes
 constexpr uint8_t AC_HEADER = 0x01u;
 constexpr uint8_t AC_INPUT_TERMINAL = 0x02u;
 constexpr uint8_t AC_OUTPUT_TERMINAL = 0x03u;
@@ -57,12 +42,10 @@ constexpr uint8_t AC_CLOCK_SOURCE = 0x0Au;
 constexpr uint8_t AC_CLOCK_SELECTOR = 0x0Bu;
 constexpr uint8_t AC_CLOCK_MULTIPLIER = 0x0Cu;
 
-// AudioStreaming CS_INTERFACE & CS_ENDPOINT subtypes
 constexpr uint8_t AS_GENERAL = 0x01u;
 constexpr uint8_t AS_FORMAT_TYPE = 0x02u;
 constexpr uint8_t EP_GENERAL = 0x01u;
 
-// USB Audio Terminal Types
 constexpr uint16_t TERMINAL_USB_STREAMING = 0x0101u;
 constexpr uint16_t TERMINAL_OUTPUT_CLASS_MASK = 0xFF00u;
 constexpr uint16_t TERMINAL_OUTPUT_SPEAKER_CLASS = 0x0300u;
@@ -70,22 +53,19 @@ constexpr uint16_t TERMINAL_BIDIR_HEADSET = 0x0402u;
 constexpr uint16_t TERMINAL_EXT_ANALOG = 0x0601u;
 constexpr uint16_t TERMINAL_EXT_SPDIF = 0x0605u;
 
-// Standardized UAC 3.0 BADD fixed entity IDs (USB Audio 3.0 BADD spec section 3.3)
 constexpr int UAC3_BADD_CLOCK_SOURCE_ID = 1;
 constexpr int UAC3_BADD_PLAYBACK_IT_ID = 2;
 constexpr int UAC3_BADD_PLAYBACK_FU_ID = 5;
 constexpr int UAC3_BADD_DEFAULT_RATE_HZ = 48000;
 
-// UAC Format Tags & Bitmasks
 constexpr uint16_t UAC1_FORMAT_TAG_PCM = 0x0001u;
 constexpr uint32_t UAC2_FORMAT_BIT_PCM = 0x00000001u;
 constexpr uint32_t UAC2_FORMAT_BIT_RAW_DATA = 0x80000000u;
+constexpr uint64_t UAC3_FORMAT_TYPE_I_RAW_DATA = 1ULL << 6;
 
-// UAC 2.0 / 3.0 2-bit control field values (0b11 = host programmable read/write)
 constexpr uint32_t UAC2_CTRL_RW = 0x03u;
 constexpr uint32_t UAC2_CTRL_MASK = 0x03u;
 
-// Standard PCM sample rates for expanding continuous UAC1 frequency ranges
 constexpr int STANDARD_SAMPLE_RATES[] = {
     44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000, 705600, 768000
 };
@@ -112,6 +92,11 @@ uint32_t readU32(const uint8_t* p) {
            (static_cast<uint32_t>(p[3]) << 24);
 }
 
+uint64_t readU64(const uint8_t* p) {
+    return static_cast<uint64_t>(readU32(p)) |
+           (static_cast<uint64_t>(readU32(p + 4)) << 32);
+}
+
 uint32_t readVarWidthControl(const uint8_t* p, uint8_t width) {
     uint32_t value = 0;
     const uint8_t clamped = std::min<uint8_t>(width, 4u);
@@ -129,19 +114,19 @@ uint32_t readVarWidthControl(const uint8_t* p, uint8_t width) {
  */
 bool isKnownDsdU32LeDevice(uint16_t vendorId, uint16_t productId) {
     switch (vendorId) {
-        case 0x16D0u: // Amanero Combo384
+        case 0x16D0u:
             return productId == 0x071Au;
-        case 0x0D8Cu: // C-Media / Hegel DSD_U32_LE bridge
+        case 0x0D8Cu:
             return productId == 0x0316u;
-        case 0x154Eu: // Denon / Marantz Native DSD LE models
+        case 0x154Eu:
             return productId == 0x3005u || productId == 0x3006u || productId == 0x300Bu ||
                    productId == 0x500Eu || productId == 0x500Fu;
-        case 0x16B0u: // NuPrime DAC-10
+        case 0x16B0u:
             return productId == 0x06B2u;
-        case 0x25C6u: // ExaDevices
+        case 0x25C6u:
             return productId == 0x0002u;
-        case 0x2AB6u: // T+A Elektroakustik
-        case 0x0451u: // TI / Burr-Brown U32_LE DSD bridge
+        case 0x2AB6u:
+        case 0x0451u:
             return true;
         default:
             return false;
@@ -191,7 +176,6 @@ bool isPrimarySpeakerOutputTerminal(uint16_t terminalType) {
 bool isPlaybackOutputTerminal(uint16_t terminalType) {
     if (isPrimarySpeakerOutputTerminal(terminalType)) return true;
     if (terminalType == TERMINAL_BIDIR_HEADSET) return true;
-    // Desktop DACs and USB-to-SPDIF DDCs commonly terminate playback at External Terminals (0x0601..0x0605)
     return terminalType >= TERMINAL_EXT_ANALOG && terminalType <= TERMINAL_EXT_SPDIF;
 }
 
@@ -345,37 +329,39 @@ void parseFeatureUnit(
     fu.sourceId = desc[4];
     recordUnitParents(unitParents, fu.unitId, { fu.sourceId });
 
-    if (uacVersion >= UAC_VERSION_2_0 && bLength >= 9u) {
-        // UAC 2.0 normally ends with a 1-byte iFeature index (bLength = 5 + 4*(ch+1) + 1);
-        // non-compliant descriptors that omit iFeature have (bLength - 5) % 4 == 0.
-        const size_t rawCtrlLen = static_cast<size_t>(bLength) - 5u;
-        const size_t trailerBytes = (uacVersion >= UAC_VERSION_3_0 || (rawCtrlLen % 4u == 0u)) ? 0u : 1u;
-        if (bLength >= 5u + 4u + trailerBytes) {
-            const size_t ctrlBytes = rawCtrlLen - trailerBytes;
-            const size_t numEntries = ctrlBytes / 4u;
-            if (numEntries >= 1u) {
-                fu.masterControls = readU32(desc + 5);
-                fu.hasMasterMute = ((fu.masterControls & UAC2_CTRL_MASK) == UAC2_CTRL_RW);
-                fu.hasMasterVolume = (((fu.masterControls >> 2) & UAC2_CTRL_MASK) == UAC2_CTRL_RW);
+    if (uacVersion >= UAC_VERSION_2_0) {
+        const bool isUac3 = (uacVersion >= UAC_VERSION_3_0);
+        const size_t minLength = isUac3 ? 11u : 9u;
+        if (bLength >= minLength) {
+            const size_t rawCtrlLen = static_cast<size_t>(bLength) - 5u;
+            const size_t trailerBytes = isUac3
+                ? 2u
+                : ((rawCtrlLen % 4u == 0u) ? 0u : 1u);
+            if (bLength >= 5u + 4u + trailerBytes) {
+                const size_t ctrlBytes = rawCtrlLen - trailerBytes;
+                const size_t numEntries = ctrlBytes / 4u;
+                if (numEntries >= 1u) {
+                    fu.masterControls = readU32(desc + 5);
+                    fu.hasMasterMute = ((fu.masterControls & UAC2_CTRL_MASK) == UAC2_CTRL_RW);
+                    fu.hasMasterVolume = (((fu.masterControls >> 2) & UAC2_CTRL_MASK) == UAC2_CTRL_RW);
 
-                for (size_t ch = 1; ch < numEntries; ++ch) {
-                    const uint32_t chCtrl = readU32(desc + 5 + ch * 4u);
-                    fu.channelControls.push_back(chCtrl);
-                    if ((chCtrl & UAC2_CTRL_MASK) == UAC2_CTRL_RW) {
-                        fu.hasChannelMute = true;
-                    }
-                    if (((chCtrl >> 2) & UAC2_CTRL_MASK) == UAC2_CTRL_RW) {
-                        fu.hasChannelVolume = true;
+                    for (size_t ch = 1; ch < numEntries; ++ch) {
+                        const uint32_t chCtrl = readU32(desc + 5 + ch * 4u);
+                        fu.channelControls.push_back(chCtrl);
+                        if ((chCtrl & UAC2_CTRL_MASK) == UAC2_CTRL_RW) {
+                            fu.hasChannelMute = true;
+                        }
+                        if (((chCtrl >> 2) & UAC2_CTRL_MASK) == UAC2_CTRL_RW) {
+                            fu.hasChannelVolume = true;
+                        }
                     }
                 }
             }
         }
     } else if (bLength >= 7) {
-        // UAC 1.0: bControlSize at offset 5, variable-width bmaControls starting at offset 6
         const uint8_t controlSize = desc[5];
         if (controlSize > 0 && bLength >= 6u + controlSize) {
             const size_t availBytes = static_cast<size_t>(bLength) - 6u;
-            // Account for optional trailing iFeature string index byte
             const size_t numEntries = (availBytes > controlSize)
                 ? (availBytes - 1u) / controlSize
                 : (availBytes / controlSize);
@@ -397,7 +383,7 @@ void parseFeatureUnit(
     info.featureUnits.push_back(std::move(fu));
 }
 
-} // namespace
+}
 
 static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
     const uint8_t* data,
@@ -437,7 +423,6 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
         lastEndpointAddr = 0;
     };
 
-    // Unrecognized leading descriptors safely advance by bLength; capture VID/PID from Device descriptor (0x01)
     size_t offset = 0;
     while (offset + 2 <= length) {
         const uint8_t bLength = data[offset];
@@ -455,7 +440,6 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
             const uint8_t cfgVal = (bLength >= 6) ? desc[5] : 1u;
             if (targetConfigValue > 0) {
                 if (inSelectedConfig) {
-                    // Finished parsing the kernel's active configuration; ignore subsequent configurations.
                     break;
                 }
                 if (static_cast<int>(cfgVal) == targetConfigValue) {
@@ -470,8 +454,6 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
                 currentIfaceNum = -1;
                 currentAltSetting = 0;
             } else {
-                // Fallback when GET_CONFIGURATION is unavailable: stay within the first configuration
-                // that yields AudioStreaming alt-settings so dual-config DACs never mix configs.
                 if (configCount > 1) {
                     if (!info.streamAltSettings.empty()) break;
                     info = UacDeviceDescriptorInfo{};
@@ -524,9 +506,6 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
                         info.controlInterface = currentIfaceNum;
                     }
                 } else if (currentIfaceSubClass == USB_SUBCLASS_AUDIOSTREAMING) {
-                    // Alt 0 is typically zero-bandwidth idle (bNumEndpoints == 0), but allow alt 0
-                    // when bNumEndpoints > 0 for simple UAC 1.0 devices; flushPending() drops alt 0
-                    // automatically if no ISO OUT endpoint is present.
                     const uint8_t numEndpoints = desc[4];
                     if (currentAltSetting > 0 || numEndpoints > 0u) {
                         hasPendingStream = true;
@@ -546,7 +525,6 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
 
             if (currentIfaceSubClass == USB_SUBCLASS_AUDIOCONTROL) {
                 if (subType == AC_HEADER) {
-                    // UAC 3.0 AC_HEADER omits bcdADC (offset 3 is bCategory); preserve 0x0300
                     if (effUac < UAC_VERSION_3_0 && bLength >= 5) {
                         const uint16_t bcdAdc = readU16(desc + 3);
                         if (bcdAdc >= UAC_VERSION_1_0) {
@@ -586,9 +564,9 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
                     UacTerminalInfo it;
                     it.terminalId = desc[3];
                     it.terminalType = readU16(desc + 4);
-                    if (effUac >= UAC_VERSION_3_0 && bLength >= 10) {
+                    if (effUac >= UAC_VERSION_3_0 && bLength >= 14) {
                         it.clockSourceId = desc[7];
-                        it.clusterDescrId = static_cast<int>(readU16(desc + 8));
+                        it.clusterDescrId = static_cast<int>(readU16(desc + 12));
                     } else if (effUac >= UAC_VERSION_2_0 && bLength >= 17) {
                         it.clockSourceId = desc[7];
                         it.channels = desc[8];
@@ -610,7 +588,6 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
                 } else if ((subType == AC_MIXER_UNIT || subType == AC_SELECTOR_UNIT ||
                             subType == AC_PROCESSING_UNIT || subType == AC_EXTENSION_UNIT) &&
                            bLength >= 6) {
-                    // Track intermediate topology nodes so playback Feature Units stay reachable
                     const int unitId = desc[3];
                     const uint8_t pinOffset = (subType == AC_PROCESSING_UNIT || subType == AC_EXTENSION_UNIT) ? 6u : 4u;
                     if (pinOffset < bLength) {
@@ -624,20 +601,20 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
                 }
             } else if (currentIfaceSubClass == USB_SUBCLASS_AUDIOSTREAMING && hasPendingStream) {
                 if (subType == AS_GENERAL) {
-                    if (effUac >= UAC_VERSION_3_0 && bLength >= 16) {
-                        // UAC 3.0 Spec Table 4-49: wClusterDescrID(8..9), bmFormats(10..13), bSubslotSize(14), bBitResolution(15)
+                    if (effUac >= UAC_VERSION_3_0 && bLength >= 20) {
                         pendingStream.terminalLink = desc[3];
                         pendingStream.clusterDescrId = static_cast<int>(readU16(desc + 8));
                         pendingStream.formatType = 1;
-                        pendingStream.bmFormats = readU32(desc + 10);
-                        if (desc[14] >= 1u && desc[14] <= 4u) {
-                            pendingStream.subslotSize = desc[14];
+                        const uint64_t bmFormats64 = readU64(desc + 10);
+                        pendingStream.bmFormats = static_cast<uint32_t>(bmFormats64 & 0xFFFFFFFFULL);
+                        if (desc[18] >= 1u && desc[18] <= 4u) {
+                            pendingStream.subslotSize = desc[18];
                         }
-                        if (desc[15] >= 8u && desc[15] <= 32u) {
-                            pendingStream.bitResolution = desc[15];
+                        if (desc[19] >= 8u && desc[19] <= 32u) {
+                            pendingStream.bitResolution = desc[19];
                         }
-                        pendingStream.isPcm = (pendingStream.bmFormats & UAC2_FORMAT_BIT_PCM) != 0;
-                        pendingStream.isDsd = (pendingStream.bmFormats & UAC2_FORMAT_BIT_RAW_DATA) != 0;
+                        pendingStream.isPcm = (bmFormats64 & (1ULL << 0)) != 0;
+                        pendingStream.isDsd = (bmFormats64 & UAC3_FORMAT_TYPE_I_RAW_DATA) != 0;
                     } else if (effUac >= UAC_VERSION_2_0 && bLength >= 16) {
                         pendingStream.terminalLink = desc[3];
                         pendingStream.formatType = desc[5];
@@ -655,18 +632,17 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
                         pendingStream.isDsd = false;
                     }
                 } else if (subType == AS_FORMAT_TYPE && effUac < UAC_VERSION_3_0 && bLength >= 6) {
-                    // UAC 3.0 reuses CS_INTERFACE subtype 0x02 for AS_ENCODER (subslot/bitResolution
-                    // are already carried in AS_GENERAL); only parse Type I (bFormatType == 1) layouts.
                     const uint8_t fmtType = desc[3];
                     pendingStream.formatType = fmtType;
                     if (fmtType == 1u) {
                         if (effUac >= UAC_VERSION_2_0) {
-                            // UAC 2.0 Type I: bFormatType(3), bSubslotSize(4), bBitResolution(5)
-                            pendingStream.subslotSize = desc[4];
-                            pendingStream.bitResolution = desc[5];
+                            if (desc[4] >= 1u && desc[4] <= 4u) {
+                                pendingStream.subslotSize = desc[4];
+                            }
+                            if (desc[5] >= 8u && desc[5] <= 32u) {
+                                pendingStream.bitResolution = desc[5];
+                            }
                         } else if (bLength >= 8) {
-                            // UAC 1.0 Type I: bFormatType(3), bNrChannels(4), bSubframeSize(5),
-                            // bBitResolution(6), bSamFreqType(7)
                             pendingStream.channels = desc[4];
                             pendingStream.subslotSize = desc[5];
                             pendingStream.bitResolution = desc[6];
@@ -721,8 +697,6 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
                     pendingSynchAddress = desc[8];
                 }
             } else if (isIso && !isOut) {
-                // Prefer explicit Feedback IN endpoints (usageType=1 up to 64 B, or UAC1 usageType=0 <= 8 B)
-                // over implicit capture data endpoints (usageType=2).
                 const uint8_t usageType = (bmAttr >> 4) & 0x03u;
                 const uint8_t refresh = (bLength >= 8) ? desc[7] : 0u;
                 const bool matchesSynchHint = (pendingSynchAddress != 0) && (epAddr == pendingSynchAddress);
@@ -745,7 +719,6 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
                 }
             }
         } else if (bDescType == USB_DESC_CS_ENDPOINT && hasPendingStream && bLength >= 4) {
-            // UAC 1.0 CS_ENDPOINT EP_GENERAL bmAttributes bit 0 advertises SAM_FREQ_CONTROL support
             const uint16_t effUac = (currentIfaceProtocol == USB_PROTO_UAC3)
                 ? UAC_VERSION_3_0
                 : ((currentIfaceProtocol == USB_PROTO_UAC2)
@@ -758,8 +731,6 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
                 pendingStream.hasSamFreqControl = (desc[3] & 0x01u) != 0u;
             }
         } else if (bDescType == USB_DESC_SS_ENDPOINT_COMP && hasPendingStream && bLength >= 6) {
-            // USB 3.x SuperSpeed Endpoint Companion Descriptor (Table 9-22):
-            // wBytesPerInterval (bytes 4..5) carries the true per-service-interval ISO bandwidth (>1024 B).
             const uint16_t ssBytesPerInterval = readU16(desc + 4);
             if (ssBytesPerInterval > 0u && lastEndpointAddr != 0) {
                 if (lastEndpointAddr == pendingStream.outEndpoint &&
@@ -779,7 +750,6 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
 
     info.isHighSpeed = (info.uacVersion >= UAC_VERSION_2_0);
 
-    // Synthesize standardized UAC 3.0 BADD baseline topology when CS_INTERFACE descriptors are omitted
     if (info.isUac3Badd) {
         if (info.clockSources.empty()) {
             UacClockSourceInfo baddClock;
@@ -808,7 +778,6 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
                 alt.formatType = 1;
                 alt.bmFormats = UAC2_FORMAT_BIT_PCM;
                 alt.channels = (alt.channels > 0) ? alt.channels : 2;
-                // BADD profiles define alt 1 as 16-bit/48 kHz and alt 2+ as 24-bit (3- or 4-byte subslot)
                 if (alt.alternateSetting >= 2) {
                     alt.bitResolution = 24;
                     alt.subslotSize = (alt.maxPacketSize >= 48u && (alt.maxPacketSize % 8u == 0u)) ? 4 : 3;
@@ -833,7 +802,6 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
         info.clockMultipliers.push_back(mult);
     }
 
-    // Link stream alt-settings back to their Input Terminal for channel counts, UAC 3.0 cluster ID, and clock entity
     for (auto& alt : info.streamAltSettings) {
         if (alt.terminalLink >= 0) {
             for (const auto& it : info.inputTerminals) {
@@ -856,8 +824,6 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
         }
     }
 
-    // Resolve playback Clock Sources (preserving all dual-crystal Clock Selector pins) and Feature Unit
-    // Prefer Speaker/Headphone (0x03xx) terminals first, then Bi-dir Headset (0x0402) and External (0x0601..0x0605)
     const UacFeatureUnitInfo* selectedFu = nullptr;
     for (int pass = 0; pass < 2; ++pass) {
         for (const auto& ot : info.outputTerminals) {
@@ -875,7 +841,6 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
         }
     }
 
-    // Collect Clock Sources referenced by playback USB Streaming Input Terminals (0x0101) and alt-settings
     for (const auto& alt : info.streamAltSettings) {
         if (alt.clockEntityId >= 0) {
             collectClockEntitySources(alt.clockEntityId, info, clockMultiplierSource, info.playbackClockSourceIds);
@@ -893,7 +858,6 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
         }
     }
 
-    // Pick primary clockSourceId (preferring first host-programmable playback clock source)
     for (int clkId : info.playbackClockSourceIds) {
         const auto* cs = findClockSourceById(info.clockSources, clkId);
         if (cs != nullptr && cs->isProgrammable) {
@@ -909,7 +873,6 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
     }
 
     if (selectedFu == nullptr && !info.featureUnits.empty()) {
-        // Fallback: Prefer a Feature Unit exposing volume control before taking the first entry
         for (const auto& fu : info.featureUnits) {
             if (fu.hasMasterVolume || fu.hasChannelVolume) {
                 selectedFu = &fu;
@@ -927,7 +890,6 @@ static UacDeviceDescriptorInfo parseUacDescriptorsForConfig(
         info.volumeMasterChannel = selectedFu->hasMasterVolume || !selectedFu->hasChannelVolume;
     }
 
-    // Merge UAC1 / fixed-rate alt-setting sample rates into top-level supportedSampleRates
     std::set<int> rateSet;
     for (const auto& s : info.streamAltSettings) {
         for (int r : s.fixedSampleRates) {
@@ -956,7 +918,6 @@ UacDeviceDescriptorInfo parseUacDescriptors(
 }
 
 void finalizeUacCapabilities(UacDeviceDescriptorInfo& info) {
-    // Keep supportedSampleRates strictly sorted and deduplicated
     std::sort(info.supportedSampleRates.begin(), info.supportedSampleRates.end());
     info.supportedSampleRates.erase(
         std::unique(info.supportedSampleRates.begin(), info.supportedSampleRates.end()),
@@ -982,11 +943,9 @@ void finalizeUacCapabilities(UacDeviceDescriptorInfo& info) {
     }
 
     info.maxSupportedChannels = (maxChannels > 0) ? maxChannels : 2;
-    info.supportsNativeDsd = hasNativeDsdAlt;
 
     const int maxPcmRate = info.supportedSampleRates.empty() ? 0 : info.supportedSampleRates.back();
 
-    // DoP v1.1 packs 16 DSD bits per 24-bit PCM frame (DSD64 = 176.4 kHz, DSD128 = 352.8 kHz, DSD256 = 705.6 kHz)
     bool hasDopRate = false;
     int maxDopDsdMult = 0;
     if (hasDopCapablePcmAlt) {
@@ -1012,7 +971,6 @@ void finalizeUacCapabilities(UacDeviceDescriptorInfo& info) {
 
     int maxNativeDsdMult = 0;
     if (hasNativeDsdAlt && maxPcmRate > 0 && maxNativeDsdSlotBits > 0) {
-        // Validate Native DSD multiplier against each RAW_DATA alt-setting's actual wMaxPacketSize bandwidth
         bool any441Rate = false;
         for (int r : info.supportedSampleRates) {
             if (r % DSD_BASE_RATE_HZ == 0) {
@@ -1037,5 +995,6 @@ void finalizeUacCapabilities(UacDeviceDescriptorInfo& info) {
         }
     }
 
+    info.supportsNativeDsd = hasNativeDsdAlt && maxNativeDsdMult > 0;
     info.maxDsdRate = std::max(maxNativeDsdMult, maxDopDsdMult);
 }

@@ -1,16 +1,6 @@
-/**
- * LibraryNoRipple — Ripple-free clickable modifier extensions and surface wrappers for library cards.
- *
- * @remarks
- * Provides a ripple-free click modifier ([noRippleClickable]) and surface wrapper ([NoRippleSurface])
- * that avoids allocating ripple indication nodes on custom card list items.
- *
- * @see noRippleClickable
- * @see NoRippleSurface
- */
+/** LibraryNoRipple — Ripple-free clickable modifier extensions and surface wrappers for library cards. */
 package com.quandot.musicplayer.core.designsystem.components
 
-// External SDK / Jetpack / third-party libraries
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background

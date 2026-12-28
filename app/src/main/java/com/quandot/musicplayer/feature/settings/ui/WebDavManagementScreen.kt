@@ -1,23 +1,12 @@
-/**
- * WebDavManagementScreen — Cloud Storage (WebDAV) server manager, connection tester & cache settings.
- *
- * @remarks
- * Hosted inside [SettingsScreen] or [MainScreen] via `ParallaxSlideOverSlot`. Allows adding,
- * editing, and deleting multiple WebDAV servers (Nextcloud, OwnCloud, Synology/QNAP NAS,
- * OpenList/Alist, Koofr), testing `PROPFIND Depth: 0` connectivity with self-signed SSL and
- * timeout options, and managing automatic WebDAV audio caching and cleanup limits.
- *
- * @see SettingsScreen
- * @see MusicViewModel
- */
+/** WebDavManagementScreen — Cloud Storage (WebDAV) server manager, connection tester & cache settings. */
 package com.quandot.musicplayer.feature.settings.ui
 
-// External SDK / Jetpack / third-party libraries
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,6 +16,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -51,11 +42,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,37 +55,41 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-// Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.network.webdav.WEBDAV_CACHE_LIMIT_OPTIONS_MB
 import com.quandot.musicplayer.core.audio.MusicViewModel
 import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_BUTTON_SHAPE
 import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_PROPERTIES
-import com.quandot.musicplayer.core.designsystem.components.CircleBackButton
 import com.quandot.musicplayer.core.designsystem.components.CircleIconButton
 import com.quandot.musicplayer.core.designsystem.components.ProvideNoRipple
+import com.quandot.musicplayer.feature.settings.ui.components.CollapsingSettingsTopAppBar
+import com.quandot.musicplayer.feature.settings.ui.components.SettingsNavBarBackground
+import com.quandot.musicplayer.feature.settings.ui.components.rememberIsTabletSettingsViewport
+import com.quandot.musicplayer.feature.settings.ui.components.rememberSettingsTopAppBarScrollBehavior
+import com.quandot.musicplayer.feature.settings.ui.components.rememberUseCompactSettingsHeader
 import com.quandot.musicplayer.core.designsystem.components.appDialogWidth
 import com.quandot.musicplayer.core.designsystem.components.formatFileSizeCompact
 
-// Domain models & theme tokens (last)
 import com.quandot.musicplayer.core.model.WebDavAccount
 import com.quandot.musicplayer.core.designsystem.theme.LocalHasLeftRail
+import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
+import com.quandot.musicplayer.core.designsystem.theme.M3Motion
 import com.quandot.musicplayer.core.designsystem.theme.rememberAdaptiveLayoutInfo
 import com.quandot.musicplayer.feature.settings.ui.components.SettingsSegmentedPill
 import com.quandot.musicplayer.feature.settings.ui.components.SettingsSwitchRow
 import com.quandot.musicplayer.feature.settings.ui.components.WebDavAccountCard
 import com.quandot.musicplayer.feature.settings.ui.components.WebDavAccountEditorDialog
-
 
 // ═══ Constants & Shapes ═══
 private const val WIDE_LAYOUT_BREAKPOINT_DP = 820
@@ -112,6 +108,7 @@ fun WebDavManagementScreen(
     onBackClick: () -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val layout = rememberAdaptiveLayoutInfo()
     val accounts by viewModel.webDavAccounts.collectAsStateWithLifecycle()
     val offlineCacheBytes by viewModel.webDavCacheSizeBytes.collectAsStateWithLifecycle()
@@ -154,23 +151,26 @@ fun WebDavManagementScreen(
             .background(colorScheme.surface),
     ) {
         CompositionLocalProvider(LocalHasLeftRail provides false) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = stringResource(R.string.webdav_title),
-                            style = typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    navigationIcon = {
-                        CircleBackButton(
-                            onClick = onBackClick,
-                            modifier = Modifier.padding(start = 12.dp, end = 8.dp),
-                        )
-                    },
+            val useCompactHeader = rememberUseCompactSettingsHeader()
+            val isTabletViewport = rememberIsTabletSettingsViewport()
+            val listState = rememberLazyListState()
+            val scrollBehavior = rememberSettingsTopAppBarScrollBehavior()
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (!useCompactHeader) {
+                            Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                CollapsingSettingsTopAppBar(
+                    title = stringResource(R.string.webdav_title),
+                    safeInsets = safeInsets,
+                    scrollBehavior = scrollBehavior,
+                    onBackClick = onBackClick,
                     actions = {
                         CircleIconButton(
                             onClick = {
@@ -182,43 +182,9 @@ fun WebDavManagementScreen(
                             modifier = Modifier.padding(end = 12.dp),
                         )
                     },
-                    windowInsets = safeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = colorScheme.surface,
-                    ),
                 )
 
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Bottom)),
-                    contentPadding = PaddingValues(
-                        start = effectiveSafeStart,
-                        end = effectiveSafeEnd,
-                        top = 6.dp,
-                        bottom = 28.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    item(key = "webdav_offline_cache_card", contentType = "webdav_offline_cache") {
-                        WebDavOfflineCacheCard(
-                            cacheBytes = offlineCacheBytes,
-                            autoCleanEnabled = cacheAutoCleanEnabled,
-                            maxCacheSizeMb = cacheMaxSizeMb,
-                            onAutoCleanChange = { viewModel.setWebDavCacheAutoCleanEnabled(it) },
-                            onMaxCacheSizeSelect = { viewModel.setWebDavCacheMaxSizeMb(it) },
-                            onClearCache = {
-                                viewModel.clearWebDavOfflineCache()
-                                Toast.makeText(
-                                    context,
-                                    context.getString(R.string.webdav_offline_cleared),
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                            },
-                        )
-                    }
-
+                val accountItemsContent: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
                     if (accounts.isEmpty()) {
                         item(key = "webdav_empty", contentType = "webdav_empty") {
                             Column(
@@ -278,6 +244,87 @@ fun WebDavManagementScreen(
                         }
                     }
                 }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                ) {
+                    val useTwoPane = isTabletViewport && (layout.screenWidthDp >= 600)
+                    if (useTwoPane) {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .weight(0.95f)
+                                    .fillMaxHeight(),
+                                contentPadding = PaddingValues(start = effectiveSafeStart, top = 6.dp, bottom = 28.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                item(key = "webdav_offline_cache_card", contentType = "webdav_offline_cache") {
+                                    WebDavOfflineCacheCard(
+                                        cacheBytes = offlineCacheBytes,
+                                        autoCleanEnabled = cacheAutoCleanEnabled,
+                                        maxCacheSizeMb = cacheMaxSizeMb,
+                                        onAutoCleanChange = { viewModel.setWebDavCacheAutoCleanEnabled(it) },
+                                        onMaxCacheSizeSelect = { viewModel.setWebDavCacheMaxSizeMb(it) },
+                                        onClearCache = {
+                                            viewModel.clearWebDavOfflineCache()
+                                            Toast.makeText(
+                                                context,
+                                                resources.getString(R.string.webdav_offline_cleared),
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        },
+                                    )
+                                }
+                            }
+                            LazyColumn(
+                                modifier = Modifier
+                                    .weight(1.25f)
+                                    .fillMaxHeight(),
+                                contentPadding = PaddingValues(end = effectiveSafeEnd, top = 6.dp, bottom = 28.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                content = accountItemsContent,
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = effectiveSafeStart,
+                                end = effectiveSafeEnd,
+                                top = 6.dp,
+                                bottom = 28.dp,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            item(key = "webdav_offline_cache_card", contentType = "webdav_offline_cache") {
+                                WebDavOfflineCacheCard(
+                                    cacheBytes = offlineCacheBytes,
+                                    autoCleanEnabled = cacheAutoCleanEnabled,
+                                    maxCacheSizeMb = cacheMaxSizeMb,
+                                    onAutoCleanChange = { viewModel.setWebDavCacheAutoCleanEnabled(it) },
+                                    onMaxCacheSizeSelect = { viewModel.setWebDavCacheMaxSizeMb(it) },
+                                    onClearCache = {
+                                        viewModel.clearWebDavOfflineCache()
+                                        Toast.makeText(
+                                            context,
+                                            resources.getString(R.string.webdav_offline_cleared),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    },
+                                )
+                            }
+                            accountItemsContent()
+                        }
+                    }
+                }
+
+                SettingsNavBarBackground()
             }
         }
     }
@@ -299,7 +346,7 @@ fun WebDavManagementScreen(
                     onError = { err ->
                         Toast.makeText(
                             context,
-                            err.localizedMessage ?: context.getString(R.string.webdav_err_network),
+                            err.localizedMessage ?: resources.getString(R.string.webdav_err_network),
                             Toast.LENGTH_SHORT,
                         ).show()
                     },
@@ -307,7 +354,7 @@ fun WebDavManagementScreen(
                         showAccountEditor = false
                         Toast.makeText(
                             context,
-                            context.getString(R.string.webdav_saved_toast),
+                            resources.getString(R.string.webdav_saved_toast),
                             Toast.LENGTH_SHORT,
                         ).show()
                     },
@@ -423,7 +470,12 @@ private fun WebDavOfflineCacheCard(
             onCheckedChange = onAutoCleanChange,
         )
 
-        AnimatedVisibility(visible = autoCleanEnabled) {
+        val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
+        AnimatedVisibility(
+            visible = autoCleanEnabled,
+            enter = M3Motion.expandableEnter(animationsEnabled),
+            exit = M3Motion.expandableExit(animationsEnabled),
+        ) {
             Column(modifier = Modifier.padding(top = 6.dp)) {
                 Text(
                     text = stringResource(R.string.webdav_offline_cache_limit_title),

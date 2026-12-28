@@ -1,40 +1,34 @@
-/**
- * MainActivity — Edge-to-edge Compose activity host, permission coordinator, and hardware key router.
- *
- * @remarks
- * Injects a localized `ContextWrapper` via `CompositionLocalProvider` and overrides
- * `attachBaseContext` so system language switches update Compose string resources without
- * recreating the Activity or interrupting audio playback. Intercepts physical volume keys while
- * `UsbDacManager.isDirectReady()` is active so steps drive the USB DAC hardware Feature Unit
- * rather than Android's bypassed software mixer.
- *
- * @see MusicViewModel
- * @see UsbDacManager
- * @see LocaleUtils
- */
+/** MainActivity — Edge-to-edge Compose activity host, system bar controller, and hardware key router. */
 package com.quandot.musicplayer
 
-// External SDK / Jetpack / third-party libraries
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ClipData
+import android.content.ContentResolver
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.res.AssetManager
 import android.content.res.Configuration
 import android.content.res.Resources
+import android.graphics.RuntimeShader
+import android.graphics.Typeface
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.LocaleList
+import android.text.TextUtils
 import android.view.KeyEvent
+import android.view.View
+import android.view.Window
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.ReportDrawnWhen
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -48,12 +42,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
@@ -61,53 +54,96 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import android.graphics.Typeface
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-// Internal modules
-import com.quandot.musicplayer.core.audio.UsbDacManager
 import com.quandot.musicplayer.core.artwork.AlbumArtManager
-import com.quandot.musicplayer.core.common.PDLog
 import com.quandot.musicplayer.core.audio.MusicViewModel
+import com.quandot.musicplayer.core.audio.PlaybackServiceGateway
+import com.quandot.musicplayer.core.audio.UsbDacManager
+import com.quandot.musicplayer.core.common.LocaleUtils
+import com.quandot.musicplayer.core.common.PDLog
+import com.quandot.musicplayer.core.common.PermissionHelper
 import com.quandot.musicplayer.core.common.UpdateViewModel
+import com.quandot.musicplayer.core.designsystem.components.FEATHER_CROSSFADE_AGSL_SHADER
 import com.quandot.musicplayer.core.designsystem.components.LocalAlbumArtCacheVersion
 import com.quandot.musicplayer.core.designsystem.components.LocalAlbumArtManager
 import com.quandot.musicplayer.core.designsystem.components.UpdateAvailableDialog
+import com.quandot.musicplayer.feature.nowplaying.ui.components.FLUID_AGSL_SHADER
 import com.quandot.musicplayer.navigation.MainScreen
-import com.quandot.musicplayer.core.common.LibraryScanMode
-import com.quandot.musicplayer.core.common.LocaleUtils
-import com.quandot.musicplayer.core.common.PermissionHelper
 
-// Domain models & theme tokens (last)
 import com.quandot.musicplayer.core.designsystem.theme.LocalAppWallpaperState
 import com.quandot.musicplayer.core.designsystem.theme.LocalIsUiForeground
 import com.quandot.musicplayer.core.designsystem.theme.MusicPlayerTheme
-import com.quandot.musicplayer.core.designsystem.theme.collectWhenActive
 
 // ═══ Constants ═══
 private const val LUMINANCE_THRESHOLD = 0.5f
+private const val UI_HIDDEN_TRIM_DEBOUNCE_MS = 5_000L
+private const val PROCESS_WARMUP_DELAY_MS = 400L
+private const val STARTUP_UPDATE_CHECK_DELAY_MS = 1_500L
+private const val PENDING_AUDIO_CLIP_LABEL = "audio"
+
+private val hasWarmedProcessCaches = AtomicBoolean(false)
+
+// ═══ Policy Contracts ═══
+internal enum class DirectUsbVolumeAction {
+    PASSTHROUGH,
+    STEP_UP,
+    STEP_DOWN,
+    TOGGLE_MUTE,
+    CONSUME_ONLY,
+}
+
+internal data class SystemBarUpdateDecision(
+    val updateWindowFlags: Boolean,
+    val updateBehavior: Boolean,
+    val updatePolarity: Boolean,
+    val updateVisibility: Boolean,
+) {
+    val hasWork: Boolean
+        get() = updateWindowFlags || updateBehavior || updatePolarity || updateVisibility
+}
+
+private class SystemBarAppliedState {
+    var initialized: Boolean = false
+    var isStatusDark: Boolean = false
+    var isNavDark: Boolean = false
+    var hideSystemBars: Boolean = false
+    var orientation: Int = Configuration.ORIENTATION_UNDEFINED
+    var wasFocused: Boolean = false
+}
 
 // ═══ Activity Host ═══
 class MainActivity : ComponentActivity() {
-    private var musicViewModelRef: MusicViewModel? = null
-    private var configRevision by mutableIntStateOf(0)
-    private var latestConfig by mutableStateOf<Configuration?>(null)
-    private val isUiForegroundState = mutableStateOf(value = true)
+    private var isHostInitialized = false
+    private var uiHiddenTrimJob: Job? = null
 
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        latestConfig = Configuration(newConfig)
-        configRevision++
+    private val isUiForegroundState = mutableStateOf(value = true)
+    private val isFullyDrawnState = mutableStateOf(value = false)
+
+    private val musicViewModel: MusicViewModel by lazy(LazyThreadSafetyMode.NONE) {
+        ViewModelProvider(this)[MusicViewModel::class.java]
+    }
+
+    private val notificationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        PDLog.i(PDLog.UI, "NOTIF_PERM_RESULT", "granted=$granted")
     }
 
     override fun attachBaseContext(newBase: Context) {
@@ -126,7 +162,120 @@ class MainActivity : ComponentActivity() {
             ),
         )
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        configureWindow()
+
+        val incoming = intent
+        if (shouldFinishDuplicateLauncherTask(
+                isTaskRoot = isTaskRoot,
+                action = incoming?.action,
+                hasLauncherCategory = incoming?.hasCategory(Intent.CATEGORY_LAUNCHER) == true,
+            )
+        ) {
+            finish()
+            return
+        }
+
+        PDLog.i(PDLog.UI, "MAIN_CREATE", "action=${incoming?.action ?: "none"} hasData=${incoming?.data != null}")
+
+        if (!PermissionHelper.canEnterMainActivity(this)) {
+            redirectToOnboarding(incoming)
+            return
+        }
+
+        isHostInitialized = true
+        installLegacyBackToBackgroundHandler()
+        fullyDrawnReporter.addOnReportDrawnListener { isFullyDrawnState.value = true }
+        UsbDacManager.init(this)
+        musicViewModel.onPermissionGranted()
+
+        if (savedInstanceState == null) {
+            dispatchExternalIntentIfValid(incoming)
+            handleUsbDeviceAttachedIntent(incoming)
+            lifecycleScope.launch { maybePromptNotifications() }
+        }
+        scheduleOneTimeProcessWarmup()
+
+        setContent {
+            MainActivityRoot(
+                musicViewModel = musicViewModel,
+                isUiForegroundState = isUiForegroundState,
+                isFullyDrawnState = isFullyDrawnState,
+            )
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (!isHostInitialized) return
+        uiHiddenTrimJob?.cancel()
+        uiHiddenTrimJob = null
+        isUiForegroundState.value = true
+        musicViewModel.setUiVisible(visible = true)
+    }
+
+    override fun onStop() {
+        if (isHostInitialized) {
+            isUiForegroundState.value = false
+            if (!isChangingConfigurations) {
+                musicViewModel.setUiVisible(visible = false)
+                scheduleUiHiddenTrim()
+            }
+        }
+        super.onStop()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!isHostInitialized) return
+        UsbDacManager.onActivityResumed()
+    }
+
+    override fun onPause() {
+        if (isHostInitialized) {
+            UsbDacManager.onActivityPaused()
+            UsbDacManager.notifyUiInteractionBurst()
+        }
+        super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (isHostInitialized && !hasFocus) {
+            UsbDacManager.notifyUiInteractionBurst()
+        }
+    }
+
+    @SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val action = classifyDirectUsbVolumeKey(
+            keyCode = event.keyCode,
+            action = event.action,
+            repeatCount = event.repeatCount,
+        )
+        if (action != DirectUsbVolumeAction.PASSTHROUGH && UsbDacManager.isDirectReady()) {
+            when (action) {
+                DirectUsbVolumeAction.STEP_UP -> UsbDacManager.stepVolume(+1, source = "in_app")
+                DirectUsbVolumeAction.STEP_DOWN -> UsbDacManager.stepVolume(-1, source = "in_app")
+                DirectUsbVolumeAction.TOGGLE_MUTE -> UsbDacManager.setMuted(!UsbDacManager.state.value.isMuted)
+                DirectUsbVolumeAction.CONSUME_ONLY,
+                DirectUsbVolumeAction.PASSTHROUGH,
+                -> Unit
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (!isHostInitialized) return
+        dispatchExternalIntentIfValid(intent)
+        handleUsbDeviceAttachedIntent(intent)
+    }
+
+    private fun configureWindow() {
+        applyWindowEdgeToEdgeFlags(window)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             window.attributes = window.attributes.apply {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -136,44 +285,12 @@ class MainActivity : ComponentActivity() {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
-
-        // Eliminate redundant DecorView window background fill under full-screen Compose Surface (reduces GPU overdraw)
         window.setBackgroundDrawable(null)
+        volumeControlStream = AudioManager.STREAM_MUSIC
+    }
 
-        // Work around Android launcher re-launch bug: finish duplicate launcher instance if task already has a root
-        if (!isTaskRoot && intent.hasCategory(Intent.CATEGORY_LAUNCHER) && (intent.action == Intent.ACTION_MAIN)) {
-            finish()
-            return
-        }
-
-        PDLog.i(PDLog.UI, "MAIN_CREATE", "action=${intent?.action ?: "none"} hasData=${intent?.data != null}")
-
-        // Enforce onboarding gate: direct MainActivity launches fall back to OnboardingActivity until completed
-        if (!PermissionHelper.canEnterMainActivity(this)) {
-            PDLog.i(PDLog.UI, "MAIN_REDIRECT_WELCOME", "reason=onboarding_or_perm_missing")
-            val welcomeIntent = Intent(this, OnboardingActivity::class.java).apply {
-                if ((intent?.action == Intent.ACTION_VIEW) && (intent.data != null)) {
-                    putExtra(OnboardingActivity.EXTRA_PENDING_AUDIO_URI, intent.data.toString())
-                    putExtra(OnboardingActivity.EXTRA_PENDING_AUDIO_TYPE, intent.type)
-                    clipData = intent.clipData
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-            }
-            startActivity(welcomeIntent)
-            finish()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
-            } else {
-                @Suppress("DEPRECATION")
-                overridePendingTransition(0, 0)
-            }
-            return
-        }
-
-        UsbDacManager.init(this)
-
-        // Registered before setContent so every Compose PredictiveBackHandler sits above it;
-        // at root level, Back moves the task to background like Home instead of destroying MainActivity.
+    private fun installLegacyBackToBackgroundHandler() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) return
         onBackPressedDispatcher.addCallback(
             this,
             object : OnBackPressedCallback(enabled = true) {
@@ -182,333 +299,411 @@ class MainActivity : ComponentActivity() {
                 }
             },
         )
+    }
 
-        setContent {
-            AppWarmup()
-            val musicViewModel: MusicViewModel = viewModel()
-            ImeInteractionObserver()
-            LibraryReportDrawnObserver(musicViewModel)
-            SideEffect {
-                musicViewModelRef = musicViewModel
-                if (isUiForegroundState.value) {
-                    musicViewModel.setUiVisible(visible = true)
+    private fun redirectToOnboarding(incoming: Intent?) {
+        PDLog.i(PDLog.UI, "MAIN_REDIRECT_WELCOME", "reason=onboarding_or_perm_missing")
+        val welcomeIntent = Intent(this, OnboardingActivity::class.java).apply {
+            val uri = incoming?.data
+            if (incoming?.action == Intent.ACTION_VIEW && uri != null && isAllowedExternalAudioScheme(uri.scheme)) {
+                putExtra(OnboardingActivity.EXTRA_PENDING_AUDIO_URI, uri.toString())
+                putExtra(OnboardingActivity.EXTRA_PENDING_AUDIO_TYPE, incoming.type)
+                if (uri.scheme.equals(ContentResolver.SCHEME_CONTENT, ignoreCase = true)) {
+                    clipData = incoming.clipData ?: ClipData.newRawUri(PENDING_AUDIO_CLIP_LABEL, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
             }
-            val themeMode by musicViewModel.themeMode.collectAsStateWithLifecycle()
-            val dynamicColor by musicViewModel.dynamicColor.collectAsStateWithLifecycle()
-            val songDynamicColor by musicViewModel.songDynamicColor.collectAsStateWithLifecycle()
-            val songSeedColorArgb by musicViewModel.songSeedColorArgb.collectWhenActive(songDynamicColor)
-            val amoledMode by musicViewModel.amoledMode.collectAsStateWithLifecycle()
-            val isSystemDark = isSystemInDarkTheme()
-            val darkTheme = when (themeMode) {
-                "light" -> false
-                "dark" -> true
-                else -> isSystemDark
-            }
+        }
+        startActivity(welcomeIntent)
+        finish()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
+    }
 
-            val baseContext = LocalContext.current
-            val composeConfig = LocalConfiguration.current
-            val activeConfig = latestConfig ?: composeConfig
-            val targetLocale = remember(configRevision, activeConfig.locales) {
-                LocaleUtils.getResolvedLocale(baseContext)
+    private fun dispatchExternalIntentIfValid(incoming: Intent?) {
+        if (incoming == null) return
+        val isOpenPlayer = PlaybackServiceGateway.isOpenNowPlayingIntent(incoming)
+        val isValidAudioView = incoming.action == Intent.ACTION_VIEW && isAllowedExternalAudioScheme(incoming.data?.scheme)
+        if (!isOpenPlayer && !isValidAudioView) return
+        musicViewModel.handleExternalAudioIntent(incoming)
+    }
+
+    private fun handleUsbDeviceAttachedIntent(incoming: Intent?) {
+        if (!isUsbDeviceAttachedAction(incoming?.action)) return
+        val device = incoming?.let {
+            IntentCompat.getParcelableExtra(it, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+        }
+        UsbDacManager.onUsbDeviceAttachedIntent(device)
+    }
+
+    private fun maybePromptNotifications() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val shouldPrompt = PermissionHelper.shouldPromptNotificationPermission(
+            sdkInt = Build.VERSION.SDK_INT,
+            granted = PermissionHelper.hasNotificationPermission(this),
+            alreadyPrompted = PermissionHelper.hasPromptedNotificationPermission(this),
+        )
+        if (!shouldPrompt) return
+        PermissionHelper.markNotificationPermissionPrompted(this)
+        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private fun scheduleUiHiddenTrim() {
+        uiHiddenTrimJob?.cancel()
+        val appContext = applicationContext
+        uiHiddenTrimJob = lifecycleScope.launch {
+            delay(UI_HIDDEN_TRIM_DEBOUNCE_MS.milliseconds)
+            if (!isUiForegroundState.value && !isDestroyed) {
+                MusicApplication.trimUiHiddenCaches(appContext)
             }
-            @SuppressLint("AppBundleLocaleChanges")
-            val localizedConfig = remember(
-                configRevision,
-                activeConfig.orientation,
-                activeConfig.screenWidthDp,
-                activeConfig.screenHeightDp,
-                targetLocale,
+        }
+    }
+
+    private fun scheduleOneTimeProcessWarmup() {
+        if (!hasWarmedProcessCaches.compareAndSet(false, true)) return
+        lifecycleScope.launch(Dispatchers.Default) {
+            delay(PROCESS_WARMUP_DELAY_MS.milliseconds)
+            runCatching {
+                Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+                Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                runCatching { RuntimeShader(FLUID_AGSL_SHADER) }
+                runCatching { RuntimeShader(FEATHER_CROSSFADE_AGSL_SHADER) }
+            }
+        }
+    }
+}
+
+// ═══ Root Compose Shell ═══
+@Composable
+private fun MainActivityRoot(
+    musicViewModel: MusicViewModel,
+    isUiForegroundState: State<Boolean>,
+    isFullyDrawnState: State<Boolean>,
+) {
+    ImeInteractionObserver()
+    OneShotReportDrawnHost(
+        musicViewModel = musicViewModel,
+        isFullyDrawnState = isFullyDrawnState,
+    )
+
+    val themeMode by musicViewModel.themeMode.collectAsStateWithLifecycle()
+    val colorTheme by musicViewModel.colorTheme.collectAsStateWithLifecycle()
+    val amoledMode by musicViewModel.amoledMode.collectAsStateWithLifecycle()
+    val darkTheme = resolveDarkTheme(themeMode = themeMode, isSystemDark = isSystemInDarkTheme())
+
+    val baseContext = LocalContext.current
+    val composeConfig = LocalConfiguration.current
+    val targetLocale = remember(baseContext, composeConfig) {
+        LocaleUtils.getResolvedLocale(baseContext)
+    }
+    val expectedLayoutDir = remember(targetLocale) {
+        TextUtils.getLayoutDirectionFromLocale(targetLocale)
+    }
+    val currentLocale = remember(composeConfig) {
+        if (!composeConfig.locales.isEmpty) composeConfig.locales[0] else null
+    }
+    val requiresLocaleOverlay = needsLocaleOverlay(
+        currentLang = currentLocale?.language,
+        currentCountry = currentLocale?.country,
+        currentScript = currentLocale?.script,
+        currentLayoutDir = composeConfig.layoutDirection,
+        targetLocale = targetLocale,
+        expectedLayoutDir = expectedLayoutDir,
+    )
+    @SuppressLint("AppBundleLocaleChanges")
+    val resolvedConfig = remember(composeConfig, targetLocale, requiresLocaleOverlay) {
+        if (!requiresLocaleOverlay) {
+            composeConfig
+        } else {
+            Configuration(composeConfig).apply {
+                setLocale(targetLocale)
+                @Suppress("UsePropertyAccessSyntax")
+                setLocales(LocaleList(targetLocale))
+                setLayoutDirection(targetLocale)
+            }
+        }
+    }
+    val resolvedContext = remember(baseContext, resolvedConfig, requiresLocaleOverlay) {
+        if (!requiresLocaleOverlay) {
+            baseContext
+        } else {
+            val localizedRes = baseContext.createConfigurationContext(resolvedConfig).resources
+            object : ContextWrapper(baseContext) {
+                override fun getResources(): Resources = localizedRes
+                override fun getAssets(): AssetManager = localizedRes.assets
+            }
+        }
+    }
+
+    val appContext = baseContext.applicationContext
+    val artManager = remember(appContext) { AlbumArtManager.getInstance(appContext) }
+    val artCacheVersionState = artManager.cacheVersion.collectAsStateWithLifecycle()
+    val appWallpaperState = musicViewModel.appWallpaperState.collectAsStateWithLifecycle()
+    val targetLayoutDirection = if (expectedLayoutDir == View.LAYOUT_DIRECTION_RTL) {
+        LayoutDirection.Rtl
+    } else {
+        LayoutDirection.Ltr
+    }
+
+    CompositionLocalProvider(
+        LocalContext provides resolvedContext,
+        LocalConfiguration provides resolvedConfig,
+        LocalLayoutDirection provides targetLayoutDirection,
+        LocalAlbumArtManager provides artManager,
+        LocalAlbumArtCacheVersion provides artCacheVersionState,
+        LocalAppWallpaperState provides appWallpaperState,
+        LocalIsUiForeground provides isUiForegroundState,
+    ) {
+        MusicPlayerTheme(
+            darkTheme = darkTheme,
+            colorTheme = colorTheme,
+            amoledMode = amoledMode,
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.surface,
             ) {
-                Configuration(activeConfig).apply {
-                    setLocale(targetLocale)
-                    @Suppress("UsePropertyAccessSyntax")
-                    setLocales(LocaleList(targetLocale))
-                    setLayoutDirection(targetLocale)
-                }
-            }
-            val localizedContext = remember(baseContext, localizedConfig) {
-                val resContext = baseContext.createConfigurationContext(localizedConfig)
-                val localizedRes = resContext.resources
-                object : ContextWrapper(baseContext) {
-                    override fun getResources(): Resources = localizedRes
-                    override fun getAssets(): AssetManager = localizedRes.assets
-                }
-            }
-
-            val coreAudioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                Manifest.permission.READ_MEDIA_AUDIO
-            } else {
-                Manifest.permission.READ_EXTERNAL_STORAGE
-            }
-            val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                arrayOf(
-                    Manifest.permission.READ_MEDIA_AUDIO,
-                    Manifest.permission.READ_MEDIA_IMAGES,
-                )
-            } else {
-                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-            }
-
-            var hasPromptedStartupPermissions by rememberSaveable { mutableStateOf(false) }
-            var hasHandledInitialIntent by rememberSaveable { mutableStateOf(false) }
-
-            val permissionLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.RequestMultiplePermissions()
-            ) { results ->
-                PDLog.i(PDLog.UI, "PERM_RESULTS", "granted=${results.count { (_, granted) -> granted }}/${results.size}")
-                val audioGranted = (results[coreAudioPermission] == true) ||
-                    (ContextCompat.checkSelfPermission(baseContext, coreAudioPermission) == PackageManager.PERMISSION_GRANTED)
-                if (audioGranted) {
-                    musicViewModel.onPermissionGranted()
-                }
-            }
-
-            LaunchedEffect(Unit) {
-                val activeMode = PermissionHelper.getScanMode(baseContext)
-                if (activeMode == LibraryScanMode.FOLDER_SAF) {
-                    musicViewModel.onPermissionGranted()
-                } else {
-                    val audioGranted = ContextCompat.checkSelfPermission(
-                        baseContext,
-                        coreAudioPermission
-                    ) == PackageManager.PERMISSION_GRANTED
-                    if (audioGranted) {
-                        musicViewModel.onPermissionGranted()
-                    } else if (!hasPromptedStartupPermissions) {
-                        hasPromptedStartupPermissions = true
-                        permissionLauncher.launch(permissions)
-                    }
-                }
-                if (!hasHandledInitialIntent) {
-                    hasHandledInitialIntent = true
-                    musicViewModel.handleExternalAudioIntent(intent)
-                }
-            }
-
-            val artManager = remember(applicationContext) {
-                AlbumArtManager.getInstance(applicationContext)
-            }
-            val artCacheVersionState = artManager.cacheVersion.collectAsStateWithLifecycle()
-            val appWallpaperState = musicViewModel.appWallpaperState.collectAsStateWithLifecycle()
-
-            val targetLayoutDirection = if (localizedConfig.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL) {
-                LayoutDirection.Rtl
-            } else {
-                LayoutDirection.Ltr
-            }
-            CompositionLocalProvider(
-                LocalContext provides localizedContext,
-                LocalConfiguration provides localizedConfig,
-                LocalLayoutDirection provides targetLayoutDirection,
-                LocalAlbumArtManager provides artManager,
-                LocalAlbumArtCacheVersion provides artCacheVersionState,
-                LocalAppWallpaperState provides appWallpaperState,
-                LocalIsUiForeground provides isUiForegroundState
-            ) {
-                MusicPlayerTheme(
-                    darkTheme = darkTheme,
-                    dynamicColor = dynamicColor,
-                    amoledMode = amoledMode,
-                    songSeedColorArgb = if (songDynamicColor) songSeedColorArgb else null
-                ) {
-                    Surface(
-                        modifier = Modifier.fillMaxSize(),
-                        color = MaterialTheme.colorScheme.surface
-                    ) {
-                        MainScreen(viewModel = musicViewModel)
-                        PendingUpdateDialogHost()
-                    }
-                }
+                MainScreen(viewModel = musicViewModel)
+                PendingUpdateDialogHost()
             }
         }
-    }
-
-    override fun onStart() {
-        super.onStart()
-        isUiForegroundState.value = true
-        musicViewModelRef?.setUiVisible(true)
-    }
-
-    override fun onStop() {
-        isUiForegroundState.value = false
-        if (!isChangingConfigurations) {
-            musicViewModelRef?.setUiVisible(false)
-        }
-        super.onStop()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        isUiForegroundState.value = true
-        musicViewModelRef?.setUiVisible(true)
-        UsbDacManager.onActivityResumed()
-    }
-
-    override fun onPause() {
-        UsbDacManager.onActivityPaused()
-        UsbDacManager.notifyUiInteractionBurst()
-        super.onPause()
-    }
-
-    override fun onWindowFocusChanged(hasFocus: Boolean) {
-        super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) {
-            UsbDacManager.notifyUiInteractionBurst()
-        }
-    }
-
-    @SuppressLint("RestrictedApi")
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (UsbDacManager.isDirectReady()) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_VOLUME_UP -> {
-                    if (event.action == KeyEvent.ACTION_DOWN) {
-                        UsbDacManager.stepVolume(+1, source = "in_app")
-                    }
-                    return true
-                }
-                KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                    if (event.action == KeyEvent.ACTION_DOWN) {
-                        UsbDacManager.stepVolume(-1, source = "in_app")
-                    }
-                    return true
-                }
-            }
-        }
-        return super.dispatchKeyEvent(event)
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        musicViewModelRef?.handleExternalAudioIntent(intent)
     }
 }
 
 // ═══ System Bars Controller ═══
 
 /**
- * Synchronizes system status and navigation bar icon contrast and disables Android Q–14
+ * Synchronizes system status and navigation bar icon contrast and disables Android Q-14
  * automatic contrast scrims so edge-to-edge Compose surfaces render unoccluded.
  */
 @Composable
 fun SystemBarsColorController(
     statusBarColor: Color = MaterialTheme.colorScheme.surface,
     navBarColor: Color = MaterialTheme.colorScheme.surfaceContainer,
-    darkTheme: Boolean = (((statusBarColor.red * 0.2126f) + (statusBarColor.green * 0.7152f) + (statusBarColor.blue * 0.0722f)) < 0.5f),
+    darkTheme: Boolean = isColorDark(statusBarColor),
     statusBarDarkOverride: Boolean? = null,
     navBarDarkOverride: Boolean? = null,
-    hideSystemBars: Boolean = false
+    hideSystemBars: Boolean = false,
 ) {
     val view = LocalView.current
-    if (!view.isInEditMode) {
-        val activity = view.context as? ComponentActivity
-        val window = (view.context as? Activity)?.window ?: return
-        val isStatusDark = statusBarDarkOverride ?: (darkTheme || isColorDark(statusBarColor))
-        val isNavDark = navBarDarkOverride ?: (darkTheme || isColorDark(navBarColor))
-        val lastAppliedRef = remember(window) { arrayOfNulls<Any>(4) }
-        SideEffect {
-            val windowChanged = lastAppliedRef[0] != window
-            val polarityChanged = (lastAppliedRef[1] != isStatusDark) || (lastAppliedRef[2] != isNavDark)
-            val visibilityChanged = lastAppliedRef[3] != hideSystemBars
-            if (!windowChanged && !polarityChanged && !visibilityChanged) {
-                return@SideEffect
-            }
-            lastAppliedRef[0] = window
-            lastAppliedRef[1] = isStatusDark
-            lastAppliedRef[2] = isNavDark
-            lastAppliedRef[3] = hideSystemBars
+    if (view.isInEditMode) return
+    val window = remember(view) { view.context.findActivity()?.window } ?: return
+    val isStatusDark = statusBarDarkOverride ?: (darkTheme || isColorDark(statusBarColor))
+    val isNavDark = navBarDarkOverride ?: (darkTheme || isColorDark(navBarColor))
+    val orientation = LocalConfiguration.current.orientation
+    val isWindowFocused = LocalWindowInfo.current.isWindowFocused
+    val appliedState = remember(window) { SystemBarAppliedState() }
 
-            if (windowChanged || (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)) {
-                activity?.enableEdgeToEdge(
-                    statusBarStyle = if (isStatusDark) {
-                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
-                    },
-                    navigationBarStyle = if (isNavDark) {
-                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
-                    }
-                )
-                if (Build.VERSION.SDK_INT in Build.VERSION_CODES.Q..Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    @Suppress("DEPRECATION")
-                    window.isStatusBarContrastEnforced = false
-                    window.isNavigationBarContrastEnforced = false
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    window.isNavigationBarContrastEnforced = false
-                }
-            }
-            val insetsController = WindowCompat.getInsetsController(window, view)
-            if (windowChanged) {
-                insetsController.systemBarsBehavior =
-                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            }
-            if (windowChanged || polarityChanged) {
-                // Light-bar flags request dark system icons on bright surfaces and light icons on dark surfaces
-                insetsController.isAppearanceLightStatusBars = !isStatusDark
-                insetsController.isAppearanceLightNavigationBars = !isNavDark
-            }
-            if (hideSystemBars && (windowChanged || visibilityChanged)) {
+    SideEffect {
+        val decision = computeSystemBarUpdate(
+            initialized = appliedState.initialized,
+            prevStatusDark = appliedState.isStatusDark,
+            prevNavDark = appliedState.isNavDark,
+            prevHideSystemBars = appliedState.hideSystemBars,
+            prevOrientation = appliedState.orientation,
+            prevFocused = appliedState.wasFocused,
+            isStatusDark = isStatusDark,
+            isNavDark = isNavDark,
+            hideSystemBars = hideSystemBars,
+            orientation = orientation,
+            isWindowFocused = isWindowFocused,
+        )
+        appliedState.wasFocused = isWindowFocused
+        if (!decision.hasWork) return@SideEffect
+
+        appliedState.initialized = true
+        appliedState.isStatusDark = isStatusDark
+        appliedState.isNavDark = isNavDark
+        appliedState.hideSystemBars = hideSystemBars
+        appliedState.orientation = orientation
+
+        if (decision.updateWindowFlags) {
+            applyWindowEdgeToEdgeFlags(window)
+        }
+        val insetsController = WindowCompat.getInsetsController(window, view)
+        if (decision.updateBehavior) {
+            insetsController.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+        if (decision.updatePolarity) {
+            insetsController.isAppearanceLightStatusBars = !isStatusDark
+            insetsController.isAppearanceLightNavigationBars = !isNavDark
+        }
+        if (decision.updateVisibility) {
+            if (hideSystemBars) {
                 insetsController.hide(WindowInsetsCompat.Type.systemBars())
-            } else if (!hideSystemBars && visibilityChanged) {
+            } else {
                 insetsController.show(WindowInsetsCompat.Type.systemBars())
             }
         }
     }
 }
 
-// ═══ Private Helpers ═══
-@Composable
-private fun PendingUpdateDialogHost(
-    updateViewModel: UpdateViewModel = viewModel()
-) {
-    LaunchedEffect(updateViewModel) {
-        updateViewModel.checkAutomaticallyOnStartup()
-    }
-    updateViewModel.uiState.collectAsStateWithLifecycle().value.pendingUpdate?.let { updateInfo ->
-        UpdateAvailableDialog(
-            updateInfo = updateInfo,
-        ) { skipVersion ->
-            updateViewModel.dismissUpdateDialog(skipVersion)
-        }
-    }
-}
-
-private fun isColorDark(color: Color): Boolean =
-    (color.red * 0.2126f + color.green * 0.7152f + color.blue * 0.0722f) < LUMINANCE_THRESHOLD
-
+// ═══ Leaf Observers ═══
 @Composable
 private fun ImeInteractionObserver() {
-    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    var prevImeVisible by remember { mutableStateOf(imeVisible) }
-    LaunchedEffect(imeVisible) {
-        if (imeVisible && !prevImeVisible) {
+    val density = LocalDensity.current
+    val imeInsets = WindowInsets.ime
+    val imeVisible by remember(density, imeInsets) {
+        derivedStateOf { imeInsets.getBottom(density) > 0 }
+    }
+    val prevVisible = remember { booleanArrayOf(imeVisible) }
+    SideEffect {
+        val wasVisible = prevVisible[0]
+        prevVisible[0] = imeVisible
+        if (imeVisible && !wasVisible) {
             UsbDacManager.notifyUiInteractionBurst()
         }
-        prevImeVisible = imeVisible
     }
 }
 
 @Composable
-private fun LibraryReportDrawnObserver(musicViewModel: MusicViewModel) {
+private fun OneShotReportDrawnHost(
+    musicViewModel: MusicViewModel,
+    isFullyDrawnState: State<Boolean>,
+) {
+    if (isFullyDrawnState.value) return
     val allSongs by musicViewModel.allSongs.collectAsStateWithLifecycle()
     val isScanning by musicViewModel.isScanning.collectAsStateWithLifecycle()
     ReportDrawnWhen { allSongs.isNotEmpty() || !isScanning }
 }
 
 @Composable
-private fun AppWarmup() {
-    LaunchedEffect(Unit) {
-        delay(400.milliseconds)
-        withContext(Dispatchers.Default) {
-            runCatching {
-                Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-                Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-            }
+private fun PendingUpdateDialogHost(
+    updateViewModel: UpdateViewModel = viewModel(),
+) {
+    LaunchedEffect(updateViewModel) {
+        delay(STARTUP_UPDATE_CHECK_DELAY_MS.milliseconds)
+        updateViewModel.checkAutomaticallyOnStartup()
+    }
+    updateViewModel.uiState.collectAsStateWithLifecycle().value.pendingUpdate?.let { updateInfo ->
+        UpdateAvailableDialog(
+            updateInfo = updateInfo,
+            onDismiss = updateViewModel::dismissUpdateDialog,
+        )
+    }
+}
+
+// ═══ Pure Policy & Window Helpers ═══
+internal fun resolveDarkTheme(themeMode: String, isSystemDark: Boolean): Boolean = when (themeMode) {
+    "light" -> false
+    "dark" -> true
+    else -> isSystemDark
+}
+
+internal fun isColorDark(color: Color): Boolean =
+    color.red * 0.2126f + color.green * 0.7152f + color.blue * 0.0722f < LUMINANCE_THRESHOLD
+
+internal fun isAllowedExternalAudioScheme(scheme: String?): Boolean =
+    scheme.equals(ContentResolver.SCHEME_CONTENT, ignoreCase = true) ||
+        scheme.equals(ContentResolver.SCHEME_FILE, ignoreCase = true)
+
+internal fun isUsbDeviceAttachedAction(action: String?): Boolean =
+    action == UsbManager.ACTION_USB_DEVICE_ATTACHED
+
+internal fun shouldFinishDuplicateLauncherTask(
+    isTaskRoot: Boolean,
+    action: String?,
+    hasLauncherCategory: Boolean,
+): Boolean = !isTaskRoot && action == Intent.ACTION_MAIN && hasLauncherCategory
+
+internal fun classifyDirectUsbVolumeKey(
+    keyCode: Int,
+    action: Int,
+    repeatCount: Int,
+): DirectUsbVolumeAction = when (keyCode) {
+    KeyEvent.KEYCODE_VOLUME_UP ->
+        if (action == KeyEvent.ACTION_DOWN) DirectUsbVolumeAction.STEP_UP else DirectUsbVolumeAction.CONSUME_ONLY
+    KeyEvent.KEYCODE_VOLUME_DOWN ->
+        if (action == KeyEvent.ACTION_DOWN) DirectUsbVolumeAction.STEP_DOWN else DirectUsbVolumeAction.CONSUME_ONLY
+    KeyEvent.KEYCODE_VOLUME_MUTE ->
+        if (action == KeyEvent.ACTION_DOWN && repeatCount == 0) {
+            DirectUsbVolumeAction.TOGGLE_MUTE
+        } else {
+            DirectUsbVolumeAction.CONSUME_ONLY
+        }
+    else -> DirectUsbVolumeAction.PASSTHROUGH
+}
+
+internal fun needsLocaleOverlay(
+    currentLang: String?,
+    currentCountry: String?,
+    currentScript: String?,
+    currentLayoutDir: Int,
+    targetLocale: Locale,
+    expectedLayoutDir: Int,
+): Boolean {
+    if (currentLayoutDir != expectedLayoutDir) return true
+    val normalizedCurrent = canonicalIsoLanguage(currentLang) ?: return true
+    val normalizedTarget = canonicalIsoLanguage(targetLocale.language) ?: return true
+    if (normalizedCurrent != normalizedTarget) return true
+    val targetCountry = targetLocale.country
+    if (targetCountry.isNotEmpty() && !targetCountry.equals(currentCountry.orEmpty(), ignoreCase = true)) {
+        return true
+    }
+    val targetScript = targetLocale.script
+    return targetScript.isNotEmpty() && !targetScript.equals(currentScript.orEmpty(), ignoreCase = true)
+}
+
+internal fun computeSystemBarUpdate(
+    initialized: Boolean,
+    prevStatusDark: Boolean,
+    prevNavDark: Boolean,
+    prevHideSystemBars: Boolean,
+    prevOrientation: Int,
+    prevFocused: Boolean,
+    isStatusDark: Boolean,
+    isNavDark: Boolean,
+    hideSystemBars: Boolean,
+    orientation: Int,
+    isWindowFocused: Boolean,
+): SystemBarUpdateDecision {
+    val firstApply = !initialized
+    val polarityChanged = prevStatusDark != isStatusDark || prevNavDark != isNavDark
+    val visibilityChanged = prevHideSystemBars != hideSystemBars
+    val orientationChanged = prevOrientation != orientation
+    val reapplyImmersiveOnFocus = isWindowFocused && !prevFocused && hideSystemBars
+    return SystemBarUpdateDecision(
+        updateWindowFlags = firstApply || orientationChanged,
+        updateBehavior = firstApply || orientationChanged || reapplyImmersiveOnFocus,
+        updatePolarity = firstApply || polarityChanged || orientationChanged || reapplyImmersiveOnFocus,
+        updateVisibility = firstApply || visibilityChanged || orientationChanged || reapplyImmersiveOnFocus,
+    )
+}
+
+private fun canonicalIsoLanguage(raw: String?): String? {
+    val trimmed = raw?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: return null
+    return when (trimmed) {
+        "in" -> "id"
+        "no" -> "nb"
+        else -> trimmed
+    }
+}
+
+private fun applyWindowEdgeToEdgeFlags(window: Window) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        window.isNavigationBarContrastEnforced = false
+        @Suppress("DEPRECATION")
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            window.isStatusBarContrastEnforced = false
         }
     }
+    @Suppress("DEPRECATION")
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

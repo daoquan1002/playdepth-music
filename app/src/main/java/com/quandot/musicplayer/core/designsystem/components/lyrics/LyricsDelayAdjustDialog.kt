@@ -1,16 +1,8 @@
-/**
- * LyricsDelayAdjustDialog — Interactive slider and step button dialog for fine-tuning per-song lyrics sync delay.
- *
- * @remarks
- * Allows users to adjust lyrics sync offset in 50ms increments (-2000ms to +2000ms) with reset options,
- * applying live sync delay updates to active lyrics panels.
- *
- * @see NowPlayingLyricsPanel
- * @see com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_PROPERTIES
- */
+/** LyricsDelayAdjustDialog — Interactive slider and step button dialog for fine-tuning per-song lyrics sync delay. */
 package com.quandot.musicplayer.core.designsystem.components.lyrics
 
-// External SDK / Jetpack / third-party libraries
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,6 +16,11 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -32,10 +29,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
-// Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_BUTTON_SHAPE
 import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_PROPERTIES
+import com.quandot.musicplayer.core.designsystem.components.SyncDialogSystemBars
 import com.quandot.musicplayer.core.designsystem.components.appDialogWidth
 
 // ═══ Lyrics Delay Adjust Dialog ═══
@@ -62,6 +59,8 @@ internal fun LyricsDelayAdjustDialog(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                SyncDialogSystemBars()
+
                 Text(
                     text = "$sign$delayMs ms",
                     style = MaterialTheme.typography.headlineMedium,
@@ -70,15 +69,29 @@ internal fun LyricsDelayAdjustDialog(
                     textAlign = TextAlign.Center,
                 )
 
+                val delayTarget = delayMs.toFloat().coerceIn(-2000f, 2000f)
+                val interactionSource = remember { MutableInteractionSource() }
+                val isDragged by interactionSource.collectIsDraggedAsState()
+                var sliderValue by remember { mutableFloatStateOf(delayTarget) }
+                val lastEmittedDelayRef = remember { intArrayOf(delayMs) }
+                LaunchedEffect(delayTarget, delayMs, isDragged) {
+                    lastEmittedDelayRef[0] = delayMs
+                    if (!isDragged && (sliderValue != delayTarget)) {
+                        sliderValue = delayTarget
+                    }
+                }
                 Slider(
-                    value = delayMs.toFloat(),
+                    value = sliderValue,
                     onValueChange = { raw ->
                         val snapped = ((raw / 50f).roundToInt() * 50).coerceIn(-2000, 2000)
-                        if (snapped != delayMs) {
+                        sliderValue = snapped.toFloat()
+                        if (snapped != lastEmittedDelayRef[0]) {
+                            lastEmittedDelayRef[0] = snapped
                             onDelayChange(snapped)
                         }
                     },
                     valueRange = -2000f..2000f,
+                    interactionSource = interactionSource,
                     modifier = Modifier.fillMaxWidth(),
                 )
 

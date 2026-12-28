@@ -55,6 +55,10 @@ class UpdateStateControllerTest {
         ioDispatcher = Dispatchers.Unconfined
     )
 
+    private suspend fun awaitScopeChildren() {
+        scope.coroutineContext[kotlinx.coroutines.Job]?.children?.toList()?.forEach { it.join() }
+    }
+
     @Test
     fun startupCheck_runsOnceAndRespectsSkippedVersion() = runBlocking {
         server.enqueue(
@@ -67,6 +71,7 @@ class UpdateStateControllerTest {
 
         controller.checkAutomaticallyOnStartup()
         controller.checkAutomaticallyOnStartup()
+        awaitScopeChildren()
 
         assertEquals(1, server.requestCount)
         assertNull(controller.uiState.value.pendingUpdate)
@@ -84,6 +89,7 @@ class UpdateStateControllerTest {
         val controller = UpdateStateController(createRepo(), prefs, scope)
 
         controller.checkAutomaticallyOnStartup()
+        awaitScopeChildren()
 
         assertNotNull(controller.uiState.value.pendingUpdate)
         assertTrue(controller.uiState.value.pendingUpdate!!.forceUpdate)
@@ -95,6 +101,7 @@ class UpdateStateControllerTest {
         val controller = UpdateStateController(createRepo(), FakeUpdatePreferencesStore(), scope)
 
         controller.checkAutomaticallyOnStartup()
+        awaitScopeChildren()
 
         assertNull(controller.uiState.value.pendingUpdate)
         assertNull(controller.uiState.value.manualStatus)
@@ -112,6 +119,7 @@ class UpdateStateControllerTest {
         val controller = UpdateStateController(createRepo(), prefs, scope)
 
         controller.checkManuallyFromAbout()
+        awaitScopeChildren()
 
         assertFalse(controller.uiState.value.isCheckingManual)
         assertNotNull(controller.uiState.value.pendingUpdate)
@@ -128,10 +136,12 @@ class UpdateStateControllerTest {
         val controller = UpdateStateController(createRepo(), FakeUpdatePreferencesStore(), scope)
 
         controller.checkManuallyFromAbout()
+        awaitScopeChildren()
         assertEquals(ManualUpdateStatus.UpToDate, controller.uiState.value.manualStatus)
 
         server.enqueue(MockResponse().setResponseCode(404))
         controller.checkManuallyFromAbout()
+        awaitScopeChildren()
         assertEquals(ManualUpdateStatus.Error, controller.uiState.value.manualStatus)
     }
 
@@ -146,19 +156,20 @@ class UpdateStateControllerTest {
         val controller = UpdateStateController(createRepo(), prefs, scope)
 
         controller.checkManuallyFromAbout()
+        awaitScopeChildren()
         assertNotNull(controller.uiState.value.pendingUpdate)
 
         controller.dismissUpdateDialog(skipVersion = true)
         assertNull(controller.uiState.value.pendingUpdate)
         assertEquals(120, prefs.getSkippedVersionCode())
 
-        // Forced update cannot be dismissed
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
                 .setBody("""{"version":"1.4.0","versionCode":125,"forceUpdate":true}""")
         )
         controller.checkManuallyFromAbout()
+        awaitScopeChildren()
         controller.dismissUpdateDialog(skipVersion = true)
         assertNotNull(controller.uiState.value.pendingUpdate)
         assertEquals(120, prefs.getSkippedVersionCode())
@@ -173,12 +184,10 @@ class UpdateStateControllerTest {
             currentVersionCode = 116,
             ioDispatcher = Dispatchers.Default
         )
-        // Use a dispatcher-backed queue with a delayed response by not enqueuing until after second click
         val controller = UpdateStateController(slowRepo, FakeUpdatePreferencesStore(), controlledScope)
 
         controller.checkManuallyFromAbout()
         assertTrue(controller.uiState.value.isCheckingManual)
-        // Second click while first is in-flight should be ignored
         controller.checkManuallyFromAbout()
 
         server.enqueue(
@@ -186,7 +195,6 @@ class UpdateStateControllerTest {
                 .setResponseCode(200)
                 .setBody("""{"version":"1.2.0","versionCode":116}""")
         )
-        // Wait briefly for the single background call to finish
         val deadline = System.currentTimeMillis() + 3000L
         while (controller.uiState.value.isCheckingManual && System.currentTimeMillis() < deadline) {
             Thread.sleep(20)

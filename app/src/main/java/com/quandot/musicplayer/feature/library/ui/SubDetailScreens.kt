@@ -1,22 +1,8 @@
-/**
- * SubDetailScreens — Collection detail screens for Artist, Folder, Genre, Year, and Playlist.
- *
- * @remarks
- * All five destinations delegate layout, sorting, fast scrolling, and track action sheets to
- * [SubDetailScaffold] so portrait and landscape split-pane behaviors stay uniform across the
- * library without duplicating scaffold and scrollbar plumbing.
- *
- * @see AlbumDetailScreen
- * @see MusicLibraryScreen
- * @see LibraryActionBar
- * @see SongActionBottomSheet
- */
+/** SubDetailScreens — Collection detail screens for Artist, Folder, Genre, Year, and Playlist. */
 package com.quandot.musicplayer.feature.library.ui
 
-// External SDK / Jetpack / third-party libraries
 import android.widget.Toast
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,9 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,27 +40,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.withContext
-
-// Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.artwork.ArtResolutionBucket
+import com.quandot.musicplayer.core.artwork.toAlbumArtRequest
 import com.quandot.musicplayer.core.audio.AudioSpecsHelper
-import com.quandot.musicplayer.core.database.MusicDbHelper
-import com.quandot.musicplayer.core.audio.SongQualityBadge
 import com.quandot.musicplayer.core.audio.MusicViewModel
-import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_BUTTON_SHAPE
-import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_PROPERTIES
-import com.quandot.musicplayer.core.designsystem.components.AlbumArtImage
-import com.quandot.musicplayer.core.designsystem.components.ArtistAvatarImage
-import com.quandot.musicplayer.core.designsystem.components.CircleIconButton
-import com.quandot.musicplayer.core.designsystem.components.appDialogWidth
+import com.quandot.musicplayer.core.audio.SongQualityBadge
 import com.quandot.musicplayer.core.common.AppDispatchers
 import com.quandot.musicplayer.core.common.isUnknownArtistName
 import com.quandot.musicplayer.core.common.isUnknownGenreName
@@ -82,8 +60,19 @@ import com.quandot.musicplayer.core.common.localizedAlbumName
 import com.quandot.musicplayer.core.common.localizedArtistName
 import com.quandot.musicplayer.core.common.localizedGenreName
 import com.quandot.musicplayer.core.common.localizedPlaylistName
-
-// Domain models & theme tokens (last)
+import com.quandot.musicplayer.core.database.MusicDbHelper
+import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_BUTTON_SHAPE
+import com.quandot.musicplayer.core.designsystem.components.APP_DIALOG_PROPERTIES
+import com.quandot.musicplayer.core.designsystem.components.AlbumArtImage
+import com.quandot.musicplayer.core.designsystem.components.ArtistAvatarImage
+import com.quandot.musicplayer.core.designsystem.components.CircleIconButton
+import com.quandot.musicplayer.core.designsystem.components.LazyListArtPrefetchEffect
+import com.quandot.musicplayer.core.designsystem.components.appDialogWidth
+import com.quandot.musicplayer.core.designsystem.components.noRippleClickable
+import com.quandot.musicplayer.core.designsystem.theme.LocalScreenVisible
+import com.quandot.musicplayer.core.designsystem.theme.ThemedArtworkIcon
+import com.quandot.musicplayer.core.designsystem.theme.collectWhenActive
+import com.quandot.musicplayer.core.designsystem.theme.themedDrawableRes
 import com.quandot.musicplayer.core.model.Album
 import com.quandot.musicplayer.core.model.Artist
 import com.quandot.musicplayer.core.model.Folder
@@ -92,24 +81,22 @@ import com.quandot.musicplayer.core.model.Playlist
 import com.quandot.musicplayer.core.model.Song
 import com.quandot.musicplayer.core.model.SongSortOption
 import com.quandot.musicplayer.core.model.YearGroup
-import com.quandot.musicplayer.core.designsystem.theme.LocalScreenVisible
-import com.quandot.musicplayer.core.designsystem.theme.collectWhenActive
-import com.quandot.musicplayer.core.designsystem.theme.themedDrawableRes
-import com.quandot.musicplayer.feature.library.ui.components.LibraryActionBar
-import com.quandot.musicplayer.core.designsystem.components.noRippleClickable
 import com.quandot.musicplayer.feature.library.ui.components.SongQualityBadgePill
 
+// ═══ Constants & Models ═══
+internal const val DEFAULT_STORAGE_PATH = "/Bộ nhớ"
 
-// ═══ Constants & Shapes ═══
-private const val DEFAULT_STORAGE_PATH = "/Bộ nhớ"
-private const val SUBDETAIL_SYNC_FILTER_THRESHOLD = 250
+internal const val SUBDETAIL_SYNC_FILTER_THRESHOLD = 250
 
-private val DETAIL_ICON_SHAPE = RoundedCornerShape(16.dp)
-private val DETAIL_ALBUM_CARD_SHAPE = RoundedCornerShape(10.dp)
-private val DETAIL_DIALOG_SHAPE = RoundedCornerShape(28.dp)
-private val HISTORY_ACCENT_COLOR = Color(0xFF0EA5E9)
+internal val DETAIL_ICON_SHAPE = RoundedCornerShape(16.dp)
 
-private val ARTIST_SORT_OPTIONS = listOf(
+internal val DETAIL_ALBUM_CARD_SHAPE = RoundedCornerShape(10.dp)
+
+internal val DETAIL_DIALOG_SHAPE = RoundedCornerShape(28.dp)
+
+internal val HISTORY_ACCENT_COLOR = Color(0xFF0EA5E9)
+
+internal val ARTIST_SORT_OPTIONS = listOf(
     SongSortOption.TITLE_AZ,
     SongSortOption.TITLE_ZA,
     SongSortOption.ALBUM,
@@ -117,7 +104,8 @@ private val ARTIST_SORT_OPTIONS = listOf(
     SongSortOption.DATE_ADDED,
     SongSortOption.DURATION,
 )
-private val GENRE_SORT_OPTIONS = listOf(
+
+internal val GENRE_SORT_OPTIONS = listOf(
     SongSortOption.TITLE_AZ,
     SongSortOption.TITLE_ZA,
     SongSortOption.ARTIST,
@@ -126,7 +114,8 @@ private val GENRE_SORT_OPTIONS = listOf(
     SongSortOption.DATE_ADDED,
     SongSortOption.DURATION,
 )
-private val YEAR_SORT_OPTIONS = listOf(
+
+internal val YEAR_SORT_OPTIONS = listOf(
     SongSortOption.TITLE_AZ,
     SongSortOption.TITLE_ZA,
     SongSortOption.ARTIST,
@@ -134,7 +123,8 @@ private val YEAR_SORT_OPTIONS = listOf(
     SongSortOption.DATE_ADDED,
     SongSortOption.DURATION,
 )
-private val PLAYLIST_SORT_OPTIONS = listOf(
+
+internal val PLAYLIST_SORT_OPTIONS = listOf(
     SongSortOption.PLAYLIST_ORDER,
     SongSortOption.TITLE_AZ,
     SongSortOption.TITLE_ZA,
@@ -143,18 +133,20 @@ private val PLAYLIST_SORT_OPTIONS = listOf(
     SongSortOption.DATE_ADDED,
     SongSortOption.DURATION,
 )
-private val HISTORY_SORT_OPTIONS = listOf(
+
+internal val HISTORY_SORT_OPTIONS = listOf(
     SongSortOption.RECENTLY_PLAYED,
+    SongSortOption.MOST_PLAYED,
+    SongSortOption.LEAST_PLAYED,
     SongSortOption.TITLE_AZ,
     SongSortOption.TITLE_ZA,
     SongSortOption.ARTIST,
     SongSortOption.ALBUM,
-    SongSortOption.DATE_ADDED,
     SongSortOption.DURATION,
 )
 
 @Immutable
-private data class ArtistFilterData(
+internal data class ArtistFilterData(
     val songs: List<Song> = emptyList(),
     val albums: List<Album> = emptyList(),
     val albumQualityBadges: Map<Long, SongQualityBadge> = emptyMap(),
@@ -162,7 +154,7 @@ private data class ArtistFilterData(
 )
 
 @Immutable
-private data class FolderFilterData(
+internal data class FolderFilterData(
     val songs: List<Song> = emptyList(),
     val availableSortOptions: List<SongSortOption> = listOf(
         SongSortOption.TITLE_AZ,
@@ -177,7 +169,7 @@ private data class FolderFilterData(
 )
 
 @Immutable
-private data class FilteredSongsData(
+internal data class FilteredSongsData(
     val songs: List<Song> = emptyList(),
     val isResolved: Boolean = false,
 )
@@ -199,27 +191,14 @@ fun ArtistDetailScreen(
     val allSongs by viewModel.allSongs.collectWhenActive(isScreenVisible)
     val allAlbums by viewModel.albums.collectWhenActive(isScreenVisible)
 
-    val syncData = remember(allSongs, allAlbums, artist) {
-        if (allSongs.size <= SUBDETAIL_SYNC_FILTER_THRESHOLD && allAlbums.size <= SUBDETAIL_SYNC_FILTER_THRESHOLD) {
-            buildArtistFilterData(allSongs, allAlbums, artist)
-        } else {
-            null
-        }
-    }
-    val asyncData by produceState(
+    val artistData = rememberSubDetailFilter(
+        key1 = allSongs,
+        key2 = allAlbums,
+        key3 = artist,
         initialValue = ArtistFilterData(),
-        allSongs,
-        allAlbums,
-        artist,
-        syncData,
-    ) {
-        if (syncData == null) {
-            value = withContext(AppDispatchers.backgroundWorker) {
-                buildArtistFilterData(allSongs, allAlbums, artist)
-            }
-        }
-    }
-    val artistData = syncData ?: asyncData
+        canSync = allSongs.size <= SUBDETAIL_SYNC_FILTER_THRESHOLD && allAlbums.size <= SUBDETAIL_SYNC_FILTER_THRESHOLD,
+        compute = { buildArtistFilterData(allSongs, allAlbums, artist) },
+    )
     val artistSongs = artistData.songs
     val artistAlbums = artistData.albums
     val displaySongCount = if (artistData.isResolved) artistSongs.size else artist.songCount
@@ -234,7 +213,6 @@ fun ArtistDetailScreen(
         availableSortOptions = ARTIST_SORT_OPTIONS,
         defaultSortOption = SongSortOption.TITLE_AZ,
         headerContent = {
-            val colorScheme = MaterialTheme.colorScheme
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -249,7 +227,7 @@ fun ArtistDetailScreen(
                         text = displayArtistName,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
-                        color = colorScheme.onSurface,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
@@ -259,7 +237,7 @@ fun ArtistDetailScreen(
                             pluralStringResource(R.plurals.album_count, displayAlbumCount, displayAlbumCount),
                         ),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = colorScheme.onSurfaceVariant,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -274,7 +252,18 @@ fun ArtistDetailScreen(
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
+                    val albumRowState = rememberLazyListState()
+                    LazyListArtPrefetchEffect(
+                        listState = albumRowState,
+                        itemCount = artistAlbums.size,
+                        bucket = ArtResolutionBucket.CARD,
+                        aheadCount = 8,
+                        behindCount = 4,
+                        stepThreshold = 3,
+                        requestAtIndex = { idx -> artistAlbums.getOrNull(idx)?.toAlbumArtRequest() },
+                    )
                     LazyRow(
+                        state = albumRowState,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(horizontal = 2.dp),
                     ) {
@@ -294,7 +283,6 @@ fun ArtistDetailScreen(
                                 Box(modifier = Modifier.size(110.dp)) {
                                     AlbumArtImage(
                                         album = album,
-                                        icon = Icons.Default.Album,
                                         bucket = ArtResolutionBucket.CARD,
                                         shape = DETAIL_ALBUM_CARD_SHAPE,
                                         modifier = Modifier.fillMaxSize(),
@@ -343,67 +331,29 @@ fun FolderDetailScreen(
 ) {
     val isScreenVisible = LocalScreenVisible.current
     val allSongs by viewModel.allSongs.collectWhenActive(isScreenVisible)
-
-    val syncData = remember(allSongs, folder) {
-        if (allSongs.size <= SUBDETAIL_SYNC_FILTER_THRESHOLD) buildFolderFilterData(allSongs, folder) else null
-    }
-    val asyncData by produceState(
+    val folderData = rememberSubDetailFilter(
+        key1 = allSongs,
+        key2 = folder,
         initialValue = FolderFilterData(),
-        allSongs,
-        folder,
-        syncData,
-    ) {
-        if (syncData == null) {
-            value = withContext(AppDispatchers.backgroundWorker) {
-                buildFolderFilterData(allSongs, folder)
-            }
-        }
-    }
-    val folderData = syncData ?: asyncData
-    val folderSongs = folderData.songs
-    val displaySongCount = if (folderData.isResolved) folderSongs.size else folder.songCount
+        canSync = allSongs.size <= SUBDETAIL_SYNC_FILTER_THRESHOLD,
+        compute = { buildFolderFilterData(allSongs, folder) },
+    )
+    val displaySongCount = if (folderData.isResolved) folderData.songs.size else folder.songCount
 
     SubDetailScaffold(
         title = folder.name,
         onBackClick = onBackClick,
-        songs = folderSongs,
+        songs = folderData.songs,
         viewModel = viewModel,
         availableSortOptions = folderData.availableSortOptions,
         defaultSortOption = folderData.defaultSortOption,
         headerContent = {
-            val colorScheme = MaterialTheme.colorScheme
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                DetailHeaderIcon(themedDrawableRes(R.drawable.ic_folder, R.drawable.ic_folder_light))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = folder.name,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = colorScheme.onSurface,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = folder.path,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = pluralStringResource(R.plurals.song_count, displaySongCount, displaySongCount),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colorScheme.primary,
-                    )
-                }
-            }
+            DetailIconHeader(
+                iconRes = themedDrawableRes(R.drawable.ic_folder, R.drawable.ic_folder_light, R.drawable.ic_folder_mono),
+                title = folder.name,
+                subtitle = folder.path,
+                songCount = displaySongCount,
+            )
         },
         modifier = modifier,
     )
@@ -419,60 +369,30 @@ fun GenreDetailScreen(
 ) {
     val isScreenVisible = LocalScreenVisible.current
     val allSongs by viewModel.allSongs.collectWhenActive(isScreenVisible)
-
-    val syncData = remember(allSongs, genre) {
-        if (allSongs.size <= SUBDETAIL_SYNC_FILTER_THRESHOLD) buildGenreSongs(allSongs, genre) else null
-    }
-    val asyncData by produceState(
+    val genreData = rememberSubDetailFilter(
+        key1 = allSongs,
+        key2 = genre,
         initialValue = FilteredSongsData(),
-        allSongs,
-        genre,
-        syncData,
-    ) {
-        if (syncData == null) {
-            value = withContext(AppDispatchers.backgroundWorker) {
-                buildGenreSongs(allSongs, genre)
-            }
-        }
-    }
-    val genreData = syncData ?: asyncData
-    val genreSongs = genreData.songs
-    val displaySongCount = if (genreData.isResolved) genreSongs.size else genre.songCount
+        canSync = allSongs.size <= SUBDETAIL_SYNC_FILTER_THRESHOLD,
+        compute = { buildGenreSongs(allSongs, genre) },
+    )
+    val displaySongCount = if (genreData.isResolved) genreData.songs.size else genre.songCount
     val displayGenreName = localizedGenreName(genre.name)
 
     SubDetailScaffold(
         title = displayGenreName,
         onBackClick = onBackClick,
-        songs = genreSongs,
+        songs = genreData.songs,
         viewModel = viewModel,
         availableSortOptions = GENRE_SORT_OPTIONS,
         defaultSortOption = SongSortOption.TITLE_AZ,
         headerContent = {
-            val colorScheme = MaterialTheme.colorScheme
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                DetailHeaderIcon(themedDrawableRes(R.drawable.ic_genre, R.drawable.ic_genre_light))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = displayGenreName,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = colorScheme.onSurface,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = pluralStringResource(R.plurals.song_count, displaySongCount, displaySongCount),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            DetailIconHeader(
+                iconRes = themedDrawableRes(R.drawable.ic_genre, R.drawable.ic_genre_light, R.drawable.ic_genre_mono),
+                title = displayGenreName,
+                songCount = displaySongCount,
+                songCountAsTitleSubtitle = true,
+            )
         },
         modifier = modifier,
     )
@@ -488,25 +408,14 @@ fun YearDetailScreen(
 ) {
     val isScreenVisible = LocalScreenVisible.current
     val allSongs by viewModel.allSongs.collectWhenActive(isScreenVisible)
-
-    val syncData = remember(allSongs, yearGroup) {
-        if (allSongs.size <= SUBDETAIL_SYNC_FILTER_THRESHOLD) buildYearSongs(allSongs, yearGroup) else null
-    }
-    val asyncData by produceState(
+    val yearData = rememberSubDetailFilter(
+        key1 = allSongs,
+        key2 = yearGroup,
         initialValue = FilteredSongsData(),
-        allSongs,
-        yearGroup,
-        syncData,
-    ) {
-        if (syncData == null) {
-            value = withContext(AppDispatchers.backgroundWorker) {
-                buildYearSongs(allSongs, yearGroup)
-            }
-        }
-    }
-    val yearData = syncData ?: asyncData
-    val yearSongs = yearData.songs
-    val displaySongCount = if (yearData.isResolved) yearSongs.size else yearGroup.songCount
+        canSync = allSongs.size <= SUBDETAIL_SYNC_FILTER_THRESHOLD,
+        compute = { buildYearSongs(allSongs, yearGroup) },
+    )
+    val displaySongCount = if (yearData.isResolved) yearData.songs.size else yearGroup.songCount
     val yearTitle = if (yearGroup.year > 0) {
         stringResource(R.string.year_title_format, yearGroup.year)
     } else {
@@ -516,36 +425,17 @@ fun YearDetailScreen(
     SubDetailScaffold(
         title = yearTitle,
         onBackClick = onBackClick,
-        songs = yearSongs,
+        songs = yearData.songs,
         viewModel = viewModel,
         availableSortOptions = YEAR_SORT_OPTIONS,
         defaultSortOption = SongSortOption.TITLE_AZ,
         headerContent = {
-            val colorScheme = MaterialTheme.colorScheme
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                DetailHeaderIcon(themedDrawableRes(R.drawable.ic_year, R.drawable.ic_year_light))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = yearTitle,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = colorScheme.onSurface,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = pluralStringResource(R.plurals.song_count, displaySongCount, displaySongCount),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            DetailIconHeader(
+                iconRes = themedDrawableRes(R.drawable.ic_year, R.drawable.ic_year_light, R.drawable.ic_year_mono),
+                title = yearTitle,
+                songCount = displaySongCount,
+                songCountAsTitleSubtitle = true,
+            )
         },
         modifier = modifier,
     )
@@ -564,6 +454,7 @@ fun PlaylistDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val isScreenVisible = LocalScreenVisible.current
     val allSongs by viewModel.allSongs.collectWhenActive(isScreenVisible)
     val favoriteSongIds by viewModel.favoriteSongIds.collectWhenActive(isScreenVisible)
@@ -571,10 +462,10 @@ fun PlaylistDetailScreen(
     val isFavorites = playlist.isSystem && !isHistory
 
     var playlistSongs by remember(playlist.id) { mutableStateOf<List<Song>>(emptyList()) }
+    var historyPlayCounts by remember(playlist.id) { mutableStateOf<Map<Long, Int>>(emptyMap()) }
     var isResolved by remember(playlist.id) { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
 
-    // Keep History track order stable while viewing so tapping tracks does not jump rows 300ms later
     LaunchedEffect(
         playlist.id,
         if (isHistory) 0 else playlist.songCount,
@@ -582,6 +473,9 @@ fun PlaylistDetailScreen(
         allSongs,
     ) {
         playlistSongs = viewModel.getSongsForPlaylist(playlist.id)
+        if (isHistory) {
+            historyPlayCounts = viewModel.getHistoryPlayCounts()
+        }
         isResolved = true
     }
 
@@ -596,54 +490,40 @@ fun PlaylistDetailScreen(
         availableSortOptions = if (isHistory) HISTORY_SORT_OPTIONS else PLAYLIST_SORT_OPTIONS,
         defaultSortOption = if (isHistory) SongSortOption.RECENTLY_PLAYED else SongSortOption.PLAYLIST_ORDER,
         headerContent = {
-            val colorScheme = MaterialTheme.colorScheme
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                DetailHeaderIcon(
+            DetailIconHeader(
+                iconRes = when {
+                    isHistory -> themedDrawableRes(
+                        R.drawable.ic_history_playlist,
+                        R.drawable.ic_history_playlist_light,
+                        R.drawable.ic_history_playlist_mono,
+                    )
+                    isFavorites -> themedDrawableRes(
+                        R.drawable.ic_favorite_playlist,
+                        R.drawable.ic_favorite_playlist_light,
+                        R.drawable.ic_favorite_playlist_mono,
+                    )
+                    else -> themedDrawableRes(
+                        R.drawable.ic_playlist,
+                        R.drawable.ic_playlist_light,
+                        R.drawable.ic_playlist_mono,
+                    )
+                },
+                title = displayPlaylistName,
+                subtitle = stringResource(
                     when {
-                        isHistory -> themedDrawableRes(R.drawable.ic_history_playlist, R.drawable.ic_history_playlist_light)
-                        isFavorites -> themedDrawableRes(R.drawable.ic_favorite_playlist, R.drawable.ic_favorite_playlist_light)
-                        else -> themedDrawableRes(R.drawable.ic_playlist, R.drawable.ic_playlist_light)
+                        isHistory -> R.string.playlist_history_desc
+                        isFavorites -> R.string.playlist_fav_desc
+                        else -> R.string.playlist_custom_desc
                     },
-                )
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = displayPlaylistName,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = colorScheme.onSurface,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(
-                            when {
-                                isHistory -> R.string.playlist_history_desc
-                                isFavorites -> R.string.playlist_fav_desc
-                                else -> R.string.playlist_custom_desc
-                            },
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = pluralStringResource(R.plurals.song_count, displaySongCount, displaySongCount),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = when {
-                            isHistory -> HISTORY_ACCENT_COLOR
-                            isFavorites -> FAVORITES_ACCENT_COLOR
-                            else -> colorScheme.primary
-                        },
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
+                ),
+                songCount = displaySongCount,
+                songCountColor = when {
+                    isHistory -> HISTORY_ACCENT_COLOR
+                    isFavorites -> FAVORITES_ACCENT_COLOR
+                    else -> MaterialTheme.colorScheme.primary
+                },
+                boldCount = true,
+            )
         },
         topBarActions = {
             if (!playlist.isSystem || isHistory) {
@@ -659,14 +539,16 @@ fun PlaylistDetailScreen(
             if (isHistory) {
                 viewModel.removeSongFromPlaybackHistory(songToRemove.id)
                 playlistSongs = playlistSongs.filterNot { it.id == songToRemove.id }
-                Toast.makeText(context, context.getString(R.string.history_removed_song_toast), Toast.LENGTH_SHORT).show()
+                historyPlayCounts = historyPlayCounts - songToRemove.id
+                Toast.makeText(context, resources.getString(R.string.history_removed_song_toast), Toast.LENGTH_SHORT).show()
             } else {
                 viewModel.removeSongFromPlaylist(playlist.id, songToRemove.id)
                 playlistSongs = playlistSongs.filterNot { it.id == songToRemove.id }
-                Toast.makeText(context, context.getString(R.string.playlist_removed_song_toast), Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, resources.getString(R.string.playlist_removed_song_toast), Toast.LENGTH_SHORT).show()
             }
         },
         removeSongLabel = if (isHistory) stringResource(R.string.song_action_remove_history) else null,
+        playCounts = if (isHistory) historyPlayCounts else null,
         modifier = modifier,
     )
 
@@ -698,8 +580,9 @@ fun PlaylistDetailScreen(
                         if (isHistory) {
                             viewModel.clearPlaybackHistory()
                             playlistSongs = emptyList()
+                            historyPlayCounts = emptyMap()
                             showDeleteConfirmDialog = false
-                            Toast.makeText(context, context.getString(R.string.history_cleared_toast), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, resources.getString(R.string.history_cleared_toast), Toast.LENGTH_SHORT).show()
                         } else {
                             viewModel.deletePlaylist(playlist.id)
                             showDeleteConfirmDialog = false
@@ -726,12 +609,85 @@ fun PlaylistDetailScreen(
     }
 }
 
-// ═══ Private Filter Helpers ═══
+// ═══ Shared Sub-Components & Filter Helpers ═══
+@Composable
+private fun <T> rememberSubDetailFilter(
+    key1: Any?,
+    key2: Any?,
+    key3: Any? = Unit,
+    initialValue: T,
+    canSync: Boolean,
+    compute: () -> T,
+): T {
+    val syncData = remember(key1, key2, key3) {
+        if (canSync) compute() else null
+    }
+    val asyncData by produceState(
+        initialValue = initialValue,
+        key1,
+        key2,
+        key3,
+        syncData,
+    ) {
+        if (syncData == null) {
+            value = withContext(AppDispatchers.backgroundWorker) { compute() }
+        }
+    }
+    return syncData ?: asyncData
+}
 
 @Composable
-private fun DetailHeaderIcon(@DrawableRes iconRes: Int) {
-    Image(
-        painter = painterResource(iconRes),
+private fun DetailIconHeader(
+    @DrawableRes iconRes: Int,
+    title: String,
+    songCount: Int,
+    subtitle: String? = null,
+    songCountAsTitleSubtitle: Boolean = false,
+    songCountColor: Color = MaterialTheme.colorScheme.primary,
+    boldCount: Boolean = false,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        DetailHeaderIcon(iconRes)
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = colorScheme.onSurface,
+            )
+            if (subtitle != null) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(modifier = Modifier.height(if (songCountAsTitleSubtitle) 4.dp else 2.dp))
+            Text(
+                text = pluralStringResource(R.plurals.song_count, songCount, songCount),
+                style = if (songCountAsTitleSubtitle) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelSmall,
+                color = if (songCountAsTitleSubtitle) colorScheme.onSurfaceVariant else songCountColor,
+                fontWeight = if (boldCount) FontWeight.SemiBold else FontWeight.Normal,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun DetailHeaderIcon(@DrawableRes iconRes: Int) {
+    ThemedArtworkIcon(
+        iconRes = iconRes,
         contentDescription = null,
         contentScale = ContentScale.Crop,
         modifier = Modifier
@@ -740,7 +696,7 @@ private fun DetailHeaderIcon(@DrawableRes iconRes: Int) {
     )
 }
 
-private fun buildArtistFilterData(
+internal fun buildArtistFilterData(
     allSongs: List<Song>,
     allAlbums: List<Album>,
     artist: Artist,
@@ -771,7 +727,7 @@ private fun buildArtistFilterData(
     )
 }
 
-private fun buildFolderFilterData(allSongs: List<Song>, folder: Folder): FolderFilterData {
+internal fun buildFolderFilterData(allSongs: List<Song>, folder: Folder): FolderFilterData {
     val songs = allSongs.filter { matchesFolderPath(it.path, folder.path) }
     var hasAnyTrackNumber = false
     var firstArtist: String? = null
@@ -809,14 +765,14 @@ private fun buildFolderFilterData(allSongs: List<Song>, folder: Folder): FolderF
     )
 }
 
-private fun matchesFolderPath(songPath: String, targetFolderPath: String): Boolean {
+internal fun matchesFolderPath(songPath: String, targetFolderPath: String): Boolean {
     val slashIdx = songPath.lastIndexOf('/')
     if (slashIdx <= 0) return targetFolderPath == DEFAULT_STORAGE_PATH
     return targetFolderPath.length == slashIdx &&
         songPath.regionMatches(0, targetFolderPath, 0, slashIdx)
 }
 
-private fun buildGenreSongs(allSongs: List<Song>, genre: Genre): FilteredSongsData {
+internal fun buildGenreSongs(allSongs: List<Song>, genre: Genre): FilteredSongsData {
     val isUnknownTarget = isUnknownGenreName(genre.name)
     val songs = allSongs.filter { song ->
         if (isUnknownTarget) isUnknownGenreName(song.genre)
@@ -825,7 +781,7 @@ private fun buildGenreSongs(allSongs: List<Song>, genre: Genre): FilteredSongsDa
     return FilteredSongsData(songs = songs, isResolved = true)
 }
 
-private fun buildYearSongs(allSongs: List<Song>, yearGroup: YearGroup): FilteredSongsData = FilteredSongsData(
+internal fun buildYearSongs(allSongs: List<Song>, yearGroup: YearGroup): FilteredSongsData = FilteredSongsData(
     songs = allSongs.filter { it.year == yearGroup.year },
     isResolved = true,
 )

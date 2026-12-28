@@ -1,18 +1,6 @@
-/**
- * ByokAiProvider — Bring-Your-Own-Key LLM & DeepL lyrics enhancement provider.
- *
- * @remarks
- * Supports Gemini (`gemini-2.5-flash` / `gemini-2.5-flash-lite`), OpenAI-compatible endpoints
- * (OpenRouter, Groq, DeepSeek, OpenAI), and DeepL. Sends the entire song in a single compact
- * indexed JSON request (`[{"i":0,"t":"..."}]`) and enforces structured JSON output to prevent
- * timestamp drift and minimize token cost.
- *
- * @see LyricsEnhancementProvider
- * @see LyricsApiKeyVault
- */
+/** ByokAiProvider — Bring-Your-Own-Key LLM & DeepL lyrics enhancement provider. */
 package com.quandot.musicplayer.core.network.lyrics
 
-// External SDK / Jetpack / third-party libraries
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -28,6 +16,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -35,10 +24,12 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-// Internal modules
+import com.quandot.musicplayer.core.common.runSuspendCatching
+import com.quandot.musicplayer.core.database.lyrics.LyricsScriptDetector
 import com.quandot.musicplayer.core.network.NetworkClients
+import com.quandot.musicplayer.core.network.awaitCancellable
+import com.quandot.musicplayer.core.network.isPrivateOrLoopbackHost
 
-// Domain models & theme tokens
 import com.quandot.musicplayer.core.model.ByokProviderType
 import com.quandot.musicplayer.core.model.EnhancementSource
 
@@ -87,26 +78,42 @@ class ByokAiProvider(
 
     override suspend fun enhance(request: EnhancementRequest): Result<Map<Int, LineEnhancement>> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            runSuspendCatching {
                 require(apiKey.isNotBlank()) { "API key is required" }
+                requireSecureByokEndpoint(baseUrl.trim().ifEmpty { providerType.defaultBaseUrl })
                 val inputLines = request.lines.mapIndexedNotNull { idx, text ->
                     val cleaned = text.trim()
                     if (cleaned.isEmpty()) null else CompactInputLine(i = idx, t = cleaned)
                 }
-                if (inputLines.isEmpty()) return@runCatching emptyMap()
+                if (inputLines.isEmpty()) return@runSuspendCatching emptyMap()
 
-                when (providerType) {
+                val rawMap = when (providerType) {
                     ByokProviderType.GEMINI -> executeGemini(inputLines, request)
                     ByokProviderType.OPENAI_COMPATIBLE,
                     ByokProviderType.OTHER -> executeOpenAiCompatible(inputLines, request)
                     ByokProviderType.DEEPL -> executeDeepL(inputLines, request)
                 }
+                val sourceByIdx = inputLines.associate { it.i to it.t }
+                val sanitized = LinkedHashMap<Int, LineEnhancement>(rawMap.size)
+                for ((idx, item) in rawMap) {
+                    val sourceText = sourceByIdx[idx]
+                    val nextTr = if (sourceText != null) {
+                        LyricsScriptDetector.sanitizeTransliteration(sourceText, item.tr)
+                    } else {
+                        item.tr
+                    }
+                    if (nextTr != null || item.tl != null) {
+                        sanitized[idx] = LineEnhancement(tr = nextTr, tl = item.tl)
+                    }
+                }
+                sanitized
             }
         }
 
     override suspend fun testConnection(): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
+        runSuspendCatching {
             require(apiKey.isNotBlank()) { "API key is required" }
+            requireSecureByokEndpoint(baseUrl.trim().ifEmpty { providerType.defaultBaseUrl })
             val probeLines = listOf(CompactInputLine(i = 0, t = "Hello world"))
             val dummyAnalysis = com.quandot.musicplayer.core.database.lyrics.ScriptAnalysisResult(
                 primaryScript = com.quandot.musicplayer.core.database.lyrics.DetectedScript.LATIN,
@@ -138,8 +145,9 @@ class ByokAiProvider(
         request: EnhancementRequest,
     ): Map<Int, LineEnhancement> {
         val resolvedModel = model.trim().ifEmpty { ByokProviderType.GEMINI.defaultModel }
+        require(resolvedModel.isNotBlank()) { "Gemini model ID is required" }
         val resolvedBase = baseUrl.trim().trimEnd('/').ifEmpty { ByokProviderType.GEMINI.defaultBaseUrl }
-        val url = "$resolvedBase/v1beta/models/$resolvedModel:generateContent?key=${apiKey.trim()}"
+        val url = "$resolvedBase/v1beta/models/$resolvedModel:generateContent"
 
         val systemPrompt = buildSystemPrompt(request)
         val userPayload = json.encodeToString(inputLines)
@@ -166,6 +174,7 @@ class ByokAiProvider(
 
         val httpRequest = Request.Builder()
             .url(url)
+            .header("x-goog-api-key", apiKey.trim())
             .post(requestJson.toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
@@ -400,11 +409,20 @@ class ByokAiProvider(
         }
     }
 
+    private fun requireSecureByokEndpoint(resolvedBase: String) {
+        val parsed = resolvedBase.toHttpUrlOrNull()
+            ?: throw IllegalArgumentException("Invalid provider base URL")
+        require(parsed.isHttps || isPrivateOrLoopbackHost(parsed.host)) {
+            "HTTPS is required for public AI provider endpoints"
+        }
+    }
+
     companion object {
         fun defaultOkHttpClient(): OkHttpClient =
             NetworkClients.sharedBaseClient.newBuilder()
                 .connectTimeout(CONNECT_TIMEOUT_SEC, TimeUnit.SECONDS)
                 .readTimeout(READ_TIMEOUT_SEC, TimeUnit.SECONDS)
+                .callTimeout(60L, TimeUnit.SECONDS)
                 .build()
     }
 }

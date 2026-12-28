@@ -1,19 +1,6 @@
-/**
- * LrcLyricsParser — Standard LRC, Enhanced LRC (`<mm:ss.xx>`), plain text, and SYLT parser.
- *
- * @remarks
- * Normalizes legacy line-synced `.lrc`, Enhanced LRC per-word inline timestamps, ID3 `SYLT`
- * binary frames, and static plain-text lyrics into [LyricDocument]. Same-timestamp translation
- * lines are merged prior to computing `endMs` so bilingual lyrics inherit the next lyric line's
- * timestamp rather than a zero-length interval.
- *
- * @see LyricDocument
- * @see TtmlLyricsParser
- * @see YamlLyricsParser
- */
+/** LrcLyricsParser — Standard LRC, Enhanced LRC (`<mm:ss.xx>`), plain text, and SYLT parser. */
 package com.quandot.musicplayer.core.database.lyrics
 
-// Domain models & theme tokens
 import com.quandot.musicplayer.core.model.LyricDocument
 import com.quandot.musicplayer.core.model.LyricLine
 import com.quandot.musicplayer.core.model.LyricMetadata
@@ -240,8 +227,9 @@ object LrcLyricsParser {
             .distinct()
             .sorted()
             .toList()
-        val finalized = finalizedAll.filter { it.text.isNotBlank() }
-        if (finalized.isEmpty()) return null
+        val finalizedRaw = finalizedAll.filter { it.text.isNotBlank() }
+        if (finalizedRaw.isEmpty()) return null
+        val (finalized, _) = WordTimingSanitizer.downgradeCorruptedWordSync(finalizedRaw)
         return SyncedLrcParseResult(finalized, metadata, blankTimestampsMs)
     }
 
@@ -253,7 +241,6 @@ object LrcLyricsParser {
     ): Pair<String, List<LyricWord>> {
         val rawSegments = mutableListOf<Pair<Long, String>>()
 
-        // Handle any text before the first <mm:ss.xx> tag
         val prefix = rawBody.substring(0, wordMatches.first().range.first)
         if (prefix.isNotBlank()) {
             rawSegments.add(lineStartMs to prefix.trimStart())
@@ -267,7 +254,6 @@ object LrcLyricsParser {
             val textEnd = wordMatches.getOrNull(i + 1)?.range?.first ?: rawBody.length
             val segmentText = rawBody.substring(textStart, textEnd)
             if (segmentText.isEmpty()) {
-                // Trailing end-timestamp marker like `<00:15.40>` at the end of a line
                 if (i == wordMatches.lastIndex) {
                     trailingEndMs = wordStartMs
                 }

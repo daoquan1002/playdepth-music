@@ -1,16 +1,6 @@
-/**
- * MarqueeFadingEdgeEngine — Allocation-free marquee edge fade calculations and custom Canvas fade shader modifier.
- *
- * @remarks
- * Calculates bit-packed edge fade ramp factors ([computeMarqueeEdgeFadeFactorsPacked]) and applies horizontal
- * linear gradient fading edges ([horizontalFadingEdge]) on overflowing scrolling text without creating per-frame FBOs.
- *
-
- * @see MarqueeFadingText
- */
+/** MarqueeFadingEdgeEngine — Allocation-free marquee edge fade calculations and custom Canvas fade shader modifier. */
 package com.quandot.musicplayer.core.designsystem.components
 
-// External SDK / Jetpack / third-party libraries
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -30,7 +20,6 @@ import androidx.compose.ui.util.packFloats
 import androidx.compose.ui.util.unpackFloat1
 import androidx.compose.ui.util.unpackFloat2
 
-
 // ═══ Layout & Velocity Constants ═══
 internal const val MARQUEE_GAP_DP: Float = 48f
 internal const val MARQUEE_VELOCITY_DP_PER_SEC: Float = 30f
@@ -44,14 +33,7 @@ private const val STATIONARY_EPSILON_PX = 0.5f
 
 // ═══ Edge Fade Factor Calculations ═══
 
-/**
- * Computes normalized `(startFadeFactor, endFadeFactor)` in `0f..1f` packed as a [Long] for overflowing marquee text.
- *
- * @remarks
- * Keeps the end edge at full fade (`1f`) whenever any text extends past `containerWidthPx` so slight
- * overflows never hard-clip mid-glyph, and keeps the start edge at full fade (`1f`) while the exiting
- * tail crosses `0f` to avoid a bright opacity pop right before wrapping into the inter-copy gap.
- */
+/** Computes normalized `(startFadeFactor, endFadeFactor)` in `0f..1f` packed as a [Long] for overflowing marquee text. */
 internal fun computeMarqueeEdgeFadeFactorsPacked(
     isOverflowing: Boolean,
     scrollOffsetPx: Float,
@@ -120,9 +102,6 @@ internal fun Modifier.horizontalFadingEdge(
     fadeFactorsPackedProvider: (() -> Long)? = null,
 ): Modifier {
     if (!enabled || ((startEdgeWidth <= 0.dp) && (endEdgeWidth <= 0.dp))) return this
-    // Only allocate an Offscreen FBO layer when DstIn masking is active. When isFadeActiveProvider
-    // is supplied (e.g. MarqueeFadingText), depend solely on overflow state so scroll offset ticks
-    // never invalidate this graphicsLayer or thrash the offscreen FBO mid-scroll.
     val baseModifier = if (fadeOverlayColor != null) {
         this
     } else {

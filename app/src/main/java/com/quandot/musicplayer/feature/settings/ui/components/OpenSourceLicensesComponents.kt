@@ -1,22 +1,11 @@
-/**
- * OpenSourceLicensesComponents — Open-source library credits list and full license text viewer screens.
- *
- * @remarks
- * Virtualizes long verbatim license documents (such as 675-line GPL-3.0) with [LazyColumn] inside
- * a seamless sliced card so frame-1 slide-over transitions never compose, measure, or register
- * selection for hundreds of off-screen paragraphs up front. Pre-parsed paragraphs and URL spans are
- * resolved on [AppDispatchers.backgroundWorker] and cached in RAM via [OpenSourceLicenses].
- *
- * @see AboutScreen
- * @see OpenSourceCredit
- */
+/** OpenSourceLicensesComponents — Open-source library credits list and full license text viewer screens. */
 package com.quandot.musicplayer.feature.settings.ui.components
 
-// External SDK / Jetpack / third-party libraries
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -32,10 +21,10 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -46,8 +35,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -55,12 +42,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
@@ -77,39 +66,38 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.withContext
-
-// Internal modules
 import com.quandot.musicplayer.R
+import com.quandot.musicplayer.core.common.AppDispatchers
+import com.quandot.musicplayer.core.designsystem.theme.rememberAdaptiveLayoutInfo
+import com.quandot.musicplayer.core.designsystem.theme.systemSafeInsets
 import com.quandot.musicplayer.feature.settings.data.LicenseParagraph
 import com.quandot.musicplayer.feature.settings.data.OpenSourceCredit
 import com.quandot.musicplayer.feature.settings.data.OpenSourceLicenses
-import com.quandot.musicplayer.core.designsystem.components.CircleBackButton
-import com.quandot.musicplayer.core.common.AppDispatchers
-
-// Domain models & theme tokens
-import com.quandot.musicplayer.core.designsystem.theme.rememberAdaptiveLayoutInfo
-import com.quandot.musicplayer.core.designsystem.theme.systemSafeInsets
-import com.quandot.musicplayer.feature.settings.ui.AboutScreen
-
 
 // ═══ Layout Constants & Shapes ═══
 internal const val ABOUT_CONTENT_MAX_WIDTH_DP: Int = 680
 
-private val CREDIT_CARD_SHAPE = RoundedCornerShape(20.dp)
-private val CREDIT_BADGE_SHAPE = RoundedCornerShape(6.dp)
-private val LICENSE_CARD_RADIUS = 22.dp
-private val LICENSE_CARD_SHAPE = RoundedCornerShape(LICENSE_CARD_RADIUS)
-private val LICENSE_CARD_TOP_SHAPE = RoundedCornerShape(
+internal val CREDIT_CARD_SHAPE = RoundedCornerShape(20.dp)
+
+internal val CREDIT_BADGE_SHAPE = RoundedCornerShape(6.dp)
+
+internal val LICENSE_CARD_RADIUS = 22.dp
+
+internal val LICENSE_CARD_SHAPE = RoundedCornerShape(LICENSE_CARD_RADIUS)
+
+internal val LICENSE_CARD_TOP_SHAPE = RoundedCornerShape(
     topStart = LICENSE_CARD_RADIUS,
     topEnd = LICENSE_CARD_RADIUS,
 )
-private val LICENSE_CARD_BOTTOM_SHAPE = RoundedCornerShape(
+
+internal val LICENSE_CARD_BOTTOM_SHAPE = RoundedCornerShape(
     bottomStart = LICENSE_CARD_RADIUS,
     bottomEnd = LICENSE_CARD_RADIUS,
 )
-private val LICENSE_BADGE_SHAPE = RoundedCornerShape(8.dp)
 
-private enum class CardSlicePosition {
+internal val LICENSE_BADGE_SHAPE = RoundedCornerShape(8.dp)
+
+internal enum class CardSlicePosition {
     SINGLE,
     FIRST,
     MIDDLE,
@@ -117,7 +105,6 @@ private enum class CardSlicePosition {
 }
 
 // ═══ Open-Source Licenses List ═══
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun OpenSourceLicensesScreen(
@@ -141,38 +128,34 @@ internal fun OpenSourceLicensesScreen(
     val titleColor = colorScheme.onSurface
     val subtitleColor = colorScheme.onSurfaceVariant
 
+    val useCompactHeader = rememberUseCompactSettingsHeader()
+    val listState = rememberLazyListState()
+    val scrollBehavior = rememberSettingsTopAppBarScrollBehavior()
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colorScheme.surface),
-    ) {
-        TopAppBar(
-            title = {
-                Text(
-                    text = stringResource(R.string.about_open_source_title),
-                    fontWeight = FontWeight.Bold,
-                    style = typography.titleLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
-            navigationIcon = {
-                CircleBackButton(
-                    onClick = onBackClick,
-                    modifier = Modifier.padding(start = 12.dp, end = 8.dp),
-                )
-            },
-            windowInsets = safeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = colorScheme.surface,
+            .background(colorScheme.surface)
+            .then(
+                if (!useCompactHeader) {
+                    Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
+                } else {
+                    Modifier
+                },
             ),
+    ) {
+        CollapsingSettingsTopAppBar(
+            title = stringResource(R.string.about_open_source_title),
+            safeInsets = safeInsets,
+            scrollBehavior = scrollBehavior,
+            onBackClick = onBackClick,
         )
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Bottom)),
+                .fillMaxWidth(),
             contentPadding = PaddingValues(
                 start = safeStart,
                 end = safeEnd,
@@ -234,11 +217,12 @@ internal fun OpenSourceLicensesScreen(
                 }
             }
         }
+
+        SettingsNavBarBackground()
     }
 }
 
 // ═══ License Detail Screen ═══
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LicenseDetailScreen(
@@ -257,7 +241,10 @@ internal fun LicenseDetailScreen(
         initialValue = cachedParagraphs ?: emptyList(),
         key1 = credit.id,
     ) {
-        if (cachedParagraphs == null) {
+        if (cachedParagraphs != null) {
+            value = cachedParagraphs
+        } else {
+            value = emptyList()
             value = withContext(AppDispatchers.backgroundWorker) {
                 OpenSourceLicenses.resolveLicenseParagraphs(context, credit)
             }
@@ -292,95 +279,102 @@ internal fun LicenseDetailScreen(
     val safeStart = horizontalSafePad.calculateStartPadding(layoutDir) + layout.horizontalPadding
     val safeEnd = horizontalSafePad.calculateEndPadding(layoutDir) + layout.horizontalPadding
 
+    val useCompactHeader = rememberUseCompactSettingsHeader()
+    val listState = rememberLazyListState()
+    val scrollBehavior = rememberSettingsTopAppBarScrollBehavior()
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colorScheme.surface),
-    ) {
-        TopAppBar(
-            title = {
-                Text(
-                    text = credit.name,
-                    fontWeight = FontWeight.Bold,
-                    style = typography.titleLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
-            navigationIcon = {
-                CircleBackButton(
-                    onClick = onBackClick,
-                    modifier = Modifier.padding(start = 12.dp, end = 8.dp),
-                )
-            },
-            windowInsets = safeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = colorScheme.surface,
+            .background(colorScheme.surface)
+            .then(
+                if (!useCompactHeader) {
+                    Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
+                } else {
+                    Modifier
+                },
             ),
+    ) {
+        val pageTitle = if (credit.id == OpenSourceLicenses.playDepthAppLicense.id) {
+            stringResource(R.string.about_app_license_title)
+        } else {
+            credit.name
+        }
+        CollapsingSettingsTopAppBar(
+            title = pageTitle,
+            safeInsets = safeInsets,
+            scrollBehavior = scrollBehavior,
+            onBackClick = onBackClick,
         )
 
-        SelectionContainer(
+        Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Bottom)),
+                .clipToBounds(),
         ) {
-            LazyColumn(
+            SelectionContainer(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = safeStart,
-                    end = safeEnd,
-                    top = 8.dp,
-                    bottom = 28.dp,
-                ),
-                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                item(key = "license_header", contentType = "license_header") {
-                    DisableSelection {
-                        LicenseHeaderCard(
-                            credit = credit,
-                            onOpenUrl = { linkUrl -> runCatching { uriHandler.openUri(linkUrl) } },
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = safeStart,
+                        end = safeEnd,
+                        top = 8.dp,
+                        bottom = 28.dp,
+                    ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    item(key = "license_header", contentType = "license_header") {
+                        DisableSelection {
+                            LicenseHeaderCard(
+                                credit = credit,
+                                onOpenUrl = { linkUrl -> runCatching { uriHandler.openUri(linkUrl) } },
+                                modifier = Modifier
+                                    .widthIn(max = ABOUT_CONTENT_MAX_WIDTH_DP.dp)
+                                    .fillMaxWidth()
+                                    .padding(bottom = 14.dp),
+                            )
+                        }
+                    }
+
+                    itemsIndexed(
+                        items = licenseParagraphs,
+                        key = { index, _ -> "${credit.id}_para_$index" },
+                        contentType = { _, _ -> "license_paragraph" },
+                    ) { index, paragraph ->
+                        val slicePosition = when {
+                            licenseParagraphs.size <= 1 -> CardSlicePosition.SINGLE
+                            index == 0 -> CardSlicePosition.FIRST
+                            index == licenseParagraphs.lastIndex -> CardSlicePosition.LAST
+                            else -> CardSlicePosition.MIDDLE
+                        }
+                        LicenseParagraphSlice(
+                            paragraph = paragraph,
+                            position = slicePosition,
+                            linkStyles = linkStyles,
+                            cardColor = bodyCardColor,
+                            borderColor = bodyBorderColor,
+                            textStyle = licenseBodyStyle,
+                            textColor = bodyTextColor,
                             modifier = Modifier
                                 .widthIn(max = ABOUT_CONTENT_MAX_WIDTH_DP.dp)
-                                .fillMaxWidth()
-                                .padding(bottom = 14.dp),
+                                .fillMaxWidth(),
                         )
                     }
                 }
-
-                itemsIndexed(
-                    items = licenseParagraphs,
-                    key = { index, _ -> "para_$index" },
-                    contentType = { _, _ -> "license_paragraph" },
-                ) { index, paragraph ->
-                    val slicePosition = when {
-                        licenseParagraphs.size <= 1 -> CardSlicePosition.SINGLE
-                        index == 0 -> CardSlicePosition.FIRST
-                        index == licenseParagraphs.lastIndex -> CardSlicePosition.LAST
-                        else -> CardSlicePosition.MIDDLE
-                    }
-                    LicenseParagraphSlice(
-                        paragraph = paragraph,
-                        position = slicePosition,
-                        linkStyles = linkStyles,
-                        cardColor = bodyCardColor,
-                        borderColor = bodyBorderColor,
-                        textStyle = licenseBodyStyle,
-                        textColor = bodyTextColor,
-                        modifier = Modifier
-                            .widthIn(max = ABOUT_CONTENT_MAX_WIDTH_DP.dp)
-                            .fillMaxWidth(),
-                    )
-                }
             }
         }
+
+        SettingsNavBarBackground()
     }
 }
 
-// ═══ Sub-components ═══
-
+// ═══ Sub-components & Slice Rendering ═══
 @Composable
-private fun LicenseHeaderCard(
+internal fun LicenseHeaderCard(
     credit: OpenSourceCredit,
     onOpenUrl: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -469,7 +463,7 @@ private fun LicenseHeaderCard(
 }
 
 @Composable
-private fun LicenseParagraphSlice(
+internal fun LicenseParagraphSlice(
     paragraph: LicenseParagraph,
     position: CardSlicePosition,
     linkStyles: TextLinkStyles,
@@ -522,9 +516,7 @@ private fun LicenseParagraphSlice(
     )
 }
 
-// ═══ Private Helpers ═══
-
-private fun Modifier.licenseSliceContainer(
+internal fun Modifier.licenseSliceContainer(
     position: CardSlicePosition,
     cardColor: Color,
     borderColor: Color,
@@ -553,7 +545,7 @@ private fun Modifier.licenseSliceContainer(
  * Draws only the exposed edges for a vertically sliced card item so adjacent [LazyColumn] rows
  * appear as one continuous rounded card without horizontal seam borders.
  */
-private fun Modifier.drawSliceBorder(
+internal fun Modifier.drawSliceBorder(
     position: CardSlicePosition,
     borderColor: Color,
 ): Modifier = drawWithCache {

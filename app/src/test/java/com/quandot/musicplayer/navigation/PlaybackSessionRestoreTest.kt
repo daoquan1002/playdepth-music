@@ -1,27 +1,16 @@
 /**
  * PlaybackSessionRestoreTest — Unit tests for live external MediaItem reconstruction,
  * session restoration gating, and NowPlaying base-layer visibility guards.
- *
- * @remarks
- * Verifies that external `content://` tracks survive `MainActivity` closure + `MediaController`
- * reconnection even when the library list is empty or lacks the synthetic song ID, and ensures
- * `MainScreen` never hides the base UI while `currentSong` is `null`.
- *
- * @see MusicViewModel
  */
 package com.quandot.musicplayer.navigation
 
-// External SDK / Jetpack / third-party libraries
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// Internal modules
-
 import com.quandot.musicplayer.core.audio.MediaItemSnapshot
-import com.quandot.musicplayer.core.audio.MusicViewModel
 import com.quandot.musicplayer.core.audio.parseMediaIdParts
 import com.quandot.musicplayer.core.audio.ReconstructedTrackFields
 import com.quandot.musicplayer.core.audio.resolveReconstructedTrackFields

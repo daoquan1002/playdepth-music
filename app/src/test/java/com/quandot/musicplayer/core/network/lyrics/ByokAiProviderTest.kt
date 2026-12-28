@@ -73,11 +73,11 @@ class ByokAiProviderTest {
         )
         server.start()
         try {
-            assertEquals("gemini-4-hydrogen", ByokProviderType.GEMINI.defaultModel)
+            assertEquals("", ByokProviderType.GEMINI.defaultModel)
             val provider = ByokAiProvider(
                 providerType = ByokProviderType.GEMINI,
                 apiKey = "fake-gemini-key",
-                model = ByokProviderType.GEMINI.defaultModel,
+                model = "gemini-2.5-flash",
                 baseUrl = server.url("").toString().trimEnd('/'),
             )
             val result = provider.enhance(
@@ -91,6 +91,9 @@ class ByokAiProviderTest {
             )
             assertTrue(result.isSuccess)
             assertEquals(1, server.requestCount)
+            val recorded = server.takeRequest()
+            assertNull(recorded.requestUrl?.queryParameter("key"))
+            assertEquals("fake-gemini-key", recorded.getHeader("x-goog-api-key"))
             val map = result.getOrThrow()
             assertEquals("Sakura mau", map[0]?.tr)
             assertEquals("Hoa anh đào bay", map[0]?.tl)
@@ -141,5 +144,24 @@ class ByokAiProviderTest {
         } finally {
             server.shutdown()
         }
+    }
+
+    @Test
+    fun publicCleartextBaseUrl_isRejectedBeforeSendingApiKey() = runBlocking {
+        val provider = ByokAiProvider(
+            providerType = ByokProviderType.OPENAI_COMPATIBLE,
+            apiKey = "secret-key",
+            baseUrl = "http://api.example.com/v1",
+        )
+        val result = provider.enhance(
+            EnhancementRequest(
+                lines = listOf("Hello"),
+                targetLang = "vi",
+                needTransliteration = false,
+                needTranslation = true,
+                scriptAnalysis = jpAnalysis,
+            ),
+        )
+        assertTrue(result.isFailure)
     }
 }

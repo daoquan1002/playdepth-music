@@ -1,50 +1,58 @@
 /**
  * NowPlayingLyricsSyncedRow — Synced lyric row, duet/background vocal layout, and
  * draw-phase word-by-word karaoke fill renderer.
- *
- * @remarks
- * Extracted from [NowPlayingLyricsPanel] while preserving exact `startMs..endMs` timing,
- * `isBackgroundVocal` (`x-bg`) styling, `v1`/`v2` agent alignment, and `withFrameMillis` vsync
- * interpolation.
  */
 package com.quandot.musicplayer.core.designsystem.components.lyrics
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Shader
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 
-// Domain models & theme tokens
+import com.quandot.musicplayer.core.database.lyrics.LyricsScriptDetector
 import com.quandot.musicplayer.core.model.LyricLine
 import com.quandot.musicplayer.core.model.LyricsDisplayMode
 import com.quandot.musicplayer.core.designsystem.theme.M3Motion
 
-private val LYRIC_ROW_SHAPE_COMPACT = RoundedCornerShape(12.dp)
+private const val WORD_SWEEP_DIM_ALPHA_FACTOR = 0.44f
+private const val WORD_SWEEP_FEATHER_FONT_RATIO = 0.45f
+private const val WORD_SWEEP_MIN_HALF_FEATHER_DP = 8f
+private const val WORD_SWEEP_MAX_HALF_FEATHER_DP = 24f
+private const val WORD_SWEEP_FINISHING_DURATION_MS = 250
+private const val LYRIC_ROW_ALPHA_DURATION_MS = 280
 
 @Composable
 internal fun SyncedLyricRow(
@@ -61,6 +69,8 @@ internal fun SyncedLyricRow(
     smoothPositionMsState: State<Long>,
     effectiveAnticipationMs: Long,
     displayMode: LyricsDisplayMode = LyricsDisplayMode.FULL,
+    interludeGap: InterludeGap? = null,
+    isPlaying: Boolean = true,
     onLineClick: (LyricLine) -> Unit,
 ) {
     val isCentered = alignmentMode == "center"
@@ -81,7 +91,6 @@ internal fun SyncedLyricRow(
 
     val rowClick = remember(onLineClick, line) { { onLineClick(line) } }
 
-    // Isolate activeStateHolder reads per visible row so only transitioning lines recompose
     val rowStatus by remember(index, activeStateHolder) {
         derivedStateOf {
             val (highlightIndex, anchorIndex, activeIndices) = activeStateHolder.value
@@ -96,7 +105,48 @@ internal fun SyncedLyricRow(
     }
     val isCurrent = (rowStatus and 1) != 0
     val isPast = (rowStatus and 2) != 0
-    val useWordSyncSweep = isCurrent && line.words.isNotEmpty()
+    val hasTimedWords = line.words.isNotEmpty()
+    val wasCurrentRef = remember(line) { booleanArrayOf(false) }
+    var isFinishing by remember(line) { mutableStateOf(false) }
+    var finishAnchorPosMs by remember(line) { mutableLongStateOf(0L) }
+    val finishProgressAnim = remember(line) { Animatable(0f) }
+
+    LaunchedEffect(isCurrent, animationsEnabled, hasTimedWords) {
+        if (!hasTimedWords) {
+            wasCurrentRef[0] = false
+            isFinishing = false
+            return@LaunchedEffect
+        }
+        if (isCurrent) {
+            wasCurrentRef[0] = true
+            isFinishing = false
+            finishProgressAnim.snapTo(0f)
+            return@LaunchedEffect
+        }
+        if (!wasCurrentRef[0] || !animationsEnabled) {
+            wasCurrentRef[0] = false
+            isFinishing = false
+            return@LaunchedEffect
+        }
+        wasCurrentRef[0] = false
+        val currentPosMs = Snapshot.withoutReadObservation { smoothPositionMsState.value } + effectiveAnticipationMs
+        val lineStartMs = resolveEffectiveLineStartMs(line, isWordSynced = true)
+        val lineEndMs = resolveEffectiveLineEndMs(line, isWordSynced = true)
+        if ((currentPosMs >= lineStartMs) && (currentPosMs < lineEndMs)) {
+            finishAnchorPosMs = currentPosMs
+            isFinishing = true
+            finishProgressAnim.snapTo(0f)
+            finishProgressAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = WORD_SWEEP_FINISHING_DURATION_MS, easing = LinearEasing),
+            )
+            isFinishing = false
+        } else {
+            isFinishing = false
+        }
+    }
+
+    val useWordSyncSweep = (isCurrent || isFinishing) && hasTimedWords
 
     val targetAlpha = when {
         isCurrent -> if (line.isBackgroundVocal) 0.84f else 1.0f
@@ -107,7 +157,7 @@ internal fun SyncedLyricRow(
     val animatedAlphaState = animateFloatAsState(
         targetValue = targetAlpha,
         animationSpec = M3Motion.effectTween(
-            durationMillis = 180,
+            durationMillis = LYRIC_ROW_ALPHA_DURATION_MS,
             easing = M3Motion.Standard,
             enabled = animationsEnabled,
         ),
@@ -116,7 +166,11 @@ internal fun SyncedLyricRow(
 
     val showTr = (displayMode == LyricsDisplayMode.WITH_TRANSLITERATION) || (displayMode == LyricsDisplayMode.FULL)
     val showTl = (displayMode == LyricsDisplayMode.WITH_TRANSLATION) || (displayMode == LyricsDisplayMode.FULL)
-    val trText = if (showTr) line.transliteration?.takeIf { it.isNotBlank() } else null
+    val trText = if (showTr) {
+        LyricsScriptDetector.sanitizeTransliteration(line.text, line.transliteration)
+    } else {
+        null
+    }
     val tlText = if (showTl) line.translation?.takeIf { it.isNotBlank() } else null
     val topSecondaryText = trText ?: tlText
     val topSecondaryStyle = if (trText != null) romanizationStyle else translationStyle
@@ -124,20 +178,31 @@ internal fun SyncedLyricRow(
     val secondaryColor = primaryContentColor.copy(alpha = 0.65f)
 
     val wordSweepAlpha = if (line.isBackgroundVocal) 0.84f else 1.0f
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = bgIndentStart, end = bgIndentEnd)
-            .clip(LYRIC_ROW_SHAPE_COMPACT)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (interludeGap != null) {
+            InterludeCountdownDots(
+                gap = interludeGap,
+                smoothPositionMsState = smoothPositionMsState,
+                effectiveAnticipationMs = effectiveAnticipationMs,
+                alignmentMode = alignmentMode,
+                isSecondaryAgent = isSecondaryAgent,
+                primaryContentColor = primaryContentColor,
+                isPlaying = isPlaying,
+                animationsEnabled = animationsEnabled,
+                modifier = Modifier.padding(bottom = 6.dp),
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = bgIndentStart, end = bgIndentEnd)
             .graphicsLayer {
-                // Keep outer Column at alpha=1f during active word-sync sweep so background vocals
-                // do not allocate an extra Offscreen saveLayer FBO around WordSyncedLyricText.
-                compositingStrategy = if (useWordSyncSweep) {
+                compositingStrategy = if (isCurrent && useWordSyncSweep) {
                     CompositingStrategy.Auto
                 } else {
                     CompositingStrategy.ModulateAlpha
                 }
-                alpha = if (useWordSyncSweep) 1.0f else animatedAlphaState.value
+                alpha = if (isCurrent && useWordSyncSweep) 1.0f else animatedAlphaState.value
             }
             .clickable(interactionSource = null, indication = null, onClick = rowClick)
             .padding(horizontal = 4.dp, vertical = 4.dp),
@@ -155,11 +220,16 @@ internal fun SyncedLyricRow(
             )
         }
 
-        if (useWordSyncSweep) {
+        if (hasTimedWords) {
             WordSyncedLyricText(
                 line = line,
                 smoothPositionMsState = smoothPositionMsState,
                 effectiveAnticipationMs = effectiveAnticipationMs,
+                smoothSpring = animationsEnabled,
+                isSweepActive = useWordSyncSweep,
+                isFinishing = isFinishing,
+                finishAnchorPosMs = finishAnchorPosMs,
+                finishProgressProvider = { finishProgressAnim.value },
                 style = mainStyle,
                 textAlign = textAlign,
                 primaryContentColor = primaryContentColor,
@@ -188,6 +258,7 @@ internal fun SyncedLyricRow(
             )
         }
     }
+    }
 }
 
 
@@ -202,31 +273,64 @@ private fun WordSyncedLyricText(
     line: LyricLine,
     smoothPositionMsState: State<Long>,
     effectiveAnticipationMs: Long,
+    smoothSpring: Boolean,
+    isSweepActive: Boolean,
+    isFinishing: Boolean,
+    finishAnchorPosMs: Long,
+    finishProgressProvider: () -> Float,
     style: TextStyle,
     textAlign: TextAlign,
     primaryContentColor: Color,
     contentAlpha: Float,
     modifier: Modifier = Modifier,
 ) {
-    val (displayText, wordRanges) = remember(line.words) {
-        val sb = StringBuilder()
+    val (displayText, wordRanges) = remember(line.text, line.words) {
+        val sourceText = line.text
         val ranges = ArrayList<WordCharRange>(line.words.size)
-        for (w in line.words) {
-            val wordText = if (sb.isEmpty()) w.text.trimStart() else w.text
-            if (wordText.isEmpty()) continue
-            val start = sb.length
-            sb.append(wordText)
-            ranges.add(WordCharRange(w, start, sb.length))
-        }
-        val trimmed = sb.toString().trimEnd()
-        val clampedRanges = ArrayList<WordCharRange>(ranges.size)
-        for (r in ranges) {
-            if (r.startChar < trimmed.length) {
-                val clampedEnd = minOf(r.endChar, trimmed.length)
-                clampedRanges.add(if (clampedEnd == r.endChar) r else r.copy(endChar = clampedEnd))
+        var cursor = 0
+        var matchedAll = sourceText.isNotEmpty()
+        if (matchedAll) {
+            for (w in line.words) {
+                val trimmedWord = w.text.trim()
+                if (trimmedWord.isEmpty()) continue
+                var idx = sourceText.indexOf(trimmedWord, startIndex = cursor)
+                if (idx < 0) {
+                    idx = sourceText.indexOf(trimmedWord, startIndex = cursor, ignoreCase = true)
+                }
+                if (idx < 0) {
+                    matchedAll = false
+                    break
+                }
+                var endIdx = idx + trimmedWord.length
+                while ((endIdx < sourceText.length) && sourceText[endIdx].isWhitespace()) {
+                    endIdx++
+                }
+                ranges.add(WordCharRange(w, idx, endIdx))
+                cursor = endIdx
             }
         }
-        trimmed to clampedRanges
+        if (matchedAll && ranges.isNotEmpty()) {
+            sourceText to ranges
+        } else {
+            val sb = StringBuilder()
+            val fallbackRanges = ArrayList<WordCharRange>(line.words.size)
+            for (w in line.words) {
+                val wordText = if (sb.isEmpty()) w.text.trimStart() else w.text
+                if (wordText.isEmpty()) continue
+                val start = sb.length
+                sb.append(wordText)
+                fallbackRanges.add(WordCharRange(w, start, sb.length))
+            }
+            val trimmed = sb.toString().trimEnd()
+            val clampedRanges = ArrayList<WordCharRange>(fallbackRanges.size)
+            for (r in fallbackRanges) {
+                if (r.startChar < trimmed.length) {
+                    val clampedEnd = minOf(r.endChar, trimmed.length)
+                    clampedRanges.add(if (clampedEnd == r.endChar) r else r.copy(endChar = clampedEnd))
+                }
+            }
+            trimmed to clampedRanges
+        }
     }
 
     val layoutCache = remember(displayText, wordRanges) { WordLayoutCacheHolder() }
@@ -237,196 +341,173 @@ private fun WordSyncedLyricText(
             primaryContentColor.copy(alpha = primaryContentColor.alpha * contentAlpha)
         }
     }
-    val dimColor = remember(activeInk) { activeInk.copy(alpha = activeInk.alpha * 0.44f) }
+    val dimColor = remember(activeInk) { activeInk.copy(alpha = activeInk.alpha * WORD_SWEEP_DIM_ALPHA_FACTOR) }
+    val latestIsSweepActive by rememberUpdatedState(isSweepActive)
+    val latestIsFinishing by rememberUpdatedState(isFinishing)
+    val latestFinishAnchorPosMs by rememberUpdatedState(finishAnchorPosMs)
+    val latestSmoothSpring by rememberUpdatedState(smoothSpring)
 
     Text(
         text = displayText,
         style = style,
         textAlign = textAlign,
-        color = activeInk,
+        color = primaryContentColor,
         onTextLayout = { layout ->
             if (layoutCache.sourceLayout !== layout) {
                 layoutCache.sourceLayout = layout
-                layoutCache.visualLines = buildWordVisualLines(layout, wordRanges)
-                layoutCache.hasOverlappingTimings = hasOverlappingWordTimings(wordRanges)
+                if (latestIsSweepActive) {
+                    layoutCache.smoothSpring = latestSmoothSpring
+                    layoutCache.visualLines = buildWordVisualLines(
+                        layout = layout,
+                        displayText = displayText,
+                        wordRanges = wordRanges,
+                        smoothSpring = latestSmoothSpring,
+                    )
+                } else {
+                    layoutCache.visualLines = emptyArray()
+                }
             }
         },
         modifier = modifier
-            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
             .drawWithCache {
-                // Cache horizontal gradient shaders once; per-frame sweep translates the canvas by frontierX
-                val halfFeather = 5.dp.toPx()
-                val ltrBrush = Brush.horizontalGradient(
-                    colors = listOf(activeInk, dimColor),
-                    startX = -halfFeather,
-                    endX = halfFeather,
+                val halfFeather = (style.fontSize.toPx() * WORD_SWEEP_FEATHER_FONT_RATIO)
+                    .coerceIn(WORD_SWEEP_MIN_HALF_FEATHER_DP.dp.toPx(), WORD_SWEEP_MAX_HALF_FEATHER_DP.dp.toPx())
+                val activeArgb = activeInk.toArgb()
+                val dimArgb = dimColor.toArgb()
+                val ltrShader = LinearGradient(
+                    -halfFeather,
+                    0f,
+                    halfFeather,
+                    0f,
+                    activeArgb,
+                    dimArgb,
+                    Shader.TileMode.CLAMP,
                 )
-                val rtlBrush = Brush.horizontalGradient(
-                    colors = listOf(dimColor, activeInk),
-                    startX = -halfFeather,
-                    endX = halfFeather,
+                val rtlShader = LinearGradient(
+                    -halfFeather,
+                    0f,
+                    halfFeather,
+                    0f,
+                    dimArgb,
+                    activeArgb,
+                    Shader.TileMode.CLAMP,
                 )
+                val ltrBrush = ShaderBrush(ltrShader)
+                val rtlBrush = ShaderBrush(rtlShader)
+                val sweepMatrix = Matrix()
+                val lineEffectiveEndMs = resolveEffectiveLineEndMs(line, isWordSynced = true)
                 onDrawWithContent {
-                    drawContent()
-                    val visualLines = layoutCache.visualLines
-                    if (visualLines.isEmpty()) return@onDrawWithContent
-                    val effectivePosMs = smoothPositionMsState.value + effectiveAnticipationMs
-                    val hasOverlappingTimings = layoutCache.hasOverlappingTimings
-
-                    if (hasOverlappingTimings) {
-                        for (vLine in visualLines) {
-                            val topY = vLine.topY
-                            val bottomY = if (vLine.isLastLine) size.height else vLine.bottomY
-                            val bandHeight = bottomY - topY
-                            if (bandHeight <= 0f) continue
-
-                            val segments = vLine.segments
-                            if (segments.isEmpty()) {
-                                val color = if (effectivePosMs >= line.endMs) activeInk else dimColor
-                                drawRect(
-                                    color = color,
-                                    topLeft = Offset(0f, topY),
-                                    size = Size(size.width, bandHeight),
-                                    blendMode = BlendMode.SrcIn,
-                                )
-                                continue
-                            }
-
-                            val bandSize = Size(size.width, bandHeight)
-                            val brush = if (vLine.isRtl) rtlBrush else ltrBrush
-                            for (seg in segments) {
-                                val segLeft = minOf(seg.xStart, seg.xEnd)
-                                val segRight = maxOf(seg.xStart, seg.xEnd)
-                                val segWidth = segRight - segLeft
-                                if (segWidth <= 0f) continue
-
-                                val rawWordProgress = ((effectivePosMs - seg.startMs).toFloat() * seg.invDuration).coerceIn(0f, 1f)
-                                val wordProgress = if (seg.isPartial) {
-                                    ((rawWordProgress - seg.segFracStart) * seg.invSegFracSpan).coerceIn(0f, 1f)
-                                } else {
-                                    rawWordProgress
-                                }
-
-                                when {
-                                    wordProgress <= 0f -> {
-                                        drawRect(
-                                            color = dimColor,
-                                            topLeft = Offset(segLeft, topY),
-                                            size = Size(segWidth, bandHeight),
-                                            blendMode = BlendMode.SrcIn,
-                                        )
-                                    }
-                                    wordProgress >= 1f -> {
-                                        drawRect(
-                                            color = activeInk,
-                                            topLeft = Offset(segLeft, topY),
-                                            size = Size(segWidth, bandHeight),
-                                            blendMode = BlendMode.SrcIn,
-                                        )
-                                    }
-                                    else -> {
-                                        val frontierX = seg.xStart + ((seg.xEnd - seg.xStart) * wordProgress)
-                                        clipRect(left = segLeft, top = topY, right = segRight, bottom = bottomY) {
-                                            translate(left = frontierX) {
-                                                drawRect(
-                                                    brush = brush,
-                                                    topLeft = Offset(-frontierX, topY),
-                                                    size = bandSize,
-                                                    blendMode = BlendMode.SrcIn,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    if (!latestIsSweepActive) {
+                        drawContent()
                         return@onDrawWithContent
                     }
+                    val layout = layoutCache.sourceLayout
+                    if (layout == null) {
+                        drawContent()
+                        return@onDrawWithContent
+                    }
+                    if (layoutCache.visualLines.isEmpty() || (layoutCache.smoothSpring != latestSmoothSpring)) {
+                        layoutCache.smoothSpring = latestSmoothSpring
+                        layoutCache.visualLines = buildWordVisualLines(
+                            layout = layout,
+                            displayText = displayText,
+                            wordRanges = wordRanges,
+                            smoothSpring = latestSmoothSpring,
+                        )
+                    }
+                    val visualLines = layoutCache.visualLines
+                    if (visualLines.isEmpty()) {
+                        drawContent()
+                        return@onDrawWithContent
+                    }
+                    val mp = layout.multiParagraph
+                    val canvas = drawContext.canvas
+                    val finishing = latestIsFinishing
+                    val effectivePosMs = if (finishing) {
+                        latestFinishAnchorPosMs
+                    } else {
+                        smoothPositionMsState.value + effectiveAnticipationMs
+                    }
+                    val finishFraction = if (finishing) finishProgressProvider().coerceIn(0f, 1f) else 0f
 
-                    var prevLineCompleted = true
-                    for (vLine in visualLines) {
-                        val topY = vLine.topY
-                        val bottomY = if (vLine.isLastLine) size.height else vLine.bottomY
-                        val bandHeight = bottomY - topY
-                        if (bandHeight <= 0f) continue
+                    for (vIdx in visualLines.indices) {
+                        val vLine = visualLines[vIdx]
+                        val clipTop = if (vIdx == 0) 0f else vLine.topY
+                        val clipBottom = if (vLine.isLastLine) size.height else vLine.bottomY
+                        if (clipBottom <= clipTop) continue
 
-                        val segments = vLine.segments
-                        var hasAnyWordOnLine = segments.isNotEmpty()
-                        var anyStartedOnLine = false
-                        var allCompletedOnLine = true
-                        var frontierX = vLine.defaultFrontierX
-
-                        if (!prevLineCompleted) {
-                            hasAnyWordOnLine = true
-                            anyStartedOnLine = false
-                            allCompletedOnLine = false
-                        } else if (hasAnyWordOnLine) {
-                            for (seg in segments) {
-                                val rawWordProgress = ((effectivePosMs - seg.startMs).toFloat() * seg.invDuration).coerceIn(0f, 1f)
-                                val wordProgress = if (seg.isPartial) {
-                                    ((rawWordProgress - seg.segFracStart) * seg.invSegFracSpan).coerceIn(0f, 1f)
-                                } else {
-                                    rawWordProgress
-                                }
-
-                                if (wordProgress <= 0f) {
-                                    allCompletedOnLine = false
-                                    if (!anyStartedOnLine) {
-                                        frontierX = seg.xStart
-                                    }
-                                    break
-                                } else if (wordProgress < 1f) {
-                                    anyStartedOnLine = true
-                                    allCompletedOnLine = false
-                                    frontierX = seg.xStart + ((seg.xEnd - seg.xStart) * wordProgress)
-                                    break
-                                } else {
-                                    anyStartedOnLine = true
-                                    frontierX = seg.xEnd
-                                }
+                        if (!vLine.hasTimedWords) {
+                            val color = if (finishing || (effectivePosMs >= lineEffectiveEndMs)) activeInk else dimColor
+                            clipRect(left = 0f, top = clipTop, right = size.width, bottom = clipBottom) {
+                                mp.paint(canvas = canvas, color = color)
                             }
+                            continue
                         }
-                        prevLineCompleted = prevLineCompleted && (!hasAnyWordOnLine || allCompletedOnLine)
 
-                        val bandTopLeft = Offset(0f, topY)
-                        val bandSize = Size(size.width, bandHeight)
+                        val rowSpan = abs(vLine.endX - vLine.startX)
+                        val sampledX = vLine.timeline.sampleFrontierX(effectivePosMs, vLine.startX, vLine.endX)
+                        val frontierX = if (finishing) {
+                            sampledX + ((vLine.endX - sampledX) * finishFraction)
+                        } else {
+                            sampledX
+                        }
+                        val progress = if (rowSpan > 0.01f) {
+                            (abs(frontierX - vLine.startX) / rowSpan).coerceIn(0f, 1f)
+                        } else if (finishing || (effectivePosMs >= vLine.timeline.endMs)) {
+                            1f
+                        } else {
+                            0f
+                        }
 
                         when {
-                            !hasAnyWordOnLine || allCompletedOnLine -> {
-                                val color = if (hasAnyWordOnLine || (effectivePosMs >= line.endMs)) {
-                                    activeInk
-                                } else {
-                                    dimColor
+                            progress <= 0f -> {
+                                clipRect(left = 0f, top = clipTop, right = size.width, bottom = clipBottom) {
+                                    mp.paint(canvas = canvas, color = dimColor)
                                 }
-                                drawRect(
-                                    color = color,
-                                    topLeft = bandTopLeft,
-                                    size = bandSize,
-                                    blendMode = BlendMode.SrcIn,
-                                )
                             }
-                            !anyStartedOnLine -> {
-                                drawRect(
-                                    color = dimColor,
-                                    topLeft = bandTopLeft,
-                                    size = bandSize,
-                                    blendMode = BlendMode.SrcIn,
-                                )
+                            progress >= 1f -> {
+                                clipRect(left = 0f, top = clipTop, right = size.width, bottom = clipBottom) {
+                                    mp.paint(canvas = canvas, color = activeInk)
+                                }
                             }
                             else -> {
-                                val brush = if (vLine.isRtl) rtlBrush else ltrBrush
-                                translate(left = frontierX) {
-                                    drawRect(
-                                        brush = brush,
-                                        topLeft = Offset(-frontierX, topY),
-                                        size = bandSize,
-                                        blendMode = BlendMode.SrcIn,
-                                    )
-                                }
+                                val paddedStart = if (vLine.isRtl) vLine.startX + halfFeather else vLine.startX - halfFeather
+                                val paddedEnd = if (vLine.isRtl) vLine.endX - halfFeather else vLine.endX + halfFeather
+                                val shaderCenterX = paddedStart + ((paddedEnd - paddedStart) * progress)
+                                drawFeatheredWordSweep(
+                                    mp = mp,
+                                    sweepShader = if (vLine.isRtl) rtlShader else ltrShader,
+                                    sweepBrush = if (vLine.isRtl) rtlBrush else ltrBrush,
+                                    sweepMatrix = sweepMatrix,
+                                    frontierX = shaderCenterX,
+                                    clipLeft = 0f,
+                                    clipTop = clipTop,
+                                    clipRight = size.width,
+                                    clipBottom = clipBottom,
+                                )
                             }
                         }
                     }
                 }
             },
     )
+}
+
+private fun DrawScope.drawFeatheredWordSweep(
+    mp: androidx.compose.ui.text.MultiParagraph,
+    sweepShader: LinearGradient,
+    sweepBrush: ShaderBrush,
+    sweepMatrix: Matrix,
+    frontierX: Float,
+    clipLeft: Float,
+    clipTop: Float,
+    clipRight: Float,
+    clipBottom: Float,
+) {
+    val canvas = drawContext.canvas
+    sweepMatrix.setTranslate(frontierX, 0f)
+    sweepShader.setLocalMatrix(sweepMatrix)
+    clipRect(left = clipLeft, top = clipTop, right = clipRight, bottom = clipBottom) {
+        mp.paint(canvas = canvas, brush = sweepBrush, alpha = 1f)
+    }
 }

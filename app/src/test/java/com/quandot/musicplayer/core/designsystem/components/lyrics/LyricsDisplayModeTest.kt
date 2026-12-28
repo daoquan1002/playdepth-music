@@ -18,7 +18,6 @@ class LyricsDisplayModeTest {
 
     @Test
     fun resolveEffectiveDisplayMode_autoTransliterateOnly_fallsBackToOriginalOnLatinLyrics() {
-        // Non-Latin lyrics -> transliteration
         assertEquals(
             LyricsDisplayMode.WITH_TRANSLITERATION,
             resolveEffectiveDisplayMode(
@@ -28,7 +27,6 @@ class LyricsDisplayModeTest {
                 allowTranslationFallback = false,
             ),
         )
-        // Latin lyrics when autoTranslate is OFF -> fall back to ORIGINAL_ONLY (not WITH_TRANSLATION)
         assertEquals(
             LyricsDisplayMode.ORIGINAL_ONLY,
             resolveEffectiveDisplayMode(
@@ -73,7 +71,6 @@ class LyricsDisplayModeTest {
 
     @Test
     fun nextAvailableDisplayMode_cyclesAllFourModesOnNonLatinAndTwoModesOnLatin() {
-        // Non-Latin: ORIGINAL -> TRANSLIT -> TRANSLATE -> FULL -> ORIGINAL
         assertEquals(
             LyricsDisplayMode.WITH_TRANSLITERATION,
             nextAvailableDisplayMode(LyricsDisplayMode.ORIGINAL_ONLY, canTransliterate = true, canTranslate = true),
@@ -91,7 +88,6 @@ class LyricsDisplayModeTest {
             nextAvailableDisplayMode(LyricsDisplayMode.FULL, canTransliterate = true, canTranslate = true),
         )
 
-        // Latin foreign: ORIGINAL -> TRANSLATE -> ORIGINAL
         assertEquals(
             LyricsDisplayMode.WITH_TRANSLATION,
             nextAvailableDisplayMode(LyricsDisplayMode.ORIGINAL_ONLY, canTransliterate = false, canTranslate = true),

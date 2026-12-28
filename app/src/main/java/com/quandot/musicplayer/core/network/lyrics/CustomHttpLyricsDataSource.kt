@@ -1,19 +1,6 @@
-/**
- * CustomHttpLyricsDataSource — Flexible HTTP fetcher for user-configured lyrics endpoints.
- *
- * @remarks
- * Enables PlayDepth to query third-party or self-hosted lyrics APIs beyond LRCLIB. Expands
- * URL template placeholders (`{title}`, `{artist}`, `{album}`, `{duration}`, `{duration_ms}`)
- * or appends standard query parameters when a bare base URL is configured, attaches optional
- * authorization headers, and auto-detects JSON, TTML XML, YAML Lyricsfile, LRC, or plain-text
- * payloads.
- *
- * @see LrcLibDataSource
- * @see LyricsRepository
- */
+/** CustomHttpLyricsDataSource — Flexible HTTP fetcher for user-configured lyrics endpoints. */
 package com.quandot.musicplayer.core.network.lyrics
 
-// External SDK / Jetpack / third-party libraries
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -29,12 +16,12 @@ import java.io.IOException
 import java.net.URLEncoder
 import java.util.Locale
 
-// Internal modules
 import com.quandot.musicplayer.BuildConfig
 import com.quandot.musicplayer.core.common.isUnknownAlbumName
 import com.quandot.musicplayer.core.common.isUnknownArtistName
+import com.quandot.musicplayer.core.network.awaitCancellable
+import com.quandot.musicplayer.core.network.readUtf8Bounded
 
-// Domain models & theme tokens
 import com.quandot.musicplayer.core.model.LyricDocument
 import com.quandot.musicplayer.core.model.LyricSource
 import com.quandot.musicplayer.core.model.LyricsProviderConfig
@@ -45,6 +32,7 @@ import com.quandot.musicplayer.core.database.lyrics.YamlLyricsParser
 
 // ═══ Constants ═══
 private const val REPO_URL = "https://github.com/daoquan1002/playdepth-music"
+private const val MAX_LYRICS_RESPONSE_BYTES = 2 * 1024 * 1024
 private val YAML_FRONT_KEY_REGEX = Regex("""(?m)^\s*(version|lines)\s*:""")
 
 // ═══ Custom HTTP Lyrics Client ═══
@@ -84,10 +72,10 @@ class CustomHttpLyricsDataSource(
         applyAuthHeader(requestBuilder, provider.authHeader)
 
         try {
-            client.newCall(requestBuilder.build()).execute().use { response ->
+            client.newCall(requestBuilder.build()).awaitCancellable().use { response ->
                 when (response.code) {
                     in 200..299 -> {
-                        val body = response.body?.string().orEmpty().trim()
+                        val body = response.body?.readUtf8Bounded(MAX_LYRICS_RESPONSE_BYTES)?.trim().orEmpty()
                         if (body.isEmpty()) LrcLibOutcome.NotFound
                         else parseResponseBody(body, query.durationMs)
                     }

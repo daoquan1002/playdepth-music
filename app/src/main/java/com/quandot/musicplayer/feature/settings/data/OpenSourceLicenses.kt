@@ -1,25 +1,11 @@
-/**
- * OpenSourceLicenses — Third-party library credits and verbatim license texts bundled offline.
- *
- * @remarks
- * Keeps license disclosures self-contained inside the APK so users can inspect attribution and
- * verbatim license terms in [AboutScreen] without requiring network connectivity. Entries mirror
- * the runtime dependencies declared in `app/build.gradle.kts` (and key transitive libraries).
- * Verbatim GPL-3.0 and Apache-2.0 texts are stored in `res/raw/license_gpl_v3.txt` and
- * `res/raw/license_apache_2_0.txt` to avoid duplicating large license documents inside Kotlin
- * constant pools while remaining compliant with license redistribution terms.
- *
- * @see AboutScreen
- */
+/** OpenSourceLicenses — Third-party library credits and verbatim license texts bundled offline. */
 package com.quandot.musicplayer.feature.settings.data
 
-// External SDK / Jetpack / third-party libraries
 import android.content.Context
 import androidx.annotation.RawRes
 import androidx.compose.runtime.Immutable
 import java.util.concurrent.ConcurrentHashMap
 
-// Internal modules
 import com.quandot.musicplayer.R
 
 // ═══ Constants ═══
@@ -79,21 +65,22 @@ This program is free software: you can redistribute it and/or modify it under th
 
 This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the verbatim GNU General Public License v3.0 text below for full terms and conditions."""
 
-private const val FFMPEG_NOTICE_HEADER = """FFmpeg — Software Audio Decoding Libraries
-Copyright (c) 2000-2025 the FFmpeg developers
+private const val FFMPEG_NOTICE_HEADER = """FFmpeg — Audio Decoding Libraries
+Copyright (c) 2000-2026 the FFmpeg developers
 
-PlayDepth uses FFmpeg audio decoders compiled inside Jellyfin Media3 FFmpeg Decoder (`media3-ffmpeg-decoder`) to decode lossless and legacy audio formats (FLAC, ALAC, APE, WMA, etc.).
+Distributed under the GNU Lesser General Public License (LGPL) version 2.1 or later. See the verbatim LGPL-2.1 text below for full terms and conditions.
 
-FFmpeg is licensed under the GNU Lesser General Public License (LGPL) version 2.1 or later, and builds enabling GPL components (such as Jellyfin's `media3-ffmpeg-decoder`) are distributed under the GNU General Public License (GPL) version 3.0.
+FFmpeg legal info: https://ffmpeg.org/legal.html"""
 
-In accordance with GNU GPL v3.0 / LGPL v2.1+:
-- This software is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
-- PlayDepth itself is distributed under the GNU General Public License v3.0 (GPL-3.0).
+private const val BSD_3_CLAUSE_PROTOBUF_TEXT = """Copyright 2008 Google Inc. All rights reserved.
 
-License references:
-- GNU LGPL v2.1: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt
-- GNU GPL v3.0: https://www.gnu.org/licenses/gpl-3.0.txt
-- FFmpeg legal info: https://ffmpeg.org/legal.html"""
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+* Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+* Neither the name of Google Inc. nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."""
 
 // ═══ Registry ═══
 object OpenSourceLicenses {
@@ -114,37 +101,37 @@ object OpenSourceLicenses {
             id = "androidx_media3",
             name = "AndroidX Media3 (ExoPlayer & MediaSession)",
             author = "The Android Open Source Project",
-            artifact = "androidx.media3:media3-{exoplayer,session,ui,common}:1.5.0",
+            artifact = "androidx.media3:media3-{exoplayer,session,common}:1.9.0",
             licenseName = "Apache-2.0",
             url = "https://github.com/androidx/media",
             licenseText = "Copyright (C) The Android Open Source Project",
             licenseRawRes = R.raw.license_apache_2_0
         ),
         OpenSourceCredit(
-            id = "jellyfin_media3_ffmpeg",
-            name = "Jellyfin Media3 FFmpeg Decoder",
-            author = "Jellyfin Contributors",
-            artifact = "org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1",
-            licenseName = "GPL-3.0",
-            url = "https://github.com/jellyfin/jellyfin-androidx-media",
-            licenseText = "Copyright (C) Jellyfin Contributors",
-            licenseRawRes = R.raw.license_gpl_v3
+            id = "androidx_media3_decoder_ffmpeg",
+            name = "AndroidX Media3 FFmpeg Decoder",
+            author = "The Android Open Source Project",
+            artifact = "androidx.media3:media3-decoder-ffmpeg:1.9.0",
+            licenseName = "Apache-2.0",
+            url = "https://github.com/androidx/media",
+            licenseText = "Copyright (C) The Android Open Source Project",
+            licenseRawRes = R.raw.license_apache_2_0
         ),
         OpenSourceCredit(
             id = "ffmpeg",
             name = "FFmpeg",
             author = "FFmpeg Developers",
-            artifact = "libavcodec / libavutil (via media3-ffmpeg-decoder)",
-            licenseName = "LGPL-2.1+ / GPL-3.0",
+            artifact = "libavcodec / libavutil / libswresample 7.1.4",
+            licenseName = "LGPL-2.1+",
             url = "https://ffmpeg.org/",
             licenseText = FFMPEG_NOTICE_HEADER,
-            licenseRawRes = R.raw.license_gpl_v3
+            licenseRawRes = R.raw.license_lgpl_v2_1
         ),
         OpenSourceCredit(
             id = "jetpack_compose_m3",
             name = "Jetpack Compose & Material 3",
             author = "The Android Open Source Project",
-            artifact = "androidx.compose:compose-bom:2024.10.01",
+            artifact = "androidx.compose:compose-bom:2025.11.01",
             licenseName = "Apache-2.0",
             url = "https://developer.android.com/jetpack/compose",
             licenseText = "Copyright (C) The Android Open Source Project",
@@ -152,32 +139,82 @@ object OpenSourceLicenses {
         ),
         OpenSourceCredit(
             id = "androidx_jetpack",
-            name = "AndroidX Core, Lifecycle, DataStore & ProfileInstaller",
+            name = "AndroidX Core, Lifecycle, DataStore, ProfileInstaller & Tracing",
             author = "The Android Open Source Project",
-            artifact = "androidx.{core,lifecycle,activity,datastore,profileinstaller}",
+            artifact = "androidx.{core,lifecycle,activity,datastore,exifinterface,graphics,media,profileinstaller,savedstate,startup,tracing}",
             licenseName = "Apache-2.0",
             url = "https://source.android.com/",
             licenseText = "Copyright (C) The Android Open Source Project",
             licenseRawRes = R.raw.license_apache_2_0
         ),
         OpenSourceCredit(
+            id = "androidx_datastore_protobuf",
+            name = "AndroidX DataStore External Protobuf (Protocol Buffers)",
+            author = "The Android Open Source Project & Google Inc.",
+            artifact = "androidx.datastore:datastore-preferences-external-protobuf:1.1.7",
+            licenseName = "BSD-3-Clause",
+            url = "https://developer.android.com/jetpack/androidx/releases/datastore#1.1.7",
+            additionalUrls = listOf("https://protobuf.dev/"),
+            licenseText = BSD_3_CLAUSE_PROTOBUF_TEXT
+        ),
+        OpenSourceCredit(
             id = "kotlin",
-            name = "Kotlin Standard Library & Coroutines",
+            name = "Kotlin Standard Library, Coroutines & Serialization",
             author = "JetBrains s.r.o. and Kotlin Contributors",
-            artifact = "org.jetbrains.kotlin / kotlinx-coroutines",
+            artifact = "org.jetbrains.kotlin:2.2.21 / kotlinx-{coroutines:1.8.1,serialization-json:1.9.0,atomicfu:0.23.2}",
             licenseName = "Apache-2.0",
             url = "https://kotlinlang.org/",
-            licenseText = "Copyright 2010-2025 JetBrains s.r.o. and Kotlin Programming Language contributors",
+            licenseText = "Copyright 2010-2026 JetBrains s.r.o. and Kotlin Programming Language contributors",
+            licenseRawRes = R.raw.license_apache_2_0
+        ),
+        OpenSourceCredit(
+            id = "compose_multiplatform",
+            name = "Compose Multiplatform (Runtime, UI & Lifecycle)",
+            author = "JetBrains s.r.o.",
+            artifact = "org.jetbrains.compose.{runtime,foundation,animation,ui}:1.7.0",
+            licenseName = "Apache-2.0",
+            url = "https://github.com/JetBrains/compose-multiplatform",
+            licenseText = "Copyright 2020-2026 JetBrains s.r.o. and respective authors and developers",
+            licenseRawRes = R.raw.license_apache_2_0
+        ),
+        OpenSourceCredit(
+            id = "kaml",
+            name = "kaml",
+            author = "Charles Korn",
+            artifact = "com.charleskorn.kaml:kaml:0.104.0",
+            licenseName = "Apache-2.0",
+            url = "https://github.com/charleskorn/kaml",
+            licenseText = "Copyright (C) Charles Korn",
+            licenseRawRes = R.raw.license_apache_2_0
+        ),
+        OpenSourceCredit(
+            id = "snakeyaml_engine_kmp",
+            name = "SnakeYAML Engine KMP",
+            author = "Piotr Krzemiński",
+            artifact = "it.krzeminski:snakeyaml-engine-kmp:4.0.1",
+            licenseName = "Apache-2.0",
+            url = "https://github.com/krzema12/snakeyaml-engine-kmp",
+            licenseText = "Copyright (C) Piotr Krzemiński & SnakeYAML contributors",
+            licenseRawRes = R.raw.license_apache_2_0
+        ),
+        OpenSourceCredit(
+            id = "urlencoder_lib",
+            name = "UrlEncoder",
+            author = "Erik C. Thauvin & Geert Bevin",
+            artifact = "net.thauvin.erik.urlencoder:urlencoder-lib:1.6.0",
+            licenseName = "Apache-2.0",
+            url = "https://github.com/ethauvin/urlencoder",
+            licenseText = "Copyright (C) Erik C. Thauvin & Geert Bevin",
             licenseRawRes = R.raw.license_apache_2_0
         ),
         OpenSourceCredit(
             id = "okhttp_okio",
             name = "OkHttp & Okio",
             author = "Square, Inc.",
-            artifact = "com.squareup.okhttp3:okhttp / com.squareup.okio:okio",
+            artifact = "com.squareup.okhttp3:okhttp:4.12.0 / com.squareup.okio:okio:3.16.4",
             licenseName = "Apache-2.0",
-            url = "https://lysine.dev/okhttp/",
-            additionalUrls = listOf("https://lysine.dev/okio"),
+            url = "https://square.github.io/okhttp/",
+            additionalUrls = listOf("https://square.github.io/okio/"),
             licenseText = "Copyright (C) Square, Inc.",
             licenseRawRes = R.raw.license_apache_2_0
         ),
@@ -185,17 +222,37 @@ object OpenSourceLicenses {
             id = "guava",
             name = "Guava",
             author = "The Guava Authors (Google LLC)",
-            artifact = "com.google.guava:guava (via AndroidX Media3)",
+            artifact = "com.google.guava:guava:33.3.1-android (via AndroidX Media3)",
             licenseName = "Apache-2.0",
             url = "https://github.com/google/guava",
             licenseText = "Copyright (C) The Guava Authors",
             licenseRawRes = R.raw.license_apache_2_0
         ),
         OpenSourceCredit(
+            id = "jspecify",
+            name = "JSpecify",
+            author = "JSpecify Contributors",
+            artifact = "org.jspecify:jspecify:1.0.0",
+            licenseName = "Apache-2.0",
+            url = "https://jspecify.dev/",
+            licenseText = "Copyright 2020-2026 The JSpecify Authors",
+            licenseRawRes = R.raw.license_apache_2_0
+        ),
+        OpenSourceCredit(
+            id = "hiddenapibypass",
+            name = "AndroidHiddenApiBypass",
+            author = "LSPosed",
+            artifact = "org.lsposed.hiddenapibypass:hiddenapibypass:6.1",
+            licenseName = "Apache-2.0",
+            url = "https://github.com/LSPosed/AndroidHiddenApiBypass",
+            licenseText = "Copyright (C) LSPosed",
+            licenseRawRes = R.raw.license_apache_2_0
+        ),
+        OpenSourceCredit(
             id = "reorderable",
             name = "Reorderable",
             author = "Calvin Liang (Calvin-LL)",
-            artifact = "sh.calvin.reorderable:reorderable:2.4.3",
+            artifact = "sh.calvin.reorderable:reorderable:2.5.1",
             licenseName = "Apache-2.0",
             url = "https://github.com/Calvin-LL/Reorderable",
             licenseText = "Copyright 2024 Calvin Liang",
@@ -208,10 +265,7 @@ object OpenSourceLicenses {
             artifact = "https://lrclib.net (Public Lyrics API)",
             licenseName = "MIT",
             url = "https://lrclib.net/",
-            licenseText = """LRCLIB — Free, Open-Source Synced Lyrics Database & API
-Copyright (c) tranxuanthang and LRCLIB Contributors
-
-PlayDepth queries the public LRCLIB API (https://lrclib.net) to fetch optional synced (.lrc / .lyricsfile.yaml) and plain lyrics.
+            licenseText = """Copyright (c) tranxuanthang and LRCLIB Contributors (https://lrclib.net)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 
@@ -223,18 +277,11 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
             id = "lyricsplus",
             name = "LyricsPlus (YouLy+)",
             author = "ibratabian17 & LyricsPlus Contributors",
-            artifact = "https://lyricsplus.prjktla.workers.dev (V2 API)",
-            licenseName = "GPL-3.0 / Open-Source",
+            artifact = "https://lyricsplus.binimum.org (V2 API)",
+            licenseName = "Apache-2.0",
             url = "https://github.com/ibratabian17/LyricsPlus",
-            licenseText = """LyricsPlus (YouLy+) — Open-Source Synced Lyrics Aggregator Backend
-Copyright (C) ibratabian17 & LyricsPlus Contributors
-
-PlayDepth uses the public LyricsPlus V2 API mirrors (lyricsplus.prjktla.workers.dev, lyricsplus.binimum.org, lyricsplus.atomix.one) to fetch optional word-by-word and line-synced lyrics.
-
-All song lyrics remain the intellectual property of their respective copyright holders, songwriters, and publishers, and are displayed solely for personal, non-commercial listening.
-
-Source repository: https://github.com/ibratabian17/LyricsPlus""",
-            licenseRawRes = R.raw.license_gpl_v3
+            licenseText = "Copyright (C) ibratabian17 & LyricsPlus Contributors",
+            licenseRawRes = R.raw.license_apache_2_0
         )
     )
 
@@ -323,7 +370,10 @@ Source repository: https://github.com/ibratabian17/LyricsPlus""",
         return normalized
             .split("\n\n")
             .mapNotNull { segment ->
-                val para = segment.trimEnd()
+                val para = segment
+                    .lineSequence()
+                    .joinToString("\n") { it.trim() }
+                    .trim()
                 if (para.isBlank()) return@mapNotNull null
                 val links = buildList {
                     for (match in LICENSE_URL_REGEX.findAll(para)) {

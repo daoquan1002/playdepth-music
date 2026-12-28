@@ -168,7 +168,6 @@
 
     <!-- Settings Screen -->
     <string name="settings_title">सेटिंग्स</string>
-    <string name="settings_about_title">ऐप के बारे में</string>
     <string name="settings_version_text">संस्करण v%1$s (%2$d)</string>
     <string name="about_app_tagline">Android के लिए एक हल्का और आधुनिक म्यूज़िक प्लेयर।</string>
     <string name="about_driver_section_title">ऑडियो ड्राइवर</string>
@@ -203,12 +202,12 @@
     <string name="settings_theme_system">सिस्टम</string>
     <string name="settings_theme_light">लाइट</string>
     <string name="settings_theme_dark">डार्क</string>
-    <string name="settings_color_title">रंग पैलेट</string>
-    <string name="settings_color_dynamic">डायनामिक (वॉलपेपर)</string>
-    <string name="settings_color_default">डिफ़ॉल्ट</string>
-    <string name="settings_song_color_title">आर्टवर्क-आधारित थीम</string>
-    <string name="settings_song_color_desc">सक्रिय ट्रैक के एल्बम आर्ट से Material You रंग पैलेट प्राप्त करें।</string>
+    <string name="settings_color_theme_title">रंग थीम</string>
+    <string name="settings_color_theme_gold">Gold</string>
+    <string name="settings_color_theme_cobalt">Cobalt</string>
+    <string name="settings_color_theme_monet">Monet</string>
     <string name="settings_app_wallpaper_title">ऐप वॉलपेपर</string>
+    <string name="settings_app_wallpaper_master_switch_title">ऐप वॉलपेपर सक्षम करें</string>
     <string name="settings_app_wallpaper_preview_text">यह टेक्स्ट का एक उदाहरण है</string>
     <string name="settings_app_wallpaper_empty_hint">कोई छवि नहीं चुनी गई</string>
     <string name="settings_app_wallpaper_transparency_title">पृष्ठभूमि पारदर्शिता</string>
@@ -242,10 +241,8 @@
     <string name="toast_timer_track_end">वर्तमान ट्रैक के बाद प्लेबैक रुक जाएगा</string>
     <string name="toast_timer_scheduled">प्लेबैक %1$s पर रुक जाएगा</string>
     <string name="settings_autoplay_title">डिवाइस कनेक्ट पर ऑटो-प्ले</string>
-    <string name="settings_autoplay_desc">हेडसेट या USB DAC कनेक्ट होने पर प्लेबैक अपने आप फिर से शुरू करें।</string>
     <string name="settings_keep_screen_title">स्क्रीन चालू रखें</string>
-    <string name="settings_keep_screen_desc">Now Playing स्क्रीन खुली रहने पर डिस्प्ले को स्लीप होने से रोकें।</string>
-    <string name="settings_usb_dac_section_title">USB DAC</string>
+    <string name="settings_usb_dac_section_title">USB एक्सक्लूसिव</string>
     <string name="settings_usb_dac_title">USB एक्सक्लूसिव मोड</string>
     <string name="settings_usb_dac_desc_disconnected">AudioFlinger और SRC को बाईपास करके सीधे USB DAC पर Bit-Perfect ऑडियो आउटपुट करें।</string>
     <string name="settings_usb_dac_desc_permission">%1$s • USB अनुमति देने के लिए नीचे टैप करें</string>
@@ -268,7 +265,7 @@
     <string name="usb_stats_label_source_format">स्रोत फ़ाइल</string>
     <string name="usb_stats_label_dac_output">DAC आउटपुट फ़ॉर्मेट</string>
     <string name="usb_stats_label_transport_mode">ट्रांसपोर्ट मोड</string>
-    <string name="usb_stats_label_dsp_stages">सक्रिय DSP चरण</string>
+    <string name="usb_stats_label_dsp_stages">सक्रिय प्रोसेसिंग चरण</string>
     <string name="usb_stats_label_hw_volume">हार्डवेयर वॉल्यूम</string>
     <string name="usb_stats_label_sw_vol_bypass">SW वॉल्यूम बाईपास</string>
     <string name="usb_stats_label_volume_level">वॉल्यूम स्तर</string>
@@ -292,11 +289,11 @@
     <string name="usb_stats_bypass_inactive">एटेन्यूएटिंग (64-बिट SW)</string>
     <string name="usb_stats_hw_vol_supported">UAC Feature Unit (%1$s)</string>
     <string name="usb_stats_hw_vol_sw_fallback">अनुपलब्ध (64-बिट SW फ़ॉलबैक)</string>
-    <string name="usb_stats_dsp_none_bypass">कोई नहीं (Bit-Perfect बाईपास)</string>
+    <string name="usb_stats_dsp_none_bypass">कोई नहीं</string>
     <string name="usb_stats_muted_suffix">म्यूट</string>
     <string name="usb_dac_hud_direct">USB एक्सक्लूसिव</string>
     <string name="usb_stats_refresh">रीफ़्रेश करें</string>
-    <string name="settings_usb_dsp_section_title">DSD और फ़ॉलबैक DSP</string>
+    <string name="settings_usb_dsp_section_title">DSD और कन्वर्टर</string>
     <string name="settings_usb_dsd_mode_title">DSD आउटपुट मोड</string>
     <string name="settings_usb_dsd_mode_desc">DAC के लिए DSD ट्रांसपोर्ट मोड चुनें; समर्थित न होने पर स्वचालित फ़ॉलबैक लागू होगा।</string>
     <string name="settings_usb_dsd_mode_auto">ऑटो</string>
@@ -322,12 +319,12 @@
     <string name="settings_battery_opt_title">असीमित बैकग्राउंड गतिविधि</string>
     <string name="settings_battery_opt_exempt">बैटरी अनुकूलन से मुक्त</string>
     <string name="settings_battery_opt_restricted">सीमित • अनुकूलन अक्षम करने के लिए टैप करें</string>
-    <string name="settings_library_title">लाइब्रेरी प्रबंधन</string>
+    <string name="settings_library_title">लाइब्रेरी आँकड़े</string>
     <string name="settings_library_stats">%1$s • %2$s</string>
     <string name="settings_rescan_title">संगीत लाइब्रेरी फिर से स्कैन करें</string>
     <string name="settings_rescan_scanning">डिवाइस स्टोरेज स्कैन हो रहा है…</string>
     <string name="settings_rescan_desc">सिंक किया गया</string>
-    <string name="settings_lyrics_title">बोल (Lyrics)</string>
+    <string name="settings_lyrics_title">रूप और क्रियाएँ</string>
     <string name="settings_lyrics_font_size_title">बोल का टेक्स्ट आकार</string>
     <string name="settings_lyrics_size_small">छोटा</string>
     <string name="settings_lyrics_size_medium">मध्यम</string>
@@ -387,19 +384,20 @@
 
     <!-- Settings Categories & Backup/Restore -->
     <string name="settings_cat_appearance_title">रूप-रंग</string>
+    <string name="settings_look_and_feel_title">रूप और अनुभव</string>
     <string name="settings_cat_playback_title">प्लेबैक विकल्प</string>
+    <string name="settings_cat_audio_title">ऑडियो</string>
     <string name="settings_cat_lyrics_title">बोल (Lyrics)</string>
     <string name="settings_cat_library_title">लाइब्रेरी प्रबंधन</string>
     <string name="settings_cat_debug_title">डीबगिंग</string>
     <string name="settings_cat_backup_title">बैकअप और रीस्टोर</string>
     <string name="settings_backup_section_title">डेटा बैकअप और रीस्टोर</string>
-    <string name="settings_backup_info">इसमें ऐप सेटिंग्स, कस्टम प्लेलिस्ट, पसंदीदा ट्रैक और सुनने का इतिहास शामिल है।</string>
+    <string name="settings_backup_info">इसमें ऐप सेटिंग्स, इक्वलाइज़र (DSP) प्रोफ़ाइल और कस्टम कॉन्फ़िगरेशन, गीत अनुवाद और BYOK API कुंजियाँ, WebDAV सर्वर और पासवर्ड, कस्टम वॉलपेपर, प्लेलिस्ट, पसंदीदा और सुनने का इतिहास शामिल हैं।</string>
     <string name="settings_backup_create_title">बैकअप फ़ाइल बनाएं</string>
     <string name="settings_backup_restore_title">बैकअप से रीस्टोर करें</string>
     <string name="toast_backup_saved">बैकअप सफलतापूर्वक सहेजा गया</string>
-    <string name="toast_backup_restored">बैकअप रीस्टोर किया गया (%1$s, %2$s)</string>
     <string name="toast_backup_error">बैकअप / रीस्टोर विफल: %1$s</string>
-    <string name="settings_amoled_title">AMOLED मोड</string>
+    <string name="settings_amoled_title">मोनोक्रोम बैकग्राउंड मोड</string>
     <string name="settings_amoled_desc">डार्क और लाइट थीम में शुद्ध काला और शुद्ध सफ़ेद कंट्रास्ट</string>
     <string name="settings_now_playing_style_title">«अभी चल रहा है» शैली</string>
     <string name="settings_now_playing_style_modern">आधुनिक</string>
@@ -588,7 +586,7 @@
     <string name="settings_lyrics_provider_byok">BYOK AI</string>
     <string name="settings_lyrics_byok_provider_title">प्रदाता</string>
     <string name="settings_lyrics_byok_gemini">Gemini</string>
-    <string name="settings_lyrics_byok_openai">OpenAI-संगत</string>
+    <string name="settings_lyrics_byok_openai">OpenAI</string>
     <string name="settings_lyrics_byok_deepl">DeepL</string>
     <string name="settings_lyrics_byok_other">अन्य</string>
     <string name="settings_lyrics_byok_model_label">मॉडल</string>
@@ -613,5 +611,244 @@
     <string name="settings_lyrics_target_lang_device_hint">डिवाइस भाषा उपयोग में (%1$s)</string>
     <string name="settings_lyrics_target_lang_code_hint">2-अक्षर ISO कोड। डिवाइस भाषा के लिए खाली छोड़ें।</string>
     <string name="toast_lyrics_translate_failed">गीत के बोल अनुवाद नहीं किए जा सके</string>
+    <string name="toast_lyrics_online_not_found">ऑनलाइन बोल नहीं मिले</string>
     <string name="translation_free_powered_by_google">Google अनुवाद द्वारा संचालित</string>
+
+    <!-- Audiophile DSP & Equalizer -->
+    <string name="dsp_screen_title">इक्वलाइज़र</string>
+    <string name="dsp_master_switch_title">इक्वलाइज़र सक्षम करें</string>
+    <string name="dsp_action_delete_preset">प्रीसेट हटाएँ</string>
+    <string name="dsp_crossfeed_title">हेडफ़ोन क्रॉसफ़ीड (BS2B)</string>
+    <string name="dsp_crossfeed_preset_default">डिफ़ॉल्ट</string>
+    <string name="dsp_crossfeed_preset_chumoy">Chu Moy</string>
+    <string name="dsp_crossfeed_preset_meier">Jan Meier</string>
+    <string name="dsp_crossfeed_preset_custom">कस्टम</string>
+    <string name="dsp_crossfeed_cutoff_label">कटऑफ़ आवृत्ति</string>
+    <string name="dsp_crossfeed_feed_label">क्रॉसफ़ीड स्तर</string>
+    <string name="dsp_stereo_tools_title">बैलेंस, स्टीरियो और सुरक्षा</string>
+    <string name="dsp_balance_title">चैनल बैलेंस</string>
+    <string name="dsp_balance_center">केंद्र</string>
+    <string name="dsp_mono_title">मोनो फ़ोल्ड-डाउन</string>
+    <string name="dsp_mono_desc">बाएँ और दाएँ चैनलों को समान रूप से डुअल-मोनो में जोड़ता है।</string>
+    <string name="dsp_swap_lr_title">L/R चैनल बदलें</string>
+    <string name="dsp_swap_lr_desc">बाएँ और दाएँ स्टीरियो चैनलों की अदला-बदली करता है।</string>
+    <string name="dsp_invert_phase_title">ध्रुवता उलटें (180°)</string>
+    <string name="dsp_invert_phase_desc">आउटपुट वेवफ़ॉर्म की पूर्ण फ़ेज़ ध्रुवता उलट देता है।</string>
+    <string name="dsp_limiter_title">ट्रांसपेरेंट सॉफ्ट-लिमिटर</string>
+    <string name="dsp_limiter_desc">डिजिटल क्लिपिंग रोकने के लिए -0.5 dBFS से ऊपर के पीक्स को हल्के से गोल करता है।</string>
+    <string name="dsp_save_preset_dialog_title">कॉन्फ़िगरेशन सहेजें</string>
+    <string name="dsp_save_preset_hint">कॉन्फ़िगरेशन का नाम</string>
+    <string name="dsp_autoeq_import_title">AutoEq / EqualizerAPO आयात करें</string>
+    <string name="dsp_autoeq_pick_file">ParametricEQ.txt फ़ाइल चुनें</string>
+    <string name="dsp_autoeq_preset_name_optional">कॉन्फ़िगरेशन के रूप में सहेजें (वैकल्पिक)</string>
+    <string name="dsp_autoeq_paste_hint">ParametricEQ.txt सामग्री पेस्ट करें</string>
+    <string name="dsp_autoeq_import_success">%1$d PEQ फ़िल्टर आयात किए गए</string>
+    <string name="dsp_autoeq_import_invalid">कोई मान्य Preamp या Filter पंक्ति नहीं मिली</string>
+    <string name="dsp_autoeq_export_title">AutoEq ParametricEQ.txt निर्यात करें</string>
+    <string name="dsp_autoeq_copied">AutoEq प्रोफ़ाइल क्लिपबोर्ड पर कॉपी की गई</string>
+    <string name="dsp_exact_freq_title">बैंड %1$d आवृत्ति</string>
+    <string name="dsp_cd_reset_eq">ग्राफ़िक EQ रीसेट करें</string>
+    <string name="dsp_cd_reset_crossfeed">क्रॉसफ़ीड रीसेट करें</string>
+    <string name="dsp_cd_reset_stereo">बैलेंस और स्टीरियो रीसेट करें</string>
+    <string name="dsp_geq_title">ग्राफ़िक EQ</string>
+    <string name="dsp_peq_page_title">पैरामेट्रिक EQ</string>
+    <string name="dsp_cd_reset_peq">पैरामेट्रिक EQ रीसेट करें</string>
+    <string name="dsp_preset_default">डिफ़ॉल्ट</string>
+    <string name="dsp_preset_custom">कस्टम</string>
+    <string name="dsp_pill_save">सहेजें</string>
+    <string name="dsp_pill_import">आयात</string>
+    <string name="dsp_pill_share">साझा करें</string>
+    <string name="dsp_action_apply">लागू करें</string>
+    <string name="dsp_autoeq_copy_short">कॉपी</string>
+    <string name="dsp_geq_amp_label">एम्प</string>
+    <string name="dsp_presets_dialog_title">कॉन्फ़िगरेशन</string>
+    <string name="dsp_geq_import_title">ग्राफ़िक EQ आयात करें</string>
+    <string name="dsp_geq_import_hint">AutoEq/EqualizerAPO टेक्स्ट स्वीकार करता है। गैर-ISO आवृत्तियाँ निकटतम बैंड (31 Hz – 16 kHz) पर स्नैप होती हैं।</string>
+    <string name="dsp_geq_import_success">%1$d ग्राफ़िक EQ बैंड आयात किए गए</string>
+    <string name="dsp_geq_import_snapped_warn">%1$d फ़िल्टर 10-बैंड ISO पर स्नैप किए गए। सटीक कर्व के लिए पैरामेट्रिक EQ उपयोग करें।</string>
+    <string name="dsp_peq_import_truncated">%1$d फ़िल्टर आयात किए गए (%2$d अतिरिक्त अनदेखे; अधिकतम 10 बैंड)</string>
+    <string name="dsp_geq_export_title">ग्राफ़िक EQ निर्यात करें (.txt)</string>
+    <string name="dsp_geq_exact_amp_title">प्रीएम्प (Amp)</string>
+    <string name="dsp_geq_exact_band_title">%1$s Hz गेन</string>
+    <string name="dsp_peq_preamp_label">प्रीएम्प</string>
+    <string name="dsp_peq_frequency_label">आवृत्ति</string>
+    <string name="dsp_peq_q_label">Q</string>
+    <string name="dsp_peq_gain_label">गेन</string>
+    <string name="dsp_peq_type_label">प्रकार</string>
+    <string name="dsp_peq_band_enable_label">बैंड %1$d सक्षम करें</string>
+    <string name="dsp_peq_reset_band">रीसेट</string>
+    <string name="dsp_band_label">बैंड %1$d</string>
+    <string name="dsp_exact_q_title">बैंड %1$d Q गुणांक</string>
+    <string name="dsp_exact_gain_title">बैंड %1$d गेन</string>
+    <string name="dsp_filter_peaking">पीकिंग (Peaking)</string>
+    <string name="dsp_filter_low_shelf">लो शेल्फ़</string>
+    <string name="dsp_filter_high_shelf">हाई शेल्फ़</string>
+    <string name="dsp_filter_low_pass">लो पास</string>
+    <string name="dsp_filter_high_pass">हाई पास</string>
+    <string name="dsp_filter_band_pass">बैंड पास</string>
+    <string name="dsp_filter_bypass">बंद (बायपास)</string>
+    <string name="dsp_device_speaker">स्पीकर</string>
+    <string name="dsp_device_wired">हेडफ़ोन</string>
+    <string name="dsp_device_bluetooth">Bluetooth</string>
+    <string name="dsp_device_usb_dac">USB DAC</string>
+    <string name="dsp_device_status_connected">कनेक्टेड</string>
+    <string name="dsp_device_preview_banner">%1$s संपादित हो रहा है • %2$s से चल रहा है</string>
+    <string name="dsp_device_switch_back">%1$s उपयोग करें</string>
+
+    <!-- Playback Options Sub-Page -->
+    <string name="settings_playback_bypassed_note">Bit-Perfect / DSD के लिए बायपास</string>
+    <string name="settings_pb_card_playback_title">ट्रांज़िशन और प्लेबैक</string>
+    <string name="settings_pb_gapless_title">गैपलेस प्लेबैक</string>
+    <string name="settings_pb_gapless_desc">लगातार ट्रैक को बिना किसी रुकावट के सुचारु रूप से चलाएँ।</string>
+    <string name="settings_pb_fade_play_pause_title">प्ले / पॉज़ पर फ़ेड</string>
+    <string name="settings_pb_fade_play_pause_desc">ऑडियो पॉप रोकने के लिए छोटा वॉल्यूम रैंप (~200 ms)।</string>
+    <string name="settings_pb_skip_silence_title">मौन छोड़ें</string>
+    <string name="settings_pb_skip_silence_desc">ट्रैक के बीच या अंदर के शांत हिस्सों को स्वतः ट्रिम करें।</string>
+
+    <string name="settings_pb_card_queue_title">कतार और नियंत्रण</string>
+    <string name="settings_pb_restore_title">प्लेबैक सत्र पुनर्स्थापित करें</string>
+    <string name="settings_pb_restore_off">बंद</string>
+    <string name="settings_pb_restore_queue">कतार और स्थिति पुनर्स्थापित करें</string>
+    <string name="settings_pb_restore_play">पुनर्स्थापित कर स्वतः चलाएँ</string>
+    <string name="settings_pb_tap_action_title">ट्रैक टैप करने पर</string>
+    <string name="settings_pb_tap_play_list">पूरी सूची चलाएँ</string>
+    <string name="settings_pb_tap_insert_next">अगला चलाएँ में जोड़ें</string>
+    <string name="settings_pb_tap_play_single">केवल चुना गया ट्रैक चलाएँ</string>
+    <string name="settings_pb_headset_buttons_title">हेडसेट और Bluetooth बटन</string>
+    <string name="settings_pb_headset_buttons_desc">स्क्रीन बंद होने पर 1, 2 या 3-टैप हुक बटन नियंत्रण का समर्थन करें।</string>
+
+    <string name="settings_pb_card_device_title">डिवाइस कनेक्शन</string>
+    <string name="settings_pb_autoplay_off">बंद</string>
+    <string name="settings_pb_autoplay_wired_usb">वायर्ड और USB DAC</string>
+    <string name="settings_pb_autoplay_bt">केवल Bluetooth</string>
+    <string name="settings_pb_autoplay_all">सभी डिवाइस</string>
+    <string name="settings_pb_pause_disconnect_title">डिस्कनेक्ट होने पर रोकें</string>
+    <string name="settings_pb_pause_disconnect_desc">वायर्ड/USB DAC निकालने या Bluetooth डिस्कनेक्ट होने पर रोकें।</string>
+
+    <string name="settings_pb_card_display_title">डिस्प्ले और बैकग्राउंड</string>
+    <string name="settings_pb_keep_screen_off">बंद</string>
+    <string name="settings_pb_keep_screen_playing">प्लेबैक के दौरान</string>
+    <string name="settings_pb_keep_screen_now_playing">अभी चल रहा है स्क्रीन पर हमेशा</string>
+
+    <!-- Compressor -->
+    <string name="dsp_compressor_title">कम्प्रेसर</string>
+    <string name="dsp_cd_reset_compressor">कम्प्रेसर रीसेट करें</string>
+    <string name="dsp_compressor_attack_label">अटैक</string>
+    <string name="dsp_compressor_release_label">रिलीज़</string>
+    <string name="dsp_compressor_ratio_label">अनुपात</string>
+    <string name="dsp_compressor_freq_label">फ़्रीक्वेंसी</string>
+    <string name="dsp_compressor_threshold_label">थ्रेशोल्ड</string>
+    <string name="dsp_compressor_gain_label">गेन</string>
+    <string name="dsp_crossfeed_preset_subtle">हल्का (Subtle)</string>
+    <string name="dsp_crossfeed_preset_nearfield">स्टूडियो नियरफ़ील्ड</string>
+
+    <!-- PlayDepth Speaker Boost & Surround -->
+    <string name="dsp_surround_title">सराउंड साउंड</string>
+    <string name="dsp_cd_reset_surround">सराउंड रीसेट करें</string>
+    <string name="dsp_surround_preset_natural">प्राकृतिक</string>
+    <string name="dsp_surround_preset_music">संगीत</string>
+    <string name="dsp_surround_preset_cinema">सिनेमा</string>
+    <string name="dsp_surround_width">स्थानिक चौड़ाई</string>
+    <string name="history_playlist_name">सुनने का इतिहास</string>
+    <string name="playlist_history_desc">स्वचालित रूप से बनाया गया सुनने का इतिहास</string>
+    <string name="history_clear_title">सुनने का इतिहास साफ़ करें?</string>
+    <string name="history_clear_msg">क्या आप वाकई पूरा सुनने का इतिहास साफ़ करना चाहते हैं? आपके डिवाइस के गाने हटाए नहीं जाएँगे।</string>
+    <string name="history_cleared_toast">सुनने का इतिहास साफ़ हो गया</string>
+    <string name="history_removed_song_toast">गाना सुनने के इतिहास से हटाया गया</string>
+    <string name="song_action_remove_history">सुनने के इतिहास से हटाएँ</string>
+    <string name="lyrics_attribution_provider">%1$s से बोल</string>
+    <string name="lyrics_attribution_submitter">%1$s द्वारा संकलित</string>
+    <string name="toast_backup_restored_summary">बैकअप पुनर्स्थापित किया गया (%1$s)</string>
+    <string name="toast_backup_restored_eq_item">इक्वलाइज़र</string>
+    <string name="toast_backup_error_empty">चयनित बैकअप फ़ाइल खाली है</string>
+    <string name="toast_backup_error_invalid">अमान्य या असमर्थित बैकअप फ़ाइल</string>
+    <string name="toast_backup_error_corrupt">बैकअप फ़ाइल क्षतिग्रस्त है या पढ़ी नहीं जा सकती</string>
+    <plurals name="webdav_account_count">
+        <item quantity="one">%1$d WebDAV सर्वर</item>
+        <item quantity="other">%1$d WebDAV सर्वर</item>
+    </plurals>
+    <plurals name="lyrics_byok_key_count">
+        <item quantity="one">%1$d API कुंजी</item>
+        <item quantity="other">%1$d API कुंजियाँ</item>
+    </plurals>
+
+    <!-- Listening History Play Count -->
+    <string name="sort_option_most_played">सबसे ज़्यादा सुनी गई</string>
+    <string name="sort_option_least_played">सबसे कम सुनी गई</string>
+    <plurals name="history_play_count">
+        <item quantity="one">%d बार सुना गया</item>
+        <item quantity="other">%d बार सुना गया</item>
+    </plurals>
+
+    <string name="welcome_perm_notif_title">प्लेबैक सूचनाएँ</string>
+    <string name="welcome_perm_notif_desc">जब संगीत बैकग्राउंड में बज रहा हो तो सूचना पैनल और लॉक स्क्रीन पर प्लेबैक नियंत्रण दिखाता है।</string>
+    <string name="welcome_perm_notif_optional">वैकल्पिक</string>
+
+    <!-- Bluetooth A2DP Codec Control & LDAC Auto-Match -->
+    <string name="bt_perm_grant_btn">अनुमति दें</string>
+    <string name="bt_perm_open_settings_btn">ऐप सेटिंग्स खोलें</string>
+    <string name="bt_connected_device_title">कनेक्ट किया गया डिवाइस</string>
+    <string name="bt_settings_card_title">Bluetooth सेटिंग्स</string>
+    <string name="bt_auto_card_title">Auto-Match</string>
+    <string name="bt_device_none">कोई Bluetooth डिवाइस कनेक्ट नहीं है</string>
+    <string name="bt_device_battery">बैटरी %d%%</string>
+    <string name="bt_device_volume">मीडिया वॉल्यूम %1$d / %2$d</string>
+    <string name="bt_refresh">रिफ्रेश करें</string>
+    <string name="bt_diag_card_title">डायग्नोस्टिक्स</string>
+    <string name="bt_diag_access_rw">पढ़ना / लिखना</string>
+    <string name="bt_diag_access_ro">केवल पढ़ना</string>
+    <string name="bt_diag_access_none">अनुपलब्ध</string>
+    <string name="bt_diag_switching">लागू किया जा रहा है और सत्यापित हो रहा है…</string>
+    <string name="bt_result_applied">लागू किया गया (सत्यापित)</string>
+    <string name="bt_result_partial">वापस हुआ / आंशिक: %s</string>
+    <string name="bt_result_restricted">सिस्टम द्वारा अवरुद्ध: %s</string>
+    <string name="bt_result_failed">विफल: %s</string>
+    <string name="bt_manual_card_title">मैन्युअल कोडेक नियंत्रण</string>
+    <string name="bt_manual_codec">ऑडियो कोडेक</string>
+    <string name="bt_manual_sample_rate">ऑडियो सैंपल रेट</string>
+    <string name="bt_manual_bit_depth">ऑडियो बिट-डेप्थ</string>
+    <string name="bt_manual_channel_mode">ऑडियो चैनल मोड</string>
+    <string name="bt_manual_ldac_quality">LDAC प्लेबैक गुणवत्ता</string>
+    <string name="bt_manual_playback_quality">प्लेबैक गुणवत्ता</string>
+    <string name="bt_quality_high">उच्च (%s)</string>
+    <string name="bt_quality_mid">संतुलित (%s)</string>
+    <string name="bt_quality_low">कनेक्शन (%s)</string>
+    <string name="bt_quality_abr">अनुकूली (ABR)</string>
+    <string name="bt_quality_keep_current">वर्तमान रखें</string>
+    <string name="bt_manual_unavailable">मैन्युअल सेटिंग्स अनलॉक करने के लिए पठनीय कोडेक स्थिति वाला Bluetooth डिवाइस कनेक्ट करें।</string>
+    <string name="bt_auto_enable_title">Auto-Match सक्षम करें</string>
+    <string name="bt_auto_enable_desc">LDAC / LHDC के लिए स्रोत ऑडियो फ़ॉर्मेट स्वचालित रूप से मिलाएं</string>
+    <string name="bt_auto_match_rate_title">सैंपल रेट मिलाएं</string>
+    <string name="bt_auto_match_rate_desc">पूर्णांक-गुणज दर परिवारों को प्राथमिकता दें (44.1/88.2 बनाम 48/96/192 kHz)</string>
+    <string name="bt_auto_match_bits_title">बिट-डेप्थ मिलाएं</string>
+    <string name="bt_auto_match_bits_desc">हेडसेट की क्षमता के भीतर चयनित बिट-डेप्थ नीति लागू करें</string>
+    <string name="bt_auto_bits_policy_title">बिट-डेप्थ नीति</string>
+    <string name="bt_policy_exact">सटीक (16→16, 24→24, 32→32)</string>
+    <string name="bt_policy_cap_24">24-बिट तक सीमित (अनुशंसित)</string>
+    <string name="bt_policy_min_24">न्यूनतम 24-बिट (DSP हेडरूम)</string>
+    <string name="bt_policy_min_32">न्यूनतम 32-bit (DSP मार्जिन)</string>
+    <string name="bt_auto_ldac_quality_title">पसंदीदा LDAC गुणवत्ता</string>
+    <string name="bt_auto_preferred_quality_title">पसंदीदा प्लेबैक गुणवत्ता</string>
+    <string name="bt_auto_force_stereo_title">स्टीरियो लागू करें</string>
+    <string name="bt_auto_force_stereo_desc">जब हेडसेट समर्थन करे तो हमेशा स्टीरियो का अनुरोध करें</string>
+    <string name="bt_auto_switch_ldac_title">LDAC/LHDC पर ऑटो-स्विच करें</string>
+    <string name="bt_auto_switch_ldac_desc">यदि कोई अन्य कोडेक सक्रिय है और हेडसेट समर्थन करता है, तो स्वतः LDAC या LHDC पर स्विच करें</string>
+    <string name="bt_auto_warmup_title">LDAC/LHDC प्लेबैक विलंब</string>
+    <string name="bt_auto_warmup_desc">कोडेक बदलते समय डिजिटल मौन चलाता है ताकि ट्रैक की शुरुआती मिलीसेकंड कभी न छूटें</string>
+    <string name="bt_auto_keep_config_title">कॉन्फ़िग बाध्य करें</string>
+    <string name="bt_auto_keep_config_desc">यदि सिस्टम इसे अप्रत्याशित रूप से बदले तो अंतिम लागू कॉन्फ़िगरेशन पुनर्स्थापित करने का प्रयास करें (सीमित प्रयास)</string>
+
+    <!-- WebDAV TOFU SSL Pinning -->
+    <string name="webdav_ssl_pin_title">सर्वर प्रमाणपत्र पर भरोसा करें?</string>
+    <string name="webdav_ssl_pin_desc">यह HTTPS सर्वर Android द्वारा अविश्वसनीय प्रमाणपत्र का उपयोग करता है। भरोसा करने और पिन करने से पहले नीचे दिया गया SHA-256 फ़िंगरप्रिंट जांचें।</string>
+    <string name="webdav_ssl_pin_host">होस्ट</string>
+    <string name="webdav_ssl_pin_subject">विषय</string>
+    <string name="webdav_ssl_pin_issuer">जारीकर्ता</string>
+    <string name="webdav_ssl_pin_validity">वैधता (UTC)</string>
+    <string name="webdav_ssl_pin_fingerprint">SHA-256 फ़िंगरप्रिंट</string>
+    <string name="webdav_ssl_pin_confirm">भरोसा करें और पिन करें</string>
+    <string name="webdav_ssl_pinned_badge">पिन SSL</string>
+    <string name="webdav_ssl_reconfirm_badge">SSL जांचें</string>
+    <string name="webdav_ssl_pin_required_hint">प्रमाणपत्र जांचने और पिन करने के लिए कनेक्शन टेस्ट करें या सहेजें।</string>
+    <string name="webdav_ssl_pinned_status">पिन किया गया प्रमाणपत्र: %1$s</string>
 </resources>

@@ -1,21 +1,8 @@
-/**
- * UsbDacNative — JNI bridge declarations and native library loader for direct USB DAC streaming.
- *
- * @remarks
- * Isolates `System.loadLibrary` failures behind [UsbDacNative.isLibraryLoaded] so devices without matching
- * native ABIs or encountering linker errors cleanly fall back to Android AudioTrack.
- * All `native*` entrypoints and integer enum/bitmask constants are ABI-locked to
- * `usb_audio_jni.cpp`, `audio_dsp_pipeline.h`, and `clock_sync.h`.
- *
- * @see UsbDacManager
- * @see UsbDacAudioSink
- */
+/** UsbDacNative — JNI bridge declarations and native library loader for direct USB DAC streaming. */
 package com.quandot.musicplayer.core.audio
 
-// External SDK / Jetpack / third-party libraries
 import java.nio.ByteBuffer
 
-// Internal modules
 import com.quandot.musicplayer.core.common.PDLog
 import com.quandot.musicplayer.core.common.PerfTrace
 
@@ -63,6 +50,12 @@ object UsbDacNative {
     const val DSP_FLAG_DOP_PACKING = 1 shl 6
     const val DSP_FLAG_ZERO_PADDING = 1 shl 7
     const val DSP_FLAG_FLOAT_TO_PCM = 1 shl 8
+    const val DSP_FLAG_PEQ = 1 shl 9
+    const val DSP_FLAG_CROSSFEED = 1 shl 10
+    const val DSP_FLAG_STEREO_TOOLS = 1 shl 11
+    const val DSP_FLAG_LIMITER = 1 shl 12
+    const val DSP_FLAG_COMPRESSOR = 1 shl 13
+    const val DSP_FLAG_SURROUND = 1 shl 15
 
     // ─── UAC Protocol Versions (ABI-Locked to uac_descriptor.h) ───
     const val UAC_VERSION_1_0 = 0x0100
@@ -82,18 +75,30 @@ object UsbDacNative {
     const val REACTIVE_SNAPSHOT_DSD = 2
     const val REACTIVE_PCM_WINDOW_SAMPLES = 512
 
+    @Volatile
     var isLibraryLoaded: Boolean = false
         private set
 
-    init {
-        try {
-            PerfTrace.section("PD:JNI:LoadLibrary") {
-                System.loadLibrary(NATIVE_LIBRARY_NAME)
+    private val loadLock = Any()
+
+    /**
+     * Loads the native USB DAC library lazily and idempotently. Call from worker or audio threads
+     * so touching [isLibraryLoaded] on the main thread never triggers synchronous linker I/O.
+     */
+    fun ensureLoaded(): Boolean {
+        if (isLibraryLoaded) return true
+        synchronized(loadLock) {
+            if (isLibraryLoaded) return true
+            try {
+                PerfTrace.section("PD:JNI:LoadLibrary") {
+                    System.loadLibrary(NATIVE_LIBRARY_NAME)
+                }
+                isLibraryLoaded = true
+            } catch (t: Throwable) {
+                isLibraryLoaded = false
+                PDLog.e(PDLog.JNI_BRIDGE, "NATIVE_LIB_LOAD_ERR", "lib=$NATIVE_LIBRARY_NAME err=${t.message}", t)
             }
-            isLibraryLoaded = true
-        } catch (t: Throwable) {
-            isLibraryLoaded = false
-            PDLog.e(PDLog.JNI_BRIDGE, "NATIVE_LIB_LOAD_ERR", "lib=$NATIVE_LIBRARY_NAME err=${t.message}", t)
+            return isLibraryLoaded
         }
     }
 
@@ -143,6 +148,36 @@ object UsbDacNative {
     external fun nativeSetDsdGainCompensationDb(gainDb: Float)
     external fun nativeSetDitherEnabled(enabled: Boolean)
     external fun nativeSetResamplerQuality(quality: Int)
+    external fun nativeSetUserDspConfig(
+        masterEnabled: Boolean,
+        peqEnabled: Boolean,
+        preampDb: Float,
+        bandEnabled: BooleanArray,
+        bandTypes: IntArray,
+        bandFreqs: FloatArray,
+        bandGains: FloatArray,
+        bandQs: FloatArray,
+        crossfeedEnabled: Boolean,
+        crossfeedCutoffHz: Float,
+        crossfeedFeedDb: Float,
+        balanceDb: Float,
+        monoFoldDown: Boolean,
+        swapChannels: Boolean,
+        invertPhase: Boolean,
+        limiterEnabled: Boolean,
+        compressorEnabled: Boolean,
+        compressorAttackMs: Float,
+        compressorReleaseMs: Float,
+        compressorRatio: Float,
+        compressorFreqHz: Float,
+        compressorThresholdDb: Float,
+        compressorGainDb: Float,
+        outputDeviceCode: Int,
+        mediaVolumeNormalized: Float,
+        surroundEnabled: Boolean,
+        surroundPreset: Int,
+        surroundWidth: Float,
+    )
 
     // ─── Hardware & 64-bit Software Volume Control ───
     external fun nativeSetVolume(normalized01: Float)
@@ -210,4 +245,20 @@ object UsbDacNative {
         dstBuffer: ByteBuffer,
         dstCapacityBytes: Int,
     ): Long
+
+    // ─── HAL Fallback Audiophile DSP Bridge (Speaker / Bluetooth / 3.5mm) ───
+    external fun nativeHalDspConfigure(sampleRate: Int, channels: Int): Boolean
+    external fun nativeHalDspIsActive(): Boolean
+    external fun nativeHalDspReset()
+    external fun nativeHalDspRelease()
+    external fun nativeHalDspProcess(
+        srcBuffer: ByteBuffer,
+        srcOffset: Int,
+        srcBytes: Int,
+        pcmEncoding: Int,
+        dstBuffer: ByteBuffer,
+        dstOffset: Int,
+        dstCapacityBytes: Int,
+        ditherEnabled: Boolean,
+    ): Int
 }

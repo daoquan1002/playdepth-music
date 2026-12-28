@@ -1,17 +1,6 @@
-/**
- * FastScrollerEngine — Pixel-proportional scroll fraction and jump math for FastScrollers.
- *
- * @remarks
- * Tracks observed header item sizes alongside the median regular row height so passive thumb
- * tracking ([computePassiveFraction]) and scrubbing jumps ([scrollToFraction]) stay linear across
- * heterogeneous lists (such as AlbumDetailScreen's hero artwork header followed by uniform tracks).
- *
- * @see LibraryFastScroller
- * @see AppScrollbars
- */
+/** FastScrollerEngine — Pixel-proportional scroll fraction and jump math for FastScrollers. */
 package com.quandot.musicplayer.core.designsystem.components
 
-// External SDK / Jetpack / third-party libraries
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
@@ -295,7 +284,6 @@ private fun recordListMetrics(
     }
     if (cache.regularItemSize > 0f) return cache.regularItemSize
 
-    // Only index 0 is visible and nothing regular was cached yet; fall back temporarily without locking it into cache
     return visible.firstOrNull { it.size > 0 }?.size?.toFloat() ?: 1f
 }
 
@@ -336,13 +324,7 @@ private fun estimateRemainingAfterIndex(
     return remainingPx + regularCount * regularSpan
 }
 
-/**
- * Zero-allocation median regular-row height estimator over visible list items using insertion sort on [sampleScratch].
- *
- * @remarks
- * Skips leading header indices whenever enough post-header items are visible so tall hero headers
- * (like album covers) never skew the estimated height of uniform song rows.
- */
+/** Zero-allocation median regular-row height estimator over visible list items using insertion sort on [sampleScratch]. */
 private fun computeMedianVisibleSize(
     visible: List<LazyListItemInfo>,
     totalItems: Int,
@@ -366,7 +348,6 @@ private fun computeMedianVisibleSize(
     }
     if (count == 0) return null
 
-    // In-place insertion sort over <= 64 visible items avoids boxing List<Int> per scroll tick
     for (i in 1 until count) {
         val key = sampleScratch[i]
         var j = i - 1

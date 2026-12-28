@@ -1,17 +1,6 @@
-/**
- * FastDropdownPlacementEngine — Popup placement coordinate calculations and transform origin pivoting for FastDropdownMenu.
- *
- * @remarks
- * Calculates exact popup pixel offsets ([calculateFastMenuPlacement]) within window bounds, handling LTR/RTL
- * flips and above/below anchor auto-positioning. Computes transform origins ([calculateFastTransformOrigin]) so scale-in
- * animations pivot smoothly out of the anchor center.
- *
- * @see FastDropdownMenu
- * @see FastDropdownOverlayHost
- */
+/** FastDropdownPlacementEngine — Popup placement coordinate calculations and transform origin pivoting for FastDropdownMenu. */
 package com.quandot.musicplayer.core.designsystem.components
 
-// External SDK / Jetpack / third-party libraries
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.unit.Density

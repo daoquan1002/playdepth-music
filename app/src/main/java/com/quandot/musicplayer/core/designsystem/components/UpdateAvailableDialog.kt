@@ -1,22 +1,14 @@
-/**
- * UpdateAvailableDialog — Application update notification dialog with changelog release notes.
- *
- * @remarks
- * Displays changelog notes and download browser links for new app versions. Handles forced update locks
- * by disabling dismiss gestures when `updateInfo.forceUpdate` is true.
- *
- * @see UpdateInfo
- * @see AppDialogInfrastructure
- */
+/** UpdateAvailableDialog — Application update notification dialog with changelog release notes. */
 package com.quandot.musicplayer.core.designsystem.components
 
-// External SDK / Jetpack / third-party libraries
 import android.content.Intent
 import android.widget.Toast
 import androidx.core.net.toUri
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -31,12 +23,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 
-// Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.network.UpdateInfo
 
@@ -51,6 +43,7 @@ fun UpdateAvailableDialog(
     onDismiss: (skipVersion: Boolean) -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val changelogText = updateInfo.changelog.ifBlank {
         stringResource(R.string.update_dialog_default_changelog)
     }
@@ -85,16 +78,29 @@ fun UpdateAvailableDialog(
             )
         },
         text = {
-            Column(
+            val changelogScroll = rememberScrollState()
+            val showScrollbar = rememberIsScrollable(changelogScroll)
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 280.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .heightIn(max = 280.dp),
             ) {
-                Text(
-                    text = changelogText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(changelogScroll)
+                        .padding(end = if (showScrollbar) 16.dp else 0.dp),
+                ) {
+                    Text(
+                        text = changelogText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Material3SystemScrollbar(
+                    scrollState = changelogScroll,
+                    alwaysVisible = true,
+                    modifier = Modifier.matchParentSize(),
                 )
             }
         },
@@ -109,7 +115,7 @@ fun UpdateAvailableDialog(
                     } catch (_: Exception) {
                         Toast.makeText(
                             context,
-                            context.getString(R.string.update_dialog_browser_error),
+                            resources.getString(R.string.update_dialog_browser_error),
                             Toast.LENGTH_SHORT,
                         ).show()
                     }

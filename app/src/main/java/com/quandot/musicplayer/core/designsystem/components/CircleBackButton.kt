@@ -1,16 +1,6 @@
-/**
- * CircleBackButton — Reusable circular icon button and pre-configured back navigation button.
- *
- * @remarks
- * Encapsulates circular touch surfaces ([CircleIconButton]) and back navigation buttons ([CircleBackButton])
- * pre-configured with AutoMirrored `ArrowBack` icons and localized content descriptions.
- *
- * @see CircleIconButton
- * @see CircleBackButton
- */
+/** CircleBackButton — Reusable circular icon button and pre-configured back navigation button. */
 package com.quandot.musicplayer.core.designsystem.components
 
-// External SDK / Jetpack / third-party libraries
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -28,7 +18,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-// Internal modules
 import com.quandot.musicplayer.R
 
 // ═══ Circle Icon Button Composable ═══
@@ -42,6 +31,7 @@ fun CircleIconButton(
     icon: ImageVector,
     contentDescription: String?,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     size: Dp = 40.dp,
     iconSize: Dp = 20.dp,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
@@ -49,6 +39,7 @@ fun CircleIconButton(
 ) {
     Surface(
         onClick = onClick,
+        enabled = enabled,
         shape = CircleShape,
         color = containerColor,
         modifier = modifier.size(size),
@@ -57,7 +48,7 @@ fun CircleIconButton(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = contentColor,
+                tint = if (enabled) contentColor else contentColor.copy(alpha = 0.38f),
                 modifier = Modifier.size(iconSize),
             )
         }

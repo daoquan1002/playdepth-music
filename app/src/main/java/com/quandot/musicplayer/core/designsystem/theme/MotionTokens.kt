@@ -1,29 +1,12 @@
-/**
- * MotionTokens — Material 3 spring physics, system-scale-aware motion helpers, hardware render
- * capability detection, predictive back transforms, and keep-alive containers.
- *
- * @remarks
- * Centralizes `LocalMotionConfig` (observing `Settings.Global.ANIMATOR_DURATION_SCALE` and system
- * power-save state so scale `0f` snaps immediately without interpolation) and
- * `LocalUiRenderCapabilities` (enabling hardware blur/glow only on Android 12+ non-low-RAM devices
- * with clean translucent surface fallbacks on older/budget hardware). Spatial transitions use
- * interruptible no-bounce springs (`DampingRatioNoBouncy`) for 60/90/120Hz fluidity while pure
- * opacity fades use short GPU-cheap tweens with `CompositingStrategy.ModulateAlpha` where safe.
- *
- * @see M3Motion
- * @see MotionConfig
- * @see UiRenderCapabilities
- */
+/** MotionTokens — Material 3 motion specs, render capabilities, predictive back, and parallax transitions. */
 package com.quandot.musicplayer.core.designsystem.theme
 
-// External SDK / Jetpack / third-party libraries
 import android.app.ActivityManager
 import android.content.Context
 import android.database.ContentObserver
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
@@ -34,17 +17,20 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
-import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -61,62 +47,96 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidatePlacement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 // ═══ Constants ═══
-private const val PREDICTIVE_BACK_EPSILON = 0.001f
-private val PREDICTIVE_BACK_CORNER_SHAPE = RoundedCornerShape(28.dp)
-private const val PARALLAX_UNDERLAY_SHIFT_FRACTION = 0.28f
-private const val PARALLAX_SCRIM_MAX_ALPHA = 0.22f
-private const val PARALLAX_VISIBILITY_EPSILON = 0.001f
-private const val MIN_ACTIVE_ANIMATOR_SCALE = 0.001f
+internal const val PARALLAX_UNDERLAY_SHIFT_FRACTION = 0.28f
 
-// ═══ System Motion & Render Capability Helpers ═══
-/**
- * Snapshot of system animation preferences derived from `Settings.Global.ANIMATOR_DURATION_SCALE`
- * and [PowerManager.isPowerSaveMode]. When [animationsEnabled] is `false` (`scale == 0f`), all
- * motion specs collapse to instant `snap()` / `EnterTransition.None` / `ExitTransition.None` and
- * continuous decorative animations stay paused.
- */
+private const val MOTION_EPSILON = 0.001f
+private const val PARALLAX_SCRIM_MAX_ALPHA = 0.22f
+private const val PARALLAX_UNDERLAY_BACK_RELIEF = 0.65f
+private const val OCCLUDED_OFFSCREEN_PX = 100_000f
+private const val MIN_SCRIM_STRIP_PX = 0.5f
+
+private const val SCREEN_BACK_SCALE_DELTA = 0.10f
+private const val SCREEN_BACK_SHIFT_FRACTION = 0.06f
+private const val SCREEN_BACK_MAX_SHIFT_DP = 28f
+private const val SHEET_BACK_SCALE_DELTA = 0.08f
+private const val SHEET_BACK_SHIFT_Y_FRACTION = 0.08f
+private const val SHEET_BACK_SHIFT_X_FRACTION = 0.03f
+private const val INLINE_BACK_SCALE_DELTA = 0.05f
+private const val INLINE_BACK_SHIFT_DP = 14f
+private const val INLINE_BACK_ALPHA_DELTA = 0.20f
+
+private const val LOW_RAM_LIGHT_ALPHA = 0.96f
+private const val LOW_RAM_DARK_ALPHA = 0.94f
+private const val FALLBACK_LIGHT_ALPHA_BOOST = 0.03f
+private const val FALLBACK_LIGHT_ALPHA_CAP = 0.97f
+private const val FALLBACK_DARK_ALPHA_BOOST = 0.04f
+private const val FALLBACK_DARK_ALPHA_CAP = 0.95f
+
+private const val HUD_ENTER_MS = 110
+private const val HUD_EXIT_MS = 85
+private const val SEARCH_ENTER_MS = 100
+private const val SEARCH_EXIT_MS = 80
+
+private val PREDICTIVE_BACK_CORNER_SHAPE: Shape = RoundedCornerShape(28.dp)
+private val PARALLAX_SLIDE_SPRING: FiniteAnimationSpec<Float> = spring(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = Spring.StiffnessMediumLow,
+    visibilityThreshold = MOTION_EPSILON,
+)
+private val PREDICTIVE_BACK_RECOVERY_SPRING: FiniteAnimationSpec<Float> = spring(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = Spring.StiffnessMedium,
+    visibilityThreshold = MOTION_EPSILON,
+)
+
+// ═══ Models & Capabilities ═══
+/** System animation preferences derived from `Settings.Global.ANIMATOR_DURATION_SCALE`. */
 @Immutable
-data class MotionConfig(
-    val animatorDurationScale: Float = 1f,
-) {
+data class MotionConfig(val animatorDurationScale: Float = 1f) {
     val animationsEnabled: Boolean
-        get() = animatorDurationScale > MIN_ACTIVE_ANIMATOR_SCALE
+        get() = sanitizeAnimatorScale(animatorDurationScale) > MOTION_EPSILON
 
     companion object {
         val DEFAULT = MotionConfig()
     }
 }
 
-/**
- * Device rendering tier used to guard hardware `RenderEffect`/blur/glow features strictly to
- * Android 12+ (`API 31+`) non-low-RAM devices and fall back cleanly to lightweight translucent
- * Material 3 surfaces on older or constrained devices.
- */
+/** Device rendering tier guarding hardware blur to API 31+ non-low-RAM devices. */
 @Immutable
 data class UiRenderCapabilities(
     val supportsHardwareBlur: Boolean = false,
@@ -126,16 +146,15 @@ data class UiRenderCapabilities(
         baseSurface: Color,
         lightAlpha: Float = 0.92f,
         darkAlpha: Float = 0.88f,
-        isLightSurface: Boolean = false
+        isLightSurface: Boolean = false,
     ): Color {
+        val safeLight = sanitizeUnitProgress(lightAlpha, fallback = 0.92f)
+        val safeDark = sanitizeUnitProgress(darkAlpha, fallback = 0.88f)
         val resolvedAlpha = when {
-            isLowRamDevice -> if (isLightSurface) 0.96f else 0.94f
-            supportsHardwareBlur -> if (isLightSurface) lightAlpha else darkAlpha
-            else -> if (isLightSurface) {
-                (lightAlpha + 0.03f).coerceAtMost(0.97f)
-            } else {
-                (darkAlpha + 0.04f).coerceAtMost(0.95f)
-            }
+            isLowRamDevice -> if (isLightSurface) LOW_RAM_LIGHT_ALPHA else LOW_RAM_DARK_ALPHA
+            supportsHardwareBlur -> if (isLightSurface) safeLight else safeDark
+            isLightSurface -> (safeLight + FALLBACK_LIGHT_ALPHA_BOOST).coerceAtMost(FALLBACK_LIGHT_ALPHA_CAP)
+            else -> (safeDark + FALLBACK_DARK_ALPHA_BOOST).coerceAtMost(FALLBACK_DARK_ALPHA_CAP)
         }
         return baseSurface.copy(alpha = resolvedAlpha)
     }
@@ -145,50 +164,33 @@ data class UiRenderCapabilities(
     }
 }
 
-/**
- * Stable [State] holder for [MotionConfig] provided once at theme root so reading live scale
- * changes in leaf animations never invalidates unrelated screen subtrees.
- */
-val LocalMotionConfig = staticCompositionLocalOf<State<MotionConfig>> {
-    mutableStateOf(MotionConfig.DEFAULT)
+// ═══ CompositionLocals & System Readers ═══
+private val DEFAULT_MOTION_CONFIG_STATE: State<MotionConfig> = StaticState(MotionConfig.DEFAULT)
+private val DEFAULT_TRANSITIONING_STATE: State<Boolean> = StaticState(false)
+
+/** Stable [State] holder for [MotionConfig] provided once at theme root. */
+val LocalMotionConfig = staticCompositionLocalOf<State<MotionConfig>> { DEFAULT_MOTION_CONFIG_STATE }
+
+/** Device hardware render capabilities provided once at theme root. */
+val LocalUiRenderCapabilities = staticCompositionLocalOf { UiRenderCapabilities.DEFAULT }
+
+/** Indicates a programmatic spatial transition is in flight so decorative loops pause cleanly. */
+val LocalIsMotionTransitioning = staticCompositionLocalOf<State<Boolean>> { DEFAULT_TRANSITIONING_STATE }
+
+internal fun readSystemMotionConfig(context: Context): MotionConfig {
+    val rawScale = runCatching {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+    }.getOrDefault(1f)
+    return MotionConfig(animatorDurationScale = sanitizeAnimatorScale(rawScale))
 }
 
-/**
- * Device hardware render capabilities provided once at theme root.
- */
-val LocalUiRenderCapabilities = staticCompositionLocalOf {
-    UiRenderCapabilities.DEFAULT
-}
-
-/**
- * Indicates that a programmatic spatial transition (sheet open/close flyout, [ParallaxSlideOverSlot]
- * glide, or Now Playing panel swap) is currently in flight. Decorative/infinite background loops
- * (marquee scrolling, wavy seekbar phase, audio-fluid shader) pause during the transition window
- * and resume smoothly once settled; interactive sheet drag gestures intentionally keep them running.
- */
-val LocalIsMotionTransitioning = staticCompositionLocalOf<State<Boolean>> {
-    mutableStateOf(value = false)
-}
-
-private fun readSystemMotionConfig(context: Context): MotionConfig {
-    val scale = runCatching {
-        Settings.Global.getFloat(
-            context.contentResolver,
-            Settings.Global.ANIMATOR_DURATION_SCALE,
-            1f
-        )
-    }.getOrDefault(1f).coerceAtLeast(0f)
-    return MotionConfig(animatorDurationScale = scale)
-}
-
-private fun resolveUiRenderCapabilities(context: Context): UiRenderCapabilities {
+internal fun resolveUiRenderCapabilities(context: Context): UiRenderCapabilities {
     val isLowRam = runCatching {
         (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
-    }.getOrDefault(defaultValue = false)
-    val supportsHardwareBlur = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) && !isLowRam
+    }.getOrDefault(false)
     return UiRenderCapabilities(
-        supportsHardwareBlur = supportsHardwareBlur,
-        isLowRamDevice = isLowRam
+        supportsHardwareBlur = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) && !isLowRam,
+        isLowRamDevice = isLowRam,
     )
 }
 
@@ -197,45 +199,31 @@ internal fun rememberMotionConfigState(): State<MotionConfig> {
     val context = LocalContext.current
     val appContext = remember(context) { context.applicationContext ?: context }
     val lifecycleOwner = LocalLifecycleOwner.current
-    val configState = remember(appContext) {
-        mutableStateOf(readSystemMotionConfig(appContext))
-    }
+    val configState = remember(appContext) { mutableStateOf(readSystemMotionConfig(appContext)) }
+    val skipInitialRefresh = remember(appContext) { booleanArrayOf(true) }
 
     DisposableEffect(appContext, lifecycleOwner) {
         fun refresh() {
             val latest = readSystemMotionConfig(appContext)
-            if (configState.value != latest) {
-                configState.value = latest
-            }
+            if (configState.value != latest) configState.value = latest
         }
 
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) {
-                refresh()
-            }
+            override fun onChange(selfChange: Boolean) = refresh()
         }
-        val uri = runCatching {
-            Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
-        }.getOrNull()
-        if (uri != null) {
-            runCatching {
-                appContext.contentResolver.registerContentObserver(uri, false, observer)
-            }
-        }
+        runCatching { Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE) }
+            .getOrNull()
+            ?.let { uri -> runCatching { appContext.contentResolver.registerContentObserver(uri, false, observer) } }
 
         val lifecycleObserver = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                refresh()
-            }
+            if (event == Lifecycle.Event.ON_RESUME) refresh()
         }
         lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
-        refresh()
+        if (skipInitialRefresh[0]) skipInitialRefresh[0] = false else refresh()
 
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
-            runCatching {
-                appContext.contentResolver.unregisterContentObserver(observer)
-            }
+            runCatching { appContext.contentResolver.unregisterContentObserver(observer) }
         }
     }
 
@@ -249,109 +237,148 @@ internal fun rememberUiRenderCapabilities(): UiRenderCapabilities {
     return remember(appContext) { resolveUiRenderCapabilities(appContext) }
 }
 
-// ═══ Motion Tokens ═══
-/**
- * Material 3 motion specs combining interruptible no-bounce spring physics for spatial motion
- * with short GPU-cheap fades for opacity transitions, honoring `ANIMATOR_DURATION_SCALE == 0f`.
- */
+// ═══ Material 3 Motion Specs ═══
+/** Material 3 easings and zero-allocation cached springs/transitions honoring system scale. */
 object M3Motion {
     const val SIMPLE_ENTER_MS = 120
     const val SIMPLE_EXIT_MS = 90
 
-    val EmphasizedDecelerate: Easing = LinearOutSlowInEasing
-    val EmphasizedAccelerate: Easing = FastOutLinearInEasing
+    val EmphasizedDecelerate: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
+    val EmphasizedAccelerate: Easing = CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f)
     val Standard: Easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
-    val StandardDecelerate: Easing = LinearOutSlowInEasing
-    val StandardAccelerate: Easing = FastOutLinearInEasing
+    val StandardDecelerate: Easing = CubicBezierEasing(0.0f, 0.0f, 0.0f, 1.0f)
+    val StandardAccelerate: Easing = CubicBezierEasing(0.3f, 0.0f, 1.0f, 1.0f)
 
+    private val INSTANT_SNAP: FiniteAnimationSpec<Any> = snap()
+    private val DEFAULT_SPATIAL_SPRING: FiniteAnimationSpec<Any> =
+        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+    private val DEFAULT_SNAPPY_SPRING: FiniteAnimationSpec<Any> =
+        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
+    private val UNCLIPPED_SIZE_SPEC: FiniteAnimationSpec<IntSize> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMedium,
+        visibilityThreshold = IntSize(1, 1),
+    )
+    private val UNCLIPPED_SIZE_ENABLED = SizeTransform(clip = false) { _, _ -> UNCLIPPED_SIZE_SPEC }
+    private val UNCLIPPED_SIZE_DISABLED = SizeTransform(clip = false) { _, _ -> instantSnap() }
+    private val EXPANDABLE_SIZE_SPEC: FiniteAnimationSpec<IntSize> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMediumLow,
+        visibilityThreshold = IntSize(1, 1),
+    )
+    private val FLOATING_PILL_OFFSET_SPRING: FiniteAnimationSpec<IntOffset> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMediumLow,
+        visibilityThreshold = IntOffset(1, 1),
+    )
+    private val FLOATING_PILL_SCALE_SPRING: FiniteAnimationSpec<Float> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMediumLow,
+        visibilityThreshold = MOTION_EPSILON,
+    )
+    private val SIMPLE_FADE_IN_DEFAULT = fadeIn(tween(SIMPLE_ENTER_MS, easing = StandardDecelerate))
+    private val SIMPLE_FADE_OUT_DEFAULT = fadeOut(tween(SIMPLE_EXIT_MS, easing = StandardAccelerate))
+    private val EXPANDABLE_ENTER_ENABLED = SIMPLE_FADE_IN_DEFAULT + expandVertically(animationSpec = EXPANDABLE_SIZE_SPEC)
+    private val EXPANDABLE_EXIT_ENABLED = SIMPLE_FADE_OUT_DEFAULT + shrinkVertically(animationSpec = EXPANDABLE_SIZE_SPEC)
+    private val FLOATING_PILL_ENTER_ENABLED = fadeIn(tween(180, easing = EmphasizedDecelerate)) +
+        slideInVertically(animationSpec = FLOATING_PILL_OFFSET_SPRING) { it / 2 } +
+        scaleIn(animationSpec = FLOATING_PILL_SCALE_SPRING, initialScale = 0.90f)
+    private val FLOATING_PILL_EXIT_ENABLED = fadeOut(tween(140, easing = EmphasizedAccelerate)) +
+        slideOutVertically(animationSpec = FLOATING_PILL_OFFSET_SPRING) { it / 2 } +
+        scaleOut(animationSpec = FLOATING_PILL_SCALE_SPRING, targetScale = 0.92f)
+    private val HUD_ENTER_ENABLED = fadeIn(tween(HUD_ENTER_MS, easing = StandardDecelerate))
+    private val HUD_EXIT_ENABLED = fadeOut(tween(HUD_EXIT_MS, easing = StandardAccelerate))
+    private val SEARCH_HEADER_ENABLED = ContentTransform(
+        targetContentEnter = fadeIn(tween(SEARCH_ENTER_MS, easing = StandardDecelerate)),
+        initialContentExit = fadeOut(tween(SEARCH_EXIT_MS, easing = StandardAccelerate)),
+        sizeTransform = UNCLIPPED_SIZE_ENABLED,
+    )
+    private val SEARCH_HEADER_DISABLED = ContentTransform(
+        targetContentEnter = EnterTransition.None,
+        initialContentExit = ExitTransition.None,
+        sizeTransform = UNCLIPPED_SIZE_DISABLED,
+    )
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> instantSnap(): FiniteAnimationSpec<T> = INSTANT_SNAP as FiniteAnimationSpec<T>
+
+    @Suppress("UNCHECKED_CAST")
     fun <T> spatialSpring(
         stiffness: Float = Spring.StiffnessMediumLow,
         dampingRatio: Float = Spring.DampingRatioNoBouncy,
         visibilityThreshold: T? = null,
-        enabled: Boolean = true
-    ): FiniteAnimationSpec<T> = if (enabled) {
-        spring(
-            dampingRatio = dampingRatio,
-            stiffness = stiffness,
-            visibilityThreshold = visibilityThreshold
-        )
-    } else {
-        snap()
+        enabled: Boolean = true,
+    ): FiniteAnimationSpec<T> {
+        if (!enabled) return instantSnap()
+        if (visibilityThreshold == null && dampingRatio == Spring.DampingRatioNoBouncy) {
+            if (stiffness == Spring.StiffnessMediumLow) return DEFAULT_SPATIAL_SPRING as FiniteAnimationSpec<T>
+            if (stiffness == Spring.StiffnessMedium) return DEFAULT_SNAPPY_SPRING as FiniteAnimationSpec<T>
+        }
+        return spring(dampingRatio, stiffness, visibilityThreshold)
     }
 
     fun <T> snappySpring(
         visibilityThreshold: T? = null,
-        enabled: Boolean = true
+        enabled: Boolean = true,
     ): FiniteAnimationSpec<T> = spatialSpring(
         stiffness = Spring.StiffnessMedium,
         dampingRatio = Spring.DampingRatioNoBouncy,
         visibilityThreshold = visibilityThreshold,
-        enabled = enabled
+        enabled = enabled,
     )
 
     fun <T> effectTween(
         durationMillis: Int,
         easing: Easing = Standard,
         delayMillis: Int = 0,
-        enabled: Boolean = true
-    ): FiniteAnimationSpec<T> = if (enabled) {
-        tween(
-            durationMillis = durationMillis,
-            delayMillis = delayMillis,
-            easing = easing
-        )
+        enabled: Boolean = true,
+    ): FiniteAnimationSpec<T> = if (!enabled || durationMillis <= 0) {
+        instantSnap()
     } else {
-        snap()
+        tween(durationMillis, delayMillis.coerceAtLeast(0), easing)
     }
 
-    fun unclippedSizeTransform(enabled: Boolean = true): SizeTransform = SizeTransform(
-        clip = false,
-    ) { _, _ ->
-        if (enabled) {
-            spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMedium,
-                visibilityThreshold = IntSize(1, 1)
-            )
-        } else {
-            snap()
-        }
+    fun unclippedSizeTransform(enabled: Boolean = true): SizeTransform =
+        if (enabled) UNCLIPPED_SIZE_ENABLED else UNCLIPPED_SIZE_DISABLED
+
+    fun simpleFadeIn(durationMillis: Int = SIMPLE_ENTER_MS, enabled: Boolean = true): EnterTransition = when {
+        !enabled || durationMillis <= 0 -> EnterTransition.None
+        durationMillis == SIMPLE_ENTER_MS -> SIMPLE_FADE_IN_DEFAULT
+        durationMillis == HUD_ENTER_MS -> HUD_ENTER_ENABLED
+        else -> fadeIn(tween(durationMillis, easing = StandardDecelerate))
     }
 
-    fun simpleFadeIn(
-        durationMillis: Int = SIMPLE_ENTER_MS,
-        enabled: Boolean = true
-    ): EnterTransition = if (enabled) {
-        fadeIn(animationSpec = tween(durationMillis = durationMillis, easing = StandardDecelerate))
-    } else {
-        EnterTransition.None
+    fun simpleFadeOut(durationMillis: Int = SIMPLE_EXIT_MS, enabled: Boolean = true): ExitTransition = when {
+        !enabled || durationMillis <= 0 -> ExitTransition.None
+        durationMillis == SIMPLE_EXIT_MS -> SIMPLE_FADE_OUT_DEFAULT
+        durationMillis == HUD_EXIT_MS -> HUD_EXIT_ENABLED
+        else -> fadeOut(tween(durationMillis, easing = StandardAccelerate))
     }
 
-    fun simpleFadeOut(
-        durationMillis: Int = SIMPLE_EXIT_MS,
-        enabled: Boolean = true
-    ): ExitTransition = if (enabled) {
-        fadeOut(animationSpec = tween(durationMillis = durationMillis, easing = StandardAccelerate))
-    } else {
-        ExitTransition.None
-    }
+    fun hudEnter(enabled: Boolean = true): EnterTransition =
+        if (enabled) HUD_ENTER_ENABLED else EnterTransition.None
 
-    fun hudEnter(enabled: Boolean = true): EnterTransition = simpleFadeIn(110, enabled)
+    fun hudExit(enabled: Boolean = true): ExitTransition =
+        if (enabled) HUD_EXIT_ENABLED else ExitTransition.None
 
-    fun hudExit(enabled: Boolean = true): ExitTransition = simpleFadeOut(85, enabled)
+    fun searchHeaderTransform(enabled: Boolean = true): ContentTransform =
+        if (enabled) SEARCH_HEADER_ENABLED else SEARCH_HEADER_DISABLED
 
-    fun searchHeaderTransform(enabled: Boolean = true): ContentTransform = ContentTransform(
-        targetContentEnter = simpleFadeIn(100, enabled),
-        initialContentExit = simpleFadeOut(80, enabled),
-        sizeTransform = unclippedSizeTransform(enabled)
-    )
+    fun expandableEnter(enabled: Boolean = true): EnterTransition =
+        if (enabled) EXPANDABLE_ENTER_ENABLED else EnterTransition.None
+
+    fun expandableExit(enabled: Boolean = true): ExitTransition =
+        if (enabled) EXPANDABLE_EXIT_ENABLED else ExitTransition.None
+
+    fun floatingPillEnter(enabled: Boolean = true): EnterTransition =
+        if (enabled) FLOATING_PILL_ENTER_ENABLED else EnterTransition.None
+
+    fun floatingPillExit(enabled: Boolean = true): ExitTransition =
+        if (enabled) FLOATING_PILL_EXIT_ENABLED else ExitTransition.None
 }
 
-// ═══ Predictive Back Support ═══
-/**
- * Holds GPU-only predictive back progress and swipe edge so back-gesture frames update inside
- * `graphicsLayer` without triggering per-frame recompositions across heavy Compose subtrees.
- */
+// ═══ Predictive Back ═══
+/** GPU-only predictive back progress and edge state evaluated in render layers without recomposition. */
 @Stable
 class PredictiveBackState {
     internal val progressAnim = Animatable(0f)
@@ -361,56 +388,54 @@ class PredictiveBackState {
     val progress: Float
         get() = progressAnim.value
 
-    suspend fun reset() {
-        progressAnim.snapTo(0f)
-    }
+    suspend fun reset() = progressAnim.snapTo(0f)
 }
 
 @Composable
 fun rememberPredictiveBackState(): PredictiveBackState = remember { PredictiveBackState() }
 
 /**
- * Intercepts system predictive back gestures, drives [state] 1:1 with finger progress, springs
- * cleanly back to zero on cancellation (or snaps when `ANIMATOR_DURATION_SCALE == 0f`), and
- * preserves final shrunken progress across exit transitions so dismissed overlays never flash back.
+ * Intercepts predictive back gestures, drives [state] 1:1 with finger progress, springs back on
+ * user cancellation, snaps to zero if disabled mid-gesture, and preserves final scale once [onBack] runs.
  */
 @Composable
 fun PredictiveBackEffect(
     enabled: Boolean,
     state: PredictiveBackState,
-    onBack: () -> Unit
+    onBack: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val motionConfigState = LocalMotionConfig.current
-    val currentEnabled by androidx.compose.runtime.rememberUpdatedState(enabled)
-    var recoveryJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val currentEnabled by rememberUpdatedState(enabled)
+    val currentState by rememberUpdatedState(state)
+    val currentOnBack by rememberUpdatedState(onBack)
+    val recoveryJobHolder = remember { JobHolder() }
+
+    DisposableEffect(state) {
+        onDispose { recoveryJobHolder.cancel() }
+    }
+
     PredictiveBackHandler(enabled = enabled) { progressFlow ->
-        recoveryJob?.cancel()
-        recoveryJob = null
+        recoveryJobHolder.cancel()
+        var completed = false
         try {
             progressFlow.collect { event ->
-                state.swipeEdge = event.swipeEdge
-                val targetProgress = if (motionConfigState.value.animationsEnabled) {
-                    event.progress.coerceIn(0f, 1f)
-                } else {
-                    0f
-                }
-                state.progressAnim.snapTo(targetProgress)
+                val activeState = currentState
+                activeState.swipeEdge = event.swipeEdge
+                val target = if (motionConfigState.value.animationsEnabled) sanitizeUnitProgress(event.progress) else 0f
+                activeState.progressAnim.snapTo(target)
             }
-            onBack()
+            completed = true
+            currentOnBack()
         } catch (cancel: CancellationException) {
-            // Only animate back when the gesture itself was aborted while still enabled;
-            // if enabled flipped false (overlay dismissed), let the exit transition run cleanly.
-            if (currentEnabled) {
-                recoveryJob?.cancel()
-                recoveryJob = scope.launch {
-                    if (motionConfigState.value.animationsEnabled) {
-                        state.progressAnim.animateTo(
-                            targetValue = 0f,
-                            animationSpec = M3Motion.snappySpring(visibilityThreshold = 0.001f)
-                        )
+            if (!completed) {
+                val activeState = currentState
+                recoveryJobHolder.cancel()
+                recoveryJobHolder.job = scope.launch {
+                    if (currentEnabled && motionConfigState.value.animationsEnabled) {
+                        activeState.progressAnim.animateTo(0f, PREDICTIVE_BACK_RECOVERY_SPRING)
                     } else {
-                        state.progressAnim.snapTo(0f)
+                        activeState.progressAnim.snapTo(0f)
                     }
                 }
             }
@@ -419,65 +444,30 @@ fun PredictiveBackEffect(
     }
 }
 
-/**
- * Applies Material 3 predictive back screen transform directly inside an existing [GraphicsLayerScope]
- * so callers can combine slide + back transforms in a single GPU RenderNode (avoiding nested layers
- * and first-frame shadow rasterization stalls).
- */
-internal fun GraphicsLayerScope.applyPredictiveBackScreenTransform(state: PredictiveBackState) {
+/** Applies Material 3 predictive back sheet transform inside an existing [GraphicsLayerScope]. */
+internal fun GraphicsLayerScope.applyPredictiveBackSheetTransform(
+    state: PredictiveBackState,
+    cornerShape: Shape = PREDICTIVE_BACK_CORNER_SHAPE,
+) {
     val p = state.progress
-    if (p > PREDICTIVE_BACK_EPSILON) {
-        val eased = M3Motion.StandardDecelerate.transform(p)
-        val scale = 1f - (eased * 0.10f)
-        val maxShiftPx = (size.width * 0.06f).coerceAtMost(28.dp.toPx())
-        val dir = if (state.swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
-        scaleX = scale
-        scaleY = scale
-        translationX += dir * eased * maxShiftPx
-        shape = PREDICTIVE_BACK_CORNER_SHAPE
-        clip = true
-    }
+    if (p <= MOTION_EPSILON) return
+    val eased = M3Motion.StandardDecelerate.transform(p)
+    val scale = 1f - (eased * SHEET_BACK_SCALE_DELTA)
+    val dir = if (state.swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+    scaleX = scale
+    scaleY = scale
+    translationY += eased * size.height * SHEET_BACK_SHIFT_Y_FRACTION
+    translationX += dir * eased * size.width * SHEET_BACK_SHIFT_X_FRACTION
+    shape = cornerShape
+    clip = true
 }
 
-/**
- * Applies Material 3 predictive back sheet transform directly inside an existing [GraphicsLayerScope]
- * so vertical flyouts (Now Playing) combine flyout translation + predictive back in one GPU layer.
- */
-internal fun GraphicsLayerScope.applyPredictiveBackSheetTransform(state: PredictiveBackState) {
-    val p = state.progress
-    if (p > PREDICTIVE_BACK_EPSILON) {
-        val eased = M3Motion.StandardDecelerate.transform(p)
-        val scale = 1f - eased * 0.08f
-        val dir = if (state.swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
-        scaleX = scale
-        scaleY = scale
-        translationY += eased * size.height * 0.08f
-        translationX += dir * eased * size.width * 0.03f
-        shape = PREDICTIVE_BACK_CORNER_SHAPE
-        clip = true
-    }
-}
+/** Subtle GPU-only predictive back feedback for in-place panels (Lyrics, Search, File browser). */
+fun Modifier.predictiveBackInline(state: PredictiveBackState): Modifier =
+    this then PredictiveBackInlineElement(state)
 
-/**
- * Subtle predictive back feedback for in-place panels (Lyrics, Search bar, File browser).
- */
-fun Modifier.predictiveBackInline(state: PredictiveBackState): Modifier = graphicsLayer {
-    val p = state.progress
-    if (p > PREDICTIVE_BACK_EPSILON) {
-        val eased = M3Motion.StandardDecelerate.transform(p)
-        val scale = 1f - eased * 0.05f
-        val dir = if (state.swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
-        scaleX = scale
-        scaleY = scale
-        translationX = dir * eased * 14.dp.toPx()
-        alpha = 1f - eased * 0.20f
-    }
-}
-
-/**
- * Shared animation state for [ParallaxSlideOverSlot] so underlying screens can track slide
- * progress and Predictive Back progress in the draw phase for frame-locked parallax depth.
- */
+// ═══ Parallax Slide Over ═══
+/** Shared slide and predictive-back state for [ParallaxSlideOverSlot] and underlying parallax layers. */
 @Stable
 class ParallaxSlideOverState internal constructor(initialOpen: Boolean) {
     internal val progressAnim = Animatable(if (initialOpen) 1f else 0f)
@@ -487,10 +477,10 @@ class ParallaxSlideOverState internal constructor(initialOpen: Boolean) {
         get() = progressAnim.value
 
     val isFullyCovering: Boolean
-        get() = progressAnim.value >= 0.999f && backState.progress <= PREDICTIVE_BACK_EPSILON
+        get() = (progressAnim.value >= 1f - MOTION_EPSILON) && (backState.progress <= MOTION_EPSILON)
 
     val underlayProgress: Float
-        get() = (progressAnim.value * (1f - backState.progress * 0.65f)).coerceIn(0f, 1f)
+        get() = sanitizeUnitProgress(progressAnim.value * (1f - (backState.progress * PARALLAX_UNDERLAY_BACK_RELIEF)))
 
     suspend fun snapClosed() {
         progressAnim.snapTo(0f)
@@ -503,35 +493,17 @@ fun rememberParallaxSlideOverState(initialOpen: Boolean = false): ParallaxSlideO
     remember { ParallaxSlideOverState(initialOpen) }
 
 /**
- * Translates an underlying page smoothly opposite the incoming slide-over direction (28% parallax)
- * purely in GPU draw phase with zero per-frame recompositions, and hides it once fully occluded
- * by the settled foreground page to eliminate background overdraw.
+ * Translates an underlying page opposite the incoming slide-over direction (28% parallax) in the
+ * GPU layer with zero recompositions, auto-resolving layout direction when [isRtl] is omitted.
  */
 fun Modifier.parallaxUnderlay(
-    isRtl: Boolean = false,
-    progressProvider: () -> Float
-): Modifier = graphicsLayer {
-    val p = progressProvider().coerceIn(0f, 1f)
-    val dir = if (isRtl) 1f else -1f
-    if (p >= 1f - PARALLAX_VISIBILITY_EPSILON) {
-        alpha = 0f
-        // Park completely outside the viewport once covered so HWUI culls underlying pages
-        translationX = dir * 100_000f
-    } else {
-        alpha = 1f
-        translationX = if (p > PARALLAX_VISIBILITY_EPSILON) {
-            dir * size.width * PARALLAX_UNDERLAY_SHIFT_FRACTION * p
-        } else {
-            0f
-        }
-    }
-}
+    isRtl: Boolean? = null,
+    progressProvider: () -> Float,
+): Modifier = this then ParallaxUnderlayElement(isRtl, progressProvider)
 
 /**
- * Full-screen Parallax Slide Over transition slot: incoming pages glide smoothly over the
- * underlying layer from the trailing edge using interruptible no-bounce spring physics while
- * [state] drives synchronized underlay parallax and scrim dimming. Automatically supports
- * Material 3 Predictive Back gesture preview and instant snap when `ANIMATOR_DURATION_SCALE == 0f`.
+ * Full-screen Parallax Slide Over transition slot with interruptible no-bounce spring glide,
+ * uncovered-strip scrim dimming, and Material 3 Predictive Back support.
  */
 @Composable
 fun <T : Any> ParallaxSlideOverSlot(
@@ -540,125 +512,235 @@ fun <T : Any> ParallaxSlideOverSlot(
     state: ParallaxSlideOverState = rememberParallaxSlideOverState(initialOpen = target != null),
     onBack: (() -> Unit)? = null,
     backEnabled: Boolean = true,
-    content: @Composable (T) -> Unit
+    content: @Composable (T) -> Unit,
 ) {
     val motionConfigState = LocalMotionConfig.current
-    var cachedTarget by remember { mutableStateOf(target) }
-    if (target != null) {
-        SideEffect { cachedTarget = target }
+    val isOpen = target != null
+    val lastTargetHolder = remember { TargetHolder<T>() }
+    if (target != null) SideEffect { lastTargetHolder.value = target }
+
+    var isSessionActive by remember { mutableStateOf(isOpen) }
+    if (isOpen || isSessionActive) {
+        LaunchedEffect(state, isOpen) {
+            val animationsEnabled = motionConfigState.value.animationsEnabled
+            if (isOpen) {
+                isSessionActive = true
+                state.backState.reset()
+                if (shouldYieldFrameBeforeParallaxOpen(state.progressAnim.value, animationsEnabled)) {
+                    withFrameNanos { }
+                }
+                animateProgressTo(state.progressAnim, targetValue = 1f, animationsEnabled = animationsEnabled)
+            } else {
+                animateProgressTo(state.progressAnim, targetValue = 0f, animationsEnabled = animationsEnabled)
+                state.backState.reset()
+                lastTargetHolder.value = null
+                isSessionActive = false
+            }
+        }
+    } else if (lastTargetHolder.value != null) {
+        SideEffect { lastTargetHolder.value = null }
     }
 
-    if (target != null || cachedTarget != null) {
-        LaunchedEffect(target != null) {
-            val animationsEnabled = motionConfigState.value.animationsEnabled
-            if (target != null) {
-                state.backState.reset()
-                if (animationsEnabled) {
-                    state.progressAnim.animateTo(
-                        targetValue = 1f,
-                        animationSpec = M3Motion.spatialSpring(
-                            stiffness = Spring.StiffnessMediumLow,
-                            visibilityThreshold = 0.001f
-                        )
-                    )
-                } else {
-                    state.progressAnim.snapTo(1f)
-                }
-            } else {
-                if (animationsEnabled) {
-                    state.progressAnim.animateTo(
-                        targetValue = 0f,
-                        animationSpec = M3Motion.spatialSpring(
-                            stiffness = Spring.StiffnessMediumLow,
-                            visibilityThreshold = 0.001f
-                        )
-                    )
-                } else {
-                    state.progressAnim.snapTo(0f)
-                }
-                state.backState.reset()
-                cachedTarget = null
-            }
+    val isAnimatingVisibleState = remember(state) { derivedStateOf { state.progressAnim.value > MOTION_EPSILON } }
+    val active = target ?: if (isAnimatingVisibleState.value) lastTargetHolder.value else null
+    if (active == null) return
+
+    val hasBack = onBack != null
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val screenCornerShape = rememberDeviceCornerShape()
+    val parentTransitioningState = LocalIsMotionTransitioning.current
+    val isSlideTransitioningState = remember(state, parentTransitioningState) {
+        derivedStateOf {
+            parentTransitioningState.value ||
+                state.progressAnim.isRunning ||
+                state.backState.progressAnim.isRunning ||
+                (state.backState.progress > MOTION_EPSILON)
         }
     }
 
-    val isAnimatingVisible by remember(state) {
-        derivedStateOf { state.progressAnim.value > PARALLAX_VISIBILITY_EPSILON }
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .drawBehind {
+                val progress = state.progressAnim.value
+                val backProgress = state.backState.progress
+                val scrimAlpha = resolveParallaxScrimAlpha(progress, backProgress, hasBack)
+                if (scrimAlpha <= MOTION_EPSILON) return@drawBehind
+                if (hasBack && (backProgress > MOTION_EPSILON)) {
+                    drawRect(color = Color.Black, alpha = scrimAlpha)
+                    return@drawBehind
+                }
+                val uncoveredWidth = (size.width * (1f - progress)).coerceIn(0f, size.width)
+                if (uncoveredWidth > MIN_SCRIM_STRIP_PX) {
+                    val topLeftX = if (isRtl) size.width - uncoveredWidth else 0f
+                    drawRect(Color.Black, Offset(topLeftX, 0f), Size(uncoveredWidth, size.height), scrimAlpha)
+                }
+            },
+    ) {
+        if (target != null && onBack != null) {
+            PredictiveBackEffect(enabled = backEnabled, state = state.backState, onBack = onBack)
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val p = state.progressAnim.value
+                    val isSliding = p < (1f - MOTION_EPSILON)
+                    val isBacking = hasBack && (state.backState.progress > MOTION_EPSILON)
+                    translationX = (if (isRtl) -1f else 1f) * size.width * (1f - p)
+                    if (isSliding || isBacking) {
+                        shape = screenCornerShape
+                        clip = true
+                    } else {
+                        clip = false
+                    }
+                    if (hasBack) applyPredictiveBackScreenTransform(state.backState, screenCornerShape)
+                },
+        ) {
+            CompositionLocalProvider(LocalIsMotionTransitioning provides isSlideTransitioningState) {
+                content(active)
+            }
+        }
     }
-    val isMounted = (target != null) || (isAnimatingVisible && cachedTarget != null)
-    if (isMounted) {
-        val active = target ?: cachedTarget
-        if (active != null) {
-            val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-            Box(
-                modifier = modifier.fillMaxSize()
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .drawBehind {
-                            val p = state.progressAnim.value
-                            val backProgress = state.backState.progress
-                            val isPredictiveBack = onBack != null && backProgress > PARALLAX_VISIBILITY_EPSILON
-                            // Skip full-screen scrim once opaque slide-over page covers the viewport
-                            if (p >= 1f - PARALLAX_VISIBILITY_EPSILON && !isPredictiveBack) {
-                                return@drawBehind
-                            }
-                            val backRelief = if (onBack != null) 1f - backProgress else 1f
-                            val scrimAlpha = (p * backRelief * PARALLAX_SCRIM_MAX_ALPHA).coerceIn(0f, 1f)
-                            if (scrimAlpha > 0.001f) {
-                                if (isPredictiveBack) {
-                                    drawRect(color = Color.Black, alpha = scrimAlpha)
-                                } else {
-                                    // Scrim only needs to cover the exposed underlay strip outside the opaque sliding page
-                                    val uncoveredWidth = (size.width * (1f - p)).coerceIn(0f, size.width)
-                                    if (uncoveredWidth > 0.5f) {
-                                        val topLeftX = if (isRtl) size.width - uncoveredWidth else 0f
-                                        drawRect(
-                                            color = Color.Black,
-                                            topLeft = Offset(topLeftX, 0f),
-                                            size = Size(uncoveredWidth, size.height),
-                                            alpha = scrimAlpha
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                )
+}
 
-                if (target != null && onBack != null) {
-                    PredictiveBackEffect(
-                        enabled = backEnabled,
-                        state = state.backState,
-                        onBack = onBack
-                    )
-                }
+// ═══ Pure Math Helpers ═══
+internal fun sanitizeAnimatorScale(raw: Float): Float =
+    if (raw.isFinite()) raw.coerceAtLeast(0f) else 1f
 
-                val parentTransitioningState = LocalIsMotionTransitioning.current
-                val isSlideTransitioningState = remember(state, parentTransitioningState) {
-                    derivedStateOf {
-                        parentTransitioningState.value ||
-                            state.progressAnim.isRunning ||
-                            state.backState.progressAnim.isRunning ||
-                            state.backState.progress > PREDICTIVE_BACK_EPSILON
-                    }
+internal fun sanitizeUnitProgress(raw: Float, fallback: Float = 0f): Float =
+    if (raw.isFinite()) raw.coerceIn(0f, 1f) else fallback
+
+internal fun shouldYieldFrameBeforeParallaxOpen(
+    progressValue: Float,
+    animationsEnabled: Boolean,
+): Boolean = animationsEnabled && (sanitizeUnitProgress(progressValue) <= MOTION_EPSILON)
+
+internal fun resolveUnderlayTranslationPx(progress: Float, widthPx: Float, isRtl: Boolean): Float {
+    val p = sanitizeUnitProgress(progress)
+    val dir = if (isRtl) 1f else -1f
+    if (p >= 1f - MOTION_EPSILON) return dir * OCCLUDED_OFFSCREEN_PX
+    if (p <= MOTION_EPSILON) return 0f
+    return dir * widthPx * PARALLAX_UNDERLAY_SHIFT_FRACTION * p
+}
+
+internal fun resolveParallaxScrimAlpha(progress: Float, backProgress: Float, hasBack: Boolean): Float {
+    val p = sanitizeUnitProgress(progress)
+    if (p <= MOTION_EPSILON) return 0f
+    val bp = if (hasBack) sanitizeUnitProgress(backProgress) else 0f
+    if ((p >= 1f - MOTION_EPSILON) && !(hasBack && (bp > MOTION_EPSILON))) return 0f
+    return (p * (1f - bp) * PARALLAX_SCRIM_MAX_ALPHA).coerceIn(0f, 1f)
+}
+
+// ═══ Private Helpers & Modifier Nodes ═══
+private class StaticState<T>(override val value: T) : State<T>
+
+private class JobHolder {
+    var job: Job? = null
+
+    fun cancel() {
+        job?.cancel()
+        job = null
+    }
+}
+
+private class TargetHolder<T>(var value: T? = null)
+
+private suspend fun animateProgressTo(anim: Animatable<Float, *>, targetValue: Float, animationsEnabled: Boolean) {
+    if (abs(anim.value - targetValue) <= MOTION_EPSILON) {
+        if (anim.value != targetValue) anim.snapTo(targetValue)
+        return
+    }
+    if (animationsEnabled) anim.animateTo(targetValue, PARALLAX_SLIDE_SPRING) else anim.snapTo(targetValue)
+}
+
+private fun GraphicsLayerScope.applyPredictiveBackScreenTransform(
+    state: PredictiveBackState,
+    cornerShape: Shape = PREDICTIVE_BACK_CORNER_SHAPE,
+) {
+    val p = state.progress
+    if (p <= MOTION_EPSILON) return
+    val eased = M3Motion.StandardDecelerate.transform(p)
+    val scale = 1f - (eased * SCREEN_BACK_SCALE_DELTA)
+    val maxShiftPx = (size.width * SCREEN_BACK_SHIFT_FRACTION).coerceAtMost(SCREEN_BACK_MAX_SHIFT_DP.dp.toPx())
+    val dir = if (state.swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+    scaleX = scale
+    scaleY = scale
+    translationX += dir * eased * maxShiftPx
+    shape = cornerShape
+    clip = true
+}
+
+private data class PredictiveBackInlineElement(
+    val state: PredictiveBackState,
+) : ModifierNodeElement<PredictiveBackInlineNode>() {
+    override fun create() = PredictiveBackInlineNode(state)
+    override fun update(node: PredictiveBackInlineNode) {
+        if (node.state !== state) {
+            node.state = state
+            if (node.isAttached) node.invalidatePlacement()
+        }
+    }
+    override fun InspectorInfo.inspectableProperties() {
+        name = "predictiveBackInline"
+        properties["state"] = state
+    }
+}
+
+private class PredictiveBackInlineNode(var state: PredictiveBackState) : LayoutModifierNode, Modifier.Node() {
+    override val shouldAutoInvalidate = false
+
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val placeable = measurable.measure(constraints)
+        return layout(placeable.width, placeable.height) {
+            placeable.placeWithLayer(0, 0) {
+                val p = state.progress
+                if (p > MOTION_EPSILON) {
+                    val eased = M3Motion.StandardDecelerate.transform(p)
+                    val scale = 1f - (eased * INLINE_BACK_SCALE_DELTA)
+                    val dir = if (state.swipeEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = dir * eased * INLINE_BACK_SHIFT_DP.dp.toPx()
+                    alpha = 1f - (eased * INLINE_BACK_ALPHA_DELTA)
                 }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val p = state.progressAnim.value
-                            val slideDir = if (isRtl) -1f else 1f
-                            translationX = slideDir * size.width * (1f - p)
-                            if (onBack != null) {
-                                applyPredictiveBackScreenTransform(state.backState)
-                            }
-                        }
-                ) {
-                    CompositionLocalProvider(LocalIsMotionTransitioning provides isSlideTransitioningState) {
-                        content(active)
-                    }
-                }
+            }
+        }
+    }
+}
+
+private data class ParallaxUnderlayElement(
+    val isRtl: Boolean?,
+    val progressProvider: () -> Float,
+) : ModifierNodeElement<ParallaxUnderlayNode>() {
+    override fun create() = ParallaxUnderlayNode(isRtl, progressProvider)
+    override fun update(node: ParallaxUnderlayNode) {
+        val changed = (node.isRtl != isRtl) || (node.progressProvider != progressProvider)
+        node.isRtl = isRtl
+        node.progressProvider = progressProvider
+        if (changed && node.isAttached) node.invalidatePlacement()
+    }
+    override fun InspectorInfo.inspectableProperties() {
+        name = "parallaxUnderlay"
+        properties["isRtl"] = isRtl
+    }
+}
+
+private class ParallaxUnderlayNode(
+    var isRtl: Boolean?,
+    var progressProvider: () -> Float,
+) : LayoutModifierNode, Modifier.Node() {
+    override val shouldAutoInvalidate = false
+
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val placeable = measurable.measure(constraints)
+        val resolvedRtl = isRtl ?: (layoutDirection == LayoutDirection.Rtl)
+        return layout(placeable.width, placeable.height) {
+            placeable.placeWithLayer(0, 0) {
+                val progress = sanitizeUnitProgress(progressProvider())
+                alpha = if (progress >= 1f - MOTION_EPSILON) 0f else 1f
+                translationX = resolveUnderlayTranslationPx(progress, size.width, resolvedRtl)
             }
         }
     }

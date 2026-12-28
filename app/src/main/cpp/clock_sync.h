@@ -1,20 +1,4 @@
-/**
- * clock_sync — Asynchronous (10.14 / 16.16) feedback and Adaptive/Sync clock pacing engine.
- *
- * @remarks
- * Tracks the USB DAC's internal master crystal via continuous Feedback IN polling
- * with median-of-5 spike rejection and time-normalized EMA smoothing to eliminate periodic FIFO
- * slip ticks and phase-lag hunting without triggering MediaTek MUSB RX QMU empty-queue IRQ storms.
- * Uses a tight +/- 2,000 ppm crystal window for clean initial lock (with bounded gentle pull-in if
- * the DAC FIFO starts on a +/- 5,000 ppm rail), clamps steady-state pacing to +/- 0.5% inside a
- * +/- 0.75% outlier gate (tau ~ 350 ms, 1,500 ppm/s max slew), and probes gently (100 ms) in
- * `WATCHDOG_FALLBACK` to self-heal back to `ASYNC_FEEDBACK` once 5 consecutive valid packets pass
- * the median-of-5 filter.
- * All RT hot-path methods are lock-free and allocation-free.
- *
- * @see UsbAudioDriver
- * @see UsbTransport
- */
+/** clock_sync — Asynchronous (10.14 / 16.16) feedback and Adaptive/Sync clock pacing engine. */
 #pragma once
 
 // ═══ Includes ═══
@@ -42,11 +26,11 @@ struct ClockSyncConfig {
     int sampleRate = 48000;
     bool isHighSpeed = true;
     uint8_t outInterval = 1;
-    uint8_t syncType = 0;           // 1 = Async, 2 = Adaptive, 3 = Sync
+    uint8_t syncType = 0;
     bool hasExplicitFeedback = false;
-    uint8_t feedbackInterval = 1;   // UAC 2.0/3.0 Feedback IN bInterval
-    uint8_t feedbackRefresh = 0;    // UAC 1.0 Feedback IN bRefresh (2^bRefresh ms)
-    int packetsPerFeedbackUrb = 1;  // ISO IN packet descriptors per reaped Feedback URB
+    uint8_t feedbackInterval = 1;
+    uint8_t feedbackRefresh = 0;
+    int packetsPerFeedbackUrb = 1;
     uint16_t uacVersion = 0x0200u;
 };
 
@@ -153,7 +137,6 @@ private:
     int64_t nextFeedbackSubmitMs_ = 0;
     int64_t fbZlpOnlySinceMs_ = 0;
 
-    // Lock-free telemetry atomics readable from UI/JNI threads at any time
     std::atomic<int> activeMode_{static_cast<int>(ClockSyncMode::NONE)};
     std::atomic<bool> feedbackLocked_{false};
     std::atomic<int> driftPpmX10_{0};

@@ -1,18 +1,9 @@
-/**
- * AdaptiveLayout — Responsive layout metrics, CompositionLocals, and edge-to-edge WindowInsets helpers.
- *
- * @remarks
- * `systemSafeInsets` intentionally omits IME insets so opening the soft keyboard does not reflow
- * non-input chrome, while `LocalHasLeftRail` suppresses Start insets on child panes when a rail
- * is present.
- *
- * @see MusicPlayerTheme
- */
+/** AdaptiveLayout — Responsive layout metrics, CompositionLocals, and edge-to-edge WindowInsets helpers. */
 package com.quandot.musicplayer.core.designsystem.theme
 
 import android.content.res.Configuration
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -30,7 +21,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -95,9 +88,11 @@ val LocalScreenVisible = compositionLocalOf { true }
 @Composable
 fun rememberAdaptiveLayoutInfo(): AdaptiveLayoutInfo {
     val config = LocalConfiguration.current
-    return remember(config.orientation, config.screenWidthDp, config.screenHeightDp) {
-        val w = config.screenWidthDp.coerceAtLeast(MIN_LOGICAL_DP)
-        val h = config.screenHeightDp.coerceAtLeast(MIN_LOGICAL_DP)
+    val density = LocalDensity.current
+    val containerSize = LocalWindowInfo.current.containerSize
+    return remember(config.orientation, containerSize.width, containerSize.height, density.density) {
+        val w = with(density) { containerSize.width.toDp().value.toInt() }.coerceAtLeast(MIN_LOGICAL_DP)
+        val h = with(density) { containerSize.height.toDp().value.toInt() }.coerceAtLeast(MIN_LOGICAL_DP)
         val isLandscape = (config.orientation == Configuration.ORIENTATION_LANDSCAPE) || (w > h)
         val smallestWidth = minOf(w, h)
         val isTabletOrExpanded = smallestWidth >= TABLET_SMALLEST_WIDTH_DP || (w >= EXPANDED_WIDTH_DP && h >= 480)

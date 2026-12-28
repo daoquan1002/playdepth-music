@@ -1,15 +1,6 @@
-/**
- * OpenSourceLicensesTest — Unit tests for license paragraph splitting, URL span extraction, and caching.
- *
- * @remarks
- * Verifies CRLF/LF paragraph normalization, punctuation stripping on extracted URLs, and zero-I/O
- * cache hits for header-only credits without needing Android resources on the JVM test runner.
- *
- * @see OpenSourceLicenses
- */
+/** OpenSourceLicensesTest — Unit tests for license paragraph splitting, URL span extraction, and caching. */
 package com.quandot.musicplayer.feature.settings.data
 
-// External SDK / Jetpack / third-party libraries
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -72,5 +63,29 @@ class OpenSourceLicensesTest {
         val headerOnly = OpenSourceLicenses.getHeaderLicenseParagraphs(customWithRaw)
         assertEquals(1, headerOnly.size)
         assertEquals("Header", headerOnly.first().text)
+    }
+
+    @Test
+    fun credits_haveUniqueIdsNonBlankMetadataAndIncludeBundledRuntimeLibraries() {
+        val credits = OpenSourceLicenses.credits
+        val ids = credits.map { it.id }
+        assertEquals(ids.distinct().size, ids.size)
+        credits.forEach { credit ->
+            assertTrue(credit.name.isNotBlank())
+            assertTrue(credit.author.isNotBlank())
+            assertTrue(credit.artifact.isNotBlank())
+            assertTrue(credit.licenseName.isNotBlank())
+            assertTrue(credit.url.startsWith("https://"))
+            assertTrue(credit.licenseText.isNotBlank())
+        }
+        val expectedIds = setOf(
+            "androidx_datastore_protobuf",
+            "compose_multiplatform",
+            "snakeyaml_engine_kmp",
+            "urlencoder_lib",
+            "jspecify",
+            "hiddenapibypass",
+        )
+        assertTrue(ids.containsAll(expectedIds))
     }
 }

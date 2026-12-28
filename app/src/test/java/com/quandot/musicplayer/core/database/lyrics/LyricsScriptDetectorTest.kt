@@ -112,4 +112,19 @@ class LyricsScriptDetectorTest {
         )
         assertTrue(viResult.skipEnhancement)
     }
+
+    @Test
+    fun hasNonLatinLetters_andSanitizeTransliteration_filterPureLatinAndEchoedLines() {
+        assertFalse(LyricsScriptDetector.hasNonLatinLetters("I love you forever! 2026"))
+        assertFalse(LyricsScriptDetector.hasNonLatinLetters("Yeah, oh-oh..."))
+        assertTrue(LyricsScriptDetector.hasNonLatinLetters("桜が舞う"))
+        assertTrue(LyricsScriptDetector.hasNonLatinLetters("君の I love you"))
+        assertTrue(LyricsScriptDetector.hasNonLatinLetters("사랑해요"))
+
+        assertNull(LyricsScriptDetector.sanitizeTransliteration("I love you", "I love you"))
+        assertNull(LyricsScriptDetector.sanitizeTransliteration("Yeah, baby", "yeah, baby"))
+        assertNull(LyricsScriptDetector.sanitizeTransliteration("桜が舞う", "桜が舞う"))
+        assertEquals("Sakura ga mau", LyricsScriptDetector.sanitizeTransliteration("桜が舞う", " Sakura ga mau "))
+        assertEquals("Kimi no I love you", LyricsScriptDetector.sanitizeTransliteration("君の I love you", "Kimi no I love you"))
+    }
 }

@@ -1,22 +1,6 @@
-/**
- * AudioFluidBackground — Single roaming liquid current driven by BPM & spectral energy.
- *
- * @remarks
- * Renders one cohesive, slightly brighter roaming liquid stream over a deep dark base (`uColorBg`)
- * without any static blended backdrop underneath. Internal domain warping and iridescent palette
- * blending weave cover colors (`primary`, `secondary`, `accent`) inside the single stream while
- * [BassTempoTracker] scales evolution speed dynamically and uncapped with Bass energy and BPM.
- * Uses `RuntimeShader` (AGSL) on API 33+ and an OpenGL ES 2.0 `TextureView` shader
- * ([LegacyGlFluidCanvas]) on API 26-32 for identical fluid warping at 60-120fps, with zero
- * recompositions or per-frame allocations (and an emergency `RadialGradient` fallback if GL fails).
- *
- * @see com.quandot.musicplayer.core.audio.AudioReactiveAnalyzer
- * @see com.quandot.musicplayer.core.designsystem.components.FluidCoverPaletteExtractor
- * @see LegacyGlFluidCanvas
- */
+/** AudioFluidBackground — Single roaming liquid current driven by BPM & spectral energy. */
 package com.quandot.musicplayer.feature.nowplaying.ui.components
 
-// External SDK / Jetpack / third-party libraries
 import android.graphics.Paint as AndroidPaint
 import android.graphics.RadialGradient
 import android.graphics.RuntimeShader
@@ -55,45 +39,42 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.roundToInt
 import kotlin.math.sin
-
-// Internal modules
 import com.quandot.musicplayer.core.audio.AudioReactiveAnalyzer
-import com.quandot.musicplayer.core.designsystem.components.FluidColorSet
-import com.quandot.musicplayer.core.designsystem.components.OkLabColor
-import com.quandot.musicplayer.core.designsystem.components.lerpOkLabToArgb
-
-// Domain models & theme tokens
+import com.quandot.musicplayer.core.designsystem.color.FluidColorSet
+import com.quandot.musicplayer.core.designsystem.color.lerpOkLab
+import com.quandot.musicplayer.core.designsystem.color.lerpOkLabToArgb
 import com.quandot.musicplayer.core.designsystem.theme.LocalIsMotionTransitioning
 import com.quandot.musicplayer.core.designsystem.theme.LocalIsUiForeground
 
 // ═══ Constants ═══
-private const val COLOR_TRANSITION_DURATION_SEC = 0.600f
-private const val MAX_FRAME_DT_SEC = 0.050f
-private const val MIN_FLUID_FRAME_INTERVAL_NS = 15_500_000L // Cap fluid shader to ~60fps on 90/120Hz displays
-private const val AGSL_RENDER_DOWNSCALE = 3 // 1/3 resolution offscreen (9x fewer GPU pixels) + HW bilinear upscale
-private const val MIN_FLOW_SPEED = 0.06f
-private const val LINEAR_FLOW_GAIN = 0.85f
-private const val QUADRATIC_FLOW_GAIN = 1.25f
-private const val CUBIC_FLOW_GAIN = 1.35f
-private const val BPM_FLOW_GAIN = 1.05f
-private const val FLUX_FLOW_GAIN = 1.15f
-private const val FLOW_SPEED_RELEASE_TAU_SEC = 0.085f
-private const val PAUSED_ENERGY_DECAY_TAU_SEC = 0.110f
-private const val PRESENCE_RISE_DURATION_SEC = 0.180f
-private const val PRESENCE_PAUSED_FADE_DURATION_SEC = 1.050f
-private const val PRESENCE_SILENCE_FADE_DURATION_SEC = 1.200f
-private const val SILENCE_THRESHOLD_LOW = 0.008f
-private const val SILENCE_THRESHOLD_HIGH = 0.045f
-private const val LEGACY_SHADER_UNIT_RADIUS = 256f
-private const val ROAM_FREQ_1 = 0.25f
-private const val ROAM_FREQ_2 = 0.419f
-private const val ROAM_FREQ_3 = 0.683f
-private const val ROAM_PHASE_1 = 0.8f
-private const val ROAM_PHASE_2 = 2.3f
+internal const val COLOR_TRANSITION_DURATION_SEC = 0.600f
+internal const val MAX_FRAME_DT_SEC = 0.050f
+internal const val MIN_FLUID_FRAME_INTERVAL_NS = 15_500_000L
+internal const val AGSL_RENDER_DOWNSCALE = 3
+internal const val MIN_FLOW_SPEED = 0.06f
+internal const val LINEAR_FLOW_GAIN = 0.85f
+internal const val QUADRATIC_FLOW_GAIN = 1.25f
+internal const val CUBIC_FLOW_GAIN = 1.35f
+internal const val BPM_FLOW_GAIN = 1.05f
+internal const val FLUX_FLOW_GAIN = 1.15f
+internal const val FLOW_SPEED_RELEASE_TAU_SEC = 0.085f
+internal const val PAUSED_ENERGY_DECAY_TAU_SEC = 0.110f
+internal const val PRESENCE_RISE_DURATION_SEC = 0.180f
+internal const val PRESENCE_PAUSED_FADE_DURATION_SEC = 1.050f
+internal const val PRESENCE_SILENCE_FADE_DURATION_SEC = 1.200f
+internal const val SILENCE_THRESHOLD_LOW = 0.008f
+internal const val SILENCE_THRESHOLD_HIGH = 0.045f
+internal const val LEGACY_SHADER_UNIT_RADIUS = 256f
+internal const val ROAM_FREQ_1 = 0.25f
+internal const val ROAM_FREQ_2 = 0.419f
+internal const val ROAM_FREQ_3 = 0.683f
+internal const val ROAM_PHASE_1 = 0.8f
+internal const val ROAM_PHASE_2 = 2.3f
+internal const val FLUID_UNIFORM_SCRATCH_SIZE = 14
 
-private val LEGACY_RADIAL_STOPS = floatArrayOf(0f, 0.30f, 0.58f, 0.82f, 1f)
+internal val LEGACY_RADIAL_STOPS = floatArrayOf(0f, 0.30f, 0.58f, 0.82f, 1f)
 
-private const val FLUID_AGSL_SHADER = """
+internal const val FLUID_AGSL_SHADER = """
     uniform float2 uResolution;
     uniform float4 uFrameA;
     uniform float4 uFrameB;
@@ -114,7 +95,6 @@ private const val FLUID_AGSL_SHADER = """
         float minDim = max(min(uResolution.x, uResolution.y), 1.0);
         float2 uv = (fragCoord - 0.5 * uResolution) / minDim;
 
-        // Lightweight 2-stage domain warp preserves organic liquid curls with minimal GPU ALU
         float2 p = uv * uFrameA.y;
         float phase = uFrameA.z;
         float wAmp1 = uFrameB.x;
@@ -129,7 +109,6 @@ private const val FLUID_AGSL_SHADER = """
             cos((q.x * 1.95 - q.y * 1.15) - phase * 0.67)
         ) * wAmp2;
 
-        // Single cohesive liquid current with soft misty water swells (no sharp creases)
         float ch = uHeadingCosSin.x;
         float sh = uHeadingCosSin.y;
         float2 delta = r - uFlowCenter;
@@ -152,10 +131,8 @@ private const val FLUID_AGSL_SHADER = """
         float crestBase = clamp(silkWave * 0.95 - 0.15, 0.0, 1.0);
         float streamCrest = crestBase * crestBase * streamBase;
 
-        // Soft diffused ripple veil without sharp ridges or dark trough lines
         float rippleMist = smoothstep(-0.25, 1.0, rippleWave) * rippleEnv;
 
-        // Blend cover colors internally within the single stream
         float colorBlend1 = clamp(0.5 + 0.5 * sin(local.x * 1.85 + local.y * 1.35 - phase * 0.55), 0.0, 1.0);
         float colorBlend2 = clamp(0.5 + 0.5 * cos(local.x * 2.40 - local.y * 1.95 + phase * 0.72), 0.0, 1.0);
         half3 streamColor = mix(uColorPrimary.rgb, uColorSecondary.rgb, half(colorBlend1 * uMixWeights.x));
@@ -170,15 +147,13 @@ private const val FLUID_AGSL_SHADER = """
 
         half3 col = mix(uColorBg.rgb, fluidCol, half(fadeAlpha));
 
-        // Soft-shoulder luminance cap preserves crisp white foreground ink
         half luma = dot(col, half3(0.2126, 0.7152, 0.0722));
         if (luma > half(0.200)) {
             half excess = luma - half(0.200);
             half targetLuma = half(0.200) + excess / (half(1.0) + excess * half(3.4));
-            col *= min(targetLuma, half(0.295)) / luma;
+            col *= min(targetLuma, half(0.295)) / max(luma, half(0.0001));
         }
 
-        // Zero-trig Interleaved Gradient Noise micro-dither prevents 8-bit dark banding
         float dither = fract(52.9829189 * fract(dot(fragCoord, float2(0.06711056, 0.00583715))));
         col = max(col + half3((dither - 0.5) * (1.5 / 255.0)), half3(0.0));
 
@@ -187,7 +162,6 @@ private const val FLUID_AGSL_SHADER = """
 """
 
 // ═══ Palette Transition State ═══
-
 /**
  * Mutable draw-phase holder for smooth 600ms OkLab color transitions across track switches
  * without allocating new state objects or triggering Compose recomposition.
@@ -205,6 +179,7 @@ internal class FluidPaletteTransitionHolder(initial: FluidColorSet) {
             bg = lerpOkLab(from.bg, to.bg, t),
             primary = lerpOkLab(from.primary, to.primary, t),
             secondary = lerpOkLab(from.secondary, to.secondary, t),
+            tertiary = lerpOkLab(from.tertiary, to.tertiary, t),
             accent = lerpOkLab(from.accent, to.accent, t),
         )
     }
@@ -236,20 +211,9 @@ internal class FluidPaletteTransitionHolder(initial: FluidColorSet) {
         outArgb[2] = lerpOkLabToArgb(from.secondary, to.secondary, t)
         outArgb[3] = lerpOkLabToArgb(from.accent, to.accent, t)
     }
-
-    private fun lerpOkLab(
-        a: OkLabColor,
-        b: OkLabColor,
-        t: Float,
-    ): OkLabColor = OkLabColor(
-        l = a.l + ((b.l - a.l) * t),
-        a = a.a + ((b.a - a.a) * t),
-        b = a.b + ((b.b - a.b) * t),
-    )
 }
 
 // ═══ Public Composable ═══
-
 @Composable
 internal fun AudioFluidBackground(
     targetPalette: FluidColorSet,
@@ -261,7 +225,7 @@ internal fun AudioFluidBackground(
     val isUiForeground = LocalIsUiForeground.current.value
     val isMotionTransitioning = LocalIsMotionTransitioning.current.value
     val shouldAnimate = isActive && isUiForeground && animationsEnabled && !isMotionTransitioning
-    val shouldAnalyzeAudio = isActive && isUiForeground && animationsEnabled && isPlaying
+    val shouldAnalyzeAudio = isActive && isUiForeground && animationsEnabled
     val latestAnimationsEnabled by rememberUpdatedState(animationsEnabled)
     val latestIsPlaying by rememberUpdatedState(isPlaying)
 
@@ -278,19 +242,15 @@ internal fun AudioFluidBackground(
     val frameBandsScratch = remember { FloatArray(3) }
     var glUnavailable by remember { mutableStateOf(value = false) }
 
-    // Manage analyzer lease strictly while actively playing on screen (stops DSP when paused)
     DisposableEffect(shouldAnalyzeAudio) {
         if (shouldAnalyzeAudio) {
             AudioReactiveAnalyzer.acquireConsumer()
-            onDispose {
-                AudioReactiveAnalyzer.releaseConsumer()
-            }
+            onDispose { AudioReactiveAnalyzer.releaseConsumer() }
         } else {
             onDispose { }
         }
     }
 
-    // Track switches update the OkLab interpolation target; run 600ms fade even when parked
     LaunchedEffect(targetPalette, shouldAnimate, isPlaying, animationsEnabled) {
         paletteHolder.startTransition(targetPalette, animate = latestAnimationsEnabled)
         colorProgressState.floatValue = paletteHolder.progress
@@ -316,8 +276,7 @@ internal fun AudioFluidBackground(
             withFrameNanos { frameNanos ->
                 if (lastNanos != 0L) {
                     val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, MAX_FRAME_DT_SEC)
-                    paletteHolder.progress = (paletteHolder.progress + (dt / COLOR_TRANSITION_DURATION_SEC))
-                        .coerceAtMost(1f)
+                    paletteHolder.progress = (paletteHolder.progress + (dt / COLOR_TRANSITION_DURATION_SEC)).coerceAtMost(1f)
                     colorProgressState.floatValue = paletteHolder.progress
                 }
                 lastNanos = frameNanos
@@ -325,21 +284,14 @@ internal fun AudioFluidBackground(
         }
     }
 
-    // Main Draw-phase loop locked to VSync and paced to <=60fps on 90/120Hz displays to spare GPU
     LaunchedEffect(shouldAnimate, isPlaying) {
         if (!shouldAnimate) return@LaunchedEffect
         var lastNanos = 0L
         while (true) {
             var shouldKeepRunning = true
             withFrameNanos { frameNanos ->
-                if ((lastNanos != 0L) && ((frameNanos - lastNanos) < MIN_FLUID_FRAME_INTERVAL_NS)) {
-                    return@withFrameNanos
-                }
-                val dt = if (lastNanos == 0L) {
-                    0f
-                } else {
-                    ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, MAX_FRAME_DT_SEC)
-                }
+                if ((lastNanos != 0L) && ((frameNanos - lastNanos) < MIN_FLUID_FRAME_INTERVAL_NS)) return@withFrameNanos
+                val dt = if (lastNanos == 0L) 0f else ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, MAX_FRAME_DT_SEC)
                 lastNanos = frameNanos
 
                 val rawBass: Float
@@ -364,7 +316,6 @@ internal fun AudioFluidBackground(
                     peakEnergy = 0f
                 }
 
-                // Couple flow velocity directly to both bass hits and melodic mid/treble phrases with zero attack lag
                 val melodyEnergy = ((mid * 0.65f) + (treble * 0.35f)).coerceIn(0f, 1f)
                 val rhythmDrive = maxOf(rawBass, melodyEnergy * 0.85f)
                 val curFlowBass = flowBassState.floatValue
@@ -383,14 +334,9 @@ internal fun AudioFluidBackground(
                 }
                 val curPresence = presenceState.floatValue
                 val nextPresence = when {
-                    targetPresence > curPresence ->
-                        (curPresence + (dt / PRESENCE_RISE_DURATION_SEC)).coerceAtMost(targetPresence)
+                    targetPresence > curPresence -> (curPresence + (dt / PRESENCE_RISE_DURATION_SEC)).coerceAtMost(targetPresence)
                     targetPresence < curPresence -> {
-                        val fadeDuration = if (latestIsPlaying) {
-                            PRESENCE_SILENCE_FADE_DURATION_SEC
-                        } else {
-                            PRESENCE_PAUSED_FADE_DURATION_SEC
-                        }
+                        val fadeDuration = if (latestIsPlaying) PRESENCE_SILENCE_FADE_DURATION_SEC else PRESENCE_PAUSED_FADE_DURATION_SEC
                         (curPresence - (dt / fadeDuration)).coerceAtLeast(targetPresence)
                     }
                     else -> curPresence
@@ -409,12 +355,10 @@ internal fun AudioFluidBackground(
                 )
 
                 if (paletteHolder.progress < 1f) {
-                    paletteHolder.progress = (paletteHolder.progress + (dt / COLOR_TRANSITION_DURATION_SEC))
-                        .coerceAtMost(1f)
+                    paletteHolder.progress = (paletteHolder.progress + (dt / COLOR_TRANSITION_DURATION_SEC)).coerceAtMost(1f)
                     colorProgressState.floatValue = paletteHolder.progress
                 }
 
-                // Suspend frame loop once paused fluid has contracted to center and faded into base
                 if (!latestIsPlaying &&
                     (nextPresence <= 0f) &&
                     (bass <= 0f) &&
@@ -431,8 +375,8 @@ internal fun AudioFluidBackground(
         }
     }
 
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        AgslFluidCanvas(
+    when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> AgslFluidCanvas(
             paletteHolder = paletteHolder,
             paletteRevisionState = paletteRevisionState,
             colorProgressState = colorProgressState,
@@ -443,8 +387,7 @@ internal fun AudioFluidBackground(
             presenceState = presenceState,
             modifier = modifier,
         )
-    } else if (!glUnavailable) {
-        LegacyGlFluidCanvas(
+        !glUnavailable -> LegacyGlFluidCanvas(
             paletteHolder = paletteHolder,
             paletteRevisionState = paletteRevisionState,
             colorProgressState = colorProgressState,
@@ -456,9 +399,9 @@ internal fun AudioFluidBackground(
             onGlUnavailable = { glUnavailable = true },
             modifier = modifier,
         )
-    } else {
-        LegacyLayeredFluidCanvas(
+        else -> LegacyLayeredFluidCanvas(
             paletteHolder = paletteHolder,
+            paletteRevisionState = paletteRevisionState,
             colorProgressState = colorProgressState,
             flowTimeState = flowTimeState,
             bassState = bassState,
@@ -471,10 +414,9 @@ internal fun AudioFluidBackground(
 }
 
 // ═══ GPU Shader & Fallback Implementations ═══
-
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 @Composable
-private fun AgslFluidCanvas(
+internal fun AgslFluidCanvas(
     paletteHolder: FluidPaletteTransitionHolder,
     paletteRevisionState: MutableIntState,
     colorProgressState: MutableFloatState,
@@ -489,8 +431,6 @@ private fun AgslFluidCanvas(
     val shaderBrush = remember(shader) { ShaderBrush(shader) }
     val uniformScratch = remember { FloatArray(FLUID_UNIFORM_SCRATCH_SIZE) }
 
-    // Render soft low-frequency fluid at 1/3 resolution offscreen (9x fewer GPU pixels) and let
-    // HWUI bilinear-upscale 3x with zero subcomposition or per-frame heap allocations.
     Layout(
         content = {
             Box(
@@ -518,20 +458,8 @@ private fun AgslFluidCanvas(
                                 presence = presenceState.floatValue,
                                 out = uniformScratch,
                             )
-                            shader.setFloatUniform(
-                                "uFrameA",
-                                uniformScratch[0],
-                                uniformScratch[1],
-                                uniformScratch[2],
-                                uniformScratch[3],
-                            )
-                            shader.setFloatUniform(
-                                "uFrameB",
-                                uniformScratch[4],
-                                uniformScratch[5],
-                                uniformScratch[6],
-                                uniformScratch[7],
-                            )
+                            shader.setFloatUniform("uFrameA", uniformScratch[0], uniformScratch[1], uniformScratch[2], uniformScratch[3])
+                            shader.setFloatUniform("uFrameB", uniformScratch[4], uniformScratch[5], uniformScratch[6], uniformScratch[7])
                             shader.setFloatUniform("uFlowCenter", uniformScratch[8], uniformScratch[9])
                             shader.setFloatUniform("uHeadingCosSin", uniformScratch[10], uniformScratch[11])
                             shader.setFloatUniform("uMixWeights", uniformScratch[12], uniformScratch[13])
@@ -550,17 +478,12 @@ private fun AgslFluidCanvas(
         val scaledW = ((fullW + (AGSL_RENDER_DOWNSCALE - 1)) / AGSL_RENDER_DOWNSCALE).coerceAtLeast(1)
         val scaledH = ((fullH + (AGSL_RENDER_DOWNSCALE - 1)) / AGSL_RENDER_DOWNSCALE).coerceAtLeast(1)
         val placeable = measurables[0].measure(Constraints.fixed(scaledW, scaledH))
-        layout(fullW, fullH) {
-            placeable.place(0, 0)
-        }
+        layout(fullW, fullH) { placeable.place(0, 0) }
     }
 }
 
-/**
- * Holds cached unit-radius `RadialGradient` paints for API 26-32 so steady-state 60-120fps frames
- * perform zero allocations while OkLab track transitions update shaders seamlessly.
- */
-private class LegacyFluidPaintHolder {
+/** Holds cached unit-radius `RadialGradient` paints for API 26-32. */
+internal class LegacyFluidPaintHolder {
     val argbScratch = IntArray(4)
     private val primarySlot = ShaderSlot()
     private val secondarySlot = ShaderSlot()
@@ -575,31 +498,20 @@ private class LegacyFluidPaintHolder {
     private class ShaderSlot {
         private var cachedArgb: Int = 0
         private var initialized = false
-        val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-            isDither = true
-        }
+        private val colorScratch = IntArray(5)
+        val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply { isDither = true }
 
         fun resolve(argb: Int): AndroidPaint {
             if (!initialized || (cachedArgb != argb)) {
                 cachedArgb = argb
                 initialized = true
                 val rgb = argb and 0x00FFFFFF
-                // Preserve RGB in the alpha=0 stop to eliminate dark Skia/HWUI premultiplied halos
-                val colors = intArrayOf(
-                    (0xFF shl 24) or rgb,
-                    (0xD8 shl 24) or rgb,
-                    (0x73 shl 24) or rgb,
-                    (0x24 shl 24) or rgb,
-                    rgb,
-                )
-                paint.shader = RadialGradient(
-                    0f,
-                    0f,
-                    LEGACY_SHADER_UNIT_RADIUS,
-                    colors,
-                    LEGACY_RADIAL_STOPS,
-                    Shader.TileMode.CLAMP,
-                )
+                colorScratch[0] = (0xFF shl 24) or rgb
+                colorScratch[1] = (0xD8 shl 24) or rgb
+                colorScratch[2] = (0x73 shl 24) or rgb
+                colorScratch[3] = (0x24 shl 24) or rgb
+                colorScratch[4] = rgb
+                paint.shader = RadialGradient(0f, 0f, LEGACY_SHADER_UNIT_RADIUS, colorScratch, LEGACY_RADIAL_STOPS, Shader.TileMode.CLAMP)
             }
             return paint
         }
@@ -607,8 +519,9 @@ private class LegacyFluidPaintHolder {
 }
 
 @Composable
-private fun LegacyLayeredFluidCanvas(
+internal fun LegacyLayeredFluidCanvas(
     paletteHolder: FluidPaletteTransitionHolder,
+    paletteRevisionState: MutableIntState,
     colorProgressState: MutableFloatState,
     flowTimeState: MutableFloatState,
     bassState: MutableFloatState,
@@ -625,6 +538,7 @@ private fun LegacyLayeredFluidCanvas(
         if ((w <= 1f) || (h <= 1f)) return@Canvas
 
         val t = easeOutCubic(colorProgressState.floatValue)
+        paletteRevisionState.intValue
         val argb = paintHolder.argbScratch
         paletteHolder.writeArgbColors(t, argb)
         val bgArgb = argb[0]
@@ -649,7 +563,6 @@ private fun LegacyLayeredFluidCanvas(
         val halfH = h * 0.5f
         val nativeCanvas = drawContext.canvas.nativeCanvas
 
-        // Single roaming liquid current on the dark album base with concentric inner core glow
         val cx = roamLegacyX(time, halfW, centerPull)
         val cy = roamLegacyY(time, halfH, centerPull)
         val headingDeg = (31.5f * sin((time * 0.31f) + 0.7f)) + (25.8f * cos((time * 0.47f) - 1.1f))
@@ -689,7 +602,6 @@ private fun LegacyLayeredFluidCanvas(
             alpha = (0.20f + (0.34f * maxOf(bass, treble))) * fadeAlpha,
         )
 
-        // Very light central veil keeps artwork & white typography legible without dimming the current
         val centerCalmAlpha = 0.18f * centerPull * fadeAlpha * (1f - (0.14f * bass))
         if (centerCalmAlpha > 0.005f) {
             drawLegacyEllipticalCurrent(
@@ -707,11 +619,6 @@ private fun LegacyLayeredFluidCanvas(
 }
 
 // ═══ Tempo & Private Helpers ═══
-
-/**
- * Zero-allocation real-time Bass onset BPM and transient-flux tracker running inside `withFrameNanos`.
- * Leaves high-tempo BPM and kinetic flux uncapped so fast tracks morph the liquid rapidly.
- */
 internal class BassTempoTracker {
     private var slowBass = 0f
     private var prevRawBass = 0f
@@ -720,11 +627,8 @@ internal class BassTempoTracker {
     var estimatedBpm: Float = 90f
         private set
 
-    val bpmScale: Float
-        get() = ((estimatedBpm - 55f) / 100f).coerceAtLeast(0f)
-
-    val fluxScale: Float
-        get() = fluxEnergy.coerceAtLeast(0f)
+    val bpmScale: Float get() = ((estimatedBpm - 55f) / 100f).coerceAtLeast(0f)
+    val fluxScale: Float get() = fluxEnergy.coerceAtLeast(0f)
 
     fun update(rawBass: Float, dtSec: Float, isPlaying: Boolean) {
         if (dtSec <= 0f) return
@@ -779,45 +683,30 @@ internal class BassTempoTracker {
     }
 }
 
-internal fun computeFluidFlowSpeed(
-    bassDrive: Float,
-    bpmFactor: Float,
-    bassFluxFactor: Float,
-): Float {
+internal fun computeFluidFlowSpeed(bassDrive: Float, bpmFactor: Float, bassFluxFactor: Float): Float {
     val e = bassDrive.coerceIn(0f, 1f)
     val bpm = bpmFactor.coerceAtLeast(0f)
     val flux = bassFluxFactor.coerceAtLeast(0f)
     val tempoGate = 0.18f + (0.82f * e)
-    val bassLevelSpeed = (e * LINEAR_FLOW_GAIN) +
-        ((e * e) * QUADRATIC_FLOW_GAIN) +
-        ((e * e * e) * CUBIC_FLOW_GAIN)
-    val tempoSpeed = tempoGate * ((bpm * BPM_FLOW_GAIN) + (flux * FLUX_FLOW_GAIN))
-    return MIN_FLOW_SPEED + bassLevelSpeed + tempoSpeed
+    val bassLevelSpeed = (e * LINEAR_FLOW_GAIN) + ((e * e) * QUADRATIC_FLOW_GAIN) + ((e * e * e) * CUBIC_FLOW_GAIN)
+    return MIN_FLOW_SPEED + bassLevelSpeed + (tempoGate * ((bpm * BPM_FLOW_GAIN) + (flux * FLUX_FLOW_GAIN)))
 }
 
-private fun roamLegacyX(
-    t: Float,
-    halfW: Float,
-    pull: Float,
-): Float {
+internal fun roamLegacyX(t: Float, halfW: Float, pull: Float): Float {
     val norm = (0.52f * sin((t * ROAM_FREQ_1) + ROAM_PHASE_1)) +
         (0.31f * cos((t * ROAM_FREQ_2) - ROAM_PHASE_2)) +
         (0.17f * sin((t * ROAM_FREQ_3) + (ROAM_PHASE_1 * 1.7f)))
     return halfW + (norm * halfW * 0.88f * pull)
 }
 
-private fun roamLegacyY(
-    t: Float,
-    halfH: Float,
-    pull: Float,
-): Float {
+internal fun roamLegacyY(t: Float, halfH: Float, pull: Float): Float {
     val norm = (0.52f * cos((t * (ROAM_FREQ_1 * 0.87f)) + ROAM_PHASE_2)) +
         (0.31f * sin((t * (ROAM_FREQ_2 * 1.13f)) + ROAM_PHASE_1)) +
         (0.17f * cos((t * (ROAM_FREQ_3 * 0.79f)) - (ROAM_PHASE_2 * 1.4f)))
     return halfH + (norm * halfH * 0.88f * pull)
 }
 
-private fun drawLegacyEllipticalCurrent(
+internal fun drawLegacyEllipticalCurrent(
     canvas: android.graphics.Canvas,
     paint: AndroidPaint,
     cx: Float,
@@ -831,27 +720,12 @@ private fun drawLegacyEllipticalCurrent(
     if ((alphaInt <= 0) || (rx <= 1f) || (ry <= 1f)) return
     paint.alpha = alphaInt
     canvas.withTranslation(cx, cy) {
-        if (rotationDeg != 0f) {
-            rotate(rotationDeg)
-        }
+        if (rotationDeg != 0f) rotate(rotationDeg)
         scale(rx / LEGACY_SHADER_UNIT_RADIUS, ry / LEGACY_SHADER_UNIT_RADIUS)
-        // Unit-radius TileMode.CLAMP guarantees alpha == 0 along +/-256 bounds (zero rectangle clipping)
-        drawRect(
-            -LEGACY_SHADER_UNIT_RADIUS,
-            -LEGACY_SHADER_UNIT_RADIUS,
-            LEGACY_SHADER_UNIT_RADIUS,
-            LEGACY_SHADER_UNIT_RADIUS,
-            paint,
-        )
+        drawRect(-LEGACY_SHADER_UNIT_RADIUS, -LEGACY_SHADER_UNIT_RADIUS, LEGACY_SHADER_UNIT_RADIUS, LEGACY_SHADER_UNIT_RADIUS, paint)
     }
 }
 
-internal const val FLUID_UNIFORM_SCRATCH_SIZE = 14
-
-/**
- * Evaluates frame-constant fluid shader trig and envelope parameters once on the CPU per VSync
- * so the GPU fragment shader avoids repeating 10 `sin`/`cos` calls per pixel across millions of fragments.
- */
 internal fun computeFluidFrameUniforms(
     width: Float,
     height: Float,
@@ -883,9 +757,6 @@ internal fun computeFluidFrameUniforms(
     val roamNormY = (0.52f * cos((time * (ROAM_FREQ_1 * 0.87f)) + ROAM_PHASE_2)) +
         (0.31f * sin((time * (ROAM_FREQ_2 * 1.13f)) + ROAM_PHASE_1)) +
         (0.17f * cos((time * (ROAM_FREQ_3 * 0.79f)) - (ROAM_PHASE_2 * 1.4f)))
-    val flowCenterX = roamNormX * halfExtentX * 0.92f * centerPull
-    val flowCenterY = roamNormY * halfExtentY * 0.92f * centerPull
-
     val heading = (0.55f * sin((time * 0.31f) + 0.7f)) + (0.45f * cos((time * 0.47f) - 1.1f))
 
     out[0] = fadeAlpha
@@ -896,8 +767,8 @@ internal fun computeFluidFrameUniforms(
     out[5] = wAmp2
     out[6] = invStreamRadiusSq
     out[7] = 0.45f + (0.55f * mid)
-    out[8] = flowCenterX
-    out[9] = flowCenterY
+    out[8] = roamNormX * halfExtentX * 0.92f * centerPull
+    out[9] = roamNormY * halfExtentY * 0.92f * centerPull
     out[10] = cos(heading)
     out[11] = sin(heading)
     out[12] = 0.35f + (0.35f * mid)
@@ -909,7 +780,7 @@ internal fun easeOutCubic(t: Float): Float {
     return 1f - (inv * inv * inv)
 }
 
-private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
+internal fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
     val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
     return t * t * (3f - (2f * t))
 }

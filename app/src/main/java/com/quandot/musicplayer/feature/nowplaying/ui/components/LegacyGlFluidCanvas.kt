@@ -1,19 +1,6 @@
-/**
- * LegacyGlFluidCanvas — OpenGL ES 2.0 `TextureView` liquid shader renderer for Android 8-12 (API 26-32).
- *
- * @remarks
- * Android introduced `RuntimeShader` (AGSL) in API 33, leaving API 26-32 unable to run custom
- * pixel shaders on `Canvas`. This renderer executes the identical single-stream domain-warped
- * liquid shader in GLSL ES 1.00 inside an `EGL14`-backed `TextureView`, preserving Compose
- * `graphicsLayer` sheet drag transforms and z-ordering without `GLSurfaceView` punch-hole glitches.
- * Uniform updates are published lock-light from Compose's VSync `drawBehind` pass with zero
- * per-frame heap allocations, and the GL thread sleeps completely when playback pauses.
- *
- * @see AudioFluidBackground
- */
+/** LegacyGlFluidCanvas — OpenGL ES 2.0 `TextureView` liquid shader renderer for Android 8-12 (API 26-32). */
 package com.quandot.musicplayer.feature.nowplaying.ui.components
 
-// External SDK / Jetpack / third-party libraries
 import android.graphics.SurfaceTexture
 import android.opengl.EGL14
 import android.opengl.EGLConfig
@@ -40,30 +27,28 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
-
-// Internal modules
 import com.quandot.musicplayer.core.common.PDLog
 
 // ═══ Constants ═══
-private const val GL_THREAD_JOIN_TIMEOUT_MS = 40L
-private const val BYTES_PER_FLOAT = 4
-private const val GL_RENDER_DOWNSCALE = 3 // 1/3 resolution (9x fewer GPU pixels) + HW bilinear upscale
+internal const val GL_THREAD_JOIN_TIMEOUT_MS = 40L
+internal const val BYTES_PER_FLOAT = 4
+internal const val GL_RENDER_DOWNSCALE = 3
 
-private val FULLSCREEN_QUAD_VERTICES = floatArrayOf(
+internal val FULLSCREEN_QUAD_VERTICES = floatArrayOf(
     -1.0f, -1.0f,
     1.0f, -1.0f,
     -1.0f, 1.0f,
     1.0f, 1.0f,
 )
 
-private const val FLUID_GLSL_VERTEX_SHADER = """
+internal const val FLUID_GLSL_VERTEX_SHADER = """
     attribute vec2 aPosition;
     void main() {
         gl_Position = vec4(aPosition, 0.0, 1.0);
     }
 """
 
-private const val FLUID_GLSL_FRAGMENT_SHADER = """
+internal const val FLUID_GLSL_FRAGMENT_SHADER = """
     #ifdef GL_FRAGMENT_PRECISION_HIGH
     precision highp float;
     #else
@@ -88,12 +73,10 @@ private const val FLUID_GLSL_FRAGMENT_SHADER = """
             return;
         }
 
-        // Flip Y from OpenGL bottom-left origin to match AGSL top-left screen coordinates
         vec2 fragCoord = vec2(gl_FragCoord.x, uResolution.y - gl_FragCoord.y);
         float minDim = max(min(uResolution.x, uResolution.y), 1.0);
         vec2 uv = (fragCoord - 0.5 * uResolution) / minDim;
 
-        // Lightweight 2-stage domain warp preserves organic liquid curls with minimal GPU ALU
         vec2 p = uv * uFrameA.y;
         float phase = uFrameA.z;
         float wAmp1 = uFrameB.x;
@@ -108,7 +91,6 @@ private const val FLUID_GLSL_FRAGMENT_SHADER = """
             cos((q.x * 1.95 - q.y * 1.15) - phase * 0.67)
         ) * wAmp2;
 
-        // Single cohesive liquid current with soft misty water swells (no sharp creases)
         float ch = uHeadingCosSin.x;
         float sh = uHeadingCosSin.y;
         vec2 delta = r - uFlowCenter;
@@ -131,7 +113,6 @@ private const val FLUID_GLSL_FRAGMENT_SHADER = """
         float crestBase = clamp(silkWave * 0.95 - 0.15, 0.0, 1.0);
         float streamCrest = crestBase * crestBase * streamBase;
 
-        // Soft diffused ripple veil without sharp ridges or dark trough lines
         float rippleMist = smoothstep(-0.25, 1.0, rippleWave) * rippleEnv;
 
         float colorBlend1 = clamp(0.5 + 0.5 * sin(local.x * 1.85 + local.y * 1.35 - phase * 0.55), 0.0, 1.0);
@@ -148,7 +129,6 @@ private const val FLUID_GLSL_FRAGMENT_SHADER = """
 
         vec3 col = mix(uColorBg.rgb, fluidCol, fadeAlpha);
 
-        // Soft-shoulder luminance cap preserves crisp white foreground ink
         float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
         if (luma > 0.200) {
             float excess = luma - 0.200;
@@ -156,7 +136,6 @@ private const val FLUID_GLSL_FRAGMENT_SHADER = """
             col *= min(targetLuma, 0.295) / max(luma, 0.0001);
         }
 
-        // Zero-trig Interleaved Gradient Noise micro-dither prevents 8-bit dark banding
         float dither = fract(52.9829189 * fract(dot(fragCoord, vec2(0.06711056, 0.00583715))));
         col = max(col + vec3((dither - 0.5) * (1.5 / 255.0)), vec3(0.0));
 
@@ -165,7 +144,6 @@ private const val FLUID_GLSL_FRAGMENT_SHADER = """
 """
 
 // ═══ Public Composable ═══
-
 @Composable
 internal fun LegacyGlFluidCanvas(
     paletteHolder: FluidPaletteTransitionHolder,
@@ -183,20 +161,16 @@ internal fun LegacyGlFluidCanvas(
     val argbScratch = remember { IntArray(4) }
 
     DisposableEffect(controller) {
-        onDispose {
-            controller.release()
-        }
+        onDispose { controller.release() }
     }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .drawBehind {
-                // Reading snapshot states here subscribes ONLY the Draw phase to VSync uniform updates
                 paletteRevisionState.intValue
                 val t = easeOutCubic(colorProgressState.floatValue)
                 paletteHolder.writeArgbColors(t, argbScratch)
-                // Paint base immediately so frame 0 before EGL surface creation never flashes black
                 drawRect(color = Color(argbScratch[0]))
                 controller.publishFrame(
                     time = flowTimeState.floatValue,
@@ -224,8 +198,7 @@ internal fun LegacyGlFluidCanvas(
 }
 
 // ═══ EGL14 & GLES20 Render Controller ═══
-
-private class FluidGlController(
+internal class FluidGlController(
     private val onGlUnavailable: () -> Unit,
 ) : TextureView.SurfaceTextureListener {
 
@@ -234,11 +207,11 @@ private class FluidGlController(
     private val condition = lock.newCondition()
 
     private var activeThread: FluidGlThread? = null
+    private var exitingThread: FluidGlThread? = null
     private var viewportW = 0
     private var viewportH = 0
     private var sizeDirty = false
     private var renderPending = false
-    private var shouldStop = false
     private var released = false
 
     private var uTime = 0f
@@ -246,10 +219,10 @@ private class FluidGlController(
     private var uMid = 0f
     private var uTreble = 0f
     private var uPresence = 0f
-    private var uBgArgb = 0xFF0B0E14.toInt()
-    private var uPrimaryArgb = 0xFF3E4B9E.toInt()
-    private var uSecondaryArgb = 0xFF285872.toInt()
-    private var uAccentArgb = 0xFF6B4EA8.toInt()
+    private var uBgArgb = 0xFF0A0A0A.toInt()
+    private var uPrimaryArgb = 0xFF3E3E3E.toInt()
+    private var uSecondaryArgb = 0xFF282828.toInt()
+    private var uAccentArgb = 0xFF5E5E5E.toInt()
 
     fun publishFrame(
         time: Float,
@@ -278,8 +251,7 @@ private class FluidGlController(
     }
 
     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-        stopThreadAndWait()
-        // Render soft low-frequency fluid at 1/3 scale (9x fewer GPU pixels) and let HWUI bilinear-upscale
+        stopThreadAsync(releaseSurface = false)
         val scaledW = (width / GL_RENDER_DOWNSCALE).coerceAtLeast(1)
         val scaledH = (height / GL_RENDER_DOWNSCALE).coerceAtLeast(1)
         surface.setDefaultBufferSize(scaledW, scaledH)
@@ -289,7 +261,6 @@ private class FluidGlController(
             viewportH = scaledH
             sizeDirty = true
             renderPending = true
-            shouldStop = false
             activeThread = FluidGlThread(surface).also { it.start() }
         }
     }
@@ -307,28 +278,36 @@ private class FluidGlController(
         }
     }
 
-    override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-        stopThreadAndWait()
-        return true
+    override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean = lock.withLock {
+        val owner = when {
+            (activeThread != null) && (activeThread?.ownsSurface(surface) == true) -> activeThread
+            (exitingThread != null) && (exitingThread?.ownsSurface(surface) == true) && (exitingThread?.isAlive == true) -> exitingThread
+            else -> null
+        } ?: return@withLock true
+        owner.releaseSurfaceOnExit = true
+        owner.threadStopped = true
+        if (activeThread === owner) {
+            exitingThread = owner
+            activeThread = null
+        }
+        condition.signalAll()
+        false
     }
 
     override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
 
     fun release() {
-        lock.withLock {
-            released = true
-        }
-        stopThreadAndWait()
+        lock.withLock { released = true }
+        stopThreadAsync(releaseSurface = false)
     }
 
-    private fun stopThreadAndWait() {
-        val thread = lock.withLock {
-            shouldStop = true
+    private fun stopThreadAsync(releaseSurface: Boolean): FluidGlThread? = lock.withLock {
+        activeThread?.also {
+            if (releaseSurface) it.releaseSurfaceOnExit = true
+            it.threadStopped = true
+            exitingThread = it
+            activeThread = null
             condition.signalAll()
-            activeThread.also { activeThread = null }
-        } ?: return
-        runCatching {
-            thread.join(GL_THREAD_JOIN_TIMEOUT_MS)
         }
     }
 
@@ -339,6 +318,10 @@ private class FluidGlController(
     private inner class FluidGlThread(
         private val surfaceTexture: SurfaceTexture,
     ) : Thread("PlayDepth-FluidGL") {
+        @Volatile var threadStopped: Boolean = false
+        @Volatile var releaseSurfaceOnExit: Boolean = false
+
+        fun ownsSurface(surface: SurfaceTexture): Boolean = surfaceTexture === surface
 
         private var eglDisplay: EGLDisplay = EGL14.EGL_NO_DISPLAY
         private var eglContext: EGLContext = EGL14.EGL_NO_CONTEXT
@@ -359,16 +342,21 @@ private class FluidGlController(
         private var quadBuffer: FloatBuffer? = null
 
         override fun run() {
-            if (!initEglAndProgram()) {
-                releaseGlResources()
-                notifyGlUnavailable()
-                return
-            }
-
             try {
+                if (!initEglAndProgram()) {
+                    notifyGlUnavailable()
+                    return
+                }
                 renderLoop()
             } finally {
                 releaseGlResources()
+                val shouldReleaseSurface = lock.withLock {
+                    if (exitingThread === this@FluidGlThread) {
+                        exitingThread = null
+                    }
+                    releaseSurfaceOnExit
+                }
+                if (shouldReleaseSurface) runCatching { surfaceTexture.release() }
             }
         }
 
@@ -389,10 +377,8 @@ private class FluidGlController(
 
             while (true) {
                 val shouldQuit = lock.withLock {
-                    while (!shouldStop && !renderPending) {
-                        condition.await()
-                    }
-                    if (shouldStop) {
+                    while (!threadStopped && !renderPending) condition.await()
+                    if (threadStopped) {
                         true
                     } else {
                         renderPending = false
@@ -428,20 +414,8 @@ private class FluidGlController(
                     presence = fPresence,
                     out = uniformScratch,
                 )
-                GLES20.glUniform4f(
-                    uFrameALoc,
-                    uniformScratch[0],
-                    uniformScratch[1],
-                    uniformScratch[2],
-                    uniformScratch[3],
-                )
-                GLES20.glUniform4f(
-                    uFrameBLoc,
-                    uniformScratch[4],
-                    uniformScratch[5],
-                    uniformScratch[6],
-                    uniformScratch[7],
-                )
+                GLES20.glUniform4f(uFrameALoc, uniformScratch[0], uniformScratch[1], uniformScratch[2], uniformScratch[3])
+                GLES20.glUniform4f(uFrameBLoc, uniformScratch[4], uniformScratch[5], uniformScratch[6], uniformScratch[7])
                 GLES20.glUniform2f(uFlowCenterLoc, uniformScratch[8], uniformScratch[9])
                 GLES20.glUniform2f(uHeadingCosSinLoc, uniformScratch[10], uniformScratch[11])
                 GLES20.glUniform2f(uMixWeightsLoc, uniformScratch[12], uniformScratch[13])
@@ -455,9 +429,7 @@ private class FluidGlController(
                 if (!EGL14.eglSwapBuffers(eglDisplay, eglSurface)) {
                     val err = EGL14.eglGetError()
                     PDLog.w(PDLog.UI, "FLUID_GL_SWAP_ERR", "eglErr=0x${Integer.toHexString(err)}")
-                    if (!hasRenderedAnyFrame) {
-                        notifyGlUnavailable()
-                    }
+                    if (!hasRenderedAnyFrame) notifyGlUnavailable()
                     break
                 }
                 hasRenderedAnyFrame = true
@@ -485,29 +457,22 @@ private class FluidGlController(
             val configs = arrayOfNulls<EGLConfig>(1)
             val numConfigs = IntArray(1)
             if (!EGL14.eglChooseConfig(eglDisplay, configAttribs, 0, configs, 0, 1, numConfigs, 0) ||
-                (numConfigs[0] <= 0) ||
-                (configs[0] == null)
+                (numConfigs[0] <= 0)
             ) {
                 return false
             }
-            val config = configs[0]!!
+            val config = configs[0] ?: return false
 
-            val contextAttribs = intArrayOf(
-                EGL14.EGL_CONTEXT_CLIENT_VERSION, 2,
-                EGL14.EGL_NONE,
-            )
+            val contextAttribs = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE)
             eglContext = EGL14.eglCreateContext(eglDisplay, config, EGL14.EGL_NO_CONTEXT, contextAttribs, 0)
             if (eglContext == EGL14.EGL_NO_CONTEXT) return false
 
             val surfaceAttribs = intArrayOf(EGL14.EGL_NONE)
             eglSurface = EGL14.eglCreateWindowSurface(eglDisplay, config, surfaceTexture, surfaceAttribs, 0)
-            if ((eglSurface == EGL14.EGL_NO_SURFACE) ||
-                !EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)
-            ) {
+            if ((eglSurface == EGL14.EGL_NO_SURFACE) || !EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
                 return false
             }
 
-            // Compose's withFrameNanos loop already VSync-paces frames; avoid extra driver queue stalls
             EGL14.eglSwapInterval(eglDisplay, 0)
 
             val vertexShader = compileShader(GLES20.GL_VERTEX_SHADER, FLUID_GLSL_VERTEX_SHADER)
@@ -584,20 +549,18 @@ private class FluidGlController(
 
         private fun setColorUniform(location: Int, argb: Int) {
             if (location < 0) return
-            val r = ((argb ushr 16) and 0xFF) / 255.0f
-            val g = ((argb ushr 8) and 0xFF) / 255.0f
-            val b = (argb and 0xFF) / 255.0f
-            GLES20.glUniform4f(location, r, g, b, 1.0f)
+            GLES20.glUniform4f(
+                location,
+                ((argb ushr 16) and 0xFF) / 255.0f,
+                ((argb ushr 8) and 0xFF) / 255.0f,
+                (argb and 0xFF) / 255.0f,
+                1.0f,
+            )
         }
 
         private fun releaseGlResources() {
             if (eglDisplay != EGL14.EGL_NO_DISPLAY) {
-                EGL14.eglMakeCurrent(
-                    eglDisplay,
-                    EGL14.EGL_NO_SURFACE,
-                    EGL14.EGL_NO_SURFACE,
-                    EGL14.EGL_NO_CONTEXT,
-                )
+                EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
             }
             if ((programId != 0) && (eglContext != EGL14.EGL_NO_CONTEXT)) {
                 GLES20.glDeleteProgram(programId)

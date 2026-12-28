@@ -19,7 +19,7 @@ class FastDropdownPlacementEngineTest {
 
     @Test
     fun calculateFastMenuPlacement_appliesTopSpacingBelowAnchorAndAboveWhenFlipped() {
-        val density = Density(density = 2f) // 6.dp == 12 px
+        val density = Density(density = 2f)
         val windowSize = IntSize(width = 800, height = 1000)
         val menuSize = IntSize(width = 240, height = 200)
 

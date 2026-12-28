@@ -1,13 +1,4 @@
-/**
- * PermissionHelperTest — Unit tests for dual-mode (SAF Folder vs Default MediaStore) access rules.
- *
- * @remarks
- * Verifies that [LibraryScanMode.FOLDER_SAF] unlocks MainActivity solely with >= 1 persisted SAF
- * folder (requiring no audio runtime permission), while [LibraryScanMode.DEFAULT_MEDIASTORE]
- * requires `READ_EXTERNAL_STORAGE` (API <= 32) or `READ_MEDIA_AUDIO` (API 33+).
- *
- * @see PermissionHelper
- */
+/** PermissionHelperTest — Unit tests for dual-mode (SAF Folder vs Default MediaStore) access rules. */
 package com.quandot.musicplayer.core.common
 
 import android.os.Build
@@ -119,5 +110,53 @@ class PermissionHelperTest {
             storage = missingDefault
         )
         assertFalse(missingDefaultState.allRequiredGranted)
+    }
+
+    @Test
+    fun shouldPromptNotificationPermission_respectsSdkGrantedAndPromptedFlags() {
+        assertFalse(
+            PermissionHelper.shouldPromptNotificationPermission(
+                sdkInt = Build.VERSION_CODES.S_V2,
+                granted = false,
+                alreadyPrompted = false,
+            ),
+        )
+        assertTrue(
+            PermissionHelper.shouldPromptNotificationPermission(
+                sdkInt = Build.VERSION_CODES.TIRAMISU,
+                granted = false,
+                alreadyPrompted = false,
+            ),
+        )
+        assertFalse(
+            PermissionHelper.shouldPromptNotificationPermission(
+                sdkInt = Build.VERSION_CODES.TIRAMISU,
+                granted = true,
+                alreadyPrompted = false,
+            ),
+        )
+        assertFalse(
+            PermissionHelper.shouldPromptNotificationPermission(
+                sdkInt = Build.VERSION_CODES.TIRAMISU,
+                granted = false,
+                alreadyPrompted = true,
+            ),
+        )
+    }
+
+    @Test
+    fun welcomePermissionState_notificationsRemainNonBlocking() {
+        val readyStorage = PermissionHelper.evaluateStorageStatus(
+            sdkInt = Build.VERSION_CODES.TIRAMISU,
+            scanMode = LibraryScanMode.DEFAULT_MEDIASTORE,
+            legacyReadGranted = false,
+            readMediaAudioGranted = true,
+            hasPersistedSafFolders = false,
+        )
+        val state = WelcomePermissionState(
+            storage = readyStorage,
+            notificationsGranted = false,
+        )
+        assertTrue(state.allRequiredGranted)
     }
 }

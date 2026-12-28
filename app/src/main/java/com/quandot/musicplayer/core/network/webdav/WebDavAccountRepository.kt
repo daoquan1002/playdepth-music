@@ -1,17 +1,6 @@
-/**
- * WebDavAccountRepository — Persisted WebDAV server profiles and scan-folder selections.
- *
- * @remarks
- * Stores server metadata as JSON in private `SharedPreferences` while delegating passwords
- * strictly to [WebDavCredentialVault]. Exposes a reactive [StateFlow] of accounts shared across
- * UI, background library sync, artwork fetching, and `PlaybackService`.
- *
- * @see WebDavCredentialVault
- * @see WebDavAccount
- */
+/** WebDavAccountRepository — Persisted WebDAV server profiles and scan-folder selections. */
 package com.quandot.musicplayer.core.network.webdav
 
-// External SDK / Jetpack / third-party libraries
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
@@ -23,10 +12,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-// Internal modules
 import com.quandot.musicplayer.core.common.PDLog
 
-// Domain models & theme tokens (last)
 import com.quandot.musicplayer.core.model.WebDavAccount
 
 // ═══ Constants ═══
@@ -160,17 +147,25 @@ class WebDavAccountRepository private constructor(
         return normalized
     }
 
-    private fun normalizeAccount(account: WebDavAccount, resolvedId: String): WebDavAccount =
-        account.copy(
+    private fun normalizeAccount(account: WebDavAccount, resolvedId: String): WebDavAccount {
+        val normalizedUrl = WebDavUrlUtils.normalizeServerUrl(account.serverUrl)
+        val originHost = WebDavUrlUtils.extractOriginHost(normalizedUrl)
+        val keepPin = account.hasValidSslPinForHost(originHost)
+        return account.copy(
             id = resolvedId,
-            alias = account.alias.trim().ifBlank { WebDavUrlUtils.extractOriginHost(account.serverUrl) ?: "Cloud" },
-            serverUrl = WebDavUrlUtils.normalizeServerUrl(account.serverUrl),
+            alias = account.alias.trim().ifBlank { originHost ?: "Cloud" },
+            serverUrl = normalizedUrl,
             basePath = WebDavUrlUtils.normalizeRemotePath(account.basePath),
             username = account.username.trim(),
             timeoutSeconds = account.timeoutSeconds.coerceIn(5, 120),
             scanFolders = account.scanFolders.map { WebDavUrlUtils.normalizeRemotePath(it) }.distinct(),
-            createdAt = if (account.createdAt > 0L) account.createdAt else System.currentTimeMillis()
+            createdAt = if (account.createdAt > 0L) account.createdAt else System.currentTimeMillis(),
+            pinnedCertSha256 = if (keepPin) account.pinnedCertSha256 else null,
+            pinnedCertHost = if (keepPin) account.pinnedCertHost else null,
+            pinnedCertSubject = if (keepPin) account.pinnedCertSubject else null,
+            pinnedCertDerBase64 = if (keepPin) account.pinnedCertDerBase64 else null,
         )
+    }
 
     fun deleteAccount(accountId: String) {
         vault.deletePassword(accountId)

@@ -1,25 +1,10 @@
 /**
  * NowPlayingLyricsStaticAndStates — Static lyrics viewer, empty/instrumental states,
- * attribution footer, delay dialog, and vertical edge-fade modifier.
- *
- * @remarks
- * Extracted from [NowPlayingLyricsPanel] with identical public/internal behavior and GPU edge-fade
- * optimizations.
+ * attribution footer, CJK script detector helper, and vertical edge-fade modifier.
  */
 package com.quandot.musicplayer.core.designsystem.components.lyrics
 
-import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,7 +19,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,7 +30,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -57,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,32 +59,26 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
-
-// Internal modules
 import com.quandot.musicplayer.R
-
-// Domain models & theme tokens
+import com.quandot.musicplayer.core.database.lyrics.LyricsScriptDetector
+import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
+import com.quandot.musicplayer.core.designsystem.theme.M3Motion
 import com.quandot.musicplayer.core.model.LyricDocument
 import com.quandot.musicplayer.core.model.LyricMetadata
 import com.quandot.musicplayer.core.model.LyricsDisplayMode
-import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
-import com.quandot.musicplayer.core.designsystem.theme.M3Motion
 
 // ═══ Constants ═══
-private val LYRICS_STATE_ICON_SHAPE = RoundedCornerShape(18.dp)
-private val LYRICS_ACTION_BUTTON_SHAPE = RoundedCornerShape(20.dp)
-private val DEFAULT_VERTICAL_FADE_HEIGHT = 44.dp
-private const val DEFAULT_VERTICAL_FADE_FRACTION = 0.14f
+internal val LYRICS_STATE_ICON_SHAPE = RoundedCornerShape(18.dp)
+internal val LYRICS_ACTION_BUTTON_SHAPE = RoundedCornerShape(20.dp)
+internal val DEFAULT_VERTICAL_FADE_HEIGHT = 44.dp
+internal const val DEFAULT_VERTICAL_FADE_FRACTION = 0.14f
 
 // ═══ Static (Plain) Lyrics View ═══
 @Suppress("DestructuringDeclarationWithTooManyEntries")
@@ -151,15 +129,16 @@ internal fun StaticLyricsList(
     val subLineHeightSp = subSizeSp * 1.38f
     val listState = rememberLazyListState()
     val isUserDragging by listState.interactionSource.collectIsDraggedAsState()
-    var showReloadButton by remember(songId, lyrics) { mutableStateOf(value = false) }
-    val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
-    LaunchedEffect(songId, lyrics) {
-        listState.scrollToItem(0)
+    val isListNonScrollable by remember(listState) {
+        derivedStateOf { !listState.canScrollForward && !listState.canScrollBackward }
     }
-    LaunchedEffect(isUserDragging, listState.isScrollInProgress, songId, lyrics) {
+    var showReloadButton by remember(songId) { mutableStateOf(value = false) }
+    val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
+    LaunchedEffect(songId) { listState.scrollToItem(0) }
+    LaunchedEffect(isUserDragging, listState.isScrollInProgress, songId, isEnhancing) {
         if (isUserDragging || listState.isScrollInProgress) {
             showReloadButton = true
-        } else if (showReloadButton) {
+        } else if (showReloadButton && !isEnhancing) {
             delay(3_000L.milliseconds)
             showReloadButton = false
         }
@@ -176,18 +155,9 @@ internal fun StaticLyricsList(
             )
         }
         val resolvedCjkPrimaryStyle = remember(resolvedPrimaryStyle) {
-            // NotoSansCJK ships only Regular (400) and Bold (700) on many OEM ROMs,
-            // so SemiBold/Medium collapses to Regular unless upgraded to FontWeight.Bold.
             resolvedPrimaryStyle.copy(fontWeight = FontWeight.Bold)
         }
-        val resolvedRomanizedStyle = remember(bodyMediumBase, subSizeSp, subLineHeightSp) {
-            bodyMediumBase.copy(
-                fontSize = subSizeSp.sp,
-                lineHeight = subLineHeightSp.sp,
-                fontWeight = FontWeight.Medium,
-            )
-        }
-        val resolvedTranslationStyle = remember(bodyMediumBase, subSizeSp, subLineHeightSp) {
+        val resolvedSubStyle = remember(bodyMediumBase, subSizeSp, subLineHeightSp) {
             bodyMediumBase.copy(
                 fontSize = subSizeSp.sp,
                 lineHeight = subLineHeightSp.sp,
@@ -201,10 +171,12 @@ internal fun StaticLyricsList(
                 .fadingVerticalEdges(
                     topOverlayColor = edgeFadeTopColor,
                     bottomOverlayColor = edgeFadeBottomColor,
+                    showTopFadeProvider = { listState.canScrollBackward },
+                    showBottomFadeProvider = { listState.canScrollForward },
                 ),
             contentPadding = PaddingValues(
                 top = if (isCompact) 32.dp else 46.dp,
-                bottom = if (isCompact) 56.dp else 76.dp,
+                bottom = maxOf(if (isCompact) 56.dp else 76.dp, syncButtonBottomPadding + 52.dp),
             ),
             verticalArrangement = Arrangement.spacedBy(
                 when {
@@ -225,10 +197,9 @@ internal fun StaticLyricsList(
                 } else {
                     val showTr = (displayMode == LyricsDisplayMode.WITH_TRANSLITERATION) || (displayMode == LyricsDisplayMode.FULL)
                     val showTl = (displayMode == LyricsDisplayMode.WITH_TRANSLATION) || (displayMode == LyricsDisplayMode.FULL)
-                    val trText = if (showTr) romanization?.takeIf { it.isNotBlank() } else null
+                    val trText = if (showTr) LyricsScriptDetector.sanitizeTransliteration(text, romanization) else null
                     val tlText = if (showTl) translation?.takeIf { it.isNotBlank() } else null
                     val topSecondaryText = trText ?: tlText
-                    val topSecondaryStyle = if (trText != null) resolvedRomanizedStyle else resolvedTranslationStyle
                     val bottomTranslationText = if (trText != null) tlText else null
                     val align = if (isCentered) TextAlign.Center else TextAlign.Start
                     val secondaryColor = primaryContentColor.copy(alpha = 0.65f)
@@ -241,7 +212,7 @@ internal fun StaticLyricsList(
                         if (topSecondaryText != null) {
                             Text(
                                 text = topSecondaryText,
-                                style = topSecondaryStyle,
+                                style = resolvedSubStyle,
                                 textAlign = align,
                                 color = secondaryColor,
                                 modifier = Modifier
@@ -249,14 +220,9 @@ internal fun StaticLyricsList(
                                     .padding(bottom = 2.dp),
                             )
                         }
-                        val primaryStyle = if (containsCjkIdeographOrSyllable(text)) {
-                            resolvedCjkPrimaryStyle
-                        } else {
-                            resolvedPrimaryStyle
-                        }
                         Text(
                             text = text,
-                            style = primaryStyle,
+                            style = if (containsCjkIdeographOrSyllable(text)) resolvedCjkPrimaryStyle else resolvedPrimaryStyle,
                             textAlign = align,
                             color = primaryContentColor.copy(alpha = 0.86f),
                             modifier = Modifier.fillMaxWidth(),
@@ -264,7 +230,7 @@ internal fun StaticLyricsList(
                         if (bottomTranslationText != null) {
                             Text(
                                 text = bottomTranslationText,
-                                style = resolvedTranslationStyle,
+                                style = resolvedSubStyle,
                                 textAlign = align,
                                 color = secondaryColor,
                                 modifier = Modifier
@@ -288,41 +254,13 @@ internal fun StaticLyricsList(
         }
 
         AnimatedVisibility(
-            visible = showReloadButton,
-            enter = if (animationsEnabled) {
-                fadeIn(tween(180, easing = M3Motion.EmphasizedDecelerate)) +
-                    slideInVertically(
-                        M3Motion.spatialSpring(
-                            stiffness = Spring.StiffnessMediumLow,
-                            visibilityThreshold = IntOffset(1, 1),
-                        ),
-                    ) { it / 2 } +
-                    scaleIn(
-                        M3Motion.spatialSpring(
-                            stiffness = Spring.StiffnessMediumLow,
-                            visibilityThreshold = 0.001f,
-                        ),
-                        initialScale = 0.90f,
-                    )
-            } else {
-                EnterTransition.None
-            },
-            exit = if (animationsEnabled) {
-                fadeOut(tween(140, easing = M3Motion.EmphasizedAccelerate)) +
-                    slideOutVertically(
-                        M3Motion.snappySpring(visibilityThreshold = IntOffset(1, 1)),
-                    ) { it / 2 } +
-                    scaleOut(
-                        M3Motion.snappySpring(visibilityThreshold = 0.001f),
-                        targetScale = 0.92f,
-                    )
-            } else {
-                ExitTransition.None
-            },
+            visible = showReloadButton || isListNonScrollable,
+            enter = M3Motion.floatingPillEnter(animationsEnabled),
+            exit = M3Motion.floatingPillExit(animationsEnabled),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(start = 6.dp, end = 6.dp, bottom = syncButtonBottomPadding)
+                .padding(bottom = syncButtonBottomPadding)
                 .then(
                     if (syncButtonOffsetYPxProvider != null) {
                         Modifier.graphicsLayer { translationY = syncButtonOffsetYPxProvider() }
@@ -333,22 +271,23 @@ internal fun StaticLyricsList(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LyricsEnhancementToolbar(
-                    displayMode = displayMode,
-                    canTransliterate = canTransliterate,
-                    canTranslate = canTranslate,
-                    isEnhancing = isEnhancing,
-                    canUpgradeWithByok = canUpgradeWithByok,
-                    primaryContentColor = primaryContentColor,
-                    chipContainerColor = chipContainerColor,
-                    chipContentColor = chipContentColor,
-                    onCycleDisplayMode = onCycleDisplayMode,
-                    onUpgradeWithByok = onUpgradeWithByok,
-                )
-
-                Spacer(modifier = Modifier.weight(1f))
+                Box(modifier = Modifier.weight(1f)) {
+                    LyricsEnhancementToolbar(
+                        displayMode = displayMode,
+                        canTransliterate = canTransliterate,
+                        canTranslate = canTranslate,
+                        isEnhancing = isEnhancing,
+                        canUpgradeWithByok = canUpgradeWithByok,
+                        primaryContentColor = primaryContentColor,
+                        chipContainerColor = chipContainerColor,
+                        chipContentColor = chipContentColor,
+                        onCycleDisplayMode = onCycleDisplayMode,
+                        onUpgradeWithByok = onUpgradeWithByok,
+                    )
+                }
 
                 FloatingLyricsIconButton(
                     icon = Icons.Default.Refresh,
@@ -363,7 +302,7 @@ internal fun StaticLyricsList(
     }
 }
 
-// ═══ Attribution Footer ═══
+// ═══ Attribution Footer & CJK Script Detection ═══
 @Composable
 internal fun LyricsAttributionFooter(
     metadata: LyricMetadata,
@@ -408,35 +347,27 @@ internal fun LyricsAttributionFooter(
     }
 }
 
-// ═══ CJK Script Detection ═══
-
-/**
- * Returns true if [text] contains Chinese/Japanese/Korean ideographs, kana, bopomofo, or hangul.
- *
- * @remarks
- * Used to elevate static lyric lines to [FontWeight.Bold] because system CJK fallback fonts
- * commonly lack intermediate 500/600 weights and otherwise fall back to Regular (400).
- */
+/** Returns true if [text] contains Chinese/Japanese/Korean ideographs, kana, bopomofo, or hangul. */
 internal fun containsCjkIdeographOrSyllable(text: String): Boolean {
     var index = 0
     while (index < text.length) {
         val cp = text.codePointAt(index)
         if (Character.isIdeographic(cp)) return true
         when (cp) {
-            in 0x3040..0x309F, // Hiragana
-            in 0x30A0..0x30FF, // Katakana
-            in 0x31F0..0x31FF, // Katakana Phonetic Extensions
-            in 0xFF65..0xFF9F, // Halfwidth Katakana
-            in 0xAC00..0xD7AF, // Hangul Syllables
-            in 0x1100..0x11FF, // Hangul Jamo
-            in 0x3130..0x318F, // Hangul Compatibility Jamo
-            in 0xA960..0xA97F, // Hangul Jamo Extended-A
-            in 0xD7B0..0xD7FF, // Hangul Jamo Extended-B
-            in 0x3100..0x312F, // Bopomofo
-            in 0x31A0..0x31BF, // Bopomofo Extended
-            in 0x4E00..0x9FFF, // CJK Unified Ideographs
-            in 0x3400..0x4DBF, // CJK Unified Ideographs Extension A
-            in 0xF900..0xFAFF, // CJK Compatibility Ideographs
+            in 0x3040..0x309F,
+            in 0x30A0..0x30FF,
+            in 0x31F0..0x31FF,
+            in 0xFF65..0xFF9F,
+            in 0xAC00..0xD7AF,
+            in 0x1100..0x11FF,
+            in 0x3130..0x318F,
+            in 0xA960..0xA97F,
+            in 0xD7B0..0xD7FF,
+            in 0x3100..0x312F,
+            in 0x31A0..0x31BF,
+            in 0x4E00..0x9FFF,
+            in 0x3400..0x4DBF,
+            in 0xF900..0xFAFF,
             -> return true
         }
         index += Character.charCount(cp)
@@ -444,7 +375,7 @@ internal fun containsCjkIdeographOrSyllable(text: String): Boolean {
     return false
 }
 
-// ═══ Instrumental, Empty & Reload Controls ═══
+// ═══ Instrumental, Empty & Edge Fade Controls ═══
 @Composable
 internal fun InstrumentalLyricsState(
     isCompact: Boolean,
@@ -615,24 +546,18 @@ internal fun Modifier.fadingVerticalEdges(
     bottomOverlayColor: Color? = null,
     maxFadeHeight: Dp = DEFAULT_VERTICAL_FADE_HEIGHT,
     maxFadeFraction: Float = DEFAULT_VERTICAL_FADE_FRACTION,
+    showTopFadeProvider: (() -> Boolean)? = null,
+    showBottomFadeProvider: (() -> Boolean)? = null,
 ): Modifier {
     val useOverlay = (topOverlayColor != null) && (bottomOverlayColor != null)
-    val base = if (useOverlay) {
-        this
-    } else {
-        this.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-    }
+    val base = if (useOverlay) this else this.graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
     val edgeBlendMode = if (useOverlay) BlendMode.SrcOver else BlendMode.DstIn
     return base.drawWithCache {
         val fadePx = minOf(size.height * maxFadeFraction, maxFadeHeight.toPx())
         val hasFade = (fadePx > 0f) && (size.height > (fadePx * 2f))
         val topBrush = if (hasFade) {
             Brush.verticalGradient(
-                colors = if (topOverlayColor != null) {
-                    listOf(topOverlayColor, Color.Transparent)
-                } else {
-                    listOf(Color.Transparent, Color.Black)
-                },
+                colors = if (topOverlayColor != null) listOf(topOverlayColor, Color.Transparent) else listOf(Color.Transparent, Color.Black),
                 startY = 0f,
                 endY = fadePx,
             )
@@ -641,11 +566,7 @@ internal fun Modifier.fadingVerticalEdges(
         }
         val bottomBrush = if (hasFade) {
             Brush.verticalGradient(
-                colors = if (bottomOverlayColor != null) {
-                    listOf(Color.Transparent, bottomOverlayColor)
-                } else {
-                    listOf(Color.Black, Color.Transparent)
-                },
+                colors = if (bottomOverlayColor != null) listOf(Color.Transparent, bottomOverlayColor) else listOf(Color.Black, Color.Transparent),
                 startY = size.height - fadePx,
                 endY = size.height,
             )
@@ -654,19 +575,11 @@ internal fun Modifier.fadingVerticalEdges(
         }
         onDrawWithContent {
             drawContent()
-            if ((topBrush != null) && (bottomBrush != null)) {
-                drawRect(
-                    brush = topBrush,
-                    topLeft = Offset.Zero,
-                    size = Size(size.width, fadePx),
-                    blendMode = edgeBlendMode,
-                )
-                drawRect(
-                    brush = bottomBrush,
-                    topLeft = Offset(0f, size.height - fadePx),
-                    size = Size(size.width, fadePx),
-                    blendMode = edgeBlendMode,
-                )
+            if ((topBrush != null) && (showTopFadeProvider?.invoke() ?: true)) {
+                drawRect(brush = topBrush, topLeft = Offset.Zero, size = Size(size.width, fadePx), blendMode = edgeBlendMode)
+            }
+            if ((bottomBrush != null) && (showBottomFadeProvider?.invoke() ?: true)) {
+                drawRect(brush = bottomBrush, topLeft = Offset(0f, size.height - fadePx), size = Size(size.width, fadePx), blendMode = edgeBlendMode)
             }
         }
     }

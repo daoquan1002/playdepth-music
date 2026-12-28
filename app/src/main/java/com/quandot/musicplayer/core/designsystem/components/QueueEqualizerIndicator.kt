@@ -1,45 +1,34 @@
-/**
- * QueueEqualizerIndicator — Lightweight 3-bar animated audio equalizer pulse for active queue rows.
- *
- * @remarks
- * Renders an animated 3-bar equalizer pulse on the active track thumbnail. Isolates 60Hz bar height updates in
- * its own RenderNode (`graphicsLayer { }`) so enclosing song rows never redraw during active playback.
- *
- * @see com.quandot.musicplayer.feature.nowplaying.ui.components.TabletInlineQueuePanel
- */
+/** QueueEqualizerIndicator — Lightweight 3-bar animated audio equalizer pulse for active queue rows. */
 package com.quandot.musicplayer.core.designsystem.components
 
-// External SDK / Jetpack / third-party libraries
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.PI
 import kotlin.math.cos
 
-// Internal modules
 import com.quandot.musicplayer.core.designsystem.theme.LocalIsUiForeground
 import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
 import com.quandot.musicplayer.core.designsystem.theme.LocalScreenVisible
 
 // ═══ Constants ═══
-private const val MIN_EQ_FRAME_INTERVAL_NS = 28_000_000L // Margin below 33.3ms VSync avoids 44ms jitter drops while holding ~30fps
 private const val MAX_EQ_DT_SEC = 0.08f
-private const val EQ_PHASE_WRAP_SEC = 180f // Least multiple window keeping bar periods seamless
+private const val EQ_PHASE_WRAP_SEC = 287.04f
 
 // ═══ Animated Equalizer Indicator ═══
 
 /**
  * Lightweight 3-bar equalizer pulse rendered on the active track thumbnail or track slot.
- * Allocates zero animation loops when paused or off-screen and caps draw cadence to ~30fps.
+ * Allocates zero animation loops when paused or off-screen and updates at native VSync cadence.
  */
 @Composable
 internal fun QueueEqualizerIndicator(
@@ -52,17 +41,27 @@ internal fun QueueEqualizerIndicator(
         LocalIsUiForeground.current.value &&
         LocalMotionConfig.current.value.animationsEnabled
     if (!shouldAnimate) {
-        Canvas(modifier = modifier.graphicsLayer { }) {
-            val barW = size.width * 0.22f
-            val gap = (size.width - (barW * 3f)) / 2f
-            val corner = CornerRadius(barW / 2f, barW / 2f)
-            val h0 = size.height * 0.36f
-            val h1 = size.height * 0.62f
-            val h2 = size.height * 0.44f
-            drawRoundRect(barColor, Offset(0f, size.height - h0), Size(barW, h0), corner)
-            drawRoundRect(barColor, Offset(barW + gap, size.height - h1), Size(barW, h1), corner)
-            drawRoundRect(barColor, Offset(2f * (barW + gap), size.height - h2), Size(barW, h2), corner)
-        }
+        Spacer(
+            modifier = modifier.drawWithCache {
+                val barW = size.width * 0.22f
+                val gap = (size.width - (barW * 3f)) / 2f
+                val corner = CornerRadius(barW / 2f, barW / 2f)
+                val h0 = size.height * 0.36f
+                val h1 = size.height * 0.62f
+                val h2 = size.height * 0.44f
+                val bar0TopLeft = Offset(0f, size.height - h0)
+                val bar0Size = Size(barW, h0)
+                val bar1TopLeft = Offset(barW + gap, size.height - h1)
+                val bar1Size = Size(barW, h1)
+                val bar2TopLeft = Offset(2f * (barW + gap), size.height - h2)
+                val bar2Size = Size(barW, h2)
+                onDrawBehind {
+                    drawRoundRect(barColor, bar0TopLeft, bar0Size, corner)
+                    drawRoundRect(barColor, bar1TopLeft, bar1Size, corner)
+                    drawRoundRect(barColor, bar2TopLeft, bar2Size, corner)
+                }
+            },
+        )
         return
     }
 
@@ -76,7 +75,6 @@ internal fun QueueEqualizerIndicator(
                     return@withFrameNanos
                 }
                 val deltaNanos = nowNanos - lastCommittedNanos
-                if (deltaNanos < MIN_EQ_FRAME_INTERVAL_NS) return@withFrameNanos
                 lastCommittedNanos = nowNanos
                 val dtSec = (deltaNanos / 1_000_000_000f).coerceIn(0f, MAX_EQ_DT_SEC)
                 elapsedSecState.floatValue = (elapsedSecState.floatValue + dtSec) % EQ_PHASE_WRAP_SEC
@@ -84,18 +82,24 @@ internal fun QueueEqualizerIndicator(
         }
     }
 
-    Canvas(modifier = modifier.graphicsLayer { }) {
-        val t = elapsedSecState.floatValue
-        val barW = size.width * 0.22f
-        val gap = (size.width - (barW * 3f)) / 2f
-        val corner = CornerRadius(barW / 2f, barW / 2f)
-        val h0 = size.height * computeEqualizerBarFraction(t, halfPeriodSec = 0.46f, from = 0.25f, to = 0.92f)
-        val h1 = size.height * computeEqualizerBarFraction(t, halfPeriodSec = 0.39f, from = 0.88f, to = 0.28f)
-        val h2 = size.height * computeEqualizerBarFraction(t, halfPeriodSec = 0.52f, from = 0.35f, to = 0.85f)
-        drawRoundRect(barColor, Offset(0f, size.height - h0), Size(barW, h0), corner)
-        drawRoundRect(barColor, Offset(barW + gap, size.height - h1), Size(barW, h1), corner)
-        drawRoundRect(barColor, Offset(2f * (barW + gap), size.height - h2), Size(barW, h2), corner)
-    }
+    Spacer(
+        modifier = modifier.drawWithCache {
+            val barW = size.width * 0.22f
+            val gap = (size.width - (barW * 3f)) / 2f
+            val corner = CornerRadius(barW / 2f, barW / 2f)
+            val x1 = barW + gap
+            val x2 = 2f * x1
+            onDrawBehind {
+                val t = elapsedSecState.floatValue
+                val h0 = size.height * computeEqualizerBarFraction(t, halfPeriodSec = 0.46f, from = 0.25f, to = 0.92f)
+                val h1 = size.height * computeEqualizerBarFraction(t, halfPeriodSec = 0.39f, from = 0.88f, to = 0.28f)
+                val h2 = size.height * computeEqualizerBarFraction(t, halfPeriodSec = 0.52f, from = 0.35f, to = 0.85f)
+                drawRoundRect(barColor, Offset(0f, size.height - h0), Size(barW, h0), corner)
+                drawRoundRect(barColor, Offset(x1, size.height - h1), Size(barW, h1), corner)
+                drawRoundRect(barColor, Offset(x2, size.height - h2), Size(barW, h2), corner)
+            }
+        },
+    )
 }
 
 // ═══ Pure Helpers ═══

@@ -1,28 +1,9 @@
 /**
  * SourceFormatTrackingAudioRenderer — Zero-overhead Media3 Renderer decorator that forwards the
  * exact container/extractor `Format` directly to [UsbDacAudioSink] on the ExoPlayer Playback Thread.
- *
- * @remarks
- * `FfmpegAudioRenderer.getOutputFormat()` emits a stripped `MimeTypes.AUDIO_RAW` `PCM_FLOAT`
- * `Format` without the source container's bit depth or codec metadata, and ExoPlayer routinely
- * calls `AudioSink.configure()` for the next track during gapless transitions 75 ms to 2.6 s
- * ahead of `Player.Listener.onMediaItemTransition()` on the Main Thread.
- *
- * By intercepting `SampleStream.readData() == C.RESULT_FORMAT_READ` (and initial `enable()`)
- * synchronously on the Playback Thread, this decorator delivers the incoming track's exact
- * `Format` (FLAC `pcmEncoding`/STREAMINFO, ALAC `ALACSpecificConfig`, WAV/AIFF raw PCM/float,
- * DSD, or lossy MIME) immediately before the decoder opens and invokes `AudioSink.configure()`,
- * eliminating both gapless bit-depth races and async container header probes.
- *
- * `getStream()` strictly returns the unwrapped original `SampleStream` so `ExoPlayerImplInternal`
- * stream identity comparisons (`renderer.getStream() == holder.sampleStreams[i]`) remain intact.
- *
- * @see UsbDacAudioSink
- * @see WavFloatFixExtractorsFactory
  */
 package com.quandot.musicplayer.core.audio
 
-// External SDK / Jetpack / third-party libraries
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.Timeline
@@ -47,6 +28,10 @@ class SourceFormatTrackingAudioRenderer(
 
     private var originalStream: SampleStream? = null
     private val reinject = ReinjectState()
+
+    /** Set before an Opus seek to 0:00; consumed in [resetPosition] on the playback thread. */
+    @Volatile
+    var reinitDecoderOnNextSeek = false
 
     override fun getName(): String = delegate.name
 
@@ -103,9 +88,8 @@ class SourceFormatTrackingAudioRenderer(
         mediaPeriodId: MediaSource.MediaPeriodId,
     ) {
         originalStream = stream
-        // Do NOT emit formats[0] eagerly here: during gapless transitions the decoder may still
-        // be draining the previous track's output buffers; wait until the renderer actually reads
-        // C.RESULT_FORMAT_READ from the new stream right before reconfiguring AudioSink.
+        reinitDecoderOnNextSeek = false
+        reinject.pending = false
         delegate.replaceStream(
             formats,
             InterceptingSampleStream(stream, onInputFormatRead, reinject),
@@ -134,13 +118,16 @@ class SourceFormatTrackingAudioRenderer(
         delegate.maybeThrowStreamError()
     }
 
-    override fun resetPosition(positionUs: Long) {
+    override fun resetPosition(positionUs: Long, sampleStreamIsResetToKeyFrame: Boolean) {
         if (reinitDecoderOnNextSeek) {
             reinitDecoderOnNextSeek = false
             reinject.pending = true
         }
-        delegate.resetPosition(positionUs)
+        delegate.resetPosition(positionUs, sampleStreamIsResetToKeyFrame)
     }
+
+    override fun supportsResetPositionWithoutKeyFrameReset(positionUs: Long): Boolean =
+        delegate.supportsResetPositionWithoutKeyFrameReset(positionUs)
 
     override fun setPlaybackSpeed(currentPlaybackSpeed: Float, targetPlaybackSpeed: Float) {
         delegate.setPlaybackSpeed(currentPlaybackSpeed, targetPlaybackSpeed)
@@ -168,17 +155,25 @@ class SourceFormatTrackingAudioRenderer(
 
     override fun disable() {
         originalStream = null
+        reinitDecoderOnNextSeek = false
         reinject.pending = false
+        reinject.lastFormat = null
         delegate.disable()
     }
 
     override fun reset() {
         originalStream = null
+        reinitDecoderOnNextSeek = false
+        reinject.pending = false
+        reinject.lastFormat = null
         delegate.reset()
     }
 
     override fun release() {
         originalStream = null
+        reinitDecoderOnNextSeek = false
+        reinject.pending = false
+        reinject.lastFormat = null
         delegate.release()
     }
 
@@ -189,13 +184,6 @@ class SourceFormatTrackingAudioRenderer(
     private class ReinjectState {
         @Volatile var pending = false
         @Volatile var lastFormat: Format? = null
-    }
-
-    companion object {
-        /** Set before an Opus seek to 0:00; consumed in [resetPosition] on the playback thread. */
-        @Volatile
-        @JvmField
-        var reinitDecoderOnNextSeek = false
     }
 
     // ═══ SampleStream Format Interceptor ═══

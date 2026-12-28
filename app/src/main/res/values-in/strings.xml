@@ -167,7 +167,6 @@
 
     <!-- Settings Screen -->
     <string name="settings_title">Setelan</string>
-    <string name="settings_about_title">Tentang</string>
     <string name="settings_version_text">Versi v%1$s (%2$d)</string>
     <string name="about_app_tagline">Pemutar musik yang ringan dan modern untuk Android.</string>
     <string name="about_driver_section_title">Driver Audio</string>
@@ -202,12 +201,12 @@
     <string name="settings_theme_system">Sistem</string>
     <string name="settings_theme_light">Terang</string>
     <string name="settings_theme_dark">Gelap</string>
-    <string name="settings_color_title">Palet warna</string>
-    <string name="settings_color_dynamic">Dinamis (Wallpaper)</string>
-    <string name="settings_color_default">Default</string>
-    <string name="settings_song_color_title">Tema Adaptif Sampul</string>
-    <string name="settings_song_color_desc">Hasilkan palet Material You dari sampul trek yang sedang diputar.</string>
+    <string name="settings_color_theme_title">Tema warna</string>
+    <string name="settings_color_theme_gold">Gold</string>
+    <string name="settings_color_theme_cobalt">Cobalt</string>
+    <string name="settings_color_theme_monet">Monet</string>
     <string name="settings_app_wallpaper_title">Wallpaper aplikasi</string>
+    <string name="settings_app_wallpaper_master_switch_title">Aktifkan wallpaper aplikasi</string>
     <string name="settings_app_wallpaper_preview_text">Ini adalah contoh teks</string>
     <string name="settings_app_wallpaper_empty_hint">Belum ada gambar dipilih</string>
     <string name="settings_app_wallpaper_transparency_title">Transparansi latar belakang</string>
@@ -241,10 +240,8 @@
     <string name="toast_timer_track_end">Pemutaran akan dijeda setelah trek saat ini</string>
     <string name="toast_timer_scheduled">Pemutaran akan dijeda pada %1$s</string>
     <string name="settings_autoplay_title">Putar Otomatis Saat Terhubung</string>
-    <string name="settings_autoplay_desc">Lanjutkan pemutaran secara otomatis saat headset atau USB DAC terhubung.</string>
     <string name="settings_keep_screen_title">Layar Tetap Menyala</string>
-    <string name="settings_keep_screen_desc">Cegah layar mati saat tampilan Now Playing terbuka.</string>
-    <string name="settings_usb_dac_section_title">USB DAC</string>
+    <string name="settings_usb_dac_section_title">Eksklusif USB</string>
     <string name="settings_usb_dac_title">Mode Eksklusif USB</string>
     <string name="settings_usb_dac_desc_disconnected">Keluarkan audio Bit-Perfect langsung ke USB DAC tanpa melalui AudioFlinger dan SRC.</string>
     <string name="settings_usb_dac_desc_permission">%1$s • Ketuk di bawah untuk memberi izin USB</string>
@@ -267,7 +264,7 @@
     <string name="usb_stats_label_source_format">File sumber</string>
     <string name="usb_stats_label_dac_output">Format Output DAC</string>
     <string name="usb_stats_label_transport_mode">Mode transpor</string>
-    <string name="usb_stats_label_dsp_stages">Tahap DSP Aktif</string>
+    <string name="usb_stats_label_dsp_stages">Tahap Pemrosesan Aktif</string>
     <string name="usb_stats_label_hw_volume">Volume perangkat keras</string>
     <string name="usb_stats_label_sw_vol_bypass">Bypass Volume SW</string>
     <string name="usb_stats_label_volume_level">Tingkat volume</string>
@@ -291,11 +288,11 @@
     <string name="usb_stats_bypass_inactive">Meredam (SW 64-bit)</string>
     <string name="usb_stats_hw_vol_supported">UAC Feature Unit (%1$s)</string>
     <string name="usb_stats_hw_vol_sw_fallback">Tidak tersedia (cadangan SW 64-bit)</string>
-    <string name="usb_stats_dsp_none_bypass">Tidak Ada (Bypass Bit-Perfect)</string>
+    <string name="usb_stats_dsp_none_bypass">Tidak Ada</string>
     <string name="usb_stats_muted_suffix">Dibisukan</string>
     <string name="usb_dac_hud_direct">Eksklusif USB</string>
     <string name="usb_stats_refresh">Segarkan</string>
-    <string name="settings_usb_dsp_section_title">DSD &amp; DSP Cadangan</string>
+    <string name="settings_usb_dsp_section_title">DSD &amp; Konverter</string>
     <string name="settings_usb_dsd_mode_title">Mode Output DSD</string>
     <string name="settings_usb_dsd_mode_desc">Pilih mode transpor DSD ke DAC, dengan fallback otomatis jika tidak didukung.</string>
     <string name="settings_usb_dsd_mode_auto">Otomatis</string>
@@ -321,12 +318,12 @@
     <string name="settings_battery_opt_title">Aktivitas Latar Tanpa Batas</string>
     <string name="settings_battery_opt_exempt">Dikecualikan dari pengoptimalan baterai</string>
     <string name="settings_battery_opt_restricted">Dibatasi • Ketuk untuk menonaktifkan pengoptimalan</string>
-    <string name="settings_library_title">Pengelolaan pustaka</string>
+    <string name="settings_library_title">Statistik pustaka</string>
     <string name="settings_library_stats">%1$s • %2$s</string>
     <string name="settings_rescan_title">Pindai ulang pustaka musik</string>
     <string name="settings_rescan_scanning">Memindai penyimpanan perangkat…</string>
     <string name="settings_rescan_desc">Tersinkronisasi</string>
-    <string name="settings_lyrics_title">Lirik</string>
+    <string name="settings_lyrics_title">Tampilan &amp; Tindakan</string>
     <string name="settings_lyrics_font_size_title">Ukuran teks lirik</string>
     <string name="settings_lyrics_size_small">Kecil</string>
     <string name="settings_lyrics_size_medium">Sedang</string>
@@ -365,7 +362,7 @@
     <!-- Diagnostics & Debug Logs -->
     <string name="settings_logs_title">Diagnostik &amp; Log Debug</string>
     <string name="settings_logs_toggle_title">Rekam log debug terperinci</string>
-    <string name="settings_logs_preview_title">Lihat diagnostik &amp; log</string>
+    <string name="settings_logs_preview_title">Lihat diagnostik &amp; Log</string>
     <string name="settings_logs_preview_desc">Lihat status audio dan log kesalahan dengan cepat</string>
     <string name="settings_logs_share_title">Bagikan File Log</string>
     <string name="settings_logs_share_desc">Kirim file log ke aplikasi lain untuk pemecahan masalah</string>
@@ -386,27 +383,28 @@
 
     <!-- Settings Categories & Backup/Restore -->
     <string name="settings_cat_appearance_title">Tampilan</string>
+    <string name="settings_look_and_feel_title">Tampilan &amp; Nuansa</string>
     <string name="settings_cat_playback_title">Opsi pemutaran</string>
+    <string name="settings_cat_audio_title">Audio</string>
     <string name="settings_cat_lyrics_title">Lirik</string>
     <string name="settings_cat_library_title">Pengelolaan pustaka</string>
     <string name="settings_cat_debug_title">Debugging</string>
-    <string name="settings_cat_backup_title">Cadangan &amp; pemulihan</string>
-    <string name="settings_backup_section_title">Cadangan &amp; pemulihan data</string>
-    <string name="settings_backup_info">Mencakup setelan aplikasi, playlist kustom, trek favorit, dan riwayat mendengarkan.</string>
+    <string name="settings_cat_backup_title">Cadangan &amp; Pemulihan</string>
+    <string name="settings_backup_section_title">Cadangan &amp; Pemulihan data</string>
+    <string name="settings_backup_info">Mencakup setelan aplikasi, profil equalizer (DSP) &amp; konfigurasi kustom, terjemahan lirik &amp; kunci API BYOK, server &amp; kata sandi WebDAV, wallpaper kustom, playlist, favorit, dan riwayat pemutaran.</string>
     <string name="settings_backup_create_title">Buat file cadangan</string>
     <string name="settings_backup_restore_title">Pulihkan dari cadangan</string>
     <string name="toast_backup_saved">Cadangan berhasil disimpan</string>
-    <string name="toast_backup_restored">Cadangan dipulihkan (%1$s, %2$s)</string>
     <string name="toast_backup_error">Pencadangan / pemulihan gagal: %1$s</string>
-    <string name="settings_amoled_title">Mode AMOLED</string>
+    <string name="settings_amoled_title">Mode latar belakang monokrom</string>
     <string name="settings_amoled_desc">Kontras hitam murni dan putih murni di tema gelap dan terang</string>
     <string name="settings_now_playing_style_title">Gaya Sedang Diputar</string>
     <string name="settings_now_playing_style_modern">Modern</string>
     <string name="settings_now_playing_style_modern_desc">Sampul album penuh menyatu mulus ke latar belakang ambien dinamis</string>
-    <string name="settings_now_playing_style_modern_desc_tablet">Sampul album membulat di latar belakang ambien dinamis dengan HUD lanskap mengambang serta lirik &amp; antrean sebaris</string>
+    <string name="settings_now_playing_style_modern_desc_tablet">Sampul album membulat di latar belakang ambien dinamis dengan HUD lanskap mengambang serta lirik &amp; Antrean sebaris</string>
     <string name="settings_now_playing_style_classic">Klasik</string>
     <string name="settings_now_playing_style_classic_desc">Kartu sampul album membulat tradisional di atas permukaan Material 3 standar</string>
-    <string name="settings_now_playing_style_classic_desc_tablet">Sampul album membulat di atas permukaan Material 3 standar dengan HUD lanskap mengambang serta lirik &amp; antrean sebaris</string>
+    <string name="settings_now_playing_style_classic_desc_tablet">Sampul album membulat di atas permukaan Material 3 standar dengan HUD lanskap mengambang serta lirik &amp; Antrean sebaris</string>
     <string name="cd_lyrics_short">Lirik</string>
     <string name="cd_queue_short">Antrean</string>
     <string name="settings_now_playing_blend_title">Perpaduan tepi sampul</string>
@@ -448,7 +446,7 @@
     <string name="welcome_scan_mode_folder_pick">Pilih folder</string>
     <string name="welcome_scan_mode_folder_add_more">Tambah folder</string>
     <string name="welcome_scan_mode_default_title">Default</string>
-    <string name="welcome_scan_mode_default_desc">Menggunakan MediaStore dengan izin Musik &amp; audio; dukungan terbatas untuk kontainer Hi-Res.</string>
+    <string name="welcome_scan_mode_default_desc">Menggunakan MediaStore dengan izin Musik &amp; Audio; dukungan terbatas untuk kontainer Hi-Res.</string>
     <string name="welcome_status_folder_required">Pilih setidaknya satu folder musik untuk melanjutkan</string>
     <string name="welcome_perm_storage_desc_legacy">Memberikan akses penyimpanan untuk mengindeks dan memutar file audio lokal.</string>
     <string name="welcome_perm_grant">Izinkan</string>
@@ -572,7 +570,7 @@
     <string name="settings_lyrics_provider_byok">BYOK AI</string>
     <string name="settings_lyrics_byok_provider_title">Penyedia</string>
     <string name="settings_lyrics_byok_gemini">Gemini</string>
-    <string name="settings_lyrics_byok_openai">Kompatibel OpenAI</string>
+    <string name="settings_lyrics_byok_openai">OpenAI</string>
     <string name="settings_lyrics_byok_deepl">DeepL</string>
     <string name="settings_lyrics_byok_other">Lainnya</string>
     <string name="settings_lyrics_byok_model_label">Model</string>
@@ -597,5 +595,241 @@
     <string name="settings_lyrics_target_lang_device_hint">Mengikuti bahasa perangkat (%1$s)</string>
     <string name="settings_lyrics_target_lang_code_hint">Kode ISO 2 huruf. Kosongkan untuk bahasa perangkat.</string>
     <string name="toast_lyrics_translate_failed">Tidak dapat menerjemahkan lirik</string>
+    <string name="toast_lyrics_online_not_found">Lirik online tidak ditemukan</string>
     <string name="translation_free_powered_by_google">Didukung oleh Google Terjemahan</string>
+
+    <!-- Audiophile DSP & Equalizer -->
+    <string name="dsp_screen_title">Equalizer</string>
+    <string name="dsp_master_switch_title">Aktifkan Equalizer</string>
+    <string name="dsp_action_delete_preset">Hapus preset</string>
+    <string name="dsp_crossfeed_title">Crossfeed Headphone (BS2B)</string>
+    <string name="dsp_crossfeed_preset_default">Default</string>
+    <string name="dsp_crossfeed_preset_chumoy">Chu Moy</string>
+    <string name="dsp_crossfeed_preset_meier">Jan Meier</string>
+    <string name="dsp_crossfeed_preset_custom">Kustom</string>
+    <string name="dsp_crossfeed_cutoff_label">Frekuensi Cutoff</string>
+    <string name="dsp_crossfeed_feed_label">Level Crossfeed</string>
+    <string name="dsp_stereo_tools_title">Keseimbangan, Stereo &amp; Proteksi</string>
+    <string name="dsp_balance_title">Keseimbangan Kanal</string>
+    <string name="dsp_balance_center">Tengah</string>
+    <string name="dsp_mono_title">Gabung ke Mono</string>
+    <string name="dsp_mono_desc">Menjumlahkan kanal Kiri dan Kanan secara merata menjadi dual-mono.</string>
+    <string name="dsp_swap_lr_title">Tukar Kanal L/R</string>
+    <string name="dsp_swap_lr_desc">Menukar kanal stereo Kiri dan Kanan.</string>
+    <string name="dsp_invert_phase_title">Balik Polaritas (180°)</string>
+    <string name="dsp_invert_phase_desc">Membalik polaritas fase absolut gelombang output.</string>
+    <string name="dsp_limiter_title">Soft-Limiter Transparan</string>
+    <string name="dsp_limiter_desc">Memperhalus puncak di atas -0.5 dBFS untuk mencegah clipping digital keras.</string>
+    <string name="dsp_save_preset_dialog_title">Simpan konfigurasi</string>
+    <string name="dsp_save_preset_hint">Nama konfigurasi</string>
+    <string name="dsp_autoeq_import_title">Impor AutoEq / EqualizerAPO</string>
+    <string name="dsp_autoeq_pick_file">Pilih File ParametricEQ.txt</string>
+    <string name="dsp_autoeq_preset_name_optional">Simpan sebagai konfigurasi (opsional)</string>
+    <string name="dsp_autoeq_paste_hint">Tempel isi ParametricEQ.txt</string>
+    <string name="dsp_autoeq_import_success">Mengimpor %1$d filter PEQ</string>
+    <string name="dsp_autoeq_import_invalid">Tidak ditemukan baris Preamp atau Filter yang valid</string>
+    <string name="dsp_autoeq_export_title">Ekspor AutoEq ParametricEQ.txt</string>
+    <string name="dsp_autoeq_copied">Profil AutoEq disalin ke papan klip</string>
+    <string name="dsp_exact_freq_title">Frekuensi Band %1$d</string>
+    <string name="dsp_cd_reset_eq">Reset EQ Grafis</string>
+    <string name="dsp_cd_reset_crossfeed">Reset Crossfeed</string>
+    <string name="dsp_cd_reset_stereo">Reset Keseimbangan &amp; Stereo</string>
+    <string name="dsp_geq_title">EQ Grafis</string>
+    <string name="dsp_peq_page_title">EQ Parametrik</string>
+    <string name="dsp_cd_reset_peq">Reset EQ Parametrik</string>
+    <string name="dsp_preset_default">Default</string>
+    <string name="dsp_preset_custom">Kustom</string>
+    <string name="dsp_pill_save">Simpan</string>
+    <string name="dsp_pill_import">Impor</string>
+    <string name="dsp_pill_share">Bagikan</string>
+    <string name="dsp_action_apply">Terapkan</string>
+    <string name="dsp_autoeq_copy_short">Salin</string>
+    <string name="dsp_geq_amp_label">Amp</string>
+    <string name="dsp_presets_dialog_title">Konfigurasi</string>
+    <string name="dsp_geq_import_title">Impor EQ Grafis</string>
+    <string name="dsp_geq_import_hint">Menerima teks AutoEq/EqualizerAPO. Frekuensi non-ISO dipaskan ke band terdekat (31 Hz – 16 kHz).</string>
+    <string name="dsp_geq_import_success">Mengimpor %1$d band EQ Grafis</string>
+    <string name="dsp_geq_import_snapped_warn">Mengimpor %1$d filter yang disesuaikan ke 10-band ISO. Gunakan EQ Parametrik untuk kurva presisi.</string>
+    <string name="dsp_peq_import_truncated">Mengimpor %1$d filter (%2$d ekstra diabaikan; maks. 10 band)</string>
+    <string name="dsp_geq_export_title">Ekspor EQ Grafis (.txt)</string>
+    <string name="dsp_geq_exact_amp_title">Preamp (Amp)</string>
+    <string name="dsp_geq_exact_band_title">Gain %1$s Hz</string>
+    <string name="dsp_peq_preamp_label">Pre Amp</string>
+    <string name="dsp_peq_frequency_label">Frekuensi</string>
+    <string name="dsp_peq_q_label">Q</string>
+    <string name="dsp_peq_gain_label">Gain</string>
+    <string name="dsp_peq_type_label">Tipe</string>
+    <string name="dsp_peq_band_enable_label">Aktifkan Band %1$d</string>
+    <string name="dsp_peq_reset_band">Reset</string>
+    <string name="dsp_band_label">Band %1$d</string>
+    <string name="dsp_exact_q_title">Faktor Q Band %1$d</string>
+    <string name="dsp_exact_gain_title">Gain Band %1$d</string>
+    <string name="dsp_filter_peaking">Peaking</string>
+    <string name="dsp_filter_low_shelf">Low Shelf</string>
+    <string name="dsp_filter_high_shelf">High Shelf</string>
+    <string name="dsp_filter_low_pass">Low Pass</string>
+    <string name="dsp_filter_high_pass">High Pass</string>
+    <string name="dsp_filter_band_pass">Band Pass</string>
+    <string name="dsp_filter_bypass">Nonaktif (Bypass)</string>
+    <string name="dsp_device_speaker">Speaker</string>
+    <string name="dsp_device_wired">Headphone</string>
+    <string name="dsp_device_bluetooth">Bluetooth</string>
+    <string name="dsp_device_usb_dac">USB DAC</string>
+    <string name="dsp_device_status_connected">Terhubung</string>
+    <string name="dsp_device_preview_banner">Mengedit %1$s • Diputar via %2$s</string>
+    <string name="dsp_device_switch_back">Gunakan %1$s</string>
+
+    <!-- Playback Options Sub-Page -->
+    <string name="settings_playback_bypassed_note">Dilewati untuk Bit-Perfect / DSD</string>
+    <string name="settings_pb_card_playback_title">Transisi &amp; Pemutaran</string>
+    <string name="settings_pb_gapless_title">Pemutaran Tanpa Jeda</string>
+    <string name="settings_pb_gapless_desc">Putar trek berurutan dengan mulus tanpa jeda.</string>
+    <string name="settings_pb_fade_play_pause_title">Fade saat Putar / Jeda</string>
+    <string name="settings_pb_fade_play_pause_desc">Peningkatan volume singkat (~200 ms) untuk mencegah bunyi letupan.</string>
+    <string name="settings_pb_skip_silence_title">Lewati Hening</string>
+    <string name="settings_pb_skip_silence_desc">Potong bagian hening otomatis di antara atau di dalam trek.</string>
+
+    <string name="settings_pb_card_queue_title">Antrean &amp; Kontrol</string>
+    <string name="settings_pb_restore_title">Pulihkan Sesi Pemutaran</string>
+    <string name="settings_pb_restore_off">Nonaktif</string>
+    <string name="settings_pb_restore_queue">Pulihkan antrean &amp; Posisi</string>
+    <string name="settings_pb_restore_play">Pulihkan &amp; Putar otomatis</string>
+    <string name="settings_pb_tap_action_title">Saat Trek Diketuk</string>
+    <string name="settings_pb_tap_play_list">Putar seluruh daftar</string>
+    <string name="settings_pb_tap_insert_next">Sisipkan ke Putar Berikutnya</string>
+    <string name="settings_pb_tap_play_single">Putar trek yang dipilih saja</string>
+    <string name="settings_pb_headset_buttons_title">Tombol Headset &amp; Bluetooth</string>
+    <string name="settings_pb_headset_buttons_desc">Dukung kontrol 1, 2, atau 3 ketukan saat layar mati.</string>
+
+    <string name="settings_pb_card_device_title">Koneksi Perangkat</string>
+    <string name="settings_pb_autoplay_off">Nonaktif</string>
+    <string name="settings_pb_autoplay_wired_usb">Kabel &amp; USB DAC</string>
+    <string name="settings_pb_autoplay_bt">Bluetooth saja</string>
+    <string name="settings_pb_autoplay_all">Semua perangkat</string>
+    <string name="settings_pb_pause_disconnect_title">Jeda saat Terputus</string>
+    <string name="settings_pb_pause_disconnect_desc">Jeda saat melepas kabel/USB DAC atau memutus Bluetooth.</string>
+
+    <string name="settings_pb_card_display_title">Layar &amp; Latar Belakang</string>
+    <string name="settings_pb_keep_screen_off">Nonaktif</string>
+    <string name="settings_pb_keep_screen_playing">Saat memutar</string>
+    <string name="settings_pb_keep_screen_now_playing">Selalu di layar Sedang Diputar</string>
+
+    <!-- Compressor -->
+    <string name="dsp_compressor_title">Kompresor</string>
+    <string name="dsp_cd_reset_compressor">Reset Kompresor</string>
+    <string name="dsp_compressor_attack_label">Attack</string>
+    <string name="dsp_compressor_release_label">Release</string>
+    <string name="dsp_compressor_ratio_label">Rasio</string>
+    <string name="dsp_compressor_freq_label">Frekuensi</string>
+    <string name="dsp_compressor_threshold_label">Ambang</string>
+    <string name="dsp_compressor_gain_label">Gain</string>
+    <string name="dsp_crossfeed_preset_subtle">Halus (Subtle)</string>
+    <string name="dsp_crossfeed_preset_nearfield">Studio Nearfield</string>
+
+    <!-- PlayDepth Speaker Boost & Surround -->
+    <string name="dsp_surround_title">Suara Surround</string>
+    <string name="dsp_cd_reset_surround">Reset Surround</string>
+    <string name="dsp_surround_preset_natural">Alami</string>
+    <string name="dsp_surround_preset_music">Musik</string>
+    <string name="dsp_surround_preset_cinema">Bioskop</string>
+    <string name="dsp_surround_width">Lebar Spasial</string>
+    <string name="history_playlist_name">Riwayat pemutaran</string>
+    <string name="playlist_history_desc">Riwayat pemutaran yang dibuat otomatis</string>
+    <string name="history_clear_title">Hapus riwayat pemutaran?</string>
+    <string name="history_clear_msg">Yakin ingin menghapus seluruh riwayat pemutaran? Lagu di perangkat Anda tidak akan dihapus.</string>
+    <string name="history_cleared_toast">Riwayat pemutaran dihapus</string>
+    <string name="history_removed_song_toast">Lagu dihapus dari riwayat pemutaran</string>
+    <string name="song_action_remove_history">Hapus dari riwayat pemutaran</string>
+    <string name="lyrics_attribution_provider">Lirik dari %1$s</string>
+    <string name="lyrics_attribution_submitter">Dikurasi oleh %1$s</string>
+    <string name="toast_backup_restored_summary">Cadangan dipulihkan (%1$s)</string>
+    <string name="toast_backup_restored_eq_item">Equalizer</string>
+    <string name="toast_backup_error_empty">File cadangan yang dipilih kosong</string>
+    <string name="toast_backup_error_invalid">File cadangan tidak valid atau tidak didukung</string>
+    <string name="toast_backup_error_corrupt">File cadangan rusak atau tidak dapat dibaca</string>
+    <plurals name="webdav_account_count">
+        <item quantity="other">%1$d server WebDAV</item>
+    </plurals>
+    <plurals name="lyrics_byok_key_count">
+        <item quantity="other">%1$d kunci API</item>
+    </plurals>
+
+    <!-- Listening History Play Count -->
+    <string name="sort_option_most_played">Paling sering diputar</string>
+    <string name="sort_option_least_played">Paling jarang diputar</string>
+    <plurals name="history_play_count">
+        <item quantity="other">Diputar %d kali</item>
+    </plurals>
+
+    <string name="welcome_perm_notif_title">Notifikasi Pemutaran</string>
+    <string name="welcome_perm_notif_desc">Menampilkan kontrol pemutaran di panel notifikasi dan layar kunci saat musik diputar di latar belakang.</string>
+    <string name="welcome_perm_notif_optional">Opsional</string>
+
+    <!-- Bluetooth A2DP Codec Control & LDAC Auto-Match -->
+    <string name="bt_perm_grant_btn">Berikan Izin</string>
+    <string name="bt_perm_open_settings_btn">Buka Pengaturan Aplikasi</string>
+    <string name="bt_connected_device_title">Perangkat terhubung</string>
+    <string name="bt_settings_card_title">Pengaturan Bluetooth</string>
+    <string name="bt_auto_card_title">Auto-Match</string>
+    <string name="bt_device_none">Tidak ada perangkat Bluetooth yang terhubung</string>
+    <string name="bt_device_battery">Baterai %d%%</string>
+    <string name="bt_device_volume">Volume Media %1$d / %2$d</string>
+    <string name="bt_refresh">Muat ulang</string>
+    <string name="bt_diag_card_title">Diagnostik</string>
+    <string name="bt_diag_access_rw">Baca / Tulis</string>
+    <string name="bt_diag_access_ro">Hanya Baca</string>
+    <string name="bt_diag_access_none">Tidak Tersedia</string>
+    <string name="bt_diag_switching">Menerapkan &amp; memverifikasi…</string>
+    <string name="bt_result_applied">Diterapkan (terverifikasi)</string>
+    <string name="bt_result_partial">Dikembalikan / sebagian: %s</string>
+    <string name="bt_result_restricted">Diblokir oleh sistem: %s</string>
+    <string name="bt_result_failed">Gagal: %s</string>
+    <string name="bt_manual_card_title">Kontrol Codec Manual</string>
+    <string name="bt_manual_codec">Codec Audio</string>
+    <string name="bt_manual_sample_rate">Sample Rate Audio</string>
+    <string name="bt_manual_bit_depth">Bit-Depth Audio</string>
+    <string name="bt_manual_channel_mode">Mode Kanal Audio</string>
+    <string name="bt_manual_ldac_quality">Kualitas Pemutaran LDAC</string>
+    <string name="bt_manual_playback_quality">Kualitas Pemutaran</string>
+    <string name="bt_quality_high">Tinggi (%s)</string>
+    <string name="bt_quality_mid">Seimbang (%s)</string>
+    <string name="bt_quality_low">Koneksi (%s)</string>
+    <string name="bt_quality_abr">Adaptif (ABR)</string>
+    <string name="bt_quality_keep_current">Pertahankan saat ini</string>
+    <string name="bt_manual_unavailable">Hubungkan perangkat Bluetooth dengan status codec yang dapat dibaca untuk membuka pengaturan manual.</string>
+    <string name="bt_auto_enable_title">Aktifkan Auto-Match</string>
+    <string name="bt_auto_enable_desc">Cocokkan format audio sumber secara otomatis untuk LDAC / LHDC</string>
+    <string name="bt_auto_match_rate_title">Cocokkan Sample Rate</string>
+    <string name="bt_auto_match_rate_desc">Utamakan keluarga kelipatan bulat (44.1/88.2 vs 48/96/192 kHz)</string>
+    <string name="bt_auto_match_bits_title">Cocokkan Bit-Depth</string>
+    <string name="bt_auto_match_bits_desc">Terapkan kebijakan Bit-Depth yang dipilih sesuai kemampuan headset</string>
+    <string name="bt_auto_bits_policy_title">Kebijakan Bit-Depth</string>
+    <string name="bt_policy_exact">Persis (16→16, 24→24, 32→32)</string>
+    <string name="bt_policy_cap_24">Batasi di 24-bit (Direkomendasikan)</string>
+    <string name="bt_policy_min_24">Minimum 24-bit (Headroom DSP)</string>
+    <string name="bt_policy_min_32">Minimum 32-bit (Ruang DSP)</string>
+    <string name="bt_auto_ldac_quality_title">Kualitas LDAC Pilihan</string>
+    <string name="bt_auto_preferred_quality_title">Kualitas Pemutaran Pilihan</string>
+    <string name="bt_auto_force_stereo_title">Paksa Stereo</string>
+    <string name="bt_auto_force_stereo_desc">Selalu minta Stereo jika didukung oleh headset</string>
+    <string name="bt_auto_switch_ldac_title">Beralih Otomatis ke LDAC/LHDC</string>
+    <string name="bt_auto_switch_ldac_desc">Beralih otomatis ke LDAC atau LHDC jika codec lain aktif dan headset mendukungnya</string>
+    <string name="bt_auto_warmup_title">Jeda Pemutaran LDAC/LHDC</string>
+    <string name="bt_auto_warmup_desc">Mengalirkan hening digital saat mengganti codec agar awal lagu tidak terpotong</string>
+    <string name="bt_auto_keep_config_title">Paksa Konfigurasi</string>
+    <string name="bt_auto_keep_config_desc">Mencoba memulihkan konfigurasi terakhir jika sistem mengubahnya secara tidak terduga (percobaan terbatas)</string>
+
+    <!-- WebDAV TOFU SSL Pinning -->
+    <string name="webdav_ssl_pin_title">Percayai sertifikat server?</string>
+    <string name="webdav_ssl_pin_desc">Server HTTPS ini memakai sertifikat yang belum dipercaya Android. Verifikasi sidik jari SHA-256 di bawah sebelum mempercayai dan menyematkannya.</string>
+    <string name="webdav_ssl_pin_host">Host</string>
+    <string name="webdav_ssl_pin_subject">Subjek</string>
+    <string name="webdav_ssl_pin_issuer">Penerbit</string>
+    <string name="webdav_ssl_pin_validity">Masa berlaku (UTC)</string>
+    <string name="webdav_ssl_pin_fingerprint">Sidik jari SHA-256</string>
+    <string name="webdav_ssl_pin_confirm">Percayai &amp; Sematkan</string>
+    <string name="webdav_ssl_pinned_badge">SSL Disematkan</string>
+    <string name="webdav_ssl_reconfirm_badge">Verifikasi SSL</string>
+    <string name="webdav_ssl_pin_required_hint">Uji koneksi atau simpan untuk memverifikasi dan menyematkan sertifikat.</string>
+    <string name="webdav_ssl_pinned_status">Sertifikat tersemat: %1$s</string>
 </resources>

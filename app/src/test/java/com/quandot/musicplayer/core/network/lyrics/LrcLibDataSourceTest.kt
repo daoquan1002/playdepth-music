@@ -79,9 +79,7 @@ class LrcLibDataSourceTest {
 
     @Test
     fun fetchLyrics_fallsBackToSearchFiltersDurationAndPrefersLyricsfileOverLrcAndPlain() = runBlocking {
-        // 1. /api/get -> 404
         server.enqueue(MockResponse().setResponseCode(404))
-        // 2. /api/search -> returns candidates: one outside +-5s, one plain, one synced LRC, one YAML
         val yaml = """
             version: "1.0"
             lines:
@@ -122,11 +120,8 @@ class LrcLibDataSourceTest {
 
     @Test
     fun fetchLyrics_normalizesQueryAndHandlesPlainAndInstrumental() = runBlocking {
-        // 1. /api/get -> 404
         server.enqueue(MockResponse().setResponseCode(404))
-        // 2. raw /api/search -> empty
         server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
-        // 3. normalized /api/search -> returns plainLyrics only
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
@@ -148,13 +143,12 @@ class LrcLibDataSourceTest {
         assertEquals(0L, found.document.lines[0].startMs)
         assertEquals(0L, found.document.lines[0].endMs)
 
-        server.takeRequest() // /api/get
-        server.takeRequest() // raw /api/search
+        server.takeRequest()
+        server.takeRequest()
         val normalizedReq = server.takeRequest()
         assertEquals("Song Name", normalizedReq.requestUrl?.queryParameter("track_name"))
         assertEquals("Artist", normalizedReq.requestUrl?.queryParameter("artist_name"))
 
-        // Instrumental response check
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)

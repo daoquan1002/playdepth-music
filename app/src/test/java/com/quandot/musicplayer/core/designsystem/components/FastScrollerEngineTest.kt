@@ -1,11 +1,6 @@
-/**
- * FastScrollerEngineTest — Unit tests for pixel-proportional passive and scrubbing fast-scroller math.
- *
- * @see computeListPassiveFraction
- */
+/** FastScrollerEngineTest — Unit tests for pixel-proportional passive and scrubbing fast-scroller math. */
 package com.quandot.musicplayer.core.designsystem.components
 
-// External SDK / Jetpack / third-party libraries
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,7 +33,6 @@ class FastScrollerEngineTest {
             sampleCount = 40,
         )
 
-        // Check linearity against exact normalized pixel offset at every step (no slowdown in hero, no speedup in songs)
         fractions.forEachIndexed { idx, (expectedFraction, actualFraction) ->
             assertEquals(
                 "Mismatch at step $idx (expected=$expectedFraction, actual=$actualFraction)",

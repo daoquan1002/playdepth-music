@@ -63,7 +63,6 @@ class WebDavXmlParserTest {
         )
 
         assertEquals(3, entries.size)
-        // Directories sort first
         val dir = entries[0]
         assertTrue(dir.isDirectory)
         assertEquals("Nhạc Việt #1 [24bit-192kHz]", dir.name)
@@ -119,5 +118,53 @@ class WebDavXmlParserTest {
         assertEquals("/track.dsf", entries[0].remotePath)
         assertEquals(256000000L, entries[0].sizeBytes)
         assertTrue(entries[0].isAudio)
+    }
+
+    @Test
+    fun parseMultiStatus_mergesMultiple200PropstatsAndEnforcesPrefixBoundary() {
+        val xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <D:multistatus xmlns:D="DAV:">
+              <D:response>
+                <D:href>/dav/song.flac</D:href>
+                <D:propstat>
+                  <D:prop>
+                    <D:resourcetype/>
+                    <D:displayname>Song One</D:displayname>
+                  </D:prop>
+                  <D:status>HTTP/1.1 200 OK</D:status>
+                </D:propstat>
+                <D:propstat>
+                  <D:prop>
+                    <D:getcontentlength>4096000</D:getcontentlength>
+                    <D:getcontenttype>audio/flac</D:getcontenttype>
+                  </D:prop>
+                  <D:status>HTTP/1.1 200 OK</D:status>
+                </D:propstat>
+              </D:response>
+              <D:response>
+                <D:href>/dav2/other.flac</D:href>
+                <D:propstat>
+                  <D:prop>
+                    <D:getcontentlength>1024</D:getcontentlength>
+                  </D:prop>
+                  <D:status>HTTP/1.1 200 OK</D:status>
+                </D:propstat>
+              </D:response>
+            </D:multistatus>
+        """.trimIndent()
+
+        val entries = WebDavXmlParser.parseMultiStatus(
+            xml = xml,
+            serverBaseUrlPath = "/dav",
+            requestedRemotePath = "/",
+        )
+
+        assertEquals(2, entries.size)
+        val merged = entries.first { it.remotePath == "/song.flac" }
+        assertEquals("Song One", merged.name)
+        assertEquals(4096000L, merged.sizeBytes)
+        assertEquals("audio/flac", merged.contentType)
+        assertTrue(entries.any { it.remotePath == "/dav2/other.flac" })
     }
 }

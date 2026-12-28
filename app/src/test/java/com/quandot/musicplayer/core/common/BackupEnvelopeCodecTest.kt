@@ -1,16 +1,6 @@
-/**
- * BackupEnvelopeCodecTest — Unit tests for encrypted v2 backup envelopes and legacy restore compatibility.
- *
- * @remarks
- * Verifies AES-256-GCM + HKDF-SHA256 + GZIP encryption round-trips, ciphertext non-determinism,
- * tamper detection, GZIP/format validation, WebDAV account credential serialization, and lossless
- * pass-through of legacy unencrypted v1 and pre-v1 JSON backups.
- *
- * @see BackupEnvelopeCodec
- */
+/** BackupEnvelopeCodecTest — Unit tests for encrypted v2 backup envelopes and legacy restore compatibility. */
 package com.quandot.musicplayer.core.common
 
-// External SDK / Jetpack / third-party libraries
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -21,6 +11,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import com.quandot.musicplayer.core.model.AudiophileDspCodec
+import com.quandot.musicplayer.core.model.AudiophileDspConfig
+import com.quandot.musicplayer.core.model.DspDeviceProfiles
+import com.quandot.musicplayer.core.model.DspOutputDevice
+import com.quandot.musicplayer.core.model.DspPreset
+import com.quandot.musicplayer.core.model.EqMode
 
 class BackupEnvelopeCodecTest {
 
@@ -42,6 +38,10 @@ class BackupEnvelopeCodecTest {
                 enabled = true,
                 createdAt = 1700000000000L,
                 lastSyncedAt = 1700001000000L,
+                pinnedCertSha256 = "AA:BB:CC:DD",
+                pinnedCertHost = "nas.private.local",
+                pinnedCertSubject = "CN=nas.private.local",
+                pinnedCertDerBase64 = "MIIB",
             )
         )
         val innerJson = """
@@ -205,5 +205,110 @@ class BackupEnvelopeCodecTest {
         assertEquals("p@ss:word/123&*()", decoded[0].password)
         assertEquals("", decoded[1].password)
         assertNull(decoded[2].password)
+    }
+
+    @Test
+    fun `encodeWebDavAccounts round-trips pinned SSL fields and handles legacy json`() {
+        val withPin = BackupWebDavAccount(
+            id = "p1",
+            alias = "Pinned NAS",
+            serverUrl = "https://nas.local:5006",
+            allowSelfSignedSsl = true,
+            pinnedCertSha256 = "11:22:33:44",
+            pinnedCertHost = "nas.local",
+            pinnedCertSubject = "CN=nas.local",
+            pinnedCertDerBase64 = "DER_BASE64",
+        )
+        val roundTripped = BackupEnvelopeCodec.decodeWebDavAccounts(
+            BackupEnvelopeCodec.encodeWebDavAccounts(listOf(withPin)),
+        ).single()
+        assertEquals("11:22:33:44", roundTripped.pinnedCertSha256)
+        assertEquals("nas.local", roundTripped.pinnedCertHost)
+        assertEquals("CN=nas.local", roundTripped.pinnedCertSubject)
+        assertEquals("DER_BASE64", roundTripped.pinnedCertDerBase64)
+
+        val legacyJson = """[{"id":"old","alias":"Old NAS","serverUrl":"https://old.local","allowSelfSignedSsl":true}]"""
+        val legacyDecoded = BackupEnvelopeCodec.decodeWebDavAccounts(legacyJson).single()
+        assertTrue(legacyDecoded.allowSelfSignedSsl)
+        assertNull(legacyDecoded.pinnedCertSha256)
+        assertNull(legacyDecoded.pinnedCertDerBase64)
+    }
+
+    @Test
+    fun `encodeEncryptedV2 hides BYOK api keys and round-trips lyrics keys`() {
+        val profileKey = "sk-live-profile-9876543210-secret"
+        val legacyKey = "AIzaSySecretLegacyGeminiKey123"
+        val keys = BackupLyricsByokKeys(
+            profileKeys = mapOf("prof-1" to profileKey),
+            providerKeys = mapOf("GEMINI" to legacyKey),
+        )
+        val encodedKeys = BackupEnvelopeCodec.encodeLyricsByokKeys(keys)
+        val innerJson = """{"version":2,"lyricsByokKeys":$encodedKeys}"""
+
+        val encrypted = BackupEnvelopeCodec.encodeEncryptedV2(innerJson)
+        assertFalse("Encrypted output must not leak profile API key", encrypted.contains(profileKey))
+        assertFalse("Encrypted output must not leak legacy provider API key", encrypted.contains(legacyKey))
+
+        val decoded = BackupEnvelopeCodec.decodeBackupPayload(encrypted) as DecodedBackupPayload.EncryptedV2
+        val parsedRoot = Json.parseToJsonElement(decoded.innerJson).jsonObject
+        val restoredKeys = BackupEnvelopeCodec.decodeLyricsByokKeys(parsedRoot["lyricsByokKeys"].toString())
+        assertEquals(profileKey, restoredKeys.profileKeys["prof-1"])
+        assertEquals(legacyKey, restoredKeys.providerKeys["GEMINI"])
+    }
+
+    @Test
+    fun `encodeEncryptedV2 round-trips equalizer device profiles and custom presets`() {
+        val speakerCfg = AudiophileDspConfig(
+            masterEnabled = true,
+            activeEqMode = EqMode.GRAPHIC,
+            graphicPreampDb = -2.5f,
+        )
+        val usbCfg = AudiophileDspConfig(
+            masterEnabled = true,
+            activeEqMode = EqMode.PARAMETRIC,
+            parametricPreampDb = -4.0f,
+            crossfeedEnabled = true,
+        )
+        val profiles = DspDeviceProfiles()
+            .withConfig(DspOutputDevice.SPEAKER, speakerCfg)
+            .withConfig(DspOutputDevice.USB_DAC, usbCfg)
+        val customPreset = DspPreset(
+            id = "custom-test-1",
+            name = "Studio Warm",
+            isBuiltIn = false,
+            config = usbCfg,
+            mode = EqMode.PARAMETRIC,
+        )
+
+        val profilesJson = AudiophileDspCodec.encodeDeviceProfilesString(profiles)
+        val presetsJson = AudiophileDspCodec.encodePresetsString(listOf(customPreset))
+        val innerJson = """
+            {
+              "version": 2,
+              "settings": {
+                "audiophile_dsp_device_profiles": $profilesJson,
+                "audiophile_dsp_custom_presets": $presetsJson
+              }
+            }
+        """.trimIndent()
+
+        val encrypted = BackupEnvelopeCodec.encodeEncryptedV2(innerJson)
+        val decoded = BackupEnvelopeCodec.decodeBackupPayload(encrypted) as DecodedBackupPayload.EncryptedV2
+        val settingsObj = Json.parseToJsonElement(decoded.innerJson).jsonObject["settings"]!!.jsonObject
+
+        val restoredProfiles = AudiophileDspCodec.decodeDeviceProfilesString(
+            settingsObj["audiophile_dsp_device_profiles"].toString(),
+        )
+        val restoredPresets = AudiophileDspCodec.decodePresetsString(
+            settingsObj["audiophile_dsp_custom_presets"].toString(),
+        )
+
+        assertTrue(restoredProfiles.configFor(DspOutputDevice.SPEAKER).masterEnabled)
+        assertEquals(-2.5f, restoredProfiles.configFor(DspOutputDevice.SPEAKER).graphicPreampDb, 0.01f)
+        assertTrue(restoredProfiles.configFor(DspOutputDevice.USB_DAC).crossfeedEnabled)
+        assertEquals(-4.0f, restoredProfiles.configFor(DspOutputDevice.USB_DAC).parametricPreampDb, 0.01f)
+        assertEquals(1, restoredPresets.size)
+        assertEquals("Studio Warm", restoredPresets[0].name)
+        assertEquals(EqMode.PARAMETRIC, restoredPresets[0].mode)
     }
 }

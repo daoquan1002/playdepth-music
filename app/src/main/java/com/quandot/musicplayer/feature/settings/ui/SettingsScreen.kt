@@ -1,19 +1,6 @@
-/**
- * SettingsScreen — Root master-detail navigation host for application settings and About screen.
- *
- * @remarks
- * Keeps the root destination completely free of heavy `StateFlow` subscriptions, `PowerManager`/
- * `LocaleManager` Binder IPC, and SAF/Media `ActivityResultLauncher` registrations. Each category
- * sub-page and card isolates its own state, pickers, and dialogs so opening Settings or About and
- * navigating between categories causes zero off-screen or cross-card recomposition churn.
- *
- * @see MainScreen
- * @see AboutScreen
- * @see MusicViewModel
- */
+/** SettingsScreen — Root master-detail navigation host for application settings and About screen. */
 package com.quandot.musicplayer.feature.settings.ui
 
-// External SDK / Jetpack / third-party libraries
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,21 +17,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.SettingsBackupRestore
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -55,22 +39,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
-
-// Internal modules
 import com.quandot.musicplayer.R
-import com.quandot.musicplayer.core.common.AppLogManager
 import com.quandot.musicplayer.core.audio.MusicViewModel
-import com.quandot.musicplayer.core.designsystem.components.CircleBackButton
+import com.quandot.musicplayer.core.common.AppLogManager
 import com.quandot.musicplayer.core.designsystem.components.ProvideNoRipple
-
-// Domain models & theme tokens (last)
+import com.quandot.musicplayer.core.designsystem.components.nullableEnumStateSaver
 import com.quandot.musicplayer.core.designsystem.theme.AdaptiveLayoutInfo
 import com.quandot.musicplayer.core.designsystem.theme.LocalScreenVisible
 import com.quandot.musicplayer.core.designsystem.theme.ParallaxSlideOverSlot
@@ -80,18 +60,26 @@ import com.quandot.musicplayer.core.designsystem.theme.rememberAdaptiveLayoutInf
 import com.quandot.musicplayer.core.designsystem.theme.rememberParallaxSlideOverState
 import com.quandot.musicplayer.core.designsystem.theme.systemSafeInsets
 import com.quandot.musicplayer.feature.settings.ui.components.AboutHeaderCard
-import com.quandot.musicplayer.feature.settings.ui.components.formatLogSize
+import com.quandot.musicplayer.feature.settings.ui.components.CollapsingSettingsTopAppBar
 import com.quandot.musicplayer.feature.settings.ui.components.SettingsCategoryButton
+import com.quandot.musicplayer.feature.settings.ui.components.SettingsNavBarBackground
 import com.quandot.musicplayer.feature.settings.ui.components.SettingsSubPageScaffold
-
+import com.quandot.musicplayer.feature.settings.ui.components.formatLogSize
+import com.quandot.musicplayer.feature.settings.ui.components.rememberSettingsTopAppBarScrollBehavior
+import com.quandot.musicplayer.feature.settings.ui.components.rememberUseCompactSettingsHeader
 
 // ═══ Constants ═══
-private const val WIDE_LAYOUT_BREAKPOINT_DP = 820
-private const val WIDE_CONTENT_MAX_WIDTH_DP = 900
-private const val TWO_PANE_MASTER_WIDTH_FRACTION = 0.34f
-private const val TWO_PANE_MASTER_MIN_WIDTH_DP = 300
-private const val TWO_PANE_MASTER_MAX_WIDTH_DP = 376
-private const val TWO_PANE_DETAIL_MAX_WIDTH_DP = 760
+internal const val SET_WIDE_LAYOUT_BREAKPOINT_DP = 820
+
+internal const val SET_WIDE_CONTENT_MAX_WIDTH_DP = 900
+
+internal const val TWO_PANE_MASTER_WIDTH_FRACTION = 0.34f
+
+internal const val TWO_PANE_MASTER_MIN_WIDTH_DP = 300
+
+internal const val TWO_PANE_MASTER_MAX_WIDTH_DP = 376
+
+internal const val TWO_PANE_DETAIL_MAX_WIDTH_DP = 760
 
 // ═══ Settings Screen ═══
 @OptIn(ExperimentalMaterial3Api::class)
@@ -105,21 +93,31 @@ fun SettingsScreen(
     val useTwoPane = layout.isTabletOrExpanded && layout.isLandscape && (layout.screenWidthDp >= 840)
     var activeSubPage by rememberSaveable { mutableStateOf<SettingsSubPage?>(null) }
     var selectedTwoPanePage by rememberSaveable { mutableStateOf(SettingsSubPage.APPEARANCE) }
-    var activeNestedPage by rememberSaveable { mutableStateOf<SettingsNestedPage?>(null) }
+    var activeNestedPage by rememberSaveable(stateSaver = nullableEnumStateSaver<SettingsNestedPage>()) {
+        mutableStateOf<SettingsNestedPage?>(null)
+    }
+    var showUsbDacStats by rememberSaveable { mutableStateOf(value = false) }
     var showAboutScreen by rememberSaveable { mutableStateOf(value = false) }
 
     LaunchedEffect(isActive) {
         if (!isActive) {
             showAboutScreen = false
+            showUsbDacStats = false
             activeNestedPage = null
             activeSubPage = null
         }
     }
 
+    LaunchedEffect(activeNestedPage) {
+        if (activeNestedPage != SettingsNestedPage.AUDIO_USB_DAC) {
+            showUsbDacStats = false
+        }
+    }
+
     val categoryScrollState = rememberScrollState()
     val safeInsets = systemSafeInsets()
-    val contentSidePadding = if (layout.screenWidthDp > WIDE_LAYOUT_BREAKPOINT_DP) {
-        ((layout.screenWidthDp - WIDE_CONTENT_MAX_WIDTH_DP) / 2).dp.coerceAtLeast(layout.horizontalPadding)
+    val contentSidePadding = if (layout.screenWidthDp > SET_WIDE_LAYOUT_BREAKPOINT_DP) {
+        ((layout.screenWidthDp - SET_WIDE_CONTENT_MAX_WIDTH_DP) / 2).dp.coerceAtLeast(layout.horizontalPadding)
     } else {
         layout.horizontalPadding
     }
@@ -137,11 +135,13 @@ fun SettingsScreen(
 
     val subPageSlideState = rememberParallaxSlideOverState()
     val nestedSlideState = rememberParallaxSlideOverState()
+    val usbDacStatsSlideState = rememberParallaxSlideOverState()
 
     var wasTwoPane by remember { mutableStateOf(useTwoPane) }
     LaunchedEffect(useTwoPane) {
-        if (useTwoPane && activeSubPage != null) {
-            selectedTwoPanePage = activeSubPage!!
+        val currentSubPage = activeSubPage
+        if (useTwoPane && currentSubPage != null) {
+            selectedTwoPanePage = currentSubPage
             activeSubPage = null
             subPageSlideState.snapClosed()
         } else if (wasTwoPane && !useTwoPane && activeSubPage == null) {
@@ -160,250 +160,263 @@ fun SettingsScreen(
     val isBaseSettingsVisible = LocalScreenVisible.current &&
         isActive &&
         activeNestedPage == null &&
+        !showUsbDacStats &&
         !showAboutScreen &&
         (useTwoPane || activeSubPage == null)
 
     ProvideNoRipple {
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .parallaxUnderlay {
-                    maxOf(
-                        subPageSlideState.underlayProgress,
-                        if (useTwoPane) nestedSlideState.underlayProgress else 0f,
-                    )
-                }
-                .background(MaterialTheme.colorScheme.surface),
-        ) {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.settings_title),
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                },
-                navigationIcon = {
-                    CircleBackButton(
-                        onClick = onBackClick,
-                        modifier = Modifier.padding(start = 12.dp, end = 8.dp),
-                    )
-                },
-                windowInsets = safeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ),
-            )
+        val useCompactHeader = rememberUseCompactSettingsHeader()
+        val rootScrollBehavior = rememberSettingsTopAppBarScrollBehavior()
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .parallaxUnderlay {
+                        maxOf(
+                            subPageSlideState.underlayProgress,
+                            if (useTwoPane) nestedSlideState.underlayProgress else 0f,
+                            if (useTwoPane) usbDacStatsSlideState.underlayProgress else 0f,
+                        )
+                    }
+                    .background(MaterialTheme.colorScheme.surface)
+                    .then(
+                        if (!useCompactHeader) Modifier.nestedScroll(rootScrollBehavior.nestedScrollConnection)
+                        else Modifier,
+                    ),
+            ) {
+                CollapsingSettingsTopAppBar(
+                    title = stringResource(R.string.settings_title),
+                    safeInsets = safeInsets,
+                    scrollBehavior = rootScrollBehavior,
+                    onBackClick = onBackClick,
+                )
 
-            val paneWeightModifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+                val paneWeightModifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
 
-            CompositionLocalProvider(LocalScreenVisible provides isBaseSettingsVisible) {
-                if (useTwoPane) {
-                    val startInsetDp = horizontalSafePad.calculateStartPadding(layoutDir)
-                    val endInsetDp = horizontalSafePad.calculateEndPadding(layoutDir)
-                    val masterWidthDp = (layout.screenWidthDp * TWO_PANE_MASTER_WIDTH_FRACTION)
-                        .roundToInt()
-                        .coerceIn(TWO_PANE_MASTER_MIN_WIDTH_DP, TWO_PANE_MASTER_MAX_WIDTH_DP)
-                    val rightAvailableWidthDp = (layout.screenWidthDp - masterWidthDp).coerceAtLeast(320)
-                    val rightPaneSideMargin = ((rightAvailableWidthDp - TWO_PANE_DETAIL_MAX_WIDTH_DP) / 2)
-                        .coerceAtLeast(24).dp
+                CompositionLocalProvider(LocalScreenVisible provides isBaseSettingsVisible) {
+                    if (useTwoPane) {
+                        val startInsetDp = horizontalSafePad.calculateStartPadding(layoutDir)
+                        val endInsetDp = horizontalSafePad.calculateEndPadding(layoutDir)
+                        val masterWidthDp = (layout.screenWidthDp * TWO_PANE_MASTER_WIDTH_FRACTION)
+                            .roundToInt()
+                            .coerceIn(TWO_PANE_MASTER_MIN_WIDTH_DP, TWO_PANE_MASTER_MAX_WIDTH_DP)
+                        val rightAvailableWidthDp = (layout.screenWidthDp - masterWidthDp).coerceAtLeast(320)
+                        val rightPaneSideMargin = ((rightAvailableWidthDp - TWO_PANE_DETAIL_MAX_WIDTH_DP) / 2)
+                            .coerceAtLeast(24).dp
 
-                    Row(modifier = paneWeightModifier) {
+                        Row(modifier = paneWeightModifier) {
+                            Column(
+                                modifier = Modifier
+                                    .width(masterWidthDp.dp + startInsetDp)
+                                    .fillMaxHeight()
+                                    .verticalScroll(categoryScrollState)
+                                    .padding(
+                                        start = startInsetDp + 20.dp,
+                                        end = 16.dp,
+                                        top = 14.dp,
+                                        bottom = 24.dp,
+                                    ),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                SettingsCategoryList(
+                                    viewModel = viewModel,
+                                    isTwoPane = true,
+                                    selectedTwoPanePage = selectedTwoPanePage,
+                                    isRootBadgesActive = isBaseSettingsVisible,
+                                    onOpenAbout = { showAboutScreen = true },
+                                    onSelectCategory = onSelectCategory,
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                            ) {
+                                key(selectedTwoPanePage) {
+                                    SettingsSubPageBody(
+                                        subPage = selectedTwoPanePage,
+                                        viewModel = viewModel,
+                                        layout = layout,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentPadding = PaddingValues(
+                                            start = rightPaneSideMargin,
+                                            end = endInsetDp + rightPaneSideMargin,
+                                            top = 14.dp,
+                                            bottom = 28.dp,
+                                        ),
+                                        onOpenAppWallpaper = { activeNestedPage = SettingsNestedPage.APP_WALLPAPER },
+                                        onOpenLyricsProviders = { activeNestedPage = SettingsNestedPage.LYRICS_PROVIDERS },
+                                        onOpenTranslationProviders = {
+                                            activeNestedPage = SettingsNestedPage.LYRICS_TRANSLATION_PROVIDERS
+                                        },
+                                        onOpenBluetooth = { activeNestedPage = SettingsNestedPage.AUDIO_BLUETOOTH },
+                                        onOpenUsbDac = { activeNestedPage = SettingsNestedPage.AUDIO_USB_DAC },
+                                        onOpenWebDav = { activeNestedPage = SettingsNestedPage.WEBDAV },
+                                    )
+                                }
+                            }
+                        }
+                    } else {
                         Column(
-                            modifier = Modifier
-                                .width(masterWidthDp.dp + startInsetDp)
-                                .fillMaxHeight()
+                            modifier = paneWeightModifier
                                 .verticalScroll(categoryScrollState)
-                                .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Bottom))
                                 .padding(
-                                    start = startInsetDp + 20.dp,
-                                    end = 16.dp,
-                                    top = 14.dp,
-                                    bottom = 24.dp,
+                                    start = safeStart,
+                                    end = safeEnd,
+                                    top = 6.dp,
+                                    bottom = 20.dp,
                                 ),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             SettingsCategoryList(
                                 viewModel = viewModel,
-                                isTwoPane = true,
+                                isTwoPane = false,
                                 selectedTwoPanePage = selectedTwoPanePage,
                                 isRootBadgesActive = isBaseSettingsVisible,
                                 onOpenAbout = { showAboutScreen = true },
                                 onSelectCategory = onSelectCategory,
                             )
                         }
+                    }
+                }
 
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight(),
-                        ) {
-                            key(selectedTwoPanePage) {
-                                SettingsSubPageBody(
-                                    subPage = selectedTwoPanePage,
-                                    viewModel = viewModel,
-                                    layout = layout,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Bottom)),
-                                    contentPadding = PaddingValues(
-                                        start = rightPaneSideMargin,
-                                        end = endInsetDp + rightPaneSideMargin,
-                                        top = 14.dp,
-                                        bottom = 28.dp,
-                                    ),
-                                    onOpenLyricsProviders = {
-                                        activeNestedPage = SettingsNestedPage.LYRICS_PROVIDERS
+                SettingsNavBarBackground()
+            }
+
+            val currentSubPage = activeSubPage
+            val rootOverlayTarget: SettingsRootOverlay? = when {
+                showAboutScreen -> SettingsRootOverlay.About
+                !useTwoPane && currentSubPage != null -> SettingsRootOverlay.Category(currentSubPage)
+                else -> null
+            }
+
+            ParallaxSlideOverSlot(
+                target = rootOverlayTarget,
+                state = subPageSlideState,
+                onBack = {
+                    if (showAboutScreen) showAboutScreen = false else activeSubPage = null
+                },
+                backEnabled = isActive && activeNestedPage == null && !showUsbDacStats,
+            ) { overlay ->
+                when (overlay) {
+                    is SettingsRootOverlay.About -> AboutScreen(onBackClick = { showAboutScreen = false })
+
+                    is SettingsRootOverlay.Category -> {
+                        val isSubPageVisible = LocalScreenVisible.current &&
+                            activeNestedPage == null &&
+                            !showUsbDacStats &&
+                            !showAboutScreen
+                        CompositionLocalProvider(LocalScreenVisible provides isSubPageVisible) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .parallaxUnderlay {
+                                        maxOf(nestedSlideState.underlayProgress, usbDacStatsSlideState.underlayProgress)
                                     },
-                                    onOpenTranslationProviders = {
-                                        activeNestedPage = SettingsNestedPage.LYRICS_TRANSLATION_PROVIDERS
-                                    },
-                                    onOpenUsbDacStats = {
-                                        activeNestedPage = SettingsNestedPage.USB_DAC_STATS
-                                    },
-                                ) {
-                                    activeNestedPage = SettingsNestedPage.WEBDAV
+                            ) {
+                                SettingsSubPageScaffold(
+                                    title = stringResource(overlay.page.titleResId()),
+                                    safeInsets = safeInsets,
+                                    safeStart = safeStart,
+                                    safeEnd = safeEnd,
+                                    onBackClick = { activeSubPage = null },
+                                ) { contentModifier, contentPadding ->
+                                    SettingsSubPageBody(
+                                        subPage = overlay.page,
+                                        viewModel = viewModel,
+                                        layout = layout,
+                                        modifier = contentModifier,
+                                        contentPadding = contentPadding,
+                                        onOpenAppWallpaper = { activeNestedPage = SettingsNestedPage.APP_WALLPAPER },
+                                        onOpenLyricsProviders = { activeNestedPage = SettingsNestedPage.LYRICS_PROVIDERS },
+                                        onOpenTranslationProviders = {
+                                            activeNestedPage = SettingsNestedPage.LYRICS_TRANSLATION_PROVIDERS
+                                        },
+                                        onOpenBluetooth = { activeNestedPage = SettingsNestedPage.AUDIO_BLUETOOTH },
+                                        onOpenUsbDac = { activeNestedPage = SettingsNestedPage.AUDIO_USB_DAC },
+                                        onOpenWebDav = { activeNestedPage = SettingsNestedPage.WEBDAV },
+                                    )
                                 }
                             }
                         }
                     }
-                } else {
-                    Column(
-                        modifier = paneWeightModifier
-                            .verticalScroll(categoryScrollState)
-                            .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Bottom))
-                            .padding(
-                                start = safeStart,
-                                end = safeEnd,
-                                top = 6.dp,
-                                bottom = 20.dp,
-                            ),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        SettingsCategoryList(
-                            viewModel = viewModel,
-                            isTwoPane = false,
-                            selectedTwoPanePage = selectedTwoPanePage,
-                            isRootBadgesActive = isBaseSettingsVisible,
-                            onOpenAbout = { showAboutScreen = true },
-                            onSelectCategory = onSelectCategory,
+                }
+            }
+
+            ParallaxSlideOverSlot(
+                target = activeNestedPage,
+                state = nestedSlideState,
+                onBack = { activeNestedPage = null },
+                backEnabled = isActive && !showUsbDacStats,
+            ) { nestedPage ->
+                when (nestedPage) {
+                    SettingsNestedPage.APP_WALLPAPER -> AppWallpaperSettingsPage(
+                        viewModel = viewModel,
+                        safeInsets = safeInsets,
+                        safeStart = safeStart,
+                        safeEnd = safeEnd,
+                        onBackClick = { activeNestedPage = null },
+                    )
+
+                    SettingsNestedPage.LYRICS_PROVIDERS -> {
+                        val lyricsProviders by viewModel.lyricsProviders.collectAsStateWithLifecycle()
+                        LyricsProvidersPage(
+                            providers = lyricsProviders,
+                            safeInsets = safeInsets,
+                            safeStart = safeStart,
+                            safeEnd = safeEnd,
+                            onToggleEnabled = { id, enabled -> viewModel.setLyricsProviderEnabled(id, enabled) },
+                            onMoveProvider = { id, delta -> viewModel.moveLyricsProvider(id, delta) },
+                            onBackClick = { activeNestedPage = null },
                         )
                     }
-                }
-            }
-        }
 
-        val rootOverlayTarget: SettingsRootOverlay? = when {
-            showAboutScreen -> SettingsRootOverlay.About
-            !useTwoPane && activeSubPage != null -> SettingsRootOverlay.Category(activeSubPage!!)
-            else -> null
-        }
-
-        ParallaxSlideOverSlot(
-            target = rootOverlayTarget,
-            state = subPageSlideState,
-            onBack = {
-                if (showAboutScreen) showAboutScreen = false else activeSubPage = null
-            },
-            backEnabled = isActive && activeNestedPage == null,
-        ) { overlay ->
-            when (overlay) {
-                is SettingsRootOverlay.About -> {
-                    AboutScreen(
-                        onBackClick = { showAboutScreen = false },
+                    SettingsNestedPage.AUDIO_BLUETOOTH -> BluetoothAudioSettingsPage(
+                        safeInsets = safeInsets,
+                        safeStart = safeStart,
+                        safeEnd = safeEnd,
+                        onBackClick = { activeNestedPage = null },
                     )
-                }
 
-                is SettingsRootOverlay.Category -> {
-                    val isSubPageVisible = LocalScreenVisible.current &&
-                        activeNestedPage == null &&
-                        !showAboutScreen
-                    CompositionLocalProvider(LocalScreenVisible provides isSubPageVisible) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .parallaxUnderlay { nestedSlideState.underlayProgress },
-                        ) {
-                            SettingsSubPageScaffold(
-                                title = stringResource(overlay.page.titleResId()),
-                                safeInsets = safeInsets,
-                                safeStart = safeStart,
-                                safeEnd = safeEnd,
-                                onBackClick = { activeSubPage = null },
-                            ) { contentModifier, contentPadding ->
-                                SettingsSubPageBody(
-                                    subPage = overlay.page,
-                                    viewModel = viewModel,
-                                    layout = layout,
-                                    modifier = contentModifier,
-                                    contentPadding = contentPadding,
-                                    onOpenLyricsProviders = {
-                                        activeNestedPage = SettingsNestedPage.LYRICS_PROVIDERS
-                                    },
-                                    onOpenTranslationProviders = {
-                                        activeNestedPage = SettingsNestedPage.LYRICS_TRANSLATION_PROVIDERS
-                                    },
-                                    onOpenUsbDacStats = {
-                                        activeNestedPage = SettingsNestedPage.USB_DAC_STATS
-                                    },
-                                    onOpenWebDav = {
-                                        activeNestedPage = SettingsNestedPage.WEBDAV
-                                    },
-                                )
-                            }
-                        }
+                    SettingsNestedPage.AUDIO_USB_DAC -> Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .parallaxUnderlay { usbDacStatsSlideState.underlayProgress },
+                    ) {
+                        AudioUsbDacSettingsPage(
+                            viewModel = viewModel,
+                            safeInsets = safeInsets,
+                            safeStart = safeStart,
+                            safeEnd = safeEnd,
+                            onOpenUsbDacStats = { showUsbDacStats = true },
+                            onBackClick = { activeNestedPage = null },
+                        )
                     }
-                }
-            }
-        }
 
-        ParallaxSlideOverSlot(
-            target = activeNestedPage,
-            state = nestedSlideState,
-            onBack = { activeNestedPage = null },
-            backEnabled = isActive,
-        ) { nestedPage ->
-            when (nestedPage) {
-                SettingsNestedPage.LYRICS_PROVIDERS -> {
-                    val lyricsProviders by viewModel.lyricsProviders.collectAsStateWithLifecycle()
-                    LyricsProvidersPage(
-                        providers = lyricsProviders,
-                        safeInsets = safeInsets,
-                        safeStart = safeStart,
-                        safeEnd = safeEnd,
-                        onToggleEnabled = { id, enabled -> viewModel.setLyricsProviderEnabled(id, enabled) },
-                        onMoveProvider = { id, delta -> viewModel.moveLyricsProvider(id, delta) },
-                        onBackClick = { activeNestedPage = null },
-                    )
-                }
+                    SettingsNestedPage.USB_DAC_STATS -> {
+                        val liveDiagnosticsState by viewModel.audioOutputDiagnosticsState.collectAsStateWithLifecycle()
+                        UsbDacStatisticsPage(
+                            audioOutputState = liveDiagnosticsState,
+                            safeInsets = safeInsets,
+                            safeStart = safeStart,
+                            safeEnd = safeEnd,
+                            onRefresh = { viewModel.refreshUsbDacTelemetry() },
+                            onBackClick = { activeNestedPage = null },
+                        )
+                    }
 
-                SettingsNestedPage.USB_DAC_STATS -> {
-                    val liveDiagnosticsState by viewModel.audioOutputDiagnosticsState.collectAsStateWithLifecycle()
-                    UsbDacStatisticsPage(
-                        audioOutputState = liveDiagnosticsState,
-                        safeInsets = safeInsets,
-                        safeStart = safeStart,
-                        safeEnd = safeEnd,
-                        onRefresh = { viewModel.refreshUsbDacTelemetry() },
-                        onBackClick = { activeNestedPage = null },
-                    )
-                }
-
-                SettingsNestedPage.LYRICS_TRANSLATION_PROVIDERS -> {
-                    TranslationProvidersScreen(
+                    SettingsNestedPage.LYRICS_TRANSLATION_PROVIDERS -> TranslationProvidersScreen(
                         viewModel = viewModel,
                         safeInsets = safeInsets,
                         safeStart = safeStart,
                         safeEnd = safeEnd,
                         onBackClick = { activeNestedPage = null },
                     )
-                }
 
-                SettingsNestedPage.WEBDAV -> {
-                    WebDavManagementScreen(
+                    SettingsNestedPage.WEBDAV -> WebDavManagementScreen(
                         viewModel = viewModel,
                         safeInsets = safeInsets,
                         safeStart = safeStart,
@@ -412,15 +425,30 @@ fun SettingsScreen(
                     )
                 }
             }
+
+            ParallaxSlideOverSlot(
+                target = if (showUsbDacStats) Unit else null,
+                state = usbDacStatsSlideState,
+                onBack = { showUsbDacStats = false },
+                backEnabled = isActive,
+            ) {
+                val liveDiagnosticsState by viewModel.audioOutputDiagnosticsState.collectAsStateWithLifecycle()
+                UsbDacStatisticsPage(
+                    audioOutputState = liveDiagnosticsState,
+                    safeInsets = safeInsets,
+                    safeStart = safeStart,
+                    safeEnd = safeEnd,
+                    onRefresh = { viewModel.refreshUsbDacTelemetry() },
+                    onBackClick = { showUsbDacStats = false },
+                )
+            }
         }
-    }
     }
 }
 
 // ═══ Sub-components & Scoped Badges ═══
-
 @Composable
-private fun SettingsCategoryList(
+internal fun SettingsCategoryList(
     viewModel: MusicViewModel,
     isTwoPane: Boolean,
     selectedTwoPanePage: SettingsSubPage,
@@ -444,6 +472,14 @@ private fun SettingsCategoryList(
         selected = isTwoPane && selectedTwoPanePage == SettingsSubPage.PLAYBACK,
         showChevron = !isTwoPane,
         onClick = { onSelectCategory(SettingsSubPage.PLAYBACK) },
+    )
+
+    SettingsCategoryButton(
+        icon = Icons.Outlined.Headphones,
+        title = stringResource(R.string.settings_cat_audio_title),
+        selected = isTwoPane && selectedTwoPanePage == SettingsSubPage.AUDIO,
+        showChevron = !isTwoPane,
+        onClick = { onSelectCategory(SettingsSubPage.AUDIO) },
     )
 
     SettingsCategoryButton(
@@ -479,7 +515,7 @@ private fun SettingsCategoryList(
 }
 
 @Composable
-private fun LibraryCategoryButton(
+internal fun LibraryCategoryButton(
     viewModel: MusicViewModel,
     isActive: Boolean,
     selected: Boolean,
@@ -498,7 +534,7 @@ private fun LibraryCategoryButton(
 }
 
 @Composable
-private fun DebugCategoryButton(
+internal fun DebugCategoryButton(
     isActive: Boolean,
     selected: Boolean,
     showChevron: Boolean,
@@ -519,15 +555,17 @@ private fun DebugCategoryButton(
 }
 
 @Composable
-private fun SettingsSubPageBody(
+internal fun SettingsSubPageBody(
     subPage: SettingsSubPage,
     viewModel: MusicViewModel,
     layout: AdaptiveLayoutInfo,
     modifier: Modifier,
     contentPadding: PaddingValues,
+    onOpenAppWallpaper: () -> Unit,
     onOpenLyricsProviders: () -> Unit,
     onOpenTranslationProviders: () -> Unit,
-    onOpenUsbDacStats: () -> Unit,
+    onOpenBluetooth: () -> Unit,
+    onOpenUsbDac: () -> Unit,
     onOpenWebDav: () -> Unit,
 ) {
     when (subPage) {
@@ -536,13 +574,20 @@ private fun SettingsSubPageBody(
             layout = layout,
             modifier = modifier,
             contentPadding = contentPadding,
+            onOpenAppWallpaper = onOpenAppWallpaper,
         )
 
         SettingsSubPage.PLAYBACK -> PlaybackSubPageContent(
             viewModel = viewModel,
             modifier = modifier,
             contentPadding = contentPadding,
-            onOpenUsbDacStats = onOpenUsbDacStats,
+        )
+
+        SettingsSubPage.AUDIO -> AudioSubPageContent(
+            modifier = modifier,
+            contentPadding = contentPadding,
+            onOpenBluetooth = onOpenBluetooth,
+            onOpenUsbDac = onOpenUsbDac,
         )
 
         SettingsSubPage.LYRICS -> LyricsSubPageContent(

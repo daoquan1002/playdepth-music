@@ -1,12 +1,4 @@
-/**
- * QueueUtilsTest — Unit tests for queue display position resolution and index math.
- *
- * @remarks
- * Verifies 1-based queue position formatting boundaries (empty queue, first/middle/last item,
- * and out-of-range indices during transient queue transitions).
- *
- * @see resolveQueueDisplayPosition
- */
+/** QueueUtilsTest — Unit tests for queue display position resolution and index math. */
 package com.quandot.musicplayer.core.common
 
 import org.junit.Assert.assertEquals

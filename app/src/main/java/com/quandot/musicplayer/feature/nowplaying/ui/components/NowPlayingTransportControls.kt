@@ -1,21 +1,10 @@
-/**
- * NowPlayingTransportControls — Player transport button bar, utility toggles, and sleep timer badge controls.
- *
- * @remarks
- * Renders playback control buttons (Play/Pause with long-press stop reset, Prev, Next, Shuffle, Repeat)
- * and utility buttons (Favorite heart, Lyrics toggle, Queue sheet, DAC Stats, Sleep Timer countdown badge).
- *
- * @see NowPlayingPalette
- */
+/** NowPlayingTransportControls — Player transport button bar, utility toggles, and sleep timer badge controls. */
 package com.quandot.musicplayer.feature.nowplaying.ui.components
 
-// External SDK / Jetpack / third-party libraries
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -26,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
@@ -61,6 +49,7 @@ import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -69,35 +58,31 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
-import com.quandot.musicplayer.R
 import kotlinx.coroutines.flow.StateFlow
-
-// Internal modules
+import com.quandot.musicplayer.R
+import com.quandot.musicplayer.core.designsystem.components.NowPlayingPalette
 import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
 import com.quandot.musicplayer.core.designsystem.theme.M3Motion
 import com.quandot.musicplayer.core.designsystem.theme.collectWhenActive
-import com.quandot.musicplayer.core.designsystem.components.NowPlayingPalette
 
 // ═══ Constants & Shapes ═══
 internal const val FAVORITE_HEART_HEX: Long = 0xFFF5576CL
-private val SLEEP_TIMER_PILL_SHAPE = RoundedCornerShape(50)
-private val STANDARD_TRANSPORT_BAR_MAX_WIDTH = 328.dp
-private val COMPACT_TRANSPORT_BAR_MAX_WIDTH = 288.dp
-private val STANDARD_UTILITY_BAR_MAX_WIDTH = 308.dp
-private val COMPACT_UTILITY_BAR_MAX_WIDTH = 280.dp
+
+internal val SLEEP_TIMER_PILL_SHAPE = RoundedCornerShape(50)
+internal val STANDARD_TRANSPORT_BAR_MAX_WIDTH = 328.dp
+internal val COMPACT_TRANSPORT_BAR_MAX_WIDTH = 288.dp
+internal val STANDARD_UTILITY_BAR_MAX_WIDTH = 336.dp
+internal val COMPACT_UTILITY_BAR_MAX_WIDTH = 304.dp
 
 // ═══ Transport Controls Composable ═══
-
-/**
- * Primary playback transport button bar (Play/Pause, Previous, Next, Shuffle, Repeat).
- */
-@OptIn(ExperimentalFoundationApi::class)
+/** Primary playback transport button bar (Play/Pause, Previous, Next, Shuffle, Repeat). */
 @Composable
 internal fun NowPlayingTransportControls(
     isPlaying: Boolean,
@@ -152,7 +137,6 @@ internal fun NowPlayingTransportControls(
                     )
                 }
 
-                val playInteraction = remember { MutableInteractionSource() }
                 val density = LocalDensity.current
                 val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
                 val targetRadiusDp = when {
@@ -185,8 +169,8 @@ internal fun NowPlayingTransportControls(
                 val haptic = LocalHapticFeedback.current
                 Surface(
                     shape = morphShape,
-                    color = palette.accentColor,
-                    contentColor = palette.onAccentColor,
+                    color = palette.playButtonContainerColor,
+                    contentColor = palette.playButtonContentColor,
                     modifier = Modifier
                         .width(if (isCompact) 66.dp else 78.dp)
                         .height(if (isCompact) 58.dp else 72.dp),
@@ -196,8 +180,6 @@ internal fun NowPlayingTransportControls(
                         modifier = Modifier
                             .fillMaxSize()
                             .combinedClickable(
-                                interactionSource = playInteraction,
-                                indication = null,
                                 onClick = onTogglePlay,
                                 onLongClick = {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -207,7 +189,7 @@ internal fun NowPlayingTransportControls(
                     ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (isPlaying) stringResource(R.string.cd_pause) else stringResource(R.string.cd_play),
+                            contentDescription = stringResource(if (isPlaying) R.string.cd_pause else R.string.cd_play),
                             modifier = Modifier.size(if (isCompact) 32.dp else 40.dp),
                         )
                     }
@@ -230,11 +212,6 @@ internal fun NowPlayingTransportControls(
                     Player.REPEAT_MODE_ALL -> R.drawable.ic_repeat_all
                     else -> R.drawable.ic_repeat
                 }
-                val repeatTint = if (repeatMode == Player.REPEAT_MODE_OFF) {
-                    palette.secondaryContentColor
-                } else {
-                    palette.accentColor
-                }
                 IconButton(
                     onClick = onToggleRepeat,
                     modifier = Modifier.size(if (isCompact) 42.dp else 48.dp),
@@ -242,7 +219,7 @@ internal fun NowPlayingTransportControls(
                     Icon(
                         painter = painterResource(repeatIconRes),
                         contentDescription = stringResource(R.string.cd_repeat),
-                        tint = repeatTint,
+                        tint = if (repeatMode == Player.REPEAT_MODE_OFF) palette.secondaryContentColor else palette.accentColor,
                         modifier = Modifier.size(if (isCompact) 21.dp else 24.dp),
                     )
                 }
@@ -251,11 +228,8 @@ internal fun NowPlayingTransportControls(
     }
 }
 
-// ═══ Utility Button Bar ═══
-
-/**
- * Utility button bar (Lyrics, Favorites, Sleep Timer, Queue sheet).
- */
+// ═══ Utility Button Bar & Sleep Timer ═══
+/** Utility button bar (Lyrics, Favorites, Sleep Timer, Queue sheet). */
 @Composable
 internal fun NowPlayingUtilityButtons(
     isLiked: Boolean,
@@ -276,11 +250,12 @@ internal fun NowPlayingUtilityButtons(
 ) {
     val buttonSize = if (isCompact) 40.dp else 48.dp
     val pillHeight = if (isCompact) 38.dp else 44.dp
+    val chipIconSize = if (isCompact) 20.dp else 22.dp
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = if (isCompact) 0.dp else 4.dp, bottom = if (isCompact) 0.dp else 4.dp),
+            .padding(vertical = if (isCompact) 0.dp else 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
@@ -290,6 +265,11 @@ internal fun NowPlayingUtilityButtons(
                 )
                 .fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (showModeLabels) {
+                Arrangement.Start
+            } else {
+                Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp)
+            },
         ) {
             Box(
                 modifier = Modifier.weight(1f),
@@ -306,12 +286,13 @@ internal fun NowPlayingUtilityButtons(
                         onClick = onToggleLyrics,
                     )
                 } else {
-                    UtilityToggleIconButton(
+                    UtilityChipButton(
                         icon = Icons.AutoMirrored.Filled.Article,
                         contentDescription = stringResource(R.string.cd_lyrics),
                         selected = showLyrics,
                         palette = palette,
-                        buttonSize = buttonSize,
+                        height = pillHeight,
+                        iconSize = chipIconSize,
                         onClick = onToggleLyrics,
                     )
                 }
@@ -321,14 +302,20 @@ internal fun NowPlayingUtilityButtons(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.Center,
             ) {
-                IconButton(
-                    onClick = onToggleLike,
-                    modifier = Modifier.size(buttonSize),
-                ) {
-                    Icon(
-                        imageVector = if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        contentDescription = stringResource(R.string.cd_favorite),
-                        tint = if (isLiked) Color(FAVORITE_HEART_HEX) else palette.secondaryContentColor,
+                if (showModeLabels) {
+                    IconButton(
+                        onClick = onToggleLike,
+                        modifier = Modifier.size(buttonSize),
+                    ) {
+                        NowPlayingFavoriteHeartIcon(isLiked = isLiked, palette = palette)
+                    }
+                } else {
+                    UtilityHeartChipButton(
+                        isLiked = isLiked,
+                        palette = palette,
+                        height = pillHeight,
+                        iconSize = chipIconSize,
+                        onClick = onToggleLike,
                     )
                 }
             }
@@ -345,9 +332,11 @@ internal fun NowPlayingUtilityButtons(
                         palette = palette,
                         onShowSleepTimer = onShowSleepTimer,
                         buttonSize = buttonSize,
-                        pillHeight = if (isCompact) 36.dp else 40.dp,
+                        pillHeight = if (showModeLabels) (if (isCompact) 36.dp else 40.dp) else pillHeight,
                         pillIconSize = if (isCompact) 18.dp else 20.dp,
-                        buttonIconSize = 24.dp,
+                        buttonIconSize = chipIconSize,
+                        pillHorizontalPadding = if (showModeLabels) 10.dp else 8.dp,
+                        fillChipWidth = !showModeLabels,
                         sleepTimerMinutesFlow = sleepTimerMinutesFlow,
                     )
                 }
@@ -368,12 +357,13 @@ internal fun NowPlayingUtilityButtons(
                         onClick = onShowQueue,
                     )
                 } else {
-                    UtilityToggleIconButton(
+                    UtilityChipButton(
                         icon = Icons.AutoMirrored.Filled.PlaylistPlay,
                         contentDescription = stringResource(R.string.cd_queue),
                         selected = showQueueSheet,
                         palette = palette,
-                        buttonSize = buttonSize,
+                        height = pillHeight,
+                        iconSize = chipIconSize,
                         onClick = onShowQueue,
                     )
                 }
@@ -384,12 +374,13 @@ internal fun NowPlayingUtilityButtons(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun UtilityToggleIconButton(
+internal fun UtilityChipButton(
     icon: ImageVector,
     contentDescription: String,
     selected: Boolean,
     palette: NowPlayingPalette,
-    buttonSize: Dp,
+    height: Dp,
+    iconSize: Dp,
     onClick: () -> Unit,
 ) {
     val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
@@ -400,34 +391,101 @@ private fun UtilityToggleIconButton(
             easing = M3Motion.Standard,
             enabled = animationsEnabled,
         ),
-        label = "UtilityToggleActive",
+        label = "UtilityChipActive",
     )
-    IconButton(
-        onClick = onClick,
+    Box(
         modifier = Modifier
-            .size(buttonSize)
-            .clip(CircleShape)
+            .fillMaxWidth()
+            .height(height)
+            .clip(SLEEP_TIMER_PILL_SHAPE)
             .drawBehind {
                 val frac = activeFractionState.value
-                if (frac > 0.001f) {
-                    drawCircle(color = androidx.compose.ui.graphics.lerp(Color.Transparent, palette.activePillContainerColor, frac))
-                }
-            },
+                drawRect(color = lerp(palette.chipContainerColor, palette.playButtonContainerColor, frac))
+            }
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
         Icon(
             painter = rememberVectorPainter(icon),
-            tint = {
-                androidx.compose.ui.graphics.lerp(palette.secondaryContentColor, palette.accentColor, activeFractionState.value)
-            },
+            tint = { lerp(palette.chipContentColor, palette.playButtonContentColor, activeFractionState.value) },
             contentDescription = contentDescription,
+            modifier = Modifier.size(iconSize),
         )
     }
 }
 
-/**
- * Isolated sleep-timer control that subscribes to the 1 Hz countdown flow only while a timed
- * countdown is active.
- */
+@Composable
+internal fun UtilityHeartChipButton(
+    isLiked: Boolean,
+    palette: NowPlayingPalette,
+    height: Dp,
+    iconSize: Dp,
+    onClick: () -> Unit,
+) {
+    val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
+    val likedFractionState = animateFloatAsState(
+        targetValue = if (isLiked) 1f else 0f,
+        animationSpec = M3Motion.effectTween(
+            durationMillis = 200,
+            easing = M3Motion.Standard,
+            enabled = animationsEnabled,
+        ),
+        label = "UtilityHeartActive",
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(SLEEP_TIMER_PILL_SHAPE)
+            .drawBehind {
+                val frac = likedFractionState.value
+                drawRect(color = lerp(palette.chipContainerColor, palette.activePillContainerColor, frac))
+            }
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        NowPlayingFavoriteHeartIcon(
+            isLiked = isLiked,
+            palette = palette,
+            inactiveTint = palette.chipContentColor,
+            modifier = Modifier.size(iconSize),
+        )
+    }
+}
+
+@Composable
+internal fun NowPlayingFavoriteHeartIcon(
+    isLiked: Boolean,
+    palette: NowPlayingPalette,
+    modifier: Modifier = Modifier,
+    inactiveTint: Color = palette.secondaryContentColor,
+) {
+    val description = stringResource(R.string.cd_favorite)
+    if (!isLiked) {
+        Icon(
+            imageVector = Icons.Default.FavoriteBorder,
+            contentDescription = description,
+            tint = inactiveTint,
+            modifier = modifier,
+        )
+        return
+    }
+    Box(contentAlignment = Alignment.Center) {
+        Icon(
+            imageVector = Icons.Default.Favorite,
+            contentDescription = description,
+            tint = Color(FAVORITE_HEART_HEX),
+            modifier = modifier,
+        )
+        Icon(
+            imageVector = Icons.Default.FavoriteBorder,
+            contentDescription = null,
+            tint = palette.primaryContentColor.copy(alpha = 0.88f),
+            modifier = modifier,
+        )
+    }
+}
+
 @Composable
 internal fun SleepTimerUtilityControl(
     sleepTimerMinutes: Int,
@@ -440,22 +498,26 @@ internal fun SleepTimerUtilityControl(
     pillIconSize: Dp,
     buttonIconSize: Dp,
     pillHorizontalPadding: Dp = 10.dp,
+    fillChipWidth: Boolean = false,
     sleepTimerMinutesFlow: StateFlow<Int>? = null,
 ) {
     val activeMinutes = sleepTimerMinutesFlow?.collectWhenActive(isActive)?.value ?: sleepTimerMinutes
     if ((activeMinutes > 0) && (sleepTimerRemainingSecFlow != null)) {
         val remainingSec by sleepTimerRemainingSecFlow.collectWhenActive(isActive)
         if (remainingSec > 0L) {
-            CompositionLocalProvider(LocalContentColor provides palette.accentColor) {
+            val activeContent = if (fillChipWidth) palette.playButtonContentColor else palette.accentColor
+            val activeContainer = if (fillChipWidth) palette.playButtonContainerColor else palette.activePillContainerColor
+            CompositionLocalProvider(LocalContentColor provides activeContent) {
                 Row(
                     modifier = Modifier
+                        .then(if (fillChipWidth) Modifier.fillMaxWidth() else Modifier)
                         .height(pillHeight)
                         .clip(SLEEP_TIMER_PILL_SHAPE)
-                        .background(palette.activePillContainerColor)
-                        .clickable(onClick = onShowSleepTimer)
+                        .background(activeContainer)
+                        .clickable(role = Role.Button, onClick = onShowSleepTimer)
                         .padding(horizontal = pillHorizontalPadding),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Timer,
@@ -467,6 +529,7 @@ internal fun SleepTimerUtilityControl(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
@@ -475,6 +538,27 @@ internal fun SleepTimerUtilityControl(
     }
 
     val isEndOfTrackActive = activeMinutes == -1
+    if (fillChipWidth) {
+        val containerColor = if (isEndOfTrackActive) palette.playButtonContainerColor else palette.chipContainerColor
+        val iconTint = if (isEndOfTrackActive) palette.playButtonContentColor else palette.chipContentColor
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(pillHeight)
+                .clip(SLEEP_TIMER_PILL_SHAPE)
+                .background(containerColor)
+                .clickable(role = Role.Button, onClick = onShowSleepTimer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Timer,
+                contentDescription = stringResource(R.string.cd_sleep_timer),
+                tint = iconTint,
+                modifier = Modifier.size(buttonIconSize),
+            )
+        }
+        return
+    }
     IconButton(
         onClick = onShowSleepTimer,
         colors = IconButtonDefaults.iconButtonColors(

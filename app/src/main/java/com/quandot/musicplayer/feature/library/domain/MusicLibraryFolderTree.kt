@@ -1,17 +1,6 @@
-/**
- * MusicLibraryFolderTree — Storage volume discovery, SD card/USB OTG path resolution, directory tree sorting, and breadcrumbs.
- *
- * @remarks
- * Discovers mounted internal, SD card, and USB OTG drives ([buildStorageVolumes]) via StorageManager and file path probing.
- * Indexes nested folder trees ([buildDirectoryLevel]) and parses breadcrumb trail segments ([buildBreadcrumbs])
- * for local file system navigation.
- *
- * @see MusicLibraryFoldersTab
- * @see FolderListComponents
- */
+/** MusicLibraryFolderTree — Storage volume discovery, SD card/USB OTG path resolution, directory tree sorting, and breadcrumbs. */
 package com.quandot.musicplayer.feature.library.domain
 
-// External SDK / Jetpack / third-party libraries
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
@@ -19,18 +8,13 @@ import android.os.storage.StorageManager
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import java.io.File
-
-// Internal modules
 import com.quandot.musicplayer.R
-
-// Domain models & theme tokens
 import com.quandot.musicplayer.core.model.Folder
 import com.quandot.musicplayer.core.model.NATURAL_TEXT_COMPARATOR
 import com.quandot.musicplayer.core.model.Song
 import com.quandot.musicplayer.core.model.extractSongFileName
 import com.quandot.musicplayer.core.model.isWebDav
 import com.quandot.musicplayer.core.model.isWebDavPath
-import com.quandot.musicplayer.feature.library.ui.localizedLabel
 
 // ═══ Sort Modes & Volume Models ═══
 
@@ -92,11 +76,11 @@ internal data class BreadcrumbSegment(
 
 // ═══ Storage Root Resolution ═══
 
-private fun normalizeDirectoryPath(rawPath: String): String =
+internal fun normalizeDirectoryPath(rawPath: String): String =
     rawPath.replace('\\', '/').trimEnd('/').ifBlank { "/" }
 
 @SuppressLint("SdCardPath")
-private fun resolveStorageRoot(dirPath: String): Triple<String, String, StorageVolumeType> {
+internal fun resolveStorageRoot(dirPath: String): Triple<String, String, StorageVolumeType> {
     val norm = normalizeDirectoryPath(dirPath)
     return when {
         norm.startsWith("/storage/emulated/") -> {
@@ -136,7 +120,7 @@ private fun resolveStorageRoot(dirPath: String): Triple<String, String, StorageV
     }
 }
 
-private fun isUsbVolumeDescription(desc: String, rawPath: String): Boolean {
+internal fun isUsbVolumeDescription(desc: String, rawPath: String): Boolean {
     if (rawPath.startsWith("/mnt/media_rw/") ||
         rawPath.contains("usb", ignoreCase = true) ||
         rawPath.contains("otg", ignoreCase = true)
@@ -173,7 +157,6 @@ internal fun buildStorageVolumes(
     val map = LinkedHashMap<String, Acc>()
     val aliasToCanonicalRoot = HashMap<String, String>()
 
-    // 1. Discover all mounted storage volumes (Internal, SD Card, USB OTG drives) via StorageManager
     runCatching {
         val sm = context.getSystemService(Context.STORAGE_SERVICE) as? StorageManager
         if (sm != null) {
@@ -224,7 +207,6 @@ internal fun buildStorageVolumes(
         }
     }
 
-    // 2. Probe context.getExternalFilesDirs(null) to catch secondary SD / OTG mount points
     runCatching {
         for (extDir in context.getExternalFilesDirs(null)) {
             val abs = extDir?.absolutePath ?: continue
@@ -244,18 +226,14 @@ internal fun buildStorageVolumes(
                 map[canonicalRoot]?.let { return it }
             }
         }
-        val matchedKey = map.keys.firstOrNull { root ->
+        map.entries.firstOrNull { (root, _) ->
             normDir == root || normDir.startsWith("$root/")
-        }
-        if (matchedKey != null) {
-            return map[matchedKey]!!
-        }
+        }?.value?.let { return it }
         val (rootPath, rawId, type) = resolveStorageRoot(normDir)
         val canonical = aliasToCanonicalRoot[rootPath] ?: rootPath
         return map.getOrPut(canonical) { Acc(canonical, rawId, type) }
     }
 
-    // 3. Aggregate library tracks & folders into their respective storage volume roots
     if (songs.isNotEmpty()) {
         for (song in songs) {
             if (song.isWebDav()) continue
@@ -309,7 +287,7 @@ internal fun buildStorageVolumes(
 
 // ═══ Directory Tree Builder & Search ═══
 
-private data class DirectoryAcc(
+internal data class DirectoryAcc(
     val name: String,
     val path: String,
     val immediateSubDirs: HashSet<String> = HashSet(),
@@ -385,14 +363,7 @@ internal fun buildDirectoryLevel(
     )
 }
 
-/**
- * Searches audio files directly inside [currentPath] without descending into subfolders.
- *
- * @remarks
- * Searches filenames alongside metadata so users browsing raw folder trees can locate
- * tracks even when embedded tags differ from file names, while keeping results scoped
- * strictly to the currently opened directory.
- */
+/** Searches audio files directly inside [currentPath] without descending into subfolders. */
 internal fun searchDirectoryLevel(
     currentPath: String,
     songs: List<Song>,
@@ -431,7 +402,7 @@ internal fun isDirectFileInDirectory(
     return parent == normalizeDirectoryPath(directoryPath)
 }
 
-private fun matchesFileBrowserSong(song: Song, query: String): Boolean =
+internal fun matchesFileBrowserSong(song: Song, query: String): Boolean =
     matchesFileBrowserTrackFields(
         title = song.title,
         artist = song.artist,
@@ -451,7 +422,7 @@ internal fun matchesFileBrowserTrackFields(
     album.contains(query, ignoreCase = true) ||
     fileName.contains(query, ignoreCase = true)
 
-private fun toTreeNode(acc: DirectoryAcc) = DirectoryTreeNode(
+internal fun toTreeNode(acc: DirectoryAcc) = DirectoryTreeNode(
     name = acc.name,
     path = acc.path,
     subFolderCount = acc.immediateSubDirs.size,
@@ -462,7 +433,7 @@ private fun toTreeNode(acc: DirectoryAcc) = DirectoryTreeNode(
     totalSizeBytes = acc.totalSizeBytes,
 )
 
-private fun sortDirectoryNodes(
+internal fun sortDirectoryNodes(
     nodes: List<DirectoryTreeNode>,
     sortMode: FileBrowserSortMode,
 ): List<DirectoryTreeNode> = when (sortMode) {
@@ -490,7 +461,7 @@ private fun sortDirectoryNodes(
     )
 }
 
-private fun sortDirectorySongs(
+internal fun sortDirectorySongs(
     songs: MutableList<Song>,
     sortMode: FileBrowserSortMode,
 ): List<Song> {

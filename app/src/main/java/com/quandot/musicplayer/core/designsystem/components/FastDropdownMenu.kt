@@ -65,7 +65,6 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.zIndex
 import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
 import com.quandot.musicplayer.core.designsystem.theme.M3Motion
@@ -74,6 +73,8 @@ import kotlin.math.roundToInt
 // ═══ Constants ═══
 private val FAST_MENU_SHAPE = RoundedCornerShape(20.dp)
 private val FAST_ENTER_SLIDE_DP = 8.dp
+private val DEFAULT_MENU_SHAPE = RoundedCornerShape(20.dp)
+private val DEFAULT_MENU_OFFSET = DpOffset(0.dp, 6.dp)
 private val FAST_EXIT_SLIDE_DP = 6.dp
 private const val FAST_ENTER_FADE_MS = 150
 private const val FAST_EXIT_SCALE_MS = 150
@@ -166,13 +167,10 @@ private fun FastDropdownOverlayLayer(
 
     val scaleState = transition.animateFloat(
         transitionSpec = {
-            if (!animationsEnabled) {
-                snap()
-            } else if (false isTransitioningTo true) {
-                M3Motion.snappySpring(visibilityThreshold = 0.001f)
-            } else {
-                tween(durationMillis = FAST_EXIT_SCALE_MS, easing = M3Motion.EmphasizedAccelerate)
-            }
+            M3Motion.spatialSpring(
+                visibilityThreshold = 0.001f,
+                enabled = animationsEnabled,
+            )
         },
         label = "FastDropdownScale"
     ) { isExpanded ->
@@ -199,13 +197,10 @@ private fun FastDropdownOverlayLayer(
 
     val slideOffsetState = transition.animateFloat(
         transitionSpec = {
-            if (!animationsEnabled) {
-                snap()
-            } else if (false isTransitioningTo true) {
-                M3Motion.snappySpring(visibilityThreshold = 0.5f)
-            } else {
-                tween(durationMillis = FAST_EXIT_SCALE_MS, easing = M3Motion.EmphasizedAccelerate)
-            }
+            M3Motion.spatialSpring(
+                visibilityThreshold = 0.5f,
+                enabled = animationsEnabled,
+            )
         },
         label = "FastDropdownSlideY"
     ) { isExpanded ->
@@ -222,7 +217,6 @@ private fun FastDropdownOverlayLayer(
             .fillMaxSize()
             .zIndex(OVERLAY_Z_INDEX)
     ) {
-        // Transparent full-screen scrim to dismiss on outside tap
         if (entry.expanded) {
             Box(
                 modifier = Modifier
@@ -314,7 +308,6 @@ private fun FastDropdownOverlayLayer(
 }
 
 // ═══ Public Composables ═══
-@Suppress("UNUSED_PARAMETER")
 @Composable
 fun FastDropdownMenu(
     expanded: Boolean,
@@ -323,8 +316,6 @@ fun FastDropdownMenu(
     offset: DpOffset = FAST_MENU_OFFSET,
     shape: Shape = FAST_MENU_SHAPE,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
-    shadowElevation: Dp = 0.dp,
-    properties: PopupProperties = PopupProperties(focusable = true),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val hostState = LocalFastDropdownHost.current ?: return
@@ -351,7 +342,6 @@ fun FastDropdownMenu(
         if (expanded) {
             hostState.activeEntry = entry
         } else if (hostState.activeEntry === entry) {
-            // Keep entry mounted until exit animation finishes
             entry.expanded = false
         }
     }
@@ -389,7 +379,7 @@ fun FastDropdownMenuItem(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minWidth = 112.dp, minHeight = 48.dp)
-            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, enabled = enabled, onClick = onClick)
+            .clickable(interactionSource = null, indication = null, enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -420,4 +410,27 @@ fun FastDropdownMenuItem(
             }
         }
     }
+}
+
+// ═══ App Dropdown Menu Wrapper ═══
+/** Dropdown menu wrapper rendering popup options via [FastDropdownMenu]. */
+@Composable
+fun AppDropdownMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    offset: DpOffset = DEFAULT_MENU_OFFSET,
+    shape: Shape = DEFAULT_MENU_SHAPE,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    FastDropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        offset = offset,
+        shape = shape,
+        containerColor = containerColor,
+        content = content,
+    )
 }

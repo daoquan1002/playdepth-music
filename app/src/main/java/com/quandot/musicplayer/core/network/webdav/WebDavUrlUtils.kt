@@ -1,21 +1,10 @@
-/**
- * WebDavUrlUtils — Pure JVM URL/path normalization and RFC 3986 percent-encoding for WebDAV.
- *
- * @remarks
- * Kept free of `android.net.Uri` dependencies so all path encoding, Vietnamese UTF-8 handling,
- * literal `+` preservation, and `webdav://` URI round-tripping can be verified directly on JVM.
- *
- * @see com.quandot.musicplayer.model.WebDavAccount
- * @see WebDavXmlParser
- */
+/** WebDavUrlUtils — Pure JVM URL/path normalization and RFC 3986 percent-encoding for WebDAV. */
 package com.quandot.musicplayer.core.network.webdav
 
-// External SDK / Jetpack / third-party libraries
 import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.util.Locale
 
-// Domain models & theme tokens (last)
 import com.quandot.musicplayer.core.model.WEBDAV_URI_SCHEME
 import com.quandot.musicplayer.core.model.WebDavAccount
 import com.quandot.musicplayer.core.model.WebDavEntry
@@ -81,7 +70,7 @@ object WebDavUrlUtils {
         val normRoot = normalizeRemotePath(rootBoundary)
         if (normPath == normRoot || normPath == "/") return null
         val parent = normPath.substringBeforeLast('/', "").ifEmpty { "/" }
-        if (normRoot != "/" && !parent.startsWith(normRoot)) {
+        if (normRoot != "/" && parent != normRoot && !parent.startsWith("$normRoot/")) {
             return null
         }
         return parent

@@ -1,18 +1,6 @@
-/**
- * WelcomeScreen — Material 3 onboarding screen for choosing a library scan mode before entering MainActivity.
- *
- * @remarks
- * Lets first-time users choose between Folder mode (Android SAF `OpenDocumentTree`, requiring no audio
- * runtime permission) and Default mode (MediaStore with audio runtime permission), while keeping
- * notifications optional and pinning the Start CTA inside edge-to-edge safe insets across phone and
- * tablet form factors.
- *
- * @see com.quandot.musicplayer.OnboardingActivity
- * @see PermissionHelper
- */
+/** WelcomeScreen — Material 3 onboarding screen for choosing a library scan mode before entering MainActivity. */
 package com.quandot.musicplayer.feature.onboarding.ui
 
-// External SDK / Jetpack / third-party libraries
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -44,6 +32,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -54,6 +43,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,7 +59,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.common.LibraryScanMode
 import com.quandot.musicplayer.core.common.PermissionHelper
@@ -80,11 +70,11 @@ import com.quandot.musicplayer.feature.onboarding.ui.components.AnimatedColorTex
 import com.quandot.musicplayer.feature.onboarding.ui.components.AnimatedTintIcon
 import com.quandot.musicplayer.feature.onboarding.ui.components.COLOR_ANIM_DURATION_MS
 import com.quandot.musicplayer.feature.onboarding.ui.components.GrantedStatusPill
+import com.quandot.musicplayer.feature.onboarding.ui.components.OptionalNotificationPermissionCard
 import com.quandot.musicplayer.feature.onboarding.ui.components.ScanModeSelectionCard
 import com.quandot.musicplayer.feature.onboarding.ui.components.SelectedSafFolderItemRow
 import com.quandot.musicplayer.feature.onboarding.ui.components.SettingsRedirectReason
 
-// Domain models & theme tokens (last)
 import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
 import com.quandot.musicplayer.core.designsystem.theme.M3Motion
 import com.quandot.musicplayer.core.designsystem.theme.rememberAdaptiveLayoutInfo
@@ -106,7 +96,8 @@ fun WelcomeScreen(
     onStartApp: () -> Unit,
     onConfirmOpenSettings: () -> Unit,
     onDismissSettingsDialog: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRequestNotificationPermission: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val layout = rememberAdaptiveLayoutInfo()
@@ -125,7 +116,6 @@ fun WelcomeScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
     ) {
-        // Scrollable welcome hero, scan mode selector & notification card
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -154,7 +144,6 @@ fun WelcomeScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Option 1: Folder Mode (SAF — no audio permission required)
                     ScanModeSelectionCard(
                         icon = Icons.Rounded.FolderOpen,
                         title = stringResource(R.string.welcome_scan_mode_folder_title),
@@ -169,8 +158,14 @@ fun WelcomeScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 safFolders.forEach { uriStr ->
-                                    val folderLabel = remember(uriStr, context) {
-                                        PermissionHelper.resolveSafFolderDisplayName(context, uriStr)
+                                    val folderLabel by produceState(
+                                        initialValue = remember(uriStr, context) {
+                                            PermissionHelper.resolveSafFolderFallbackName(context, uriStr)
+                                        },
+                                        uriStr,
+                                        context,
+                                    ) {
+                                        value = PermissionHelper.resolveSafFolderDisplayNameAsync(context, uriStr)
                                     }
                                     SelectedSafFolderItemRow(
                                         displayName = folderLabel,
@@ -210,7 +205,6 @@ fun WelcomeScreen(
                         }
                     }
 
-                    // Option 2: Default Mode (MediaStore — audio permission only)
                     ScanModeSelectionCard(
                         icon = Icons.Rounded.AudioFile,
                         title = stringResource(R.string.welcome_scan_mode_default_title),
@@ -245,11 +239,23 @@ fun WelcomeScreen(
                             }
                         }
                     }
+
+                    if (isAndroid13Plus) {
+                        OptionalNotificationPermissionCard(
+                            icon = Icons.Rounded.Notifications,
+                            title = stringResource(R.string.welcome_perm_notif_title),
+                            description = stringResource(R.string.welcome_perm_notif_desc),
+                            optionalBadge = stringResource(R.string.welcome_perm_notif_optional),
+                            isGranted = permissionState.notificationsGranted,
+                            grantLabel = stringResource(R.string.welcome_perm_grant),
+                            grantedLabel = stringResource(R.string.welcome_perm_granted),
+                            onGrantClick = onRequestNotificationPermission,
+                        )
+                    }
                 }
             }
         }
 
-        // Bottom-pinned Start CTA area
         Surface(
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 0.dp,

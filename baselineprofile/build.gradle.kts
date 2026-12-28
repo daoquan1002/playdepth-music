@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.test")
+    id("org.jetbrains.kotlin.android")
     id("androidx.baselineprofile")
 }
 
@@ -37,8 +38,8 @@ baselineProfile {
 dependencies {
     implementation("androidx.test.ext:junit:1.3.0")
     implementation("androidx.test.espresso:espresso-core:3.7.0")
-    implementation("androidx.test.uiautomator:uiautomator:2.4.1")
-    implementation("androidx.benchmark:benchmark-macro-junit4:1.5.0")
+    implementation("androidx.test.uiautomator:uiautomator:2.3.0")
+    implementation("androidx.benchmark:benchmark-macro-junit4:1.4.1")
 }
 
 androidComponents {
@@ -51,8 +52,8 @@ androidComponents {
     }
 }
 
-// AGP 9.x UTP workaround: CollectBaselineProfileTask only scans root test-result.pb for
-// additionaltestoutput.benchmark.trace entries, which AGP 9.x omits even after pulling the
+// Baseline Profile UTP fallback: CollectBaselineProfileTask only scans root test-result.pb for
+// additionaltestoutput.benchmark.trace entries, which some AGP/UTP builds omit even after pulling the
 // generated *-baseline-prof-*.txt / *-startup-prof-*.txt files to additional output.
 // If CollectBaselineProfileTask leaves outputDir empty, copy the pulled profiles into outputDir
 // so MergeBaselineProfileTask & CopyBaselineProfileIntoSrc run normally.

@@ -1,22 +1,10 @@
-/**
- * LyricsScriptDetector — Lightweight Unicode script classifier for hybrid lyrics routing.
- *
- * @remarks
- * Inspects Unicode letter code points via `Character.UnicodeScript.of` on `Dispatchers.Default`
- * so the coordinator knows whether offline Android ICU transliteration is accurate (Korean Hangul,
- * Russian Cyrillic, pure Chinese Han) or whether online transliteration is required (Japanese
- * Kanji + Kana, where ICU misreads Kanji as Mandarin Pinyin).
- *
- * @see OfflineIcuTransliterator
- */
+/** LyricsScriptDetector — Lightweight Unicode script classifier for hybrid lyrics routing. */
 package com.quandot.musicplayer.core.database.lyrics
 
-// External SDK / Jetpack / third-party libraries
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-// Domain models & theme tokens
 import com.quandot.musicplayer.core.model.LyricLine
 
 // ═══ Constants ═══
@@ -141,9 +129,6 @@ object LyricsScriptDetector {
             normalizeLangCode(uiLang).takeIf { it.isNotEmpty() }?.let(::add)
         }
 
-        // Japanese often mixes Kanji (HAN) with Hiragana/Katakana; ICU reads Kanji as Mandarin Pinyin,
-        // so any presence of Kana keeps online transliteration enabled while skipping translation if
-        // the app UI or target language is already Japanese.
         if (kanaCount > 0) {
             return ScriptAnalysisResult(
                 primaryScript = DetectedScript.JAPANESE_MIXED,
@@ -200,8 +185,6 @@ object LyricsScriptDetector {
             }
         }
 
-        // Pure Latin lyrics never need transliteration; skip translation when the lyrics already
-        // match either the active app UI language or the configured target language.
         val matchesAnySkipLang = skipLangs.any { lang ->
             matchesLatinTargetLanguage(texts, lang, latinCount)
         }
@@ -211,6 +194,39 @@ object LyricsScriptDetector {
             requiresOnlineTransliteration = false,
             skipEnhancement = matchesAnySkipLang,
         )
+    }
+
+    /**
+     * Returns `true` when [text] contains at least one letter outside Latin/Common/Inherited scripts
+     * (e.g. Hiragana, Katakana, Kanji/Han, Hangul, Cyrillic, Arabic, Devanagari).
+     */
+    fun hasNonLatinLetters(text: String): Boolean {
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            i += Character.charCount(cp)
+            if (!Character.isLetter(cp)) continue
+            val script = Character.UnicodeScript.of(cp)
+            if (script != Character.UnicodeScript.LATIN &&
+                script != Character.UnicodeScript.COMMON &&
+                script != Character.UnicodeScript.INHERITED
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * Drops transliteration when the source line has no non-Latin characters or when the provider
+     * echoes the original line unchanged.
+     */
+    fun sanitizeTransliteration(sourceText: String, rawTransliteration: String?): String? {
+        val cleanedTr = rawTransliteration?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val cleanedSource = sourceText.trim()
+        if (!hasNonLatinLetters(cleanedSource)) return null
+        if (cleanedTr.equals(cleanedSource, ignoreCase = true)) return null
+        return cleanedTr
     }
 
     // ═══ Private Helpers ═══
@@ -249,11 +265,11 @@ object LyricsScriptDetector {
     }
 
     private fun isVietnameseSpecificChar(ch: Char): Boolean = when (ch.code) {
-        0x0102, 0x0103, // Ă ă
-        0x0110, 0x0111, // Đ đ
-        0x01A0, 0x01A1, // Ơ ơ
-        0x01AF, 0x01B0, // Ư ư
-        in 0x1EA0..0x1EF9 -> true // Latin Extended Additional Vietnamese tones
+        0x0102, 0x0103,
+        0x0110, 0x0111,
+        0x01A0, 0x01A1,
+        0x01AF, 0x01B0,
+        in 0x1EA0..0x1EF9 -> true
         else -> false
     }
 

@@ -1,25 +1,12 @@
-/**
- * LyricsUtils — Helper utilities for per-song lyrics offset management and JSON serialization.
- *
- * @remarks
- * Provides stable key generation for per-song timing offset persistence. Prefers canonical file paths
- * so offset preferences survive MediaStore ID shifts across full library rescans, falling back to content URIs
- * or synthetic song IDs. All timing offsets are clamped strictly within [-2000 ms, +2000 ms].
- *
- * @see Song
- * @see MusicViewModel
- */
+/** LyricsUtils — Helper utilities for per-song lyrics offset management and JSON serialization. */
 package com.quandot.musicplayer.core.common
 
-// External SDK / Jetpack / third-party libraries
 import android.net.Uri
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
-// Domain models & theme tokens
 import com.quandot.musicplayer.core.model.Song
-import com.quandot.musicplayer.core.audio.MusicViewModel
 
 // ═══ Serializer Configurations ═══
 private val SONG_LYRICS_DELAYS_JSON = Json { ignoreUnknownKeys = true }
@@ -36,12 +23,7 @@ fun songLyricsDelayKey(song: Song): String = songLyricsDelayKey(
     contentUri = if (song.contentUri == Uri.EMPTY) null else song.contentUri.toString(),
 )
 
-/**
- * Generates a stable lookup key for per-song lyrics timing offsets from raw file parameters.
- *
- * @remarks
- * Prioritizes file path over URI string and ID to maintain key stability across database clears.
- */
+/** Generates a stable lookup key for per-song lyrics timing offsets from raw file parameters. */
 fun songLyricsDelayKey(
     songId: Long,
     path: String,

@@ -1,16 +1,9 @@
 /**
  * WelcomePermissionComponents — Interactive scan-mode and permission cards, settings redirect reason enums,
  * and draw-phase color-animated text/icon wrappers.
- *
- * @remarks
- * Uses `drawBehind` to interpolate card container and border colors without triggering recomposition passes
- * during onboarding interactions.
- *
- * @see WelcomeScreen
  */
 package com.quandot.musicplayer.feature.onboarding.ui.components
 
-// External SDK / Jetpack / third-party libraries
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.clickable
@@ -18,7 +11,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -63,7 +55,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Internal modules
 import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
 import com.quandot.musicplayer.core.designsystem.theme.M3Motion
 import com.quandot.musicplayer.feature.onboarding.ui.WelcomeScreen
@@ -86,7 +77,6 @@ enum class SettingsRedirectReason {
 /**
  * Selectable Material 3 card representing a library scan mode on [WelcomeScreen].
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ScanModeSelectionCard(
     icon: ImageVector,
@@ -240,7 +230,11 @@ internal fun ScanModeSelectionCard(
                 )
             }
 
-            AnimatedVisibility(visible = isSelected) {
+            AnimatedVisibility(
+                visible = isSelected,
+                enter = M3Motion.expandableEnter(animationsEnabled),
+                exit = M3Motion.expandableExit(animationsEnabled),
+            ) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -322,6 +316,165 @@ internal fun GrantedStatusPill(label: String) {
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
+        }
+    }
+}
+
+@Composable
+internal fun OptionalNotificationPermissionCard(
+    icon: ImageVector,
+    title: String,
+    description: String,
+    optionalBadge: String,
+    isGranted: Boolean,
+    grantLabel: String,
+    grantedLabel: String,
+    onGrantClick: () -> Unit,
+) {
+    val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
+    val containerColorState = animateColorAsState(
+        targetValue = if (isGranted) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        animationSpec = M3Motion.effectTween(COLOR_ANIM_DURATION_MS, enabled = animationsEnabled),
+        label = "notifCardBg",
+    )
+    val borderColorState = animateColorAsState(
+        targetValue = if (isGranted) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
+        } else {
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.32f)
+        },
+        animationSpec = M3Motion.effectTween(COLOR_ANIM_DURATION_MS, enabled = animationsEnabled),
+        label = "notifCardBorder",
+    )
+    val iconContainerColorState = animateColorAsState(
+        targetValue = if (isGranted) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHighest
+        },
+        animationSpec = M3Motion.effectTween(COLOR_ANIM_DURATION_MS, enabled = animationsEnabled),
+        label = "notifIconBg",
+    )
+    val iconTintColorState = animateColorAsState(
+        targetValue = if (isGranted) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = M3Motion.effectTween(COLOR_ANIM_DURATION_MS, enabled = animationsEnabled),
+        label = "notifIconTint",
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(CARD_SHAPE)
+            .drawBehind {
+                val radiusPx = 24.dp.toPx()
+                val strokePx = 1.dp.toPx()
+                val halfStroke = strokePx * 0.5f
+                drawRoundRect(
+                    color = containerColorState.value,
+                    cornerRadius = CornerRadius(radiusPx, radiusPx),
+                )
+                drawRoundRect(
+                    color = borderColorState.value,
+                    topLeft = Offset(halfStroke, halfStroke),
+                    size = Size(size.width - strokePx, size.height - strokePx),
+                    cornerRadius = CornerRadius((radiusPx - halfStroke).coerceAtLeast(0f)),
+                    style = Stroke(width = strokePx),
+                )
+            }
+            .clickable(enabled = !isGranted, onClick = onGrantClick),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(ICON_BADGE_SHAPE)
+                        .drawBehind { drawRect(color = iconContainerColorState.value) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AnimatedTintIcon(
+                        imageVector = if (isGranted) Icons.Rounded.CheckCircle else icon,
+                        tintProvider = { iconTintColorState.value },
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                        ) {
+                            Text(
+                                text = optionalBadge,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 18.sp,
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (isGranted) {
+                    GrantedStatusPill(label = grantedLabel)
+                } else {
+                    FilledTonalButton(
+                        onClick = onGrantClick,
+                        shape = RoundedCornerShape(20.dp),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = grantLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
         }
     }
 }

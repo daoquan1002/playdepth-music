@@ -1,7 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config xmlns:tools="http://schemas.android.com/tools">
-    <!-- Allow cleartext HTTP for user-configured local LAN WebDAV servers (Synology, QNAP, OpenList/Alist) -->
+    <!-- Allow cleartext HTTP only for user-configured local LAN WebDAV / self-hosted servers -->
     <base-config
         cleartextTrafficPermitted="true"
         tools:ignore="InsecureBaseConfiguration" />
+    <!-- Strictly enforce HTTPS for known public API, lyrics, translation, and update hosts -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">githubusercontent.com</domain>
+        <domain includeSubdomains="true">lrclib.net</domain>
+        <domain includeSubdomains="true">lyricsplus.binimum.org</domain>
+        <domain includeSubdomains="true">translate.googleapis.com</domain>
+        <domain includeSubdomains="true">generativelanguage.googleapis.com</domain>
+        <domain includeSubdomains="true">api.openai.com</domain>
+        <domain includeSubdomains="true">api-free.deepl.com</domain>
+        <domain includeSubdomains="true">api.deepl.com</domain>
+    </domain-config>
 </network-security-config>

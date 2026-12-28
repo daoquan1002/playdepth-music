@@ -167,7 +167,6 @@
 
     <!-- Settings Screen -->
     <string name="settings_title">Setări</string>
-    <string name="settings_about_title">Despre</string>
     <string name="settings_version_text">Versiune v%1$s (%2$d)</string>
     <string name="about_app_tagline">Un player muzical ușor și modern pentru Android.</string>
     <string name="about_driver_section_title">Driver audio</string>
@@ -202,12 +201,12 @@
     <string name="settings_theme_system">Sistem</string>
     <string name="settings_theme_light">Luminos</string>
     <string name="settings_theme_dark">Întunecat</string>
-    <string name="settings_color_title">Paletă de culori</string>
-    <string name="settings_color_dynamic">Dinamică (Imagine de fundal)</string>
-    <string name="settings_color_default">Implicită</string>
-    <string name="settings_song_color_title">Temă adaptată coperții</string>
-    <string name="settings_song_color_desc">Generează paleta Material You din coperta piesei active.</string>
+    <string name="settings_color_theme_title">Temă de culoare</string>
+    <string name="settings_color_theme_gold">Gold</string>
+    <string name="settings_color_theme_cobalt">Cobalt</string>
+    <string name="settings_color_theme_monet">Monet</string>
     <string name="settings_app_wallpaper_title">Fundal aplicație</string>
+    <string name="settings_app_wallpaper_master_switch_title">Activează fundalul aplicației</string>
     <string name="settings_app_wallpaper_preview_text">Acesta este un exemplu de text</string>
     <string name="settings_app_wallpaper_empty_hint">Nicio imagine selectată</string>
     <string name="settings_app_wallpaper_transparency_title">Transparența fundalului</string>
@@ -241,10 +240,8 @@
     <string name="toast_timer_track_end">Redarea va fi pusă pe pauză după piesa curentă</string>
     <string name="toast_timer_scheduled">Redarea va fi pusă pe pauză la %1$s</string>
     <string name="settings_autoplay_title">Redare automată la conectare</string>
-    <string name="settings_autoplay_desc">Reia redarea automat când se conectează căști sau un USB DAC.</string>
     <string name="settings_keep_screen_title">Menține ecranul pornit</string>
-    <string name="settings_keep_screen_desc">Previne oprirea ecranului cât timp ecranul Redare curentă este deschis.</string>
-    <string name="settings_usb_dac_section_title">USB DAC</string>
+    <string name="settings_usb_dac_section_title">Exclusiv USB</string>
     <string name="settings_usb_dac_title">Mod exclusiv USB</string>
     <string name="settings_usb_dac_desc_disconnected">Redă audio Bit-Perfect direct către USB DAC, ocolind AudioFlinger și SRC.</string>
     <string name="settings_usb_dac_desc_permission">%1$s • Atinge mai jos pentru a acorda permisiunea USB</string>
@@ -267,7 +264,7 @@
     <string name="usb_stats_label_source_format">Fișier sursă</string>
     <string name="usb_stats_label_dac_output">Format ieșire DAC</string>
     <string name="usb_stats_label_transport_mode">Mod de transport</string>
-    <string name="usb_stats_label_dsp_stages">Etape DSP active</string>
+    <string name="usb_stats_label_dsp_stages">Etape de procesare active</string>
     <string name="usb_stats_label_hw_volume">Volum hardware</string>
     <string name="usb_stats_label_sw_vol_bypass">Ocolire volum SW</string>
     <string name="usb_stats_label_volume_level">Nivel volum</string>
@@ -291,11 +288,11 @@
     <string name="usb_stats_bypass_inactive">Atenuare (64-bit SW)</string>
     <string name="usb_stats_hw_vol_supported">Unitate de funcții UAC (%1$s)</string>
     <string name="usb_stats_hw_vol_sw_fallback">Indisponibil (rezervă 64-bit SW)</string>
-    <string name="usb_stats_dsp_none_bypass">Niciuna (Ocolire Bit-Perfect)</string>
+    <string name="usb_stats_dsp_none_bypass">Niciuna</string>
     <string name="usb_stats_muted_suffix">Mut</string>
     <string name="usb_dac_hud_direct">Exclusiv USB</string>
     <string name="usb_stats_refresh">Reîmprospătează</string>
-    <string name="settings_usb_dsp_section_title">DSD și DSP de rezervă</string>
+    <string name="settings_usb_dsp_section_title">DSD și convertor</string>
     <string name="settings_usb_dsd_mode_title">Mod ieșire DSD</string>
     <string name="settings_usb_dsd_mode_desc">Selectează modul de transport DSD către DAC, cu rezervă automată dacă nu este suportat.</string>
     <string name="settings_usb_dsd_mode_auto">Auto</string>
@@ -321,12 +318,12 @@
     <string name="settings_battery_opt_title">Activitate în fundal nerestricționată</string>
     <string name="settings_battery_opt_exempt">Exceptat de la optimizarea bateriei</string>
     <string name="settings_battery_opt_restricted">Restricționat • Atingeți pentru a dezactiva optimizarea</string>
-    <string name="settings_library_title">Gestionarea bibliotecii</string>
+    <string name="settings_library_title">Statistici bibliotecă</string>
     <string name="settings_library_stats">%1$s • %2$s</string>
     <string name="settings_rescan_title">Rescanează biblioteca muzicală</string>
     <string name="settings_rescan_scanning">Se scanează stocarea dispozitivului…</string>
     <string name="settings_rescan_desc">Sincronizată</string>
-    <string name="settings_lyrics_title">Versuri</string>
+    <string name="settings_lyrics_title">Aspect și acțiuni</string>
     <string name="settings_lyrics_font_size_title">Dimensiune text versuri</string>
     <string name="settings_lyrics_size_small">Mic</string>
     <string name="settings_lyrics_size_medium">Mediu</string>
@@ -363,9 +360,9 @@
     <string name="toast_lyrics_cache_cleared">Cache-ul de versuri a fost golit</string>
 
     <!-- Diagnostics & Debug Logs -->
-    <string name="settings_logs_title">Diagnosticare &amp; jurnale de depanare</string>
+    <string name="settings_logs_title">Diagnosticare &amp; Jurnale de depanare</string>
     <string name="settings_logs_toggle_title">Înregistrează jurnale detaliate de depanare</string>
-    <string name="settings_logs_preview_title">Vezi diagnosticarea &amp; jurnalele</string>
+    <string name="settings_logs_preview_title">Vezi diagnosticarea &amp; Jurnalele</string>
     <string name="settings_logs_preview_desc">Vizualizează rapid starea audio și jurnalele de erori</string>
     <string name="settings_logs_share_title">Partajează fișierul jurnal</string>
     <string name="settings_logs_share_desc">Trimite fișierul jurnal către o altă aplicație pentru depanare</string>
@@ -373,7 +370,7 @@
     <string name="settings_logs_save_desc">Exportă jurnalele de diagnosticare ca fișier .txt în stocarea dispozitivului.</string>
     <string name="settings_logs_clear_title">Golește jurnalele de depanare</string>
     <string name="settings_logs_clear_desc">Șterge toate jurnalele salvate</string>
-    <string name="dialog_logs_preview_title">Diagnosticare audio &amp; jurnale</string>
+    <string name="dialog_logs_preview_title">Diagnosticare audio &amp; Jurnale</string>
     <string name="dialog_logs_clear_title">Golești jurnalele de depanare?</string>
     <string name="dialog_logs_clear_msg">Șterge toate jurnalele de diagnosticare înregistrate din stocarea aplicației.</string>
     <string name="action_copy">Copiază</string>
@@ -386,27 +383,28 @@
 
     <!-- Settings Categories & Backup/Restore -->
     <string name="settings_cat_appearance_title">Aspect</string>
+    <string name="settings_look_and_feel_title">Aspect și senzație</string>
     <string name="settings_cat_playback_title">Opțiuni de redare</string>
+    <string name="settings_cat_audio_title">Audio</string>
     <string name="settings_cat_lyrics_title">Versuri</string>
     <string name="settings_cat_library_title">Gestionarea bibliotecii</string>
     <string name="settings_cat_debug_title">Depanare</string>
-    <string name="settings_cat_backup_title">Backup &amp; restaurare</string>
-    <string name="settings_backup_section_title">Backup &amp; restaurare date</string>
-    <string name="settings_backup_info">Include setările aplicației, playlisturile personalizate, piesele favorite și istoricul de ascultare.</string>
+    <string name="settings_cat_backup_title">Backup &amp; Restaurare</string>
+    <string name="settings_backup_section_title">Backup &amp; Restaurare date</string>
+    <string name="settings_backup_info">Include setările aplicației, profilurile egalizatorului (DSP) și configurațiile personalizate, traducerea versurilor și cheile API BYOK, serverele și parolele WebDAV, fundalul personalizat, playlisturile, favoritele și istoricul de ascultare.</string>
     <string name="settings_backup_create_title">Creează fișier de backup</string>
     <string name="settings_backup_restore_title">Restaurează din backup</string>
     <string name="toast_backup_saved">Backup salvat cu succes</string>
-    <string name="toast_backup_restored">Backup restaurat (%1$s, %2$s)</string>
     <string name="toast_backup_error">Backup / restaurare eșuată: %1$s</string>
-    <string name="settings_amoled_title">Mod AMOLED</string>
+    <string name="settings_amoled_title">Mod fundal monocrom</string>
     <string name="settings_amoled_desc">Contrast negru pur și alb pur în temele întunecată și luminoasă</string>
     <string name="settings_now_playing_style_title">Stil Redare curentă</string>
     <string name="settings_now_playing_style_modern">Modern</string>
     <string name="settings_now_playing_style_modern_desc">Copertă de album extinsă până la margini, îmbinată lin într-un fundal ambiental dinamic</string>
-    <string name="settings_now_playing_style_modern_desc_tablet">Copertă de album rotunjită pe un fundal ambiental dinamic cu HUD plutitor în mod peisaj și versuri &amp; coadă integrate</string>
+    <string name="settings_now_playing_style_modern_desc_tablet">Copertă de album rotunjită pe un fundal ambiental dinamic cu HUD plutitor în mod peisaj și versuri &amp; Coadă integrate</string>
     <string name="settings_now_playing_style_classic">Clasic</string>
     <string name="settings_now_playing_style_classic_desc">Card tradițional rotunjit pentru coperta albumului pe suprafața standard Material 3</string>
-    <string name="settings_now_playing_style_classic_desc_tablet">Copertă de album rotunjită pe suprafața standard Material 3 cu HUD plutitor în mod peisaj și versuri &amp; coadă integrate</string>
+    <string name="settings_now_playing_style_classic_desc_tablet">Copertă de album rotunjită pe suprafața standard Material 3 cu HUD plutitor în mod peisaj și versuri &amp; Coadă integrate</string>
     <string name="cd_lyrics_short">Versuri</string>
     <string name="cd_queue_short">Coadă</string>
     <string name="settings_now_playing_blend_title">Îmbinare margine copertă</string>
@@ -602,7 +600,7 @@
     <string name="settings_lyrics_provider_byok">BYOK AI</string>
     <string name="settings_lyrics_byok_provider_title">Furnizor</string>
     <string name="settings_lyrics_byok_gemini">Gemini</string>
-    <string name="settings_lyrics_byok_openai">Compatibil OpenAI</string>
+    <string name="settings_lyrics_byok_openai">OpenAI</string>
     <string name="settings_lyrics_byok_deepl">DeepL</string>
     <string name="settings_lyrics_byok_other">Altul</string>
     <string name="settings_lyrics_byok_model_label">Model</string>
@@ -627,5 +625,247 @@
     <string name="settings_lyrics_target_lang_device_hint">Folosește limba dispozitivului (%1$s)</string>
     <string name="settings_lyrics_target_lang_code_hint">Cod ISO de 2 litere. Gol pentru dispozitiv.</string>
     <string name="toast_lyrics_translate_failed">Nu s-au putut traduce versurile</string>
+    <string name="toast_lyrics_online_not_found">Versurile online nu au fost găsite</string>
     <string name="translation_free_powered_by_google">Oferit de Google Traducere</string>
+
+    <!-- Audiophile DSP & Equalizer -->
+    <string name="dsp_screen_title">Egalizator</string>
+    <string name="dsp_master_switch_title">Activează egalizatorul</string>
+    <string name="dsp_action_delete_preset">Șterge presetarea</string>
+    <string name="dsp_crossfeed_title">Crossfeed pentru căști (BS2B)</string>
+    <string name="dsp_crossfeed_preset_default">Implicit</string>
+    <string name="dsp_crossfeed_preset_chumoy">Chu Moy</string>
+    <string name="dsp_crossfeed_preset_meier">Jan Meier</string>
+    <string name="dsp_crossfeed_preset_custom">Personalizat</string>
+    <string name="dsp_crossfeed_cutoff_label">Frecvență de tăiere</string>
+    <string name="dsp_crossfeed_feed_label">Nivel crossfeed</string>
+    <string name="dsp_stereo_tools_title">Balans, stereo și protecție</string>
+    <string name="dsp_balance_title">Balans canale</string>
+    <string name="dsp_balance_center">Centru</string>
+    <string name="dsp_mono_title">Conversie mono</string>
+    <string name="dsp_mono_desc">Însumează egal canalele stânga și dreapta în dual-mono.</string>
+    <string name="dsp_swap_lr_title">Inversează canalele L/R</string>
+    <string name="dsp_swap_lr_desc">Interschimbă canalele stereo stânga și dreapta.</string>
+    <string name="dsp_invert_phase_title">Inversează polaritatea (180°)</string>
+    <string name="dsp_invert_phase_desc">Inversează polaritatea absolută de fază a semnalului de ieșire.</string>
+    <string name="dsp_limiter_title">Soft-limiter transparent</string>
+    <string name="dsp_limiter_desc">Rotunjește fin vârfurile peste -0,5 dBFS pentru a preveni limitarea digitală dură.</string>
+    <string name="dsp_save_preset_dialog_title">Salvează configurația</string>
+    <string name="dsp_save_preset_hint">Nume configurație</string>
+    <string name="dsp_autoeq_import_title">Importă AutoEq / EqualizerAPO</string>
+    <string name="dsp_autoeq_pick_file">Alege fișierul ParametricEQ.txt</string>
+    <string name="dsp_autoeq_preset_name_optional">Salvează ca configurație (opțional)</string>
+    <string name="dsp_autoeq_paste_hint">Lipește conținutul ParametricEQ.txt</string>
+    <string name="dsp_autoeq_import_success">S-au importat %1$d filtre PEQ</string>
+    <string name="dsp_autoeq_import_invalid">Nu s-au găsit linii valide Preamp sau Filter</string>
+    <string name="dsp_autoeq_export_title">Exportă AutoEq ParametricEQ.txt</string>
+    <string name="dsp_autoeq_copied">Profilul AutoEq a fost copiat în clipboard</string>
+    <string name="dsp_exact_freq_title">Frecvența benzii %1$d</string>
+    <string name="dsp_cd_reset_eq">Resetează EQ grafic</string>
+    <string name="dsp_cd_reset_crossfeed">Resetează crossfeed</string>
+    <string name="dsp_cd_reset_stereo">Resetează balansul și stereo</string>
+    <string name="dsp_geq_title">EQ grafic</string>
+    <string name="dsp_peq_page_title">EQ parametric</string>
+    <string name="dsp_cd_reset_peq">Resetează EQ parametric</string>
+    <string name="dsp_preset_default">Implicit</string>
+    <string name="dsp_preset_custom">Personalizat</string>
+    <string name="dsp_pill_save">Salvează</string>
+    <string name="dsp_pill_import">Importă</string>
+    <string name="dsp_pill_share">Distribuie</string>
+    <string name="dsp_action_apply">Aplică</string>
+    <string name="dsp_autoeq_copy_short">Copiază</string>
+    <string name="dsp_geq_amp_label">Preamp</string>
+    <string name="dsp_presets_dialog_title">Configurații</string>
+    <string name="dsp_geq_import_title">Importă EQ grafic</string>
+    <string name="dsp_geq_import_hint">Acceptă text AutoEq/EqualizerAPO. Frecvențele non-ISO se aliniază la cea mai apropiată bandă (31 Hz – 16 kHz).</string>
+    <string name="dsp_geq_import_success">S-au importat %1$d benzi EQ grafic</string>
+    <string name="dsp_geq_import_snapped_warn">S-au importat %1$d filtre aliniate/limitate la 10 benzi ISO. Folosește EQ parametric pentru curbe exacte.</string>
+    <string name="dsp_peq_import_truncated">S-au importat %1$d filtre (%2$d suplimentare ignorate; max. 10 benzi)</string>
+    <string name="dsp_geq_export_title">Exportă EQ grafic (.txt)</string>
+    <string name="dsp_geq_exact_amp_title">Preamplificare (Amp)</string>
+    <string name="dsp_geq_exact_band_title">Câștig %1$s Hz</string>
+    <string name="dsp_peq_preamp_label">Pre Amp</string>
+    <string name="dsp_peq_frequency_label">Frecvență</string>
+    <string name="dsp_peq_q_label">Q</string>
+    <string name="dsp_peq_gain_label">Câștig</string>
+    <string name="dsp_peq_type_label">Tip</string>
+    <string name="dsp_peq_band_enable_label">Activează banda %1$d</string>
+    <string name="dsp_peq_reset_band">Resetează</string>
+    <string name="dsp_band_label">Banda %1$d</string>
+    <string name="dsp_exact_q_title">Factor Q pentru banda %1$d</string>
+    <string name="dsp_exact_gain_title">Câștig pentru banda %1$d</string>
+    <string name="dsp_filter_peaking">Peaking</string>
+    <string name="dsp_filter_low_shelf">Low Shelf</string>
+    <string name="dsp_filter_high_shelf">High Shelf</string>
+    <string name="dsp_filter_low_pass">Trece-jos (Low Pass)</string>
+    <string name="dsp_filter_high_pass">Trece-sus (High Pass)</string>
+    <string name="dsp_filter_band_pass">Trece-bandă (Band Pass)</string>
+    <string name="dsp_filter_bypass">Oprit (Bypass)</string>
+    <string name="dsp_device_speaker">Difuzor</string>
+    <string name="dsp_device_wired">Căști</string>
+    <string name="dsp_device_bluetooth">Bluetooth</string>
+    <string name="dsp_device_usb_dac">USB DAC</string>
+    <string name="dsp_device_status_connected">Conectat</string>
+    <string name="dsp_device_preview_banner">Se editează %1$s • Se redă prin %2$s</string>
+    <string name="dsp_device_switch_back">Folosește %1$s</string>
+
+    <!-- Playback Options Sub-Page -->
+    <string name="settings_playback_bypassed_note">Ocolit pentru Bit-Perfect / DSD</string>
+    <string name="settings_pb_card_playback_title">Tranziții și redare</string>
+    <string name="settings_pb_gapless_title">Redare fără pauze (Gapless)</string>
+    <string name="settings_pb_gapless_desc">Redă piesele consecutive continuu, fără întreruperi.</string>
+    <string name="settings_pb_fade_play_pause_title">Atenuare la redare / pauză</string>
+    <string name="settings_pb_fade_play_pause_desc">Rampă scurtă de volum (~200 ms) pentru a preveni pocniturile audio.</string>
+    <string name="settings_pb_skip_silence_title">Omite liniștea</string>
+    <string name="settings_pb_skip_silence_desc">Elimină automat pasajele tăcute dintre sau din interiorul pieselor.</string>
+
+    <string name="settings_pb_card_queue_title">Coadă și comenzi</string>
+    <string name="settings_pb_restore_title">Restaurează sesiunea de redare</string>
+    <string name="settings_pb_restore_off">Oprit</string>
+    <string name="settings_pb_restore_queue">Restaurează coada și poziția</string>
+    <string name="settings_pb_restore_play">Restaurează și redă automat</string>
+    <string name="settings_pb_tap_action_title">La atingerea unei piese</string>
+    <string name="settings_pb_tap_play_list">Redă toată lista</string>
+    <string name="settings_pb_tap_insert_next">Inserează la Redă următorul</string>
+    <string name="settings_pb_tap_play_single">Redă doar piesa selectată</string>
+    <string name="settings_pb_headset_buttons_title">Butoane căști și Bluetooth</string>
+    <string name="settings_pb_headset_buttons_desc">Suport pentru comenzi cu 1, 2 sau 3 apăsări când ecranul este oprit.</string>
+
+    <string name="settings_pb_card_device_title">Conectare dispozitiv</string>
+    <string name="settings_pb_autoplay_off">Oprit</string>
+    <string name="settings_pb_autoplay_wired_usb">Cu fir și USB DAC</string>
+    <string name="settings_pb_autoplay_bt">Doar Bluetooth</string>
+    <string name="settings_pb_autoplay_all">Toate dispozitivele</string>
+    <string name="settings_pb_pause_disconnect_title">Pauză la deconectare</string>
+    <string name="settings_pb_pause_disconnect_desc">Pune pauză la deconectarea căștilor cu fir/USB DAC sau Bluetooth.</string>
+
+    <string name="settings_pb_card_display_title">Afișaj și fundal</string>
+    <string name="settings_pb_keep_screen_off">Oprit</string>
+    <string name="settings_pb_keep_screen_playing">În timpul redării</string>
+    <string name="settings_pb_keep_screen_now_playing">Întotdeauna în Redare curentă</string>
+
+    <!-- Compressor -->
+    <string name="dsp_compressor_title">Compresor</string>
+    <string name="dsp_cd_reset_compressor">Resetează compresorul</string>
+    <string name="dsp_compressor_attack_label">Attack</string>
+    <string name="dsp_compressor_release_label">Release</string>
+    <string name="dsp_compressor_ratio_label">Raport</string>
+    <string name="dsp_compressor_freq_label">Frecvență</string>
+    <string name="dsp_compressor_threshold_label">Prag</string>
+    <string name="dsp_compressor_gain_label">Câștig</string>
+    <string name="dsp_crossfeed_preset_subtle">Subtil</string>
+    <string name="dsp_crossfeed_preset_nearfield">Studio Nearfield</string>
+
+    <!-- PlayDepth Speaker Boost & Surround -->
+    <string name="dsp_surround_title">Sunet surround</string>
+    <string name="dsp_cd_reset_surround">Resetează surround</string>
+    <string name="dsp_surround_preset_natural">Natural</string>
+    <string name="dsp_surround_preset_music">Muzică</string>
+    <string name="dsp_surround_preset_cinema">Cinema</string>
+    <string name="dsp_surround_width">Deschidere spațială</string>
+    <string name="history_playlist_name">Istoric de ascultare</string>
+    <string name="playlist_history_desc">Istoric de ascultare generat automat</string>
+    <string name="history_clear_title">Ștergeți istoricul de ascultare?</string>
+    <string name="history_clear_msg">Sigur doriți să ștergeți tot istoricul de ascultare? Melodiile de pe dispozitiv nu vor fi șterse.</string>
+    <string name="history_cleared_toast">Istoricul de ascultare a fost șters</string>
+    <string name="history_removed_song_toast">Melodie eliminată din istoricul de ascultare</string>
+    <string name="song_action_remove_history">Elimină din istoricul de ascultare</string>
+    <string name="lyrics_attribution_provider">Versuri de la %1$s</string>
+    <string name="lyrics_attribution_submitter">Îngrijit de %1$s</string>
+    <string name="toast_backup_restored_summary">Backup restaurat (%1$s)</string>
+    <string name="toast_backup_restored_eq_item">Egalizator</string>
+    <string name="toast_backup_error_empty">Fișierul de backup selectat este gol</string>
+    <string name="toast_backup_error_invalid">Fișier de backup nevalid sau neacceptat</string>
+    <string name="toast_backup_error_corrupt">Fișierul de backup este corupt sau ilizibil</string>
+    <plurals name="webdav_account_count">
+        <item quantity="one">%1$d server WebDAV</item>
+        <item quantity="few">%1$d servere WebDAV</item>
+        <item quantity="other">%1$d de servere WebDAV</item>
+    </plurals>
+    <plurals name="lyrics_byok_key_count">
+        <item quantity="one">%1$d cheie API</item>
+        <item quantity="few">%1$d chei API</item>
+        <item quantity="other">%1$d de chei API</item>
+    </plurals>
+
+    <!-- Listening History Play Count -->
+    <string name="sort_option_most_played">Cele mai ascultate</string>
+    <string name="sort_option_least_played">Cele mai puțin ascultate</string>
+    <plurals name="history_play_count">
+        <item quantity="one">Ascultată de %d dată</item>
+        <item quantity="few">Ascultată de %d ori</item>
+        <item quantity="other">Ascultată de %d ori</item>
+    </plurals>
+
+    <string name="welcome_perm_notif_title">Notificări de redare</string>
+    <string name="welcome_perm_notif_desc">Afișează comenzile de redare în bara de notificări și pe ecranul de blocare cât timp muzica rulează în fundal.</string>
+    <string name="welcome_perm_notif_optional">Opțional</string>
+
+    <!-- Bluetooth A2DP Codec Control & LDAC Auto-Match -->
+    <string name="bt_perm_grant_btn">Acordă permisiunea</string>
+    <string name="bt_perm_open_settings_btn">Deschide setările aplicației</string>
+    <string name="bt_connected_device_title">Dispozitiv conectat</string>
+    <string name="bt_settings_card_title">Setări Bluetooth</string>
+    <string name="bt_auto_card_title">Auto-Match</string>
+    <string name="bt_device_none">Niciun dispozitiv Bluetooth conectat</string>
+    <string name="bt_device_battery">Baterie %d%%</string>
+    <string name="bt_device_volume">Volum media %1$d / %2$d</string>
+    <string name="bt_refresh">Reîmprospătează</string>
+    <string name="bt_diag_card_title">Diagnosticare</string>
+    <string name="bt_diag_access_rw">Citire / Scriere</string>
+    <string name="bt_diag_access_ro">Doar citire</string>
+    <string name="bt_diag_access_none">Indisponibil</string>
+    <string name="bt_diag_switching">Se aplică și se verifică…</string>
+    <string name="bt_result_applied">Aplicat (verificat)</string>
+    <string name="bt_result_partial">Revenit / parțial: %s</string>
+    <string name="bt_result_restricted">Blocat de sistem: %s</string>
+    <string name="bt_result_failed">Eșuat: %s</string>
+    <string name="bt_manual_card_title">Control manual codec</string>
+    <string name="bt_manual_codec">Codec audio</string>
+    <string name="bt_manual_sample_rate">Rată de eșantionare audio</string>
+    <string name="bt_manual_bit_depth">Adâncime de biți audio</string>
+    <string name="bt_manual_channel_mode">Mod canal audio</string>
+    <string name="bt_manual_ldac_quality">Calitate redare LDAC</string>
+    <string name="bt_manual_playback_quality">Calitate redare</string>
+    <string name="bt_quality_high">Ridicată (%s)</string>
+    <string name="bt_quality_mid">Echilibrată (%s)</string>
+    <string name="bt_quality_low">Conexiune (%s)</string>
+    <string name="bt_quality_abr">Adaptivă (ABR)</string>
+    <string name="bt_quality_keep_current">Păstrează actuala</string>
+    <string name="bt_manual_unavailable">Conectează un dispozitiv Bluetooth cu stare de codec lizibilă pentru a debloca setările manuale.</string>
+    <string name="bt_auto_enable_title">Activează Auto-Match</string>
+    <string name="bt_auto_enable_desc">Potrivește automat formatul sursei pentru LDAC / LHDC</string>
+    <string name="bt_auto_match_rate_title">Potrivește rata de eșantionare</string>
+    <string name="bt_auto_match_rate_desc">Preferă familii de multipli întregi (44,1/88,2 vs 48/96/192 kHz)</string>
+    <string name="bt_auto_match_bits_title">Potrivește adâncimea de biți</string>
+    <string name="bt_auto_match_bits_desc">Aplică politica de adâncime de biți selectată în limitele căștilor</string>
+    <string name="bt_auto_bits_policy_title">Politică adâncime de biți</string>
+    <string name="bt_policy_exact">Exact (16→16, 24→24, 32→32)</string>
+    <string name="bt_policy_cap_24">Limită 24 biți (Recomandat)</string>
+    <string name="bt_policy_min_24">Minim 24 biți (Rezervă DSP)</string>
+    <string name="bt_policy_min_32">Minim 32-bit (Rezervă DSP)</string>
+    <string name="bt_auto_ldac_quality_title">Calitate LDAC preferată</string>
+    <string name="bt_auto_preferred_quality_title">Calitate redare preferată</string>
+    <string name="bt_auto_force_stereo_title">Forțează stereo</string>
+    <string name="bt_auto_force_stereo_desc">Solicită întotdeauna stereo când căștile permit</string>
+    <string name="bt_auto_switch_ldac_title">Comutare automată la LDAC/LHDC</string>
+    <string name="bt_auto_switch_ldac_desc">Comută automat la LDAC sau LHDC dacă alt codec este activ și căștile îl acceptă</string>
+    <string name="bt_auto_warmup_title">Întârziere redare LDAC/LHDC</string>
+    <string name="bt_auto_warmup_desc">Trimite liniște digitală în timpul schimbării codecului pentru a nu pierde începutul piesei</string>
+    <string name="bt_auto_keep_config_title">Forțează configurația</string>
+    <string name="bt_auto_keep_config_desc">Încearcă să restaureze ultima configurație aplicată dacă sistemul o modifică neașteptat (încercări limitate)</string>
+
+    <!-- WebDAV TOFU SSL Pinning -->
+    <string name="webdav_ssl_pin_title">Ai încredere în certificat?</string>
+    <string name="webdav_ssl_pin_desc">Acest server HTTPS folosește un certificat neaprobat de Android. Verifică amprenta SHA-256 înainte de a-l fixa pentru această gazdă.</string>
+    <string name="webdav_ssl_pin_host">Gazdă</string>
+    <string name="webdav_ssl_pin_subject">Subiect</string>
+    <string name="webdav_ssl_pin_issuer">Emitent</string>
+    <string name="webdav_ssl_pin_validity">Valabilitate (UTC)</string>
+    <string name="webdav_ssl_pin_fingerprint">Amprentă SHA-256</string>
+    <string name="webdav_ssl_pin_confirm">Confirmă și fixează</string>
+    <string name="webdav_ssl_pinned_badge">SSL fixat</string>
+    <string name="webdav_ssl_reconfirm_badge">Verifică SSL</string>
+    <string name="webdav_ssl_pin_required_hint">Testează conexiunea sau salvează pentru a verifica și fixa certificatul.</string>
+    <string name="webdav_ssl_pinned_status">Certificat fixat: %1$s</string>
 </resources>

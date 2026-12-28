@@ -1,26 +1,12 @@
-/**
- * MusicModels — Immutable domain models, sorting options, and fast A–Z index normalization.
- *
- * @remarks
- * All library entities are `@Immutable` with precomputed `indexLetter` and `formattedDuration`
- * fields so Compose `LazyColumn`/`LazyGrid` diffs skip recomposition and avoid per-frame string
- * allocations during fast scrolling. `fastNormalizeCharToLetter` resolves ASCII and accented
- * Vietnamese/Latin characters via a direct branch table, deferring `Normalizer` NFD decomposition
- * only to uncommon Latin-Extended code points.
- *
- * @see MusicRepository
- * @see MusicDbHelper
- */
+/** MusicModels — Immutable domain models, sorting options, and fast A–Z index normalization. */
 package com.quandot.musicplayer.core.model
 
-// External SDK / Jetpack / third-party libraries
 import android.net.Uri
 import androidx.compose.runtime.Immutable
 import java.text.Collator
 import java.text.Normalizer
 import java.util.Locale
 
-// Internal modules
 import com.quandot.musicplayer.core.common.isUnknownAlbumName
 import com.quandot.musicplayer.core.common.isUnknownArtistName
 import com.quandot.musicplayer.core.common.isUnknownGenreName
@@ -162,7 +148,7 @@ data class Song(
     val title: String,
     val artist: String,
     val album: String,
-    val duration: Long, // in milliseconds
+    val duration: Long,
     val contentUri: Uri = Uri.EMPTY,
     val albumArtUri: Uri? = null,
     val albumGradientColorStart: Long = DEFAULT_SONG_GRADIENT_START,
@@ -179,7 +165,7 @@ data class Song(
     val albumArtist: String = "",
     val discNumber: Int = 0,
     val fileSize: Long = 0L,
-    val dateModified: Long = 0L, // epoch seconds (matches MediaStore.DATE_MODIFIED)
+    val dateModified: Long = 0L,
     val generationModified: Long = 0L,
     val sampleRate: Int = 0,
     val bitDepth: Int = 0,
@@ -280,6 +266,8 @@ enum class AlbumSortOption {
 enum class SongSortOption {
     PLAYLIST_ORDER,
     RECENTLY_PLAYED,
+    MOST_PLAYED,
+    LEAST_PLAYED,
     TRACK_NUMBER,
     TITLE_AZ,
     TITLE_ZA,

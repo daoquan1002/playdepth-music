@@ -1,16 +1,6 @@
-/**
- * SleepTimerComponents — Active countdown status banners, preset minute chips, shutoff time math, and formatters.
- *
- * @remarks
- * Renders sleep timer status banners ([SleepTimerActiveBanner]), quick minute selection chips ([QuickTimerChip]),
- * calculates predicted shutoff time ([computeShutoffPreview]), and formats countdown timers into `hh:mm:ss` strings.
- *
- * @see SleepTimerClockDialog
- * @see MusicViewModel
- */
+/** SleepTimerComponents — Active countdown status banners, preset minute chips, shutoff time math, and formatters. */
 package com.quandot.musicplayer.feature.nowplaying.ui.components
 
-// External SDK / Jetpack / third-party libraries
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,7 +22,6 @@ import com.quandot.musicplayer.R
 import java.util.Calendar
 import java.util.Locale
 
-// Internal modules
 import com.quandot.musicplayer.core.audio.MusicViewModel
 
 // ═══ Timer Constants ═══

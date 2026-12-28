@@ -1,26 +1,6 @@
-/**
- * SilentAudioKeepAlive — Sub-audible streaming AudioTrack heartbeat for OEM background protection.
- *
- * @remarks
- * Because `UsbDacAudioSink` writes raw PCM directly to Linux `usbdevfs`, Android's AudioFlinger
- * sees zero active tracks and reports `AudioManager.isMusicActive() == false`. Aggressive OEM
- * process managers (OneUI, HarmonyOS/EMUI `PowerGenie`/`iAware`, HyperOS, ColorOS, OriginOS)
- * freeze or `SIGKILL` backgrounded players that lack an actively streaming, non-zero-gain
- * `MixerThread` `AudioTrack`.
- *
- * Uses `MODE_STREAM` with default `PERFORMANCE_MODE_NONE` (so AudioFlinger stays in `MixerThread`
- * rather than Deep Buffer HAL), a ~400 ms buffer fed in 200 ms slices (~5 writes/sec), and a
- * seamless 1-second dual-infrasonic `19 Hz + 23 Hz` sine table (`A = 6 LSB`, `setVolume(0.01f)`,
- * ~`-115 dBFS` RMS — well below speaker hearing/roll-off while reliably defeating OEM zero-energy
- * filters). Pins strictly to `TYPE_BUILTIN_SPEAKER` and monitors `OnRoutingChangedListener` to
- * abort immediately if AudioFlinger ever routes onto `TYPE_USB_HEADSET`/`TYPE_USB_DEVICE`.
- *
- * @see UsbDacManager
- * @see PlaybackService
- */
+/** SilentAudioKeepAlive — Sub-audible streaming AudioTrack heartbeat for OEM background protection. */
 package com.quandot.musicplayer.core.audio
 
-// External SDK / Jetpack / third-party libraries
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
@@ -40,18 +20,16 @@ import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-// Internal modules
 import com.quandot.musicplayer.core.common.PDLog
 
 // ═══ Constants ═══
 private const val SAMPLE_RATE_HZ = 48_000
-private const val CHUNK_DURATION_MS = 200
-private const val CHUNK_SAMPLES = (SAMPLE_RATE_HZ * CHUNK_DURATION_MS) / 1_000 // 9,600 frames = 5 writes/sec
-private const val SLICES_PER_SECOND = 1_000 / CHUNK_DURATION_MS // 5 slices = exact 1.0 s (19 & 23 integer cycles)
+private const val CHUNK_DURATION_MS = 500
+private const val CHUNK_SAMPLES = (SAMPLE_RATE_HZ * CHUNK_DURATION_MS) / 1_000
+private const val SLICES_PER_SECOND = 1_000 / CHUNK_DURATION_MS
 private const val BYTES_PER_MONO_16BIT_FRAME = 2
-private const val MIN_STREAM_BUFFER_MULTIPLIER = 2 // >= 400 ms buffer against background CPU throttling
+private const val MIN_STREAM_BUFFER_MULTIPLIER = 2
 
-// 19 Hz + 23 Hz at 6.0 LSB each (~-74.7 dBFS RMS) * 0.01f (-40 dB) = ~-114.7 dBFS RMS
 private const val TONE_FREQ_A_HZ = 19.0
 private const val TONE_FREQ_B_HZ = 23.0
 private const val TONE_AMPLITUDE_LSB = 6.0
@@ -80,7 +58,6 @@ class SilentAudioKeepAlive(context: Context) {
     private var recoveryFuture: ScheduledFuture<*>? = null
     private val consecutiveFailures = AtomicInteger(0)
 
-    // Precompute once lazily: 5 slices x 9,600 samples = 48,000 samples (exact 1.0 s seamless loop)
     private val dualToneSlices: Array<ShortArray> by lazy(LazyThreadSafetyMode.NONE) { buildDualInfrasonicSlices() }
 
     /**
@@ -153,7 +130,6 @@ class SilentAudioKeepAlive(context: Context) {
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
 
-            // Pin explicitly to built-in speaker BEFORE play() so AudioFlinger never claims USB_HEADSET
             track.preferredDevice = speakerDevice
             val routingListener = AudioRouting.OnRoutingChangedListener { routing ->
                 val dev = routing.routedDevice ?: return@OnRoutingChangedListener
@@ -184,7 +160,6 @@ class SilentAudioKeepAlive(context: Context) {
 
             val thread = Thread(
                 {
-                    // Run at default priority: 400 ms buffer only needs ~5 writes/sec and must not preempt USB ISO/decoder threads.
                     runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT) }
                     var sliceIndex = 0
                     var cleanRunStartMs = System.currentTimeMillis()
@@ -276,6 +251,7 @@ class SilentAudioKeepAlive(context: Context) {
 
     @Synchronized
     private fun releaseLocked() {
+        cancelRecoveryLocked()
         val track = silentTrack
         val routingListener = activeRoutingListener
         val thread = writerThread

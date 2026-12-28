@@ -1,16 +1,6 @@
-/**
- * NowPlayingAudioBadges — Audio quality badge row and duration formatting helpers.
- *
- * @remarks
- * Renders strict-priority audio transport badges (Bit-Perfect, Direct PCM, Native DSD, DoP, DSD->PCM, Resampled, Hi-Res)
- * and formats total playhead duration into compact `mm:ss` strings.
- *
- * @see com.quandot.musicplayer.core.audio.AudioOutputUiState
- * @see com.quandot.musicplayer.feature.nowplaying.ui.components.NowPlayingSeekbar
- */
+/** NowPlayingAudioBadges — Audio quality badge row and duration formatting helpers. */
 package com.quandot.musicplayer.core.designsystem.components
 
-// External SDK / Jetpack / third-party libraries
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,26 +20,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.StateFlow
 
-// Internal modules
+import com.quandot.musicplayer.R
+import com.quandot.musicplayer.core.audio.PlaybackServiceGateway
 import com.quandot.musicplayer.core.audio.UsbDacManager
 import com.quandot.musicplayer.core.audio.AudioSpecsHelper
 import com.quandot.musicplayer.core.audio.SongQualityBadge
 import com.quandot.musicplayer.core.audio.AudioOutputUiState
 import com.quandot.musicplayer.core.audio.buildAudioOutputUiState
+import com.quandot.musicplayer.core.bluetooth.PlayDepthBluetoothCodecManager
 
-// Domain models & theme tokens
+import com.quandot.musicplayer.core.bluetooth.model.BluetoothAudioUiState
+import com.quandot.musicplayer.core.bluetooth.model.BtCodecType
 import com.quandot.musicplayer.core.model.Song
+import com.quandot.musicplayer.core.designsystem.theme.collectMappedWhenActive
 import com.quandot.musicplayer.core.designsystem.theme.collectWhenActive
-
-
-
 
 // ═══ Constants ═══
 private val BADGE_CHIP_SHAPE = RoundedCornerShape(6.dp)
@@ -59,6 +52,12 @@ private val BADGE_TEXT_SLOT_SP = 17.sp
 internal val HI_RES_BADGE_COLOR: Color = Color(0xFFFFD54F)
 internal val HQ_BADGE_COLOR: Color = Color(0xFF81D4FA)
 internal val DSD_BADGE_COLOR: Color = Color(0xFF81C784)
+
+internal fun resolveBluetoothBadgeLabel(state: BluetoothAudioUiState): String? {
+    val btConfig = state.snapshot.currentConfig ?: return null
+    return btConfig.extendedCodecName?.takeIf { it.isNotBlank() }
+        ?: btConfig.codecType.takeIf { it != BtCodecType.UNKNOWN }?.displayLabel
+}
 
 // ═══ Audio Badges Row Composable ═══
 
@@ -101,6 +100,11 @@ internal fun NowPlayingAudioBadgesSlot(
             cachedSpecs = displaySpecs,
         )
     }
+    val isBluetoothActive = PlaybackServiceGateway.isBluetoothOutputActive.collectWhenActive(isActive).value
+    val btCodecLabel = PlayDepthBluetoothCodecManager.uiState.collectMappedWhenActive(
+        active = isActive,
+        mapper = ::resolveBluetoothBadgeLabel,
+    ).value
     NowPlayingAudioBadgesRow(
         displaySpecs = displaySpecs,
         qualityBadge = qualityBadge,
@@ -109,6 +113,8 @@ internal fun NowPlayingAudioBadgesSlot(
         palette = palette,
         onPathBadgeClick = onPathBadgeClick,
         centerAligned = centerAligned,
+        isBluetoothOutputActive = isBluetoothActive,
+        bluetoothBadgeLabel = btCodecLabel,
     )
 }
 
@@ -126,9 +132,18 @@ internal fun NowPlayingAudioBadgesRow(
     palette: NowPlayingPalette,
     onPathBadgeClick: (() -> Unit)? = null,
     centerAligned: Boolean = false,
+    isBluetoothOutputActive: Boolean = false,
+    bluetoothBadgeLabel: String? = null,
 ) {
     val pathBadge = audioOutputState.audioPathBadge
-    val showPathBadge = audioOutputState.isDirectStreaming && pathBadge.isNotBlank()
+    val showUsbPathBadge = audioOutputState.isDirectStreaming && pathBadge.isNotBlank()
+    val showBluetoothBadge = !showUsbPathBadge && isBluetoothOutputActive
+    val showPathBadge = showUsbPathBadge || showBluetoothBadge
+    val resolvedPathBadgeText = if (showUsbPathBadge) {
+        pathBadge
+    } else {
+        bluetoothBadgeLabel ?: stringResource(R.string.dsp_device_bluetooth)
+    }
     val density = LocalDensity.current
     val chipHeight = with(density) { BADGE_TEXT_SLOT_SP.toDp() } + (BADGE_CHIP_VERTICAL_PADDING * 2)
     val bottomPadding = if (isCompactHeight) 2.dp else 6.dp
@@ -143,6 +158,11 @@ internal fun NowPlayingAudioBadgesRow(
         contentAlignment = if (centerAligned) Alignment.Center else Alignment.CenterStart,
     ) {
         if (displaySpecs.isBlank() && !showPathBadge && (qualityBadge == null)) return@Box
+
+        val isLightBg = palette.primaryContentColor.luminance() < 0.5f
+        val neutralChipBg = palette.primaryContentColor.copy(alpha = if (isLightBg) 0.11f else 0.18f)
+        val neutralChipBorder = palette.primaryContentColor.copy(alpha = if (isLightBg) 0.16f else 0.24f)
+        val neutralChipFg = palette.primaryContentColor
 
         Row(
             modifier = Modifier
@@ -160,7 +180,8 @@ internal fun NowPlayingAudioBadgesRow(
                         .weight(1f, fill = false)
                         .height(chipHeight)
                         .clip(BADGE_CHIP_SHAPE)
-                        .background(palette.chipContainerColor)
+                        .background(neutralChipBg)
+                        .border(width = 1.dp, color = neutralChipBorder, shape = BADGE_CHIP_SHAPE)
                         .padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -168,7 +189,7 @@ internal fun NowPlayingAudioBadgesRow(
                         text = displaySpecs,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = palette.chipContentColor,
+                        color = neutralChipFg,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
@@ -178,9 +199,9 @@ internal fun NowPlayingAudioBadgesRow(
             }
 
             if (showPathBadge) {
-                val isBitExact = audioOutputState.isBitExactRoute
-                val pathContainerColor = if (isBitExact) palette.accentColor else palette.chipContainerColor
-                val pathContentColor = if (isBitExact) palette.onAccentColor else palette.chipContentColor
+                val isBitExact = showUsbPathBadge && audioOutputState.isBitExactRoute
+                val pathContainerColor = if (isBitExact) palette.accentColor else neutralChipBg
+                val pathContentColor = if (isBitExact) palette.onAccentColor else neutralChipFg
                 Box(
                     modifier = Modifier
                         .height(chipHeight)
@@ -192,7 +213,7 @@ internal fun NowPlayingAudioBadgesRow(
                             } else {
                                 Modifier.border(
                                     width = 1.dp,
-                                    color = palette.secondaryContentColor.copy(alpha = 0.35f),
+                                    color = neutralChipBorder,
                                     shape = BADGE_CHIP_SHAPE,
                                 )
                             },
@@ -208,7 +229,7 @@ internal fun NowPlayingAudioBadgesRow(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = pathBadge,
+                        text = resolvedPathBadgeText,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.ExtraBold,
                         color = pathContentColor,
@@ -255,8 +276,9 @@ internal fun NowPlayingAudioBadgesRow(
  * Formats playhead elapsed time in seconds to `mm:ss` string format.
  */
 internal fun formatElapsedMmSs(totalSec: Long): String {
-    val min = totalSec / 60L
-    val sec = totalSec % 60L
+    val safeSec = totalSec.coerceAtLeast(0L)
+    val min = safeSec / 60L
+    val sec = safeSec % 60L
     return buildString(5) {
         if (min < 10L) append('0')
         append(min)

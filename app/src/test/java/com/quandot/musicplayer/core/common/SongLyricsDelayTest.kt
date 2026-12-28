@@ -21,7 +21,7 @@ class SongLyricsDelayTest {
         var map = emptyMap<String, Int>()
         map = updateSongLyricsDelayMapByKey(map, keyA, 350)
         map = updateSongLyricsDelayMapByKey(map, keyB, -500)
-        map = updateSongLyricsDelayMapByKey(map, keyUriOnly, 2500) // clamped to +2000
+        map = updateSongLyricsDelayMapByKey(map, keyUriOnly, 2500)
         map = updateSongLyricsDelayMapByKey(map, keyIdOnly, -150)
 
         assertEquals(350, map[keyA])
@@ -33,7 +33,6 @@ class SongLyricsDelayTest {
         val decoded = decodeSongLyricsDelays(encoded)
         assertEquals(map, decoded)
 
-        // Resetting song A removes only song A's entry while leaving song B intact
         val afterResetA = updateSongLyricsDelayMapByKey(decoded, keyA, 0)
         assertFalse(keyA in afterResetA)
         assertEquals(-500, afterResetA[keyB])

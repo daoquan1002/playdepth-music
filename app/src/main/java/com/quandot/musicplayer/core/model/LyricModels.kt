@@ -1,17 +1,6 @@
-/**
- * LyricModels — Unified immutable domain models for multi-format and multi-source lyrics.
- *
- * @remarks
- * Decouples the Compose UI layer from the underlying lyrics format (TTML, Lyricsfile YAML, LRC,
- * Enhanced LRC, embedded tags, plain text) and origin (sidecar file, container metadata, local
- * disk cache, or LRCLIB API). Annotated `@Immutable` so Strong Skipping Mode avoids redundant
- * recompositions across lyric lists.
- *
- * @see com.quandot.musicplayer.core.designsystem.components.lyrics.NowPlayingLyricsPanel
- */
+/** LyricModels — Unified immutable domain models for multi-format and multi-source lyrics. */
 package com.quandot.musicplayer.core.model
 
-// External SDK / Jetpack / third-party libraries
 import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
 
@@ -52,7 +41,7 @@ enum class ByokProviderType(
     val defaultBaseUrl: String,
 ) {
     GEMINI(
-        defaultModel = "gemini-4-hydrogen",
+        defaultModel = "",
         defaultBaseUrl = "https://generativelanguage.googleapis.com",
     ),
     OPENAI_COMPATIBLE(
@@ -96,7 +85,7 @@ data class LyricsEnhancementConfig(
     val autoTransliterate: Boolean = false,
     val keepPinyinDiacritics: Boolean = true,
     val autoTranslate: Boolean = false,
-    val targetLanguage: String = "", // Blank means follow device locale (fallback "vi")
+    val targetLanguage: String = "",
     val providerMode: TranslationProviderMode = TranslationProviderMode.FREE,
     val freeCustomEndpoint: String = "",
     val activeFreeServerId: String = FreeTranslationServerProfile.GOOGLE_TRANSLATE_ID,
@@ -132,7 +121,6 @@ data class LyricWord(
     val text: String,
 )
 
-@Immutable
 data class LyricLine(
     val startMs: Long,
     val endMs: Long,
@@ -148,7 +136,6 @@ data class LyricLine(
         get() = romanization
 }
 
-@Immutable
 data class LyricDocument(
     val lines: List<LyricLine>,
     val source: LyricSource,
@@ -162,26 +149,31 @@ data class LyricDocument(
     val isEmpty: Boolean
         get() = lines.isEmpty() && !isInstrumental
 
-    val hasAnyTransliteration: Boolean
-        get() = lines.any { !it.romanization.isNullOrBlank() }
+    val hasAnyTransliteration: Boolean by lazy(LazyThreadSafetyMode.NONE) {
+        lines.any { !it.romanization.isNullOrBlank() }
+    }
 
-    val hasAnyTranslation: Boolean
-        get() = lines.any { !it.translation.isNullOrBlank() }
+    val hasAnyTranslation: Boolean by lazy(LazyThreadSafetyMode.NONE) {
+        lines.any { !it.translation.isNullOrBlank() }
+    }
 
-    val isSynced: Boolean
-        get() {
-            if (isInstrumental || lines.isEmpty()) return false
-            if (lines.size > 1) {
-                val firstStart = lines.first().startMs
-                val firstEnd = lines.first().endMs
-                val allIdenticalTimings = lines.all { (startMs, endMs) -> (startMs == firstStart) && (endMs == firstEnd) }
-                if (allIdenticalTimings) return false
-                if (!isWordSynced && lines.all { (startMs) -> startMs == firstStart }) return false
-            } else if (!isWordSynced && (lines.first().startMs == 0L)) {
-                return false
-            }
-            return lines.any { (startMs, endMs) -> (startMs > 0L) || (endMs > 0L) }
+    val isSynced: Boolean by lazy(LazyThreadSafetyMode.NONE) {
+        computeIsSynced()
+    }
+
+    private fun computeIsSynced(): Boolean {
+        if (isInstrumental || lines.isEmpty()) return false
+        if (lines.size > 1) {
+            val firstStart = lines.first().startMs
+            val firstEnd = lines.first().endMs
+            val allIdenticalTimings = lines.all { (startMs, endMs) -> (startMs == firstStart) && (endMs == firstEnd) }
+            if (allIdenticalTimings) return false
+            if (!isWordSynced && lines.all { (startMs) -> startMs == firstStart }) return false
+        } else if (!isWordSynced && (lines.first().startMs == 0L)) {
+            return false
         }
+        return lines.any { (startMs, endMs) -> (startMs > 0L) || (endMs > 0L) }
+    }
 
     /**
      * Strips synthetic or uniform timings when [isSynced] is `false` while preserving line text,
@@ -229,7 +221,7 @@ data class LyricsProviderConfig(
 
         const val DEFAULT_LYRICSPLUS_ID = "default_lyricsplus"
         const val DEFAULT_LYRICSPLUS_NAME = "LyricsPlus"
-        const val DEFAULT_LYRICSPLUS_URL = "https://lyricsplus.prjktla.workers.dev"
+        const val DEFAULT_LYRICSPLUS_URL = "https://lyricsplus.binimum.org"
 
         fun defaultLrcLib(enabled: Boolean = true): LyricsProviderConfig = LyricsProviderConfig(
             id = DEFAULT_LRCLIB_ID,

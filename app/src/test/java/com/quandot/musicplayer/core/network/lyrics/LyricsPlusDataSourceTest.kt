@@ -74,7 +74,6 @@ class LyricsPlusDataSourceTest {
         assertEquals("https://github.com/ibratabian17/LyricsPlus", found.document.metadata?.providerUrl)
         assertFalse(found.rawContent.contains("start_ms:"))
 
-        // Verify offline cache stores .txt and retains LyricsPlus credit on reload
         val cacheDir = tempFolder.newFolder("lp_cache")
         val cacheStore = LyricsCacheStore(cacheDir)
         cacheStore.putFound(query, found.rawContent, found.format, found.document.metadata)
@@ -171,5 +170,126 @@ class LyricsPlusDataSourceTest {
         assertEquals(11_500L, bg.startMs)
         assertEquals(13_000L, bg.endMs)
         assertEquals(1, bg.words.size)
+    }
+
+    @Test
+    fun fetchLyrics_cloudflare1042Error404_returnsTransientErrorInsteadOfNotFound() = runBlocking {
+        val cfBody = """{"type":"https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-1xxx-errors/","title":"Error 1042: Cloudflare Error","status":404}"""
+        server.enqueue(MockResponse().setResponseCode(404).setBody(cfBody))
+
+        val query = LyricsTrackQuery(9004L, "Track", "Artist", durationMs = 200_000L)
+        val outcome = dataSource.fetchLyrics(query)
+        assertTrue(outcome is LrcLibOutcome.TransientError)
+    }
+
+    @Test
+    fun fetchLyrics_valid404ThenBrokenMirror_returnsNotFoundInsteadOfTransientError() = runBlocking {
+        val brokenServer = MockWebServer()
+        brokenServer.start()
+        try {
+            server.enqueue(MockResponse().setResponseCode(404).setBody("""{"error":"not found"}"""))
+            brokenServer.enqueue(MockResponse().setResponseCode(502).setBody("Bad Gateway"))
+
+            val multiMirrorDs = LyricsPlusDataSource(
+                versionName = "1.3.1-test",
+                mirrors = listOf(
+                    server.url("/").toString().trimEnd('/'),
+                    brokenServer.url("/").toString().trimEnd('/'),
+                ),
+            )
+            val query = LyricsTrackQuery(9005L, "Missing Track", "Artist", durationMs = 180_000L)
+            val outcome = multiMirrorDs.fetchLyrics(query)
+            assertTrue(outcome is LrcLibOutcome.NotFound)
+        } finally {
+            brokenServer.shutdown()
+        }
+    }
+
+    @Test
+    fun fetchLyrics_sanitizesDuplicateAndZeroDurationWordTimings() = runBlocking {
+        val body = """
+            {
+              "type": "Word",
+              "lyrics": [
+                {
+                  "time": 1000,
+                  "duration": 900,
+                  "text": "Hello world",
+                  "syllabus": [
+                    {"time": 1000, "duration": 0, "text": "Hello "},
+                    {"time": 1000, "duration": 0, "text": "world"}
+                  ]
+                },
+                {
+                  "time": 5000,
+                  "duration": 1000,
+                  "text": "Next",
+                  "syllabus": [
+                    {"time": 5000, "duration": 1000, "text": "Next"}
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        server.enqueue(MockResponse().setResponseCode(200).setBody(body))
+
+        val query = LyricsTrackQuery(9006L, "Sanitize Song", "Artist", durationMs = 180_000L)
+        val outcome = dataSource.fetchLyrics(query)
+        assertTrue(outcome is LrcLibOutcome.Found)
+        val firstLine = (outcome as LrcLibOutcome.Found).document.lines.first()
+        assertEquals(2, firstLine.words.size)
+        assertTrue(firstLine.words[1].startMs > firstLine.words[0].startMs)
+        assertTrue(firstLine.words[0].endMs > firstLine.words[0].startMs)
+    }
+
+    @Test
+    fun fetchLyrics_deduplicatesSameStartDuplicateBeforeSanitizingWordBounds() = runBlocking {
+        val body = """
+            {
+              "type": "Word",
+              "lyrics": [
+                {
+                  "time": 1000,
+                  "duration": 0,
+                  "text": "Hello world",
+                  "syllabus": [
+                    {"time": 1000, "duration": 20, "text": "Hello "},
+                    {"time": 1020, "duration": 20, "text": "my "},
+                    {"time": 1040, "duration": 20, "text": "world"}
+                  ]
+                },
+                {
+                  "time": 1000,
+                  "duration": 0,
+                  "text": "Hello world",
+                  "syllabus": [
+                    {"time": 1000, "duration": 20, "text": "Hello "},
+                    {"time": 1020, "duration": 20, "text": "my "},
+                    {"time": 1040, "duration": 20, "text": "world"}
+                  ]
+                },
+                {
+                  "time": 2500,
+                  "duration": 1000,
+                  "text": "Next line",
+                  "syllabus": [
+                    {"time": 2500, "duration": 500, "text": "Next "},
+                    {"time": 3000, "duration": 500, "text": "line"}
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        server.enqueue(MockResponse().setResponseCode(200).setBody(body))
+
+        val query = LyricsTrackQuery(9007L, "Burst Dedup Song", "Artist", durationMs = 180_000L)
+        val outcome = dataSource.fetchLyrics(query)
+        assertTrue(outcome is LrcLibOutcome.Found)
+        val doc = (outcome as LrcLibOutcome.Found).document
+        assertEquals(2, doc.lines.size)
+        val firstLine = doc.lines[0]
+        assertEquals(1_000L, firstLine.words.first().startMs)
+        assertEquals(1_060L, firstLine.words.last().endMs)
+        assertEquals(2_500L, doc.lines[1].startMs)
     }
 }

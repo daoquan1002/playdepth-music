@@ -168,7 +168,6 @@
 
     <!-- Settings Screen -->
     <string name="settings_title">設定</string>
-    <string name="settings_about_title">アプリについて</string>
     <string name="settings_version_text">バージョン v%1$s (%2$d)</string>
     <string name="about_app_tagline">Android向けの軽量でモダンな音楽プレーヤーです。</string>
     <string name="about_driver_section_title">オーディオドライバー</string>
@@ -203,12 +202,12 @@
     <string name="settings_theme_system">システム</string>
     <string name="settings_theme_light">ライト</string>
     <string name="settings_theme_dark">ダーク</string>
-    <string name="settings_color_title">カラーパレット</string>
-    <string name="settings_color_dynamic">ダイナミック (壁紙)</string>
-    <string name="settings_color_default">デフォルト</string>
-    <string name="settings_song_color_title">アートワーク連動テーマ</string>
-    <string name="settings_song_color_desc">再生中のトラックのアートワークから Material You パレットを生成します。</string>
+    <string name="settings_color_theme_title">カラーテーマ</string>
+    <string name="settings_color_theme_gold">Gold</string>
+    <string name="settings_color_theme_cobalt">Cobalt</string>
+    <string name="settings_color_theme_monet">Monet</string>
     <string name="settings_app_wallpaper_title">アプリの壁紙</string>
+    <string name="settings_app_wallpaper_master_switch_title">アプリの壁紙を有効化</string>
     <string name="settings_app_wallpaper_preview_text">これはテキストのプレビュー例です</string>
     <string name="settings_app_wallpaper_empty_hint">画像が選択されていません</string>
     <string name="settings_app_wallpaper_transparency_title">背景の透明度</string>
@@ -242,10 +241,8 @@
     <string name="toast_timer_track_end">現在のトラック終了後に再生を一時停止します</string>
     <string name="toast_timer_scheduled">%1$s に再生を一時停止します</string>
     <string name="settings_autoplay_title">デバイス接続時の自動再生</string>
-    <string name="settings_autoplay_desc">ヘッドセットまたは USB DAC 接続時に再生を自動的に再開します。</string>
     <string name="settings_keep_screen_title">画面を常にオン</string>
-    <string name="settings_keep_screen_desc">再生画面を開いている間、ディスプレイのスリープを防止します。</string>
-    <string name="settings_usb_dac_section_title">USB DAC</string>
+    <string name="settings_usb_dac_section_title">USB 排他</string>
     <string name="settings_usb_dac_title">USB 排他モード</string>
     <string name="settings_usb_dac_desc_disconnected">AudioFlinger と SRC をバイパスし、Bit-Perfect 音声を USB DAC へ直接出力します。</string>
     <string name="settings_usb_dac_desc_permission">%1$s • 下をタップして USB 権限を許可</string>
@@ -268,7 +265,7 @@
     <string name="usb_stats_label_source_format">ソースファイル</string>
     <string name="usb_stats_label_dac_output">DAC 出力フォーマット</string>
     <string name="usb_stats_label_transport_mode">転送モード</string>
-    <string name="usb_stats_label_dsp_stages">アクティブ DSP ステージ</string>
+    <string name="usb_stats_label_dsp_stages">アクティブ処理ステージ</string>
     <string name="usb_stats_label_hw_volume">ハードウェア音量</string>
     <string name="usb_stats_label_sw_vol_bypass">SW 音量バイパス</string>
     <string name="usb_stats_label_volume_level">音量レベル</string>
@@ -292,11 +289,11 @@
     <string name="usb_stats_bypass_inactive">減衰中 (64-bit SW)</string>
     <string name="usb_stats_hw_vol_supported">UAC Feature Unit (%1$s)</string>
     <string name="usb_stats_hw_vol_sw_fallback">利用不可 (64-bit SW フォールバック)</string>
-    <string name="usb_stats_dsp_none_bypass">なし (Bit-Perfect バイパス)</string>
+    <string name="usb_stats_dsp_none_bypass">なし</string>
     <string name="usb_stats_muted_suffix">ミュート</string>
     <string name="usb_dac_hud_direct">USB 排他</string>
     <string name="usb_stats_refresh">更新</string>
-    <string name="settings_usb_dsp_section_title">DSD・フォールバック DSP</string>
+    <string name="settings_usb_dsp_section_title">DSD・コンバーター</string>
     <string name="settings_usb_dsd_mode_title">DSD 出力モード</string>
     <string name="settings_usb_dsd_mode_desc">DAC への DSD 転送モードを選択します。非対応時は自動的にフォールバックします。</string>
     <string name="settings_usb_dsd_mode_auto">自動</string>
@@ -322,12 +319,12 @@
     <string name="settings_battery_opt_title">無制限のバックグラウンド動作</string>
     <string name="settings_battery_opt_exempt">バッテリー最適化の対象外</string>
     <string name="settings_battery_opt_restricted">制限あり • タップして最適化を無効化</string>
-    <string name="settings_library_title">ライブラリ管理</string>
+    <string name="settings_library_title">ライブラリ統計</string>
     <string name="settings_library_stats">%1$s • %2$s</string>
     <string name="settings_rescan_title">音楽ライブラリを再スキャン</string>
     <string name="settings_rescan_scanning">デバイスストレージをスキャン中…</string>
     <string name="settings_rescan_desc">同期済み</string>
-    <string name="settings_lyrics_title">歌詞</string>
+    <string name="settings_lyrics_title">外観と操作</string>
     <string name="settings_lyrics_font_size_title">歌詞の文字サイズ</string>
     <string name="settings_lyrics_size_small">小</string>
     <string name="settings_lyrics_size_medium">中</string>
@@ -387,19 +384,20 @@
 
     <!-- Settings Categories & Backup/Restore -->
     <string name="settings_cat_appearance_title">外観</string>
+    <string name="settings_look_and_feel_title">ルック＆フィール</string>
     <string name="settings_cat_playback_title">再生オプション</string>
+    <string name="settings_cat_audio_title">オーディオ</string>
     <string name="settings_cat_lyrics_title">歌詞</string>
     <string name="settings_cat_library_title">ライブラリ管理</string>
     <string name="settings_cat_debug_title">デバッグ</string>
     <string name="settings_cat_backup_title">バックアップ &amp; 復元</string>
     <string name="settings_backup_section_title">データのバックアップ &amp; 復元</string>
-    <string name="settings_backup_info">アプリ設定、カスタムプレイリスト、お気に入りのトラック、再生履歴が含まれます。</string>
+    <string name="settings_backup_info">アプリ設定、イコライザー (DSP) プロファイルとカスタム構成、歌詞翻訳と BYOK API キー、WebDAV サーバーとパスワード、カスタム壁紙、プレイリスト、お気に入り、再生履歴が含まれます。</string>
     <string name="settings_backup_create_title">バックアップファイルを作成</string>
     <string name="settings_backup_restore_title">バックアップから復元</string>
     <string name="toast_backup_saved">バックアップを保存しました</string>
-    <string name="toast_backup_restored">バックアップを復元しました (%1$s, %2$s)</string>
     <string name="toast_backup_error">バックアップ / 復元に失敗しました: %1$s</string>
-    <string name="settings_amoled_title">AMOLED モード</string>
+    <string name="settings_amoled_title">モノクロ背景モード</string>
     <string name="settings_amoled_desc">ダークテーマとライトテーマでピュアブラックとピュアホワイトのコントラストを使用します</string>
     <string name="settings_now_playing_style_title">再生中画面のスタイル</string>
     <string name="settings_now_playing_style_modern">モダン</string>
@@ -573,7 +571,7 @@
     <string name="settings_lyrics_provider_byok">BYOK AI</string>
     <string name="settings_lyrics_byok_provider_title">プロバイダー</string>
     <string name="settings_lyrics_byok_gemini">Gemini</string>
-    <string name="settings_lyrics_byok_openai">OpenAI互換</string>
+    <string name="settings_lyrics_byok_openai">OpenAI</string>
     <string name="settings_lyrics_byok_deepl">DeepL</string>
     <string name="settings_lyrics_byok_other">その他</string>
     <string name="settings_lyrics_byok_model_label">モデル</string>
@@ -598,5 +596,241 @@
     <string name="settings_lyrics_target_lang_device_hint">端末の言語を使用 (%1$s)</string>
     <string name="settings_lyrics_target_lang_code_hint">ISO 2文字コード。空欄で端末の言語に従います。</string>
     <string name="toast_lyrics_translate_failed">歌詞を翻訳できませんでした</string>
+    <string name="toast_lyrics_online_not_found">オンライン歌詞が見つかりません</string>
     <string name="translation_free_powered_by_google">Google 翻訳による提供</string>
+
+    <!-- Audiophile DSP & Equalizer -->
+    <string name="dsp_screen_title">イコライザー</string>
+    <string name="dsp_master_switch_title">イコライザーを有効化</string>
+    <string name="dsp_action_delete_preset">プリセットを削除</string>
+    <string name="dsp_crossfeed_title">ヘッドホンクロスフィード (BS2B)</string>
+    <string name="dsp_crossfeed_preset_default">デフォルト</string>
+    <string name="dsp_crossfeed_preset_chumoy">Chu Moy</string>
+    <string name="dsp_crossfeed_preset_meier">Jan Meier</string>
+    <string name="dsp_crossfeed_preset_custom">カスタム</string>
+    <string name="dsp_crossfeed_cutoff_label">カットオフ周波数</string>
+    <string name="dsp_crossfeed_feed_label">クロスフィードレベル</string>
+    <string name="dsp_stereo_tools_title">バランス・ステレオ・保護</string>
+    <string name="dsp_balance_title">チャンネルバランス</string>
+    <string name="dsp_balance_center">中央</string>
+    <string name="dsp_mono_title">モノラルフォールドダウン</string>
+    <string name="dsp_mono_desc">L/R チャンネルを均等に合成してデュアルモノラルにします。</string>
+    <string name="dsp_swap_lr_title">L/R チャンネル入れ替え</string>
+    <string name="dsp_swap_lr_desc">左右のステレオチャンネルを入れ替えます。</string>
+    <string name="dsp_invert_phase_title">位相反転 (180°)</string>
+    <string name="dsp_invert_phase_desc">出力波形の絶対位相（極性）を反転します。</string>
+    <string name="dsp_limiter_title">透過型ソフトリミッター</string>
+    <string name="dsp_limiter_desc">-0.5 dBFS を超えるピークを滑らかに丸め、デジタルクリッピングを防ぎます。</string>
+    <string name="dsp_save_preset_dialog_title">構成を保存</string>
+    <string name="dsp_save_preset_hint">構成名</string>
+    <string name="dsp_autoeq_import_title">AutoEq / EqualizerAPO をインポート</string>
+    <string name="dsp_autoeq_pick_file">ParametricEQ.txt ファイルを選択</string>
+    <string name="dsp_autoeq_preset_name_optional">構成として保存（任意）</string>
+    <string name="dsp_autoeq_paste_hint">ParametricEQ.txt の内容を貼り付け</string>
+    <string name="dsp_autoeq_import_success">%1$d 個の PEQ フィルターをインポートしました</string>
+    <string name="dsp_autoeq_import_invalid">有効な Preamp または Filter 行が見つかりません</string>
+    <string name="dsp_autoeq_export_title">AutoEq ParametricEQ.txt をエクスポート</string>
+    <string name="dsp_autoeq_copied">AutoEq プロファイルをクリップボードにコピーしました</string>
+    <string name="dsp_exact_freq_title">バンド %1$d 周波数</string>
+    <string name="dsp_cd_reset_eq">グラフィック EQ をリセット</string>
+    <string name="dsp_cd_reset_crossfeed">クロスフィードをリセット</string>
+    <string name="dsp_cd_reset_stereo">バランス・ステレオをリセット</string>
+    <string name="dsp_geq_title">グラフィック EQ</string>
+    <string name="dsp_peq_page_title">パラメトリック EQ</string>
+    <string name="dsp_cd_reset_peq">パラメトリック EQ をリセット</string>
+    <string name="dsp_preset_default">デフォルト</string>
+    <string name="dsp_preset_custom">カスタム</string>
+    <string name="dsp_pill_save">保存</string>
+    <string name="dsp_pill_import">インポート</string>
+    <string name="dsp_pill_share">共有</string>
+    <string name="dsp_action_apply">適用</string>
+    <string name="dsp_autoeq_copy_short">コピー</string>
+    <string name="dsp_geq_amp_label">アンプ</string>
+    <string name="dsp_presets_dialog_title">構成一覧</string>
+    <string name="dsp_geq_import_title">グラフィックEQをインポート</string>
+    <string name="dsp_geq_import_hint">AutoEq / EqualizerAPO 形式に対応。非 ISO 周波数は最寄りのバンド (31 Hz – 16 kHz) にスナップされます。</string>
+    <string name="dsp_geq_import_success">%1$d バンドのグラフィック EQ をインポートしました</string>
+    <string name="dsp_geq_import_snapped_warn">%1$d 個のフィルターを 10 バンド ISO にスナップ／クランプしました。正確なカーブにはパラメトリック EQ を使用してください。</string>
+    <string name="dsp_peq_import_truncated">%1$d 個のフィルターをインポートしました（超過分 %2$d 個は無視されました。最大 10 バンド）</string>
+    <string name="dsp_geq_export_title">グラフィック EQ をエクスポート (.txt)</string>
+    <string name="dsp_geq_exact_amp_title">プリアンプ (Amp)</string>
+    <string name="dsp_geq_exact_band_title">%1$s Hz ゲイン</string>
+    <string name="dsp_peq_preamp_label">プリアンプ</string>
+    <string name="dsp_peq_frequency_label">周波数</string>
+    <string name="dsp_peq_q_label">Q</string>
+    <string name="dsp_peq_gain_label">ゲイン</string>
+    <string name="dsp_peq_type_label">タイプ</string>
+    <string name="dsp_peq_band_enable_label">バンド %1$d を有効化</string>
+    <string name="dsp_peq_reset_band">リセット</string>
+    <string name="dsp_band_label">バンド %1$d</string>
+    <string name="dsp_exact_q_title">バンド %1$d Q 値</string>
+    <string name="dsp_exact_gain_title">バンド %1$d ゲイン</string>
+    <string name="dsp_filter_peaking">ピーキング</string>
+    <string name="dsp_filter_low_shelf">ローシェルフ</string>
+    <string name="dsp_filter_high_shelf">ハイシェルフ</string>
+    <string name="dsp_filter_low_pass">ローパス</string>
+    <string name="dsp_filter_high_pass">ハイパス</string>
+    <string name="dsp_filter_band_pass">バンドパス</string>
+    <string name="dsp_filter_bypass">オフ（バイパス）</string>
+    <string name="dsp_device_speaker">スピーカー</string>
+    <string name="dsp_device_wired">ヘッドホン</string>
+    <string name="dsp_device_bluetooth">Bluetooth</string>
+    <string name="dsp_device_usb_dac">USB DAC</string>
+    <string name="dsp_device_status_connected">接続済み</string>
+    <string name="dsp_device_preview_banner">%1$s を編集中 • %2$s で再生中</string>
+    <string name="dsp_device_switch_back">%1$s を使用</string>
+
+    <!-- Playback Options Sub-Page -->
+    <string name="settings_playback_bypassed_note">Bit-Perfect / DSD 再生時はバイパスされます</string>
+    <string name="settings_pb_card_playback_title">トランジション &amp; 再生</string>
+    <string name="settings_pb_gapless_title">ギャップレス再生</string>
+    <string name="settings_pb_gapless_desc">連続したトラックを途切れなくシームレスに再生します。</string>
+    <string name="settings_pb_fade_play_pause_title">再生／一時停止時のフェード</string>
+    <string name="settings_pb_fade_play_pause_desc">ポップノイズを防ぐため短い音量ランプ（約 200 ms）を適用します。</string>
+    <string name="settings_pb_skip_silence_title">無音スキップ</string>
+    <string name="settings_pb_skip_silence_desc">トラック間や曲中の無音区間を自動的にスキップします。</string>
+
+    <string name="settings_pb_card_queue_title">キュー &amp; コントロール</string>
+    <string name="settings_pb_restore_title">再生セッションの復元</string>
+    <string name="settings_pb_restore_off">オフ</string>
+    <string name="settings_pb_restore_queue">キューと再生位置を復元</string>
+    <string name="settings_pb_restore_play">復元して自動再生</string>
+    <string name="settings_pb_tap_action_title">トラックタップ時の動作</string>
+    <string name="settings_pb_tap_play_list">リスト全体を再生</string>
+    <string name="settings_pb_tap_insert_next">「次に再生」に挿入</string>
+    <string name="settings_pb_tap_play_single">選択したトラックのみ再生</string>
+    <string name="settings_pb_headset_buttons_title">ヘッドセット &amp; Bluetooth ボタン</string>
+    <string name="settings_pb_headset_buttons_desc">画面オフ時に 1・2・3 回押しのフックボタン操作に対応します。</string>
+
+    <string name="settings_pb_card_device_title">デバイス接続</string>
+    <string name="settings_pb_autoplay_off">オフ</string>
+    <string name="settings_pb_autoplay_wired_usb">有線 &amp; USB DAC</string>
+    <string name="settings_pb_autoplay_bt">Bluetooth のみ</string>
+    <string name="settings_pb_autoplay_all">すべてのデバイス</string>
+    <string name="settings_pb_pause_disconnect_title">切断時に一時停止</string>
+    <string name="settings_pb_pause_disconnect_desc">有線／USB DAC の抜去や Bluetooth の切断時に再生を一時停止します。</string>
+
+    <string name="settings_pb_card_display_title">画面表示 &amp; バックグラウンド</string>
+    <string name="settings_pb_keep_screen_off">オフ</string>
+    <string name="settings_pb_keep_screen_playing">再生中</string>
+    <string name="settings_pb_keep_screen_now_playing">再生画面で常にオン</string>
+
+    <!-- Compressor -->
+    <string name="dsp_compressor_title">コンプレッサー</string>
+    <string name="dsp_cd_reset_compressor">コンプレッサーをリセット</string>
+    <string name="dsp_compressor_attack_label">アタック</string>
+    <string name="dsp_compressor_release_label">リリース</string>
+    <string name="dsp_compressor_ratio_label">レシオ</string>
+    <string name="dsp_compressor_freq_label">周波数</string>
+    <string name="dsp_compressor_threshold_label">スレッショルド</string>
+    <string name="dsp_compressor_gain_label">ゲイン</string>
+    <string name="dsp_crossfeed_preset_subtle">控えめ (Subtle)</string>
+    <string name="dsp_crossfeed_preset_nearfield">スタジオニアフィールド</string>
+
+    <!-- PlayDepth Speaker Boost & Surround -->
+    <string name="dsp_surround_title">サラウンド</string>
+    <string name="dsp_cd_reset_surround">サラウンドをリセット</string>
+    <string name="dsp_surround_preset_natural">ナチュラル</string>
+    <string name="dsp_surround_preset_music">ミュージック</string>
+    <string name="dsp_surround_preset_cinema">シネマ</string>
+    <string name="dsp_surround_width">広がり</string>
+    <string name="history_playlist_name">再生履歴</string>
+    <string name="playlist_history_desc">自動生成された再生履歴</string>
+    <string name="history_clear_title">再生履歴を消去しますか？</string>
+    <string name="history_clear_msg">再生履歴をすべて消去してもよろしいですか？端末内の曲は削除されません。</string>
+    <string name="history_cleared_toast">再生履歴を消去しました</string>
+    <string name="history_removed_song_toast">再生履歴から曲を削除しました</string>
+    <string name="song_action_remove_history">再生履歴から削除</string>
+    <string name="lyrics_attribution_provider">歌詞提供: %1$s</string>
+    <string name="lyrics_attribution_submitter">編集: %1$s</string>
+    <string name="toast_backup_restored_summary">バックアップを復元しました (%1$s)</string>
+    <string name="toast_backup_restored_eq_item">イコライザー</string>
+    <string name="toast_backup_error_empty">選択したバックアップファイルは空です</string>
+    <string name="toast_backup_error_invalid">無効または未対応のバックアップファイルです</string>
+    <string name="toast_backup_error_corrupt">バックアップファイルが破損しているか読み取れません</string>
+    <plurals name="webdav_account_count">
+        <item quantity="other">%1$d 個の WebDAV サーバー</item>
+    </plurals>
+    <plurals name="lyrics_byok_key_count">
+        <item quantity="other">%1$d 個の API キー</item>
+    </plurals>
+
+    <!-- Listening History Play Count -->
+    <string name="sort_option_most_played">再生回数が多い順</string>
+    <string name="sort_option_least_played">再生回数が少ない順</string>
+    <plurals name="history_play_count">
+        <item quantity="other">%d回再生</item>
+    </plurals>
+
+    <string name="welcome_perm_notif_title">再生通知</string>
+    <string name="welcome_perm_notif_desc">バックグラウンド再生中に通知領域とロック画面へ再生コントロールを表示します。</string>
+    <string name="welcome_perm_notif_optional">任意</string>
+
+    <!-- Bluetooth A2DP Codec Control & LDAC Auto-Match -->
+    <string name="bt_perm_grant_btn">権限を許可</string>
+    <string name="bt_perm_open_settings_btn">アプリ設定を開く</string>
+    <string name="bt_connected_device_title">接続中のデバイス</string>
+    <string name="bt_settings_card_title">Bluetooth 設定</string>
+    <string name="bt_auto_card_title">Auto-Match</string>
+    <string name="bt_device_none">Bluetoothデバイスが接続されていません</string>
+    <string name="bt_device_battery">バッテリー %d%%</string>
+    <string name="bt_device_volume">メディア音量 %1$d / %2$d</string>
+    <string name="bt_refresh">更新</string>
+    <string name="bt_diag_card_title">診断</string>
+    <string name="bt_diag_access_rw">読み取り / 書き込み</string>
+    <string name="bt_diag_access_ro">読み取り専用</string>
+    <string name="bt_diag_access_none">利用不可</string>
+    <string name="bt_diag_switching">適用して確認中…</string>
+    <string name="bt_result_applied">適用済み（確認済み）</string>
+    <string name="bt_result_partial">差し戻し / 一部のみ: %s</string>
+    <string name="bt_result_restricted">システムによりブロック: %s</string>
+    <string name="bt_result_failed">失敗: %s</string>
+    <string name="bt_manual_card_title">手動コーデック設定</string>
+    <string name="bt_manual_codec">オーディオコーデック</string>
+    <string name="bt_manual_sample_rate">サンプルレート</string>
+    <string name="bt_manual_bit_depth">ビット深度</string>
+    <string name="bt_manual_channel_mode">チャンネルモード</string>
+    <string name="bt_manual_ldac_quality">LDAC 再生品質</string>
+    <string name="bt_manual_playback_quality">再生品質</string>
+    <string name="bt_quality_high">高音質 (%s)</string>
+    <string name="bt_quality_mid">バランス (%s)</string>
+    <string name="bt_quality_low">接続優先 (%s)</string>
+    <string name="bt_quality_abr">適応 (ABR)</string>
+    <string name="bt_quality_keep_current">現在のまま維持</string>
+    <string name="bt_manual_unavailable">コーデック状態を読み取れるBluetoothデバイスを接続すると手動設定が有効になります。</string>
+    <string name="bt_auto_enable_title">Auto-Matchを有効化</string>
+    <string name="bt_auto_enable_desc">LDAC / LHDC向けに音源フォーマットを自動一致</string>
+    <string name="bt_auto_match_rate_title">サンプルレートを一致</string>
+    <string name="bt_auto_match_rate_desc">整数倍の系列を優先（44.1/88.2 vs 48/96/192 kHz）</string>
+    <string name="bt_auto_match_bits_title">ビット深度を一致</string>
+    <string name="bt_auto_match_bits_desc">ヘッドセットの対応範囲内で選択したビット深度ポリシーを適用</string>
+    <string name="bt_auto_bits_policy_title">ビット深度ポリシー</string>
+    <string name="bt_policy_exact">完全一致（16→16、24→24、32→32）</string>
+    <string name="bt_policy_cap_24">24-bit 上限（推奨）</string>
+    <string name="bt_policy_min_24">24-bit 以上（DSP ヘッドルーム）</string>
+    <string name="bt_policy_min_32">最小32-bit（DSPヘッドルーム）</string>
+    <string name="bt_auto_ldac_quality_title">優先 LDAC 品質</string>
+    <string name="bt_auto_preferred_quality_title">優先再生品質</string>
+    <string name="bt_auto_force_stereo_title">ステレオを強制</string>
+    <string name="bt_auto_force_stereo_desc">ヘッドセットが対応している場合は常にステレオを要求</string>
+    <string name="bt_auto_switch_ldac_title">LDAC/LHDCへ自動切替</string>
+    <string name="bt_auto_switch_ldac_desc">別のコーデックが有効な場合、対応していれば自動的にLDACまたはLHDCへ切り替える</string>
+    <string name="bt_auto_warmup_title">LDAC/LHDC 再生遅延</string>
+    <string name="bt_auto_warmup_desc">コーデック切替中にデジタル無音を送信し、曲頭の音切れを防止します</string>
+    <string name="bt_auto_keep_config_title">設定を強制維持</string>
+    <string name="bt_auto_keep_config_desc">OS が設定を意図せず変更した場合に最後の適用設定の復元を試みます（回数制限あり）</string>
+
+    <!-- WebDAV TOFU SSL Pinning -->
+    <string name="webdav_ssl_pin_title">サーバー証明書を信頼しますか？</string>
+    <string name="webdav_ssl_pin_desc">このHTTPSサーバーはAndroidで信頼されていない証明書を使用しています。以下のSHA-256フィンガープリントを確認してからピン留めしてください。</string>
+    <string name="webdav_ssl_pin_host">ホスト</string>
+    <string name="webdav_ssl_pin_subject">サブジェクト</string>
+    <string name="webdav_ssl_pin_issuer">発行者</string>
+    <string name="webdav_ssl_pin_validity">有効期間 (UTC)</string>
+    <string name="webdav_ssl_pin_fingerprint">SHA-256 フィンガープリント</string>
+    <string name="webdav_ssl_pin_confirm">信頼してピン留め</string>
+    <string name="webdav_ssl_pinned_badge">SSLピン留め済</string>
+    <string name="webdav_ssl_reconfirm_badge">SSL確認</string>
+    <string name="webdav_ssl_pin_required_hint">接続テストまたは保存で証明書を確認・ピン留めします。</string>
+    <string name="webdav_ssl_pinned_status">ピン留め済み証明書: %1$s</string>
 </resources>

@@ -1,18 +1,7 @@
-/**
- * FreeTranslateProvider — Zero-config online lyrics translation & transliteration provider.
- *
- * @remarks
- * Batches all non-blank lyric lines into a single request prefixed with rare Unicode brackets
- * (`⟦0⟧`, `⟦1⟧`, ...) so line indices never drift even when the translation engine inserts line
- * breaks. Supports Google Translate (`dt=t&dt=rm`, returning both translation and Japanese/CJK
- * romanization) by default, as well as user-configured LibreTranslate or Lingva endpoints.
- *
- * @see LyricsEnhancementProvider
- * @see ByokAiProvider
- */
+/** FreeTranslateProvider — Zero-config online lyrics translation & transliteration provider. */
 package com.quandot.musicplayer.core.network.lyrics
 
-// External SDK / Jetpack / third-party libraries
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -34,26 +23,32 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
-// Internal modules
+import com.quandot.musicplayer.core.common.PDLog
+import com.quandot.musicplayer.core.common.runSuspendCatching
+import com.quandot.musicplayer.core.database.lyrics.LyricsScriptDetector
 import com.quandot.musicplayer.core.network.NetworkClients
+import com.quandot.musicplayer.core.network.awaitCancellable
 
-// Domain models & theme tokens
 import com.quandot.musicplayer.core.model.EnhancementSource
 
 // ═══ Constants ═══
 private const val DEFAULT_GOOGLE_TRANSLATE_URL = "https://translate.googleapis.com/translate_a/single"
+private const val GOOGLE_CLIENT_PRIMARY = "gtx"
+private const val GOOGLE_CLIENT_FALLBACK = "dict-chrome-ex"
 private const val CONNECT_TIMEOUT_SEC = 10L
 private const val READ_TIMEOUT_SEC = 20L
 private const val MAX_BATCH_CHARS = 4_200
-private const val USER_AGENT = "Mozilla/5.0 (Android; PlayDepth)"
+private const val USER_AGENT =
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
-private val INDEX_MARKER_REGEX = Regex("""⟦\s*(\d+)\s*⟧""")
+private val INDEX_MARKER_REGEX = Regex("""[⟦【]\s*(\d+)\s*[⟧】]""")
 
 // ═══ Provider ═══
 
 class FreeTranslateProvider(
     private val customEndpoint: String = "",
     private val baseClient: OkHttpClient = defaultOkHttpClient(),
+    private val googleTranslateUrl: String = DEFAULT_GOOGLE_TRANSLATE_URL,
 ) : LyricsEnhancementProvider {
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -62,12 +57,12 @@ class FreeTranslateProvider(
 
     override suspend fun enhance(request: EnhancementRequest): Result<Map<Int, LineEnhancement>> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            runSuspendCatching {
                 val indexedNonBlank = request.lines.mapIndexedNotNull { idx, text ->
                     val cleaned = text.trim()
                     if (cleaned.isEmpty()) null else idx to cleaned
                 }
-                if (indexedNonBlank.isEmpty()) return@runCatching emptyMap()
+                if (indexedNonBlank.isEmpty()) return@runSuspendCatching emptyMap()
 
                 val chunks = splitIntoBatches(indexedNonBlank, MAX_BATCH_CHARS)
                 val merged = LinkedHashMap<Int, LineEnhancement>(indexedNonBlank.size)
@@ -77,7 +72,13 @@ class FreeTranslateProvider(
                     val payload = buildIndexedBatchPayload(chunk)
                     val chunkResult = when {
                         trimmedEndpoint.isEmpty() ->
-                            executeGoogleTranslate(payload, request.targetLang, request.needTransliteration, request.needTranslation)
+                            executeGoogleTranslate(
+                                payload = payload,
+                                targetLang = request.targetLang,
+                                needTransliteration = request.needTransliteration,
+                                needTranslation = request.needTranslation,
+                                sourceLinesByIdx = chunk.toMap(),
+                            )
                         isLingvaEndpoint(trimmedEndpoint) ->
                             executeLingva(trimmedEndpoint, payload, request.targetLang, request.needTranslation)
                         else ->
@@ -90,7 +91,7 @@ class FreeTranslateProvider(
         }
 
     override suspend fun testConnection(): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
+        runSuspendCatching {
             val payload = "⟦0⟧ Hello"
             val trimmedEndpoint = customEndpoint.trim()
             val result = when {
@@ -114,36 +115,61 @@ class FreeTranslateProvider(
         targetLang: String,
         needTransliteration: Boolean,
         needTranslation: Boolean,
+        sourceLinesByIdx: Map<Int, String> = emptyMap(),
     ): Map<Int, LineEnhancement> {
-        val url = DEFAULT_GOOGLE_TRANSLATE_URL.toHttpUrlOrNull()!!.newBuilder()
-            .addQueryParameter("client", "gtx")
-            .addQueryParameter("sl", "auto")
-            .addQueryParameter("tl", targetLang)
-            .addQueryParameter("dt", "t")
-            .addQueryParameter("dt", "rm")
-            .build()
-
-        val body = FormBody.Builder(Charsets.UTF_8)
-            .add("q", payload)
-            .build()
-
-        val httpRequest = Request.Builder()
-            .url(url)
-            .header("User-Agent", USER_AGENT)
-            .post(body)
-            .build()
-
-        baseClient.newCall(httpRequest).awaitCancellable().use { response ->
-            if (!response.isSuccessful) {
-                error("Google Translate HTTP ${response.code}")
-            }
-            val raw = response.body?.string().orEmpty()
-            return parseGoogleTranslateJson(
-                rawJson = raw,
-                includeTransliteration = needTransliteration,
-                includeTranslation = needTranslation,
-            )
+        val baseUrl = requireNotNull(googleTranslateUrl.toHttpUrlOrNull()) {
+            "Invalid Google Translate URL"
         }
+        val clients = arrayOf(GOOGLE_CLIENT_PRIMARY, GOOGLE_CLIENT_FALLBACK)
+        var lastError: Throwable? = null
+        for (clientId in clients) {
+            val url = baseUrl.newBuilder()
+                .addQueryParameter("client", clientId)
+                .addQueryParameter("sl", "auto")
+                .addQueryParameter("tl", targetLang)
+                .addQueryParameter("dt", "t")
+                .addQueryParameter("dt", "rm")
+                .build()
+
+            val body = FormBody.Builder(Charsets.UTF_8)
+                .add("q", payload)
+                .build()
+
+            val httpRequest = Request.Builder()
+                .url(url)
+                .header("User-Agent", USER_AGENT)
+                .post(body)
+                .build()
+
+            try {
+                baseClient.newCall(httpRequest).awaitCancellable().use { response ->
+                    if (!response.isSuccessful) {
+                        val code = response.code
+                        PDLog.w(PDLog.UI, "GOOGLE_TRANSLATE_ERR", "client=$clientId status=$code")
+                        lastError = IllegalStateException("Google Translate HTTP $code")
+                        if (code == 429 || code == 403 || code >= 500) {
+                            continue
+                        }
+                        throw lastError
+                    }
+                    val raw = response.body?.string().orEmpty()
+                    val parsed = parseGoogleTranslateJson(
+                        rawJson = raw,
+                        includeTransliteration = needTransliteration,
+                        includeTranslation = needTranslation,
+                        sourceLinesByIdx = sourceLinesByIdx,
+                    )
+                    if (parsed.isNotEmpty()) return parsed
+                    PDLog.w(PDLog.UI, "GOOGLE_TRANSLATE_ERR", "client=$clientId reason=empty_or_unparsed len=${raw.length}")
+                    lastError = IllegalStateException("Empty or unparsed response from Google Translate ($clientId)")
+                }
+            } catch (err: Throwable) {
+                if (err is CancellationException) throw err
+                lastError = err
+                PDLog.w(PDLog.UI, "GOOGLE_TRANSLATE_ERR", "client=$clientId err=${err.message}")
+            }
+        }
+        throw (lastError ?: IllegalStateException("Google Translate request failed"))
     }
 
     private suspend fun executeLibreTranslate(
@@ -220,6 +246,7 @@ class FreeTranslateProvider(
         rawJson: String,
         includeTransliteration: Boolean,
         includeTranslation: Boolean,
+        sourceLinesByIdx: Map<Int, String> = emptyMap(),
     ): Map<Int, LineEnhancement> {
         val root = json.parseToJsonElement(rawJson).jsonArray
         val sentences = root.getOrNull(0) as? JsonArray ?: return emptyMap()
@@ -233,7 +260,6 @@ class FreeTranslateProvider(
             if (!translatedPart.isNullOrEmpty()) {
                 translationBuilder.append(translatedPart)
             }
-            // Google Translate returns source romanization in element [3] of the trailing sentence tuple
             val sourceRomanPart = (arr.getOrNull(3) as? JsonPrimitive)?.contentOrNull
             if (!sourceRomanPart.isNullOrEmpty()) {
                 if (transliterationBuilder.isNotEmpty()) transliterationBuilder.append('\n')
@@ -251,7 +277,6 @@ class FreeTranslateProvider(
             if (markerParsed.isNotEmpty() || translatedByIdx.isEmpty()) {
                 markerParsed
             } else {
-                // Fallback when Google Translate strips ⟦n⟧ markers from the romanization tuple
                 val rawLines = transliterationBuilder.toString()
                     .lineSequence()
                     .map { it.trim() }
@@ -273,7 +298,13 @@ class FreeTranslateProvider(
         }
         val result = LinkedHashMap<Int, LineEnhancement>(allIndices.size)
         for (idx in allIndices) {
-            val tr = transliteratedByIdx[idx]?.takeIf { it.isNotBlank() }
+            val rawTr = transliteratedByIdx[idx]?.takeIf { it.isNotBlank() }
+            val sourceText = sourceLinesByIdx[idx]
+            val tr = if (sourceText != null) {
+                LyricsScriptDetector.sanitizeTransliteration(sourceText, rawTr)
+            } else {
+                rawTr
+            }
             val tl = translatedByIdx[idx]?.takeIf { it.isNotBlank() }
             if (tr != null || tl != null) {
                 result[idx] = LineEnhancement(tr = tr, tl = tl)
@@ -287,6 +318,7 @@ class FreeTranslateProvider(
             NetworkClients.sharedBaseClient.newBuilder()
                 .connectTimeout(CONNECT_TIMEOUT_SEC, TimeUnit.SECONDS)
                 .readTimeout(READ_TIMEOUT_SEC, TimeUnit.SECONDS)
+                .callTimeout(30L, TimeUnit.SECONDS)
                 .build()
 
         internal fun buildIndexedBatchPayload(indexedLines: List<Pair<Int, String>>): String =

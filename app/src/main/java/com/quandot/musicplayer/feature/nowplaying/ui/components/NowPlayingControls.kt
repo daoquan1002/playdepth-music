@@ -1,10 +1,4 @@
-/**
- * NowPlayingControls — Top bar, cover cards, metadata block, transport, and utility controls for Now Playing.
- *
- * @remarks
- * Extracted from [com.quandot.musicplayer.feature.nowplaying.ui.NowPlayingSheet] while keeping every public/internal Composable signature,
- * palette binding, and phase-deferred GPU animation behavior identical.
- */
+/** NowPlayingControls — Top bar, cover cards, metadata block, transport, and utility controls for Now Playing. */
 package com.quandot.musicplayer.feature.nowplaying.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandMore
@@ -24,22 +19,25 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
-// Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.common.localizedArtistName
 import com.quandot.musicplayer.core.designsystem.components.MARQUEE_INITIAL_DELAY_MS
@@ -101,8 +99,8 @@ internal fun ModernPortraitFixedCoverLayout(
             Box(modifier = Modifier.fillMaxWidth()) { topBar() }
             Box(modifier = Modifier.fillMaxWidth()) { lowerControls() }
             Box(modifier = Modifier.fillMaxWidth()) { metaBlock() }
-            Box { coverSlot() }
-            Box { overlaySlot() }
+            Box(modifier = Modifier.clipToBounds()) { coverSlot() }
+            Box(modifier = Modifier.clipToBounds()) { overlaySlot() }
         },
         modifier = modifier,
     ) { measurables, constraints ->
@@ -112,9 +110,12 @@ internal fun ModernPortraitFixedCoverLayout(
 
         val topBarPlaceable = measurables[0].measure(looseWidth)
         val lowerPlaceable = measurables[1].measure(looseWidth)
-        val metaPlaceable = measurables[2].measure(looseWidth)
-
         val lowerY = (totalH - lowerPlaceable.height).coerceAtLeast(0)
+        val maxMetaHeight = (lowerY - topBarPlaceable.height).coerceAtLeast(0)
+        val metaPlaceable = measurables[2].measure(
+            Constraints(minWidth = totalW, maxWidth = totalW, minHeight = 0, maxHeight = maxMetaHeight),
+        )
+
         val reservedMetaH = maxOf(nominalMetaReservePx, metaPlaceable.height)
         val nominalMetaTop = (lowerY - reservedMetaH).coerceAtLeast(topBarPlaceable.height)
         val metaY = if (centerMetaBlock) {
@@ -124,7 +125,6 @@ internal fun ModernPortraitFixedCoverLayout(
             (lowerY - metaPlaceable.height).coerceAtLeast(topBarPlaceable.height)
         }
 
-        // Center the cover slot around the midpoint between visual bar edges without overlapping either bar
         val visualTopY = (topBarPlaceable.height - topBarVisualBottomInsetPx).coerceAtLeast(0)
         val visualBottomY = (metaY + metaVisualTopInsetPx).coerceAtLeast(visualTopY)
         val visualMidY = (visualTopY + visualBottomY) / 2
@@ -180,17 +180,14 @@ internal fun NowPlayingTopBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(
+        TopBarCircleButton(
+            icon = Icons.Default.ExpandMore,
+            contentDescription = stringResource(R.string.cd_collapse),
+            palette = palette,
+            buttonSize = buttonSize,
+            iconSize = if (compact) 22.dp else 24.dp,
             onClick = onDismissRequest,
-            modifier = Modifier.size(buttonSize),
-        ) {
-            Icon(
-                Icons.Default.ExpandMore,
-                contentDescription = stringResource(R.string.cd_collapse),
-                tint = palette.primaryContentColor,
-                modifier = Modifier.size(if (compact) 24.dp else 26.dp),
-            )
-        }
+        )
 
         MarqueeFadingText(
             text = albumTitle,
@@ -209,19 +206,45 @@ internal fun NowPlayingTopBar(
         )
 
         if (onMoreClick != null) {
-            IconButton(
+            TopBarCircleButton(
+                icon = Icons.Default.MoreVert,
+                contentDescription = stringResource(R.string.action_more),
+                palette = palette,
+                buttonSize = buttonSize,
+                iconSize = if (compact) 19.dp else 21.dp,
                 onClick = onMoreClick,
-                modifier = Modifier.size(buttonSize),
-            ) {
-                Icon(
-                    Icons.Default.MoreVert,
-                    contentDescription = stringResource(R.string.action_more),
-                    tint = palette.primaryContentColor,
-                    modifier = Modifier.size(if (compact) 20.dp else 22.dp),
-                )
-            }
+            )
         } else {
             Spacer(modifier = Modifier.size(buttonSize))
+        }
+    }
+}
+
+@Composable
+private fun TopBarCircleButton(
+    icon: ImageVector,
+    contentDescription: String,
+    palette: NowPlayingPalette,
+    buttonSize: Dp,
+    iconSize: Dp,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = CircleShape,
+        color = palette.topBarButtonContainerColor,
+        contentColor = palette.topBarButtonContentColor,
+        shadowElevation = 0.dp,
+    ) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier.size(buttonSize),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = palette.topBarButtonContentColor,
+                modifier = Modifier.size(iconSize),
+            )
         }
     }
 }

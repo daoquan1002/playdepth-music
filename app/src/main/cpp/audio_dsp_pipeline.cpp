@@ -1,23 +1,4 @@
-/**
- * audio_dsp_pipeline — Pure C++17 capability negotiation, Bit-Perfect/DSD framing, and Hi-Fi DSP.
- *
- * @remarks
- * Implements PlayDepth's self-contained DSP engine with zero external third-party library
- * dependencies so Android NDK CMake compiles cleanly out-of-the-box. Uses Smart Bypass
- * capability negotiation to leave matched PCM and DSD streams untouched (bit-exact or lossless
- * MSB-aligned zero-padded) while selectively enabling only the minimum DSP stages required for
- * mismatched DAC capabilities: ITU-R BS.775-3 downmixing, multi-stage FIR DSD-to-PCM decimation,
- * 64-bit double polyphase Kaiser-sinc resampling, 64-bit software volume with 0 dB hard-bypass,
- * and TPDF dithering prior to bit-depth reduction.
- *
- * All filter delay lines, polyphase tables, and working scratch buffers are pre-allocated during
- * `configure()`; `processToWire()` and all per-buffer processing methods perform zero heap
- * allocations and acquire zero mutexes.
- *
- * @see audio_dsp_pipeline.h
- * @see uac_descriptor.h
- * @see UsbAudioDriver
- */
+/** audio_dsp_pipeline — Pure C++17 capability negotiation, Bit-Perfect/DSD framing, and Hi-Fi DSP. */
 
 // ═══ Includes ═══
 #include "audio_dsp_pipeline.h"
@@ -33,34 +14,37 @@ namespace {
 
 // ═══ Constants ═══
 constexpr double PI = 3.14159265358979323846;
-constexpr double INV_SQRT_2 = 0.70710678118654752440; // -3.01 dB ITU-R BS.775-3 center/surround weight
+constexpr double INV_SQRT_2 = 0.70710678118654752440;
 constexpr double SW_VOLUME_BYPASS_THRESHOLD = 0.999999;
 
 constexpr int CLOCK_FAMILY_44100 = 44100;
 constexpr int CLOCK_FAMILY_48000 = 48000;
 constexpr int DSD64_BIT_RATE_HZ = 2822400;
 
-constexpr uint8_t DSD_SILENCE_BYTE = 0x69u; // 50% balanced 1-bit pattern avoids DC thump
+constexpr uint8_t DSD_SILENCE_BYTE = 0x69u;
 constexpr uint8_t DOP_MARKER_EVEN = 0x05u;
 constexpr uint8_t DOP_MARKER_ODD = 0xFAu;
 
-// Fixed scratch capacities pre-allocated in configure() so processToWire() never allocates
 constexpr size_t MAX_DSP_BLOCK_FRAMES = 2048;
 constexpr size_t MAX_RESAMPLER_CHUNK_FRAMES = 2048;
 constexpr size_t MAX_DECIMATOR_CHUNK_FRAMES = 2048;
 constexpr size_t MAX_WIRE_SCRATCH_BYTES = 256 * 1024;
-constexpr size_t MAX_DSD_UNPACK_BYTES = 131072; // 128 KB handles batched DSD256/DSD512 blocks in one pass
+constexpr size_t MAX_DSD_UNPACK_BYTES = 131072;
 
 constexpr int RESAMPLER_NUM_PHASES = 256;
 constexpr int RESAMPLER_MAX_DOWNSAMPLE_TAPS = 256;
-constexpr int DSD_STAGE1_RING_SIZE = 32;        // Power-of-2 ring (>= max stage1LutBytes_ = 20)
+constexpr int DSD_STAGE1_RING_SIZE = 32;
 constexpr int DSD_STAGE1_RING_MASK = DSD_STAGE1_RING_SIZE - 1;
 constexpr int DSD_HALFBAND_INTERM_TAPS = 31;
 constexpr int DSD_HALFBAND_FINAL_TAPS = 63;
 constexpr int DSD_POST_FILTER_RATE_THRESHOLD_HZ = 176400;
-constexpr double DSD_POST_FILTER_CUTOFF_HZ = 50000.0; // Scarlet Book ultrasonic roll-off target
-constexpr double DSD_SOFT_LIMITER_KNEE = 0.92;        // Linear <= -0.72 dBFS; protects hot SACDs
-constexpr double SW_VOLUME_RAMP_MS = 12.0;            // 12 ms per-frame slew removes zipper noise
+
+double sanitizeFinite(double v, double lo, double hi, double fallback) noexcept {
+    return std::isfinite(v) ? std::clamp(v, lo, hi) : fallback;
+}
+constexpr double DSD_POST_FILTER_CUTOFF_HZ = 50000.0;
+constexpr double DSD_SOFT_LIMITER_KNEE = 0.92;
+constexpr double SW_VOLUME_RAMP_MS = 12.0;
 
 double applyDsdSoftLimiter(double sample) noexcept {
     const double absVal = std::fabs(sample);
@@ -272,7 +256,6 @@ bool altSupportsSampleRate(
     }
     const auto rates = getAltSupportedRates(deviceInfo, alt);
     if (rates.empty()) {
-        // Descriptor omitted explicit rate tables; allow only when wire bandwidth fits
         return alt.fixedSampleRates.empty() && deviceInfo.supportedSampleRates.empty();
     }
     return std::find(rates.begin(), rates.end(), sampleRate) != rates.end();
@@ -383,7 +366,6 @@ size_t unpackDsdToU8(
         return frames;
     }
 
-    // DSD_U32_BE and DSD_U32_LE store 4 bytes per channel per block (= 4 DSD_U8 byte frames)
     const size_t blockBytes = 4u * ch;
     const size_t availBlocks = srcBytes / blockBytes;
     const size_t maxBlocksByDst = maxDstU8Frames / 4u;
@@ -410,7 +392,7 @@ size_t unpackDsdToU8(
     return blocks * 4u;
 }
 
-} // namespace
+}
 
 // ═══ TPDF Dither Generator ═══
 TpdfDitherGenerator::TpdfDitherGenerator(uint64_t seed)
@@ -421,7 +403,6 @@ void TpdfDitherGenerator::reset(uint64_t seed) {
 }
 
 double TpdfDitherGenerator::nextTriangular() {
-    // Two independent XorShift64* uniform draws produce an exact 2-LSB peak-to-peak TPDF in (-1, +1)
     constexpr double inv2Pow53 = 1.0 / 9007199254740992.0;
 
     auto nextUniform = [&]() -> double {
@@ -465,21 +446,20 @@ bool PolyphaseResampler64::configure(int inputRate, int outputRate, int channels
         case ResamplerQuality::MEDIUM:
             baseTaps = 32;
             beta = 9.5;
-            passbandEdge = 0.405; // Stopband reaches -95 dB strictly by 0.50 Nyquist
+            passbandEdge = 0.405;
             break;
         case ResamplerQuality::HIGH:
             baseTaps = 64;
             beta = 12.2;
-            passbandEdge = 0.438; // Stopband reaches -120 dB strictly by 0.50 Nyquist
+            passbandEdge = 0.438;
             break;
         case ResamplerQuality::ULTRA:
             baseTaps = 128;
             beta = 14.8;
-            passbandEdge = 0.463; // Stopband reaches -143 dB strictly by 0.50 Nyquist
+            passbandEdge = 0.463;
             break;
     }
 
-    // Preserve steep anti-aliasing transition width when downsampling by stretching the input-rate window
     const int downsampleScale = (outputRate < inputRate)
         ? std::clamp(static_cast<int>(std::ceil(step_)), 1, 4)
         : 1;
@@ -490,7 +470,6 @@ bool PolyphaseResampler64::configure(int inputRate, int outputRate, int channels
         ? (passbandEdge * ratio_)
         : passbandEdge;
 
-    // Allocate numPhases_ + 1 rows so linear interpolation between adjacent phases never wraps out of bounds
     const size_t totalRows = static_cast<size_t>(numPhases_) + 1u;
     polyphaseKernel_.assign(totalRows * static_cast<size_t>(tapsPerPhase_), 0.0);
 
@@ -573,7 +552,6 @@ size_t PolyphaseResampler64::process(
     while (inOffset < inFrames && outProduced < maxOutFrames) {
         const size_t chunk = std::min(inFrames - inOffset, maxChunk);
 
-        // Assemble contiguous [history | chunk] inside pre-allocated workBuf_ (zero heap allocations)
         std::memcpy(workBuf_.data(), history_.data(), histFrames * ch * sizeof(double));
         std::memcpy(
             workBuf_.data() + histFrames * ch,
@@ -639,8 +617,6 @@ size_t PolyphaseResampler64::process(
             std::memcpy(history_.data(), workBuf_.data() + chunk * ch, histFrames * ch * sizeof(double));
             inOffset += chunk;
         } else {
-            // maxOutFrames was reached before exhausting chunk: advance history only by consumed
-            // input frames so phaseAccum_ never goes negative and no input samples are skipped.
             const size_t consumed = std::min(chunk, static_cast<size_t>(std::max(0.0, std::floor(phaseAccum_))));
             phaseAccum_ -= static_cast<double>(consumed);
             if (phaseAccum_ < 0.0) {
@@ -682,26 +658,24 @@ bool DsdToPcmDecimator::configure(int dsdBitRate, int targetPcmRate, int channel
 
     channels_ = channels;
     totalDecimation_ = decimation;
-    const double clampedGainDb = std::clamp(static_cast<double>(gainCompensationDb), -6.0, 12.0);
+    const double clampedGainDb = sanitizeFinite(static_cast<double>(gainCompensationDb), -6.0, 12.0, 6.0);
     gainLinear_ = std::pow(10.0, clampedGainDb / 20.0);
 
-    // Choose Stage-1 byte-LUT decimation ratio so DSD256/DSD512 collapse high-rate stages directly
-    // inside the O(1) 8-bit-per-lookup LUT (8x fewer operations than bit-by-bit MACs).
     double stage1Cutoff = 0.42 / 8.0;
     if (dsdBitRate >= 16000000 && decimation >= 32) {
         stage1Decimation_ = 32;
         stage1BytesPerStep_ = 4;
-        stage1LutBytes_ = 20; // 160-tap symmetric Kaiser FIR for DSD512 (>96 dB rejection)
+        stage1LutBytes_ = 20;
         stage1Cutoff = 0.28 / 32.0;
     } else if (decimation >= 16) {
         stage1Decimation_ = 16;
         stage1BytesPerStep_ = 2;
-        stage1LutBytes_ = 16; // 128-tap symmetric Kaiser FIR for DSD128/DSD256/DSD64->176.4k
+        stage1LutBytes_ = 16;
         stage1Cutoff = 0.35 / 16.0;
     } else {
         stage1Decimation_ = 8;
         stage1BytesPerStep_ = 1;
-        stage1LutBytes_ = 8;  // 64-tap symmetric Kaiser FIR for 8:1 decimation
+        stage1LutBytes_ = 8;
         stage1Cutoff = 0.42 / 8.0;
     }
 
@@ -713,7 +687,6 @@ bool DsdToPcmDecimator::configure(int dsdBitRate, int targetPcmRate, int channel
         for (int val = 0; val < 256; ++val) {
             double acc = 0.0;
             for (int bit = 0; bit < 8; ++bit) {
-                // MSB-first chronological order: bit 7 is earliest sample in the byte
                 const bool bitHigh = ((val >> (7 - bit)) & 0x01) != 0;
                 const double sample = bitHigh ? 1.0 : -1.0;
                 acc += sample * stage1Coeffs[static_cast<size_t>(byteIdx) * 8u + static_cast<size_t>(bit)];
@@ -725,7 +698,6 @@ bool DsdToPcmDecimator::configure(int dsdBitRate, int targetPcmRate, int channel
     stage1History_.assign(static_cast<size_t>(DSD_STAGE1_RING_SIZE) * static_cast<size_t>(channels_), DSD_SILENCE_BYTE);
     stage1HistPos_ = 0;
 
-    // Cascaded 2:1 exact half-band FIR stages (symmetric folded pairs, zero even-offset taps skipped)
     int rem = decimation / stage1Decimation_;
     int numStages = 0;
     while (rem > 1) {
@@ -754,9 +726,6 @@ bool DsdToPcmDecimator::configure(int dsdBitRate, int targetPcmRate, int channel
         st.emitPhase = false;
     }
 
-    // Engage a linear-phase ~50 kHz Scarlet Book low-pass filter on high-rate DSD->PCM targets
-    // (>= 176.4 kHz) so ultrasonic DSD delta-sigma noise (> 68 kHz) is attenuated by >= 95 dB
-    // while keeping 0..32 kHz passband completely flat.
     if (targetPcmRate >= DSD_POST_FILTER_RATE_THRESHOLD_HZ) {
         const int postTaps = (targetPcmRate >= 352800) ? 63 : 33;
         const double normCutoff = std::min(0.45, DSD_POST_FILTER_CUTOFF_HZ / static_cast<double>(targetPcmRate));
@@ -812,15 +781,23 @@ size_t DsdToPcmDecimator::processDsdU8(
     size_t totalOutFrames = 0;
 
     while (inStepOffset < totalSteps && totalOutFrames < maxOutFrames) {
-        const size_t chunkSteps = std::min(totalSteps - inStepOffset, MAX_DECIMATOR_CHUNK_FRAMES);
+        size_t maxStageIn = maxOutFrames - totalOutFrames;
+        for (size_t s = halfBandStages_.size(); s-- > 0;) {
+            if (maxStageIn == 0) break;
+            const size_t phaseBias = halfBandStages_[s].emitPhase ? 1u : 0u;
+            maxStageIn = (maxStageIn * 2u) - phaseBias;
+        }
+        const size_t chunkSteps = std::min({
+            totalSteps - inStepOffset,
+            MAX_DECIMATOR_CHUNK_FRAMES,
+            maxStageIn,
+        });
+        if (chunkSteps == 0) break;
 
-        // Stage 1: Byte-LUT FIR decimation (8:1, 16:1, or 32:1 — processes 8 DSD bits per table lookup)
         double* const curBuf = halfBandStages_.empty()
             ? (hasPostFilter_ ? postFilterStageBuf_.data() : (outInterleavedPcm + totalOutFrames * ch))
             : stageScratchA_.data();
-        const size_t stage1Frames = halfBandStages_.empty()
-            ? std::min(chunkSteps, maxOutFrames - totalOutFrames)
-            : chunkSteps;
+        const size_t stage1Frames = chunkSteps;
 
         const bool finalizeStage1 = halfBandStages_.empty() && !hasPostFilter_;
         if (ch == 2u) {
@@ -877,7 +854,6 @@ size_t DsdToPcmDecimator::processDsdU8(
 
         size_t curFrames = stage1Frames;
         if (!halfBandStages_.empty()) {
-            // Cascaded 2:1 symmetric half-band stages with contiguous workBuf (zero modulo branches)
             double* srcBuf = stageScratchA_.data();
             double* dstBuf = stageScratchB_.data();
 
@@ -1045,7 +1021,6 @@ void ChannelMatrixProcessor::process(const double* inInterleaved, double* outInt
         return;
     }
 
-    // Mono -> Stereo exact duplication
     if (inCh == 1u && outCh == 2u) {
         for (size_t f = 0; f < frames; ++f) {
             const double m = inInterleaved[f];
@@ -1055,7 +1030,6 @@ void ChannelMatrixProcessor::process(const double* inInterleaved, double* outInt
         return;
     }
 
-    // Stereo -> Mono (-6 dB sum prevents full-scale correlated clipping)
     if (inCh == 2u && outCh == 1u) {
         for (size_t f = 0; f < frames; ++f) {
             outInterleaved[f] = 0.5 * (inInterleaved[f * 2u] + inInterleaved[f * 2u + 1u]);
@@ -1063,10 +1037,8 @@ void ChannelMatrixProcessor::process(const double* inInterleaved, double* outInt
         return;
     }
 
-    // Multichannel -> Stereo downmix per ITU-R BS.775-3
     if (outCh == 2u) {
         if (inCh == 3u) {
-            // 3.0 (L, R, C)
             constexpr double norm = 1.0 / (1.0 + INV_SQRT_2);
             for (size_t f = 0; f < frames; ++f) {
                 const double* s = inInterleaved + f * 3u;
@@ -1076,7 +1048,6 @@ void ChannelMatrixProcessor::process(const double* inInterleaved, double* outInt
             return;
         }
         if (inCh == 4u) {
-            // 4.0 Quad (L, R, Ls, Rs)
             constexpr double norm = 1.0 / (1.0 + INV_SQRT_2);
             for (size_t f = 0; f < frames; ++f) {
                 const double* s = inInterleaved + f * 4u;
@@ -1086,7 +1057,6 @@ void ChannelMatrixProcessor::process(const double* inInterleaved, double* outInt
             return;
         }
         if (inCh == 5u) {
-            // 5.0 (L, R, C, Ls, Rs)
             constexpr double norm = 1.0 / (1.0 + 2.0 * INV_SQRT_2);
             for (size_t f = 0; f < frames; ++f) {
                 const double* s = inInterleaved + f * 5u;
@@ -1096,7 +1066,6 @@ void ChannelMatrixProcessor::process(const double* inInterleaved, double* outInt
             return;
         }
         if (inCh == 6u) {
-            // 5.1 (L, R, C, LFE, Ls, Rs) — LFE omitted per ITU-R BS.775-3
             constexpr double norm = 1.0 / (1.0 + 2.0 * INV_SQRT_2);
             for (size_t f = 0; f < frames; ++f) {
                 const double* s = inInterleaved + f * 6u;
@@ -1106,7 +1075,6 @@ void ChannelMatrixProcessor::process(const double* inInterleaved, double* outInt
             return;
         }
         if (inCh == 8u) {
-            // 7.1 (L, R, C, LFE, Lb, Rb, Ls, Rs) — SMPTE/Android Media3 layout
             constexpr double norm = 1.0 / (1.0 + 3.0 * INV_SQRT_2);
             for (size_t f = 0; f < frames; ++f) {
                 const double* s = inInterleaved + f * 8u;
@@ -1119,7 +1087,6 @@ void ChannelMatrixProcessor::process(const double* inInterleaved, double* outInt
         }
     }
 
-    // Generic N -> M fallback: copy shared channels, fold surplus into L/R or zero-pad extra outputs
     const size_t shared = std::min(inCh, outCh);
     for (size_t f = 0; f < frames; ++f) {
         const double* src = inInterleaved + f * inCh;
@@ -1179,12 +1146,10 @@ int AudioDspPipeline::inputBytesPerSampleOrBlock(AudioInputEncoding encoding) {
 int AudioDspPipeline::selectBestSampleRate(int sourceRate, const std::vector<int>& supportedRates) {
     if (sourceRate <= 0 || supportedRates.empty()) return sourceRate;
 
-    // 1. Exact match (Smart Bypass — zero resampling)
     if (std::find(supportedRates.begin(), supportedRates.end(), sourceRate) != supportedRates.end()) {
         return sourceRate;
     }
 
-    // 2. Integer upsampling within the same clock family (smallest multiple >= sourceRate)
     int bestIntUp = 0;
     for (int r : supportedRates) {
         if (r > sourceRate && (r % sourceRate) == 0) {
@@ -1193,7 +1158,6 @@ int AudioDspPipeline::selectBestSampleRate(int sourceRate, const std::vector<int
     }
     if (bestIntUp > 0) return bestIntUp;
 
-    // 3. Integer downsampling within the same clock family (largest divisor <= sourceRate)
     int bestIntDown = 0;
     for (int r : supportedRates) {
         if (r > 0 && r < sourceRate && (sourceRate % r) == 0) {
@@ -1202,7 +1166,6 @@ int AudioDspPipeline::selectBestSampleRate(int sourceRate, const std::vector<int
     }
     if (bestIntDown > 0) return bestIntDown;
 
-    // 4. Same clock family (44.1 kHz or 48 kHz): prefer smallest rate >= sourceRate, else largest < sourceRate
     int bestFamilyUp = 0;
     int bestFamilyDown = 0;
     for (int r : supportedRates) {
@@ -1216,7 +1179,6 @@ int AudioDspPipeline::selectBestSampleRate(int sourceRate, const std::vector<int
     if (bestFamilyUp > 0) return bestFamilyUp;
     if (bestFamilyDown > 0) return bestFamilyDown;
 
-    // 5. Cross-family fallback: prefer smallest rate >= sourceRate (no bandwidth loss), else highest available
     int bestAnyUp = 0;
     int bestAnyDown = 0;
     for (int r : supportedRates) {
@@ -1252,7 +1214,7 @@ NegotiatedStreamPlan AudioDspPipeline::negotiate(
 
             int score = 0;
             if (targetRate > 0 && altFitsBandwidth(deviceInfo, alt, targetRate, true)) {
-                score += 50000; // Prefer endpoints with full +/- 2% async packet headroom
+                score += 50000;
             }
             if (alt.channels == preferredChannels) {
                 score += 100000;
@@ -1281,12 +1243,16 @@ NegotiatedStreamPlan AudioDspPipeline::negotiate(
         return bestAlt;
     };
 
+    const bool userDspActive = request.options.userDsp.hasActiveProcessing(request.inputChannels);
+    const uint32_t userDspFlags = request.options.userDsp.activeStageFlags(request.inputChannels);
+
     // ─── DSD Input Negotiation (Native DSD -> DoP -> DSD-to-PCM Decimator) ───
     if (isDsdEncoding(request.inputEncoding)) {
         const int dsdBitRate = request.inputSampleRate;
-        const DsdPlaybackMode mode = request.options.dsdMode;
+        const DsdPlaybackMode mode = userDspActive
+            ? DsdPlaybackMode::PCM_DECIMATE
+            : request.options.dsdMode;
 
-        // 1. Try Native DSD RAW_DATA alt setting
         if (mode == DsdPlaybackMode::AUTO || mode == DsdPlaybackMode::NATIVE) {
             const UacStreamAltSetting* bestDsdAlt = nullptr;
             int bestDsdWireRate = 0;
@@ -1299,7 +1265,6 @@ NegotiatedStreamPlan AudioDspPipeline::negotiate(
                 if (!altSupportsSampleRate(deviceInfo, alt, wireRate)) continue;
                 const bool hasMargin = altFitsBandwidth(deviceInfo, alt, wireRate, true);
 
-                // Prefer endpoints with full +/- 2% async headroom, then 32-bit grouped DSD (XMOS/Amanero)
                 const bool better = (bestDsdAlt == nullptr) ||
                     (hasMargin && !bestDsdHasMargin) ||
                     (hasMargin == bestDsdHasMargin && alt.subslotSize > bestDsdAlt->subslotSize);
@@ -1323,7 +1288,6 @@ NegotiatedStreamPlan AudioDspPipeline::negotiate(
             }
         }
 
-        // 2. Try DoP v1.1 (16 DSD bits + 8-bit 0x05/0xFA marker inside 24-bit PCM container)
         if ((mode == DsdPlaybackMode::AUTO || mode == DsdPlaybackMode::NATIVE || mode == DsdPlaybackMode::DOP) &&
             (dsdBitRate % 16) == 0) {
             const int dopPcmRate = dsdBitRate / 16;
@@ -1358,7 +1322,6 @@ NegotiatedStreamPlan AudioDspPipeline::negotiate(
             }
         }
 
-        // 3. Fallback: Multi-stage FIR DSD-to-PCM Decimator (+ optional resampler if DAC lacks 44.1k family)
         std::set<int> pcmRatesSet;
         for (const auto& alt : deviceInfo.streamAltSettings) {
             if (!alt.isPcm || alt.outEndpoint == 0) continue;
@@ -1368,7 +1331,6 @@ NegotiatedStreamPlan AudioDspPipeline::negotiate(
         }
         std::vector<int> pcmRates(pcmRatesSet.begin(), pcmRatesSet.end());
 
-        // Prefer exact power-of-2 decimation matching a supported DAC PCM rate (up to 352.8 kHz)
         int chosenDecimation = 0;
         int chosenIntermRate = 0;
         int chosenWireRate = 0;
@@ -1385,7 +1347,6 @@ NegotiatedStreamPlan AudioDspPipeline::negotiate(
             }
         }
 
-        // If the DAC only exposes 48 kHz-family rates, decimate into [88.2k..176.4k] and engage 64-bit resampler
         if (chosenDecimation == 0) {
             for (int dec = 8; dec <= 512; dec <<= 1) {
                 if ((dsdBitRate % dec) != 0) continue;
@@ -1424,6 +1385,7 @@ NegotiatedStreamPlan AudioDspPipeline::negotiate(
         if (request.options.ditherEnabled && pcmAlt->bitResolution <= 24) {
             flags |= DSP_STAGE_DITHER_TPDF;
         }
+        flags |= userDspFlags;
 
         plan.valid = true;
         plan.selectedAlt = *pcmAlt;
@@ -1446,7 +1408,6 @@ NegotiatedStreamPlan AudioDspPipeline::negotiate(
     }
     if (pcmAlts.empty()) return plan;
 
-    // Determine target wire channel count (exact match -> stereo -> closest available)
     int targetChannels = 0;
     for (const auto* alt : pcmAlts) {
         if (alt->channels == request.inputChannels) {
@@ -1472,7 +1433,6 @@ NegotiatedStreamPlan AudioDspPipeline::negotiate(
         }
     }
 
-    // Collect rates supported by alt-settings matching targetChannels
     std::set<int> candRateSet;
     for (const auto* alt : pcmAlts) {
         if (alt->channels != targetChannels) continue;
@@ -1494,10 +1454,10 @@ NegotiatedStreamPlan AudioDspPipeline::negotiate(
 
         int score = 0;
         if (altFitsBandwidth(deviceInfo, *alt, wireRate, true)) {
-            score += 50000; // Prefer endpoints with full +/- 2% async packet headroom
+            score += 50000;
         }
         if (alt->bitResolution >= effInputBits) {
-            score += 20000; // Lossless bit preservation strongly preferred over bit-depth truncation
+            score += 20000;
         }
         if (alt->bitResolution >= desiredBits) {
             score += 2000;
@@ -1544,10 +1504,13 @@ NegotiatedStreamPlan AudioDspPipeline::negotiate(
         flags |= DSP_STAGE_FLOAT_TO_PCM;
     }
 
-    const bool dspActive = needsResample || needsChannelMatrix || isFloatInput || needsBitReduction;
+    const bool dspActive = needsResample || needsChannelMatrix || isFloatInput || needsBitReduction || userDspActive;
     if (dspActive && request.options.ditherEnabled &&
         (needsBitReduction || bestAlt->bitResolution <= 24)) {
         flags |= DSP_STAGE_DITHER_TPDF;
+    }
+    if (userDspActive) {
+        flags |= userDspFlags;
     }
 
     plan.valid = true;
@@ -1565,6 +1528,7 @@ NegotiatedStreamPlan AudioDspPipeline::negotiate(
 bool AudioDspPipeline::configure(const StreamNegotiationRequest& request, const NegotiatedStreamPlan& plan) {
     if (!plan.valid || plan.wireChannels <= 0 || plan.wireSubslotSize <= 0 || plan.wireSampleRate <= 0) {
         configured_ = false;
+        plan_.valid = false;
         return false;
     }
 
@@ -1578,6 +1542,7 @@ bool AudioDspPipeline::configure(const StreamNegotiationRequest& request, const 
         request_.options.dsdGainCompensationDb == request.options.dsdGainCompensationDb &&
         request_.options.ditherEnabled == request.options.ditherEnabled &&
         request_.options.resamplerQuality == request.options.resamplerQuality &&
+        request_.options.userDsp.equalsParams(request.options.userDsp) &&
         plan_.wireSampleRate == plan.wireSampleRate &&
         plan_.wireBitDepth == plan.wireBitDepth &&
         plan_.wireSubslotSize == plan.wireSubslotSize &&
@@ -1603,10 +1568,10 @@ bool AudioDspPipeline::configure(const StreamNegotiationRequest& request, const 
     dither_.reset();
 
     channelMatrix_.configure(request.inputChannels, plan.wireChannels);
+    userDspEngine_.configure(plan.wireSampleRate, plan.wireChannels, request.options.userDsp);
 
     const bool isPcmBitPerfect = (plan.outputMode == OutputTransportMode::PCM_BIT_PERFECT);
     if (isPcmBitPerfect) {
-        // Isolate PCM_BIT_PERFECT from DSD & resampler: keep stageBufA/B only for optional SW volume fallback
         dsdUnpackScratch_.clear();
         resampler_.configure(plan.wireSampleRate, plan.wireSampleRate, plan.wireChannels, request.options.resamplerQuality);
 
@@ -1628,6 +1593,7 @@ bool AudioDspPipeline::configure(const StreamNegotiationRequest& request, const 
     int resamplerInputRate = request.inputSampleRate;
     if (plan.outputMode == OutputTransportMode::DSD_TO_PCM) {
         if (plan.dsdDecimationFactor < 8 || (request.inputSampleRate % plan.dsdDecimationFactor) != 0) {
+            plan_.valid = false;
             return false;
         }
         const int intermRate = request.inputSampleRate / plan.dsdDecimationFactor;
@@ -1636,6 +1602,7 @@ bool AudioDspPipeline::configure(const StreamNegotiationRequest& request, const 
                 intermRate,
                 request.inputChannels,
                 request.options.dsdGainCompensationDb)) {
+            plan_.valid = false;
             return false;
         }
         resamplerInputRate = intermRate;
@@ -1649,13 +1616,13 @@ bool AudioDspPipeline::configure(const StreamNegotiationRequest& request, const 
                 plan.wireSampleRate,
                 plan.wireChannels,
                 request.options.resamplerQuality)) {
+            plan_.valid = false;
             return false;
         }
     } else {
         resampler_.configure(plan.wireSampleRate, plan.wireSampleRate, plan.wireChannels, request.options.resamplerQuality);
     }
 
-    // Pre-allocate all working scratch buffers so processToWire() executes with zero allocations
     const auto maxChannels = static_cast<size_t>(std::max(request.inputChannels, plan.wireChannels));
     const size_t maxResampledFrames = std::max<size_t>(
         MAX_DSP_BLOCK_FRAMES,
@@ -1687,11 +1654,38 @@ bool AudioDspPipeline::configure(const StreamNegotiationRequest& request, const 
     return true;
 }
 
+void AudioDspPipeline::updateUserDspLive(const UserDspConfig& config) {
+    request_.options.userDsp = config;
+    constexpr uint32_t userMask = DSP_STAGE_PEQ | DSP_STAGE_CROSSFEED | DSP_STAGE_STEREO_TOOLS |
+                                  DSP_STAGE_LIMITER | DSP_STAGE_COMPRESSOR |
+                                  DSP_STAGE_SURROUND;
+    const bool wasUserActive = (plan_.dspFlags & userMask) != 0u;
+    userDspEngine_.updateConfigLive(config);
+    plan_.dspFlags = (plan_.dspFlags & ~userMask) | userDspEngine_.activeStageFlags();
+    const bool isUserActive = userDspEngine_.isActive();
+    if (isUserActive &&
+        request_.options.ditherEnabled &&
+        plan_.wireBitDepth <= 24 &&
+        (plan_.outputMode == OutputTransportMode::PCM_DSP || plan_.outputMode == OutputTransportMode::DSD_TO_PCM)) {
+        plan_.dspFlags |= DSP_STAGE_DITHER_TPDF;
+    } else if (wasUserActive && !isUserActive) {
+        const bool otherDspNeedsDither =
+            (plan_.dspFlags & (DSP_STAGE_RESAMPLER | DSP_STAGE_CHANNEL_DOWNMIX | DSP_STAGE_CHANNEL_MONO_TO_STEREO |
+                               DSP_STAGE_FLOAT_TO_PCM | DSP_STAGE_DSD_TO_PCM)) != 0u ||
+            (request_.inputEncoding == AudioInputEncoding::PCM_24BIT && plan_.wireBitDepth < 24) ||
+            (request_.inputEncoding == AudioInputEncoding::PCM_32BIT && plan_.wireBitDepth < 32);
+        if (!otherDspNeedsDither) {
+            plan_.dspFlags &= ~DSP_STAGE_DITHER_TPDF;
+        }
+    }
+}
+
 void AudioDspPipeline::reset() {
     dopMarkerToggle_ = DOP_MARKER_EVEN;
     dither_.reset();
     resampler_.reset();
     dsdDecimator_.reset();
+    userDspEngine_.resetState();
     currentSoftwareGain_ = hwVolumeActive_.load(std::memory_order_acquire)
         ? 1.0
         : softwareGainLinear_.load(std::memory_order_acquire);
@@ -1699,6 +1693,7 @@ void AudioDspPipeline::reset() {
 
 void AudioDspPipeline::clearPlan() {
     reset();
+    userDspEngine_.resetState(/* unconfigure = */ true);
     configured_ = false;
     plan_ = NegotiatedStreamPlan{};
 }
@@ -1708,7 +1703,7 @@ void AudioDspPipeline::setHardwareVolumeActive(bool hwVolActive) {
 }
 
 void AudioDspPipeline::setSoftwareGainLinear(double linearGain) {
-    const double clamped = std::clamp(linearGain, 0.0, 1.0);
+    const double clamped = sanitizeFinite(linearGain, 0.0, 1.0, 0.0);
     softwareGainLinear_.store(clamped, std::memory_order_release);
 }
 
@@ -1775,7 +1770,10 @@ void AudioDspPipeline::applySoftwareVolumeRamp(double* interleavedSamples, size_
 }
 
 uint32_t AudioDspPipeline::activeDspFlags() const {
-    uint32_t flags = plan_.dspFlags;
+    constexpr uint32_t userMask = DSP_STAGE_PEQ | DSP_STAGE_CROSSFEED | DSP_STAGE_STEREO_TOOLS |
+                                  DSP_STAGE_LIMITER | DSP_STAGE_COMPRESSOR |
+                                  DSP_STAGE_SURROUND;
+    uint32_t flags = (plan_.dspFlags & ~userMask) | userDspEngine_.activeStageFlags();
     const bool supportsSwVol = (plan_.outputMode == OutputTransportMode::PCM_BIT_PERFECT) ||
                                (plan_.outputMode == OutputTransportMode::PCM_DSP) ||
                                (plan_.outputMode == OutputTransportMode::DSD_TO_PCM);
@@ -1799,7 +1797,7 @@ size_t AudioDspPipeline::processToWire(
     outInputBytesConsumed = 0;
     outWireData = nullptr;
 
-    if (!plan_.valid || !inputData || inputBytes == 0 || maxWireBytes == 0) {
+    if (!configured_ || !plan_.valid || !inputData || inputBytes == 0 || maxWireBytes == 0) {
         return 0;
     }
 
@@ -1809,7 +1807,7 @@ size_t AudioDspPipeline::processToWire(
 
     switch (plan_.outputMode) {
         case OutputTransportMode::PCM_BIT_PERFECT:
-            if (isSoftwareVolumeBlockBypassed()) {
+            if (isSoftwareVolumeBlockBypassed() && !userDspEngine_.isActive()) {
                 currentSoftwareGain_ = 1.0;
                 return processPcmFastPath(inputData, inputBytes, maxWireBytes, outInputBytesConsumed, outWireData);
             }
@@ -1846,7 +1844,6 @@ size_t AudioDspPipeline::processPcmFastPath(
     const size_t frames = std::min(availInFrames, maxOutFrames);
     if (frames == 0) return 0;
 
-    // Zero-copy direct wire pass-through when input byte layout exactly matches USB wire slot
     const bool directMatch =
         (request_.inputEncoding == AudioInputEncoding::PCM_16BIT && outSubslot == 2u) ||
         (request_.inputEncoding == AudioInputEncoding::PCM_24BIT && outSubslot == 3u) ||
@@ -1859,7 +1856,6 @@ size_t AudioDspPipeline::processPcmFastPath(
         return bytes;
     }
 
-    // Lossless MSB-aligned Little-Endian zero-padding (e.g., 16->24, 16->32, 24->32)
     const size_t maxScratchFrames = wireOutScratch_.size() / outFrameBytes;
     const size_t packFrames = std::min(frames, maxScratchFrames);
     if (packFrames == 0) return 0;
@@ -1890,6 +1886,8 @@ size_t AudioDspPipeline::processPcmFastPath(
                 (static_cast<uint32_t>(src[i * 3u + 2u]) << 24);
             std::memcpy(dst + i * 4u, &w, sizeof(uint32_t));
         }
+    } else {
+        return 0;
     }
 
     outInputBytesConsumed = packFrames * inFrameBytes;
@@ -1916,14 +1914,12 @@ size_t AudioDspPipeline::processPcmDspPath(
     const size_t maxOutFrames = std::min(maxWireOutFrames, maxStageOutFrames);
     if (availInFrames == 0 || maxOutFrames == 0) return 0;
 
-    // Direct float32 -> MSB-aligned LE integer fast-path when no resampling, downmixing,
-    // software volume, or TPDF dithering is active (e.g. 192-384 kHz 32-bit float WAV on a
-    // 32-bit DAC). Bypasses the 64-bit double stage buffers to cut memory bandwidth and jitter.
     const bool applyDitherNow =
         ((activeDspFlags() & DSP_STAGE_DITHER_TPDF) != 0u) && (plan_.wireBitDepth <= 24);
     if (request_.inputEncoding == AudioInputEncoding::PCM_FLOAT &&
         !channelMatrix_.isActive() &&
         !resampler_.isActive() &&
+        !userDspEngine_.isActive() &&
         isSoftwareVolumeBlockBypassed() &&
         !applyDitherNow) {
         const size_t frames = std::min(availInFrames, maxWireOutFrames);
@@ -1984,10 +1980,8 @@ size_t AudioDspPipeline::processPcmDspPath(
     const size_t inFrames = std::min({ availInFrames, MAX_DSP_BLOCK_FRAMES, maxInByOut, maxStageInFrames });
     if (inFrames == 0) return 0;
 
-    // 1. Decode input PCM into 64-bit double [-1.0, +1.0]
     decodePcmBlockToDouble(inputData, request_.inputEncoding, inFrames * inCh, stageBufA_.data());
 
-    // 2. ITU-R BS.775-3 channel matrix / downmix (if inputChannels != wireChannels)
     double* activeBuf = stageBufA_.data();
     size_t activeFrames = inFrames;
 
@@ -1996,18 +1990,20 @@ size_t AudioDspPipeline::processPcmDspPath(
         activeBuf = stageBufB_.data();
     }
 
-    // 3. 64-bit polyphase Kaiser-sinc resampler (if inputSampleRate != wireSampleRate)
     if (resampler_.isActive()) {
         double* dstResamp = (activeBuf == stageBufA_.data()) ? stageBufB_.data() : stageBufA_.data();
         activeFrames = resampler_.process(activeBuf, activeFrames, dstResamp, maxOutFrames);
         activeBuf = dstResamp;
     }
 
-    // 4. 64-bit software volume with smooth 12 ms per-frame slew (hard-bypassed at 0 dB or HW volume)
-    applySoftwareVolumeRamp(activeBuf, activeFrames, outCh);
+    double* mutableBuf = (activeBuf == stageBufA_.data()) ? stageBufA_.data() : stageBufB_.data();
+    userDspEngine_.processPreVolumeInPlace(mutableBuf, activeFrames);
 
-    // 5. Quantize with optional TPDF dither and pack into Little-Endian MSB-aligned wire slots
-    quantizeAndPackWire(activeBuf, activeFrames, wireOutScratch_.data());
+    applySoftwareVolumeRamp(mutableBuf, activeFrames, outCh);
+
+    userDspEngine_.processLimiterInPlace(mutableBuf, activeFrames);
+
+    quantizeAndPackWire(mutableBuf, activeFrames, wireOutScratch_.data());
 
     outInputBytesConsumed = inFrames * inFrameBytes;
     outWireData = wireOutScratch_.data();
@@ -2027,8 +2023,6 @@ size_t AudioDspPipeline::processDopPath(
     const size_t maxOutFrames = std::min(maxWireBytes, wireOutScratch_.size()) / outFrameBytes;
     if (maxOutFrames == 0) return 0;
 
-    // Each DoP frame consumes 2 chronological DSD_U8 byte frames (16 DSD bits per channel).
-    // Read inputData directly when already DSD_U8 to eliminate a redundant 128 KB scratch memcpy.
     size_t consumed = 0;
     size_t u8Frames = 0;
     const uint8_t* srcU8 = nullptr;
@@ -2099,7 +2093,6 @@ size_t AudioDspPipeline::processNativeDsdPath(
     const size_t outFrameBytes = outSubslot * ch;
     const UacDsdFormat targetFmt = plan_.selectedAlt.dsdFormat;
 
-    // Zero-copy pass-through when input DSD layout already matches the USB RAW_DATA alt setting
     const bool directMatch =
         (request_.inputEncoding == AudioInputEncoding::DSD_U8 && targetFmt == UacDsdFormat::U8_MSB && outSubslot == 1u) ||
         (request_.inputEncoding == AudioInputEncoding::DSD_U32_BE && targetFmt == UacDsdFormat::U32_BE && outSubslot == 4u) ||
@@ -2117,12 +2110,11 @@ size_t AudioDspPipeline::processNativeDsdPath(
     const size_t maxWireFrames = std::min(maxWireBytes, wireOutScratch_.size()) / outFrameBytes;
     if (maxWireFrames == 0) return 0;
 
-    const size_t u8PerWireFrame = outSubslot; // 1 byte/ch for U8_MSB, 4 bytes/ch for U32_BE/LE
+    const size_t u8PerWireFrame = outSubslot;
     size_t consumed = 0;
     size_t u8Frames = 0;
     const uint8_t* srcU8 = nullptr;
     if (request_.inputEncoding == AudioInputEncoding::DSD_U8) {
-        // Bypass dsdUnpackScratch_ memcpy when input is already chronological DSD_U8
         const size_t availU8Frames = inputBytes / ch;
         u8Frames = std::min(availU8Frames, maxWireFrames * u8PerWireFrame);
         u8Frames -= (u8Frames % u8PerWireFrame);
@@ -2151,7 +2143,6 @@ size_t AudioDspPipeline::processNativeDsdPath(
     if (outSubslot == 1u) {
         std::memcpy(dst, srcU8, wireFrames * ch);
     } else if (ch == 2u && outSubslot == 4u) {
-        // Stereo 32-bit word-packing fast path (XMOS / Amanero / CS43131 / ESS Native DSD)
         const uint8_t* __restrict__ s = srcU8;
         uint8_t* __restrict__ d = dst;
         if (targetFmt == UacDsdFormat::U32_LE) {
@@ -2223,7 +2214,6 @@ size_t AudioDspPipeline::processDsdToPcmPath(
     const size_t maxOutFrames = std::min(maxWireOutFrames, maxStageOutFrames);
     if (maxOutFrames == 0) return 0;
 
-    // Limit intermediate decimated PCM frames so optional resampling never overflows maxOutFrames
     const size_t maxDecimOutByResamp = resampler_.isActive()
         ? resampler_.maxInputFramesForOutput(maxOutFrames)
         : maxOutFrames;
@@ -2265,7 +2255,6 @@ size_t AudioDspPipeline::processDsdToPcmPath(
     }
     if (u8Frames == 0) return 0;
 
-    // 1. Multi-stage FIR low-pass DSD-to-PCM decimation (with configured gain compensation)
     size_t pcmFrames = dsdDecimator_.processDsdU8(
         srcU8,
         u8Frames,
@@ -2277,25 +2266,25 @@ size_t AudioDspPipeline::processDsdToPcmPath(
         return 0;
     }
 
-    // 2. Optional ITU-R BS.775-3 channel matrix
     const double* activeBuf = stageBufA_.data();
     if (channelMatrix_.isActive()) {
         channelMatrix_.process(activeBuf, stageBufB_.data(), pcmFrames);
         activeBuf = stageBufB_.data();
     }
 
-    // 3. Optional 64-bit polyphase resampler (when DAC lacks 44.1 kHz-family rates)
     if (resampler_.isActive()) {
         double* dstResamp = (activeBuf == stageBufA_.data()) ? stageBufB_.data() : stageBufA_.data();
         pcmFrames = resampler_.process(activeBuf, pcmFrames, dstResamp, maxOutFrames);
         activeBuf = dstResamp;
     }
 
-    // 4. Optional 64-bit software volume with smooth 12 ms slew (hard-bypassed at 0 dB or HW volume)
     double* mutableOut = (activeBuf == stageBufA_.data()) ? stageBufA_.data() : stageBufB_.data();
+    userDspEngine_.processPreVolumeInPlace(mutableOut, pcmFrames);
+
     applySoftwareVolumeRamp(mutableOut, pcmFrames, outCh);
 
-    // 5. Quantize with TPDF dither and pack to wire format
+    userDspEngine_.processLimiterInPlace(mutableOut, pcmFrames);
+
     quantizeAndPackWire(mutableOut, pcmFrames, wireOutScratch_.data());
 
     outInputBytesConsumed = consumed;
@@ -2317,8 +2306,6 @@ void AudioDspPipeline::quantizeAndPackWire(const double* srcInterleaved, size_t 
     const double* __restrict__ src = srcInterleaved;
     uint8_t* __restrict__ dst = dstWire;
 
-    // Hoist applyDither and subslot branches out of the per-sample loop to unlock auto-vectorization
-    // while keeping bit-exact rounding, clamping, and TPDF dithering math unchanged.
     auto runSpecialized = [&](auto subslotTag, auto ditherTag) {
         constexpr int kSubslot = decltype(subslotTag)::value;
         constexpr bool kDither = decltype(ditherTag)::value;

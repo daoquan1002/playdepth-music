@@ -1,21 +1,6 @@
-/**
- * AiffExtractor — Media3 Extractor for AIFF, AIF, and uncompressed/float AIFF-C containers.
- *
- * @remarks
- * Media3's `DefaultExtractorsFactory` lacks EA IFF-85 AIFF demuxing. This extractor parses `FORM`
- * (`AIFF`/`AIFC`), walks `COMM` (80-bit IEEE extended sample rate) and `SSND` chunks while obeying
- * 2-byte IFF padding, stops cleanly at the end of `SSND` so trailing `ID3 ` chunks and cover art
- * never leak as static, swaps big-endian PCM samples into standard little-endian `MimeTypes.AUDIO_RAW`
- * for native compatibility with both `DefaultAudioSink` and `UsbDacAudioSink`, and exposes a
- * frame-aligned `SeekMap` so 24-bit and multi-channel seeks remain phase-aligned.
- *
- * @see WavFloatFixExtractorsFactory
- * @see AiffMetadataHelper
- * @see UsbDacAudioSink
- */
+/** AiffExtractor — Media3 Extractor for AIFF, AIF, and uncompressed/float AIFF-C containers. */
 package com.quandot.musicplayer.core.audio
 
-// External SDK / Jetpack / third-party libraries
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -31,9 +16,6 @@ import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
 import androidx.media3.extractor.SeekPoint
 import androidx.media3.extractor.TrackOutput
-
-// Internal modules
-
 
 // ═══ Constants ═══
 private const val STATE_READING_HEADER = 0
@@ -264,7 +246,10 @@ class AiffExtractor : Extractor {
         isSigned8BitTo16 = (inputBytesPerSample == 1) && !isFloat
 
         outputPcmEncoding = when {
-            isFloat && (inputBytesPerSample == 4) -> C.ENCODING_PCM_FLOAT
+            isFloat && (sampleSize == 32) -> C.ENCODING_PCM_FLOAT
+            isFloat -> throw ParserException.createForUnsupportedContainerFeature(
+                "Unsupported AIFF-C float bit depth: $sampleSize",
+            )
             inputBytesPerSample == 1 -> C.ENCODING_PCM_16BIT
             inputBytesPerSample == 2 -> C.ENCODING_PCM_16BIT
             inputBytesPerSample == 3 -> C.ENCODING_PCM_24BIT

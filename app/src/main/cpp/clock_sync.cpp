@@ -1,21 +1,4 @@
-/**
- * clock_sync — Asynchronous (10.14 / 16.16) feedback and Adaptive/Sync clock pacing engine.
- *
- * @remarks
- * Locks USB Isochronous OUT packet pacing to the DAC's master crystal via continuous Feedback IN
- * polling with median-of-5 spike rejection and time-normalized EMA smoothing so FIFO slip ticks
- * and phase-lag hunting are eliminated without inducing MediaTek MUSB RX QMU empty-queue IRQ
- * storms. Auto-normalizes common firmware fixed-point scaling quirks (per-microframe vs
- * per-1ms-frame and `bInterval > 1` multipliers), guards initial crystal lock within +/- 2,000 ppm
- * (with bounded pre-lock pull-in so +/- 5,000 ppm FIFO-fill rails settle cleanly), clamps
- * steady-state pacing to +/- 0.5% (tau ~ 350 ms, 1,500 ppm/s max slew) inside a +/- 0.75% outlier
- * gate, and probes gently (100 ms) in `WATCHDOG_FALLBACK` to self-heal back to `ASYNC_FEEDBACK`
- * after 5 consecutive valid median-of-5 packets.
- *
- * @see clock_sync.h
- * @see UsbAudioDriver
- * @see UsbTransport
- */
+/** clock_sync — Asynchronous (10.14 / 16.16) feedback and Adaptive/Sync clock pacing engine. */
 
 // ═══ Includes ═══
 #include "clock_sync.h"
@@ -35,34 +18,34 @@ constexpr double FIXED_Q16_16_SCALE = 65536.0;
 constexpr double FIXED_Q10_14_SCALE = 16384.0;
 constexpr double HS_MICROFRAMES_PER_FRAME = 8.0;
 
-constexpr int64_t FEEDBACK_ERROR_BACKOFF_MS = 32;          // Short backoff after burst of USB transport errors
-constexpr int64_t FEEDBACK_WATCHDOG_PROBE_INTERVAL_MS = 100; // Gentle self-healing probe when pre-lock submit fails
-constexpr int64_t FEEDBACK_HANG_TIMEOUT_MS = 2000;         // Wall-clock URB hang timeout when zero completions arrive
-constexpr int64_t FEEDBACK_ZLP_ONLY_WATCHDOG_MS = 4000;    // Pre-lock ceiling for stub endpoints emitting only 0-byte ZLPs
+constexpr int64_t FEEDBACK_ERROR_BACKOFF_MS = 32;
+constexpr int64_t FEEDBACK_WATCHDOG_PROBE_INTERVAL_MS = 100;
+constexpr int64_t FEEDBACK_HANG_TIMEOUT_MS = 2000;
+constexpr int64_t FEEDBACK_ZLP_ONLY_WATCHDOG_MS = 4000;
 
-constexpr int FEEDBACK_WARMUP_SKIP_MIN_PACKETS = 4;          // Minimum initial packets skipped on slow feedback pipes
-constexpr int FEEDBACK_WARMUP_SKIP_MAX_PACKETS = 32;         // ~32 ms skip on 1 ms HS feedback pipes after clock switch
-constexpr int64_t FEEDBACK_WARMUP_SKIP_TARGET_MS = 32;       // Target warm-up discard duration before median collection
-constexpr int FEEDBACK_DIV8_CONFIRM_STREAK = 6;            // Require sustained div-8 packets so stale 8:1 transitions never lock
-constexpr int FEEDBACK_ERROR_BURST_BACKOFF_THRESHOLD = 8;  // Back off briefly only after a burst of transport errors
-constexpr int FEEDBACK_PRELOCK_MAX_ERRORS = 32;            // Pre-lock submit/endpoint failure ceiling before fallback
+constexpr int FEEDBACK_WARMUP_SKIP_MIN_PACKETS = 4;
+constexpr int FEEDBACK_WARMUP_SKIP_MAX_PACKETS = 32;
+constexpr int64_t FEEDBACK_WARMUP_SKIP_TARGET_MS = 32;
+constexpr int FEEDBACK_DIV8_CONFIRM_STREAK = 6;
+constexpr int FEEDBACK_ERROR_BURST_BACKOFF_THRESHOLD = 8;
+constexpr int FEEDBACK_PRELOCK_MAX_ERRORS = 32;
 
-constexpr double FEEDBACK_EMA_ALPHA = 0.08;                     // Pre-lock pull-in EMA gain
-constexpr double FEEDBACK_PRELOCK_TOLERANCE_RATIO = 0.01;       // +/- 1.0% capture window before initial lock
-constexpr double FEEDBACK_LOCKED_TOLERANCE_RATIO = 0.0075;      // +/- 0.75% strict post-lock sanity gate (outliers rejected & held)
-constexpr double FEEDBACK_PLL_CLAMP_RATIO = 0.005;              // +/- 0.5% (+/- 5,000 ppm) max locked pacing clamp
-constexpr double FEEDBACK_INITIAL_LOCK_TOLERANCE_RATIO = 0.002; // +/- 0.2% (+/- 2,000 ppm) crystal window for clean initial lock
-constexpr double FEEDBACK_PULLIN_CLAMP_RATIO = 0.002;           // +/- 0.2% (+/- 2,000 ppm) bounded pre-lock FIFO pull-in cap
-constexpr double FEEDBACK_MEDIAN_SPREAD_RATIO = 0.0025;         // +/- 2,500 ppm max IQR across 5-sample median before initial lock
-constexpr double FEEDBACK_MAX_SLEW_STEP_RATIO = 0.00025;        // +/- 250 ppm max per-update pre-lock pull-in step
-constexpr double FEEDBACK_POSTLOCK_TAU_MS = 350.0;              // Steady-state PLL time constant (~13x USB pipe delay, prevents hunting)
+constexpr double FEEDBACK_EMA_ALPHA = 0.08;
+constexpr double FEEDBACK_PRELOCK_TOLERANCE_RATIO = 0.01;
+constexpr double FEEDBACK_LOCKED_TOLERANCE_RATIO = 0.0075;
+constexpr double FEEDBACK_PLL_CLAMP_RATIO = 0.005;
+constexpr double FEEDBACK_INITIAL_LOCK_TOLERANCE_RATIO = 0.002;
+constexpr double FEEDBACK_PULLIN_CLAMP_RATIO = 0.002;
+constexpr double FEEDBACK_MEDIAN_SPREAD_RATIO = 0.0025;
+constexpr double FEEDBACK_MAX_SLEW_STEP_RATIO = 0.00025;
+constexpr double FEEDBACK_POSTLOCK_TAU_MS = 350.0;
 constexpr double FEEDBACK_POSTLOCK_ALPHA_MIN = 0.002;
 constexpr double FEEDBACK_POSTLOCK_ALPHA_MAX = 0.15;
-constexpr double FEEDBACK_POSTLOCK_SLEW_PPM_PER_SEC = 1500.0;   // Smooth steady-state slew (~6 ppm per 4 ms update)
+constexpr double FEEDBACK_POSTLOCK_SLEW_PPM_PER_SEC = 1500.0;
 constexpr double FEEDBACK_POSTLOCK_SLEW_MIN_PPM = 2.0;
 constexpr double FEEDBACK_POSTLOCK_SLEW_MAX_PPM = 100.0;
 constexpr int64_t FEEDBACK_POSTLOCK_DT_MAX_MS = 250;
-constexpr int64_t FEEDBACK_WIDE_LOCK_CONFIRM_MS = 500;          // Require >= 500 ms sustained rail before locking outside +/- 2,000 ppm
+constexpr int64_t FEEDBACK_WIDE_LOCK_CONFIRM_MS = 500;
 constexpr int FEEDBACK_WIDE_LOCK_MIN_PACKETS = 30;
 constexpr int FEEDBACK_WIDE_LOCK_MAX_PACKETS = 500;
 
@@ -87,11 +70,10 @@ ClockSyncMode resolveInitialMode(const ClockSyncConfig& cfg, bool feedbackEnable
     if (cfg.syncType == 3u) {
         return ClockSyncMode::SYNCHRONOUS;
     }
-    // Adaptive endpoints and Async endpoints without an explicit Feedback IN pipe pace nominally
     return ClockSyncMode::ADAPTIVE;
 }
 
-} // namespace
+}
 
 // ═══ Configuration & Lifecycle ═══
 void ClockSyncEngine::configure(const ClockSyncConfig& config) {
@@ -101,8 +83,6 @@ void ClockSyncEngine::configure(const ClockSyncConfig& config) {
         ? (static_cast<double>(config.sampleRate) / packetsPerSecond_)
         : 0.0;
 
-    // Derive DAC feedback URB callback period from UAC 1.0 bRefresh or UAC 2.0/3.0 bInterval
-    // scaled by packetsPerFeedbackUrb (reapUrbNonBlocking emits one feedback update per reaped URB).
     const int pktsPerFbUrb = std::max(1, config.packetsPerFeedbackUrb);
     int64_t periodMs = 1;
     if (config.uacVersion < 0x0200u && config.feedbackRefresh >= 1u && config.feedbackRefresh <= 9u) {
@@ -145,7 +125,6 @@ void ClockSyncEngine::clear() {
 }
 
 void ClockSyncEngine::resetAccumulatorOnly() {
-    // Preserve locked crystal rate across same-rate seeks/flushes to prevent unlock/relock pops
     sampleAccumulator_ = 0.0;
 }
 
@@ -200,8 +179,6 @@ int ClockSyncEngine::nextPacketFrameCount(int maxFrames) {
     } else if (packetFrames > maxFrames) {
         packetFrames = maxFrames;
         sampleAccumulator_ -= static_cast<double>(packetFrames);
-        // Bound residual strictly to [0.0, 1.0) so tight wMaxPacketSize endpoints never
-        // accumulate multi-packet integrator windup after transient positive feedback bursts.
         if (sampleAccumulator_ >= 1.0) {
             sampleAccumulator_ -= std::floor(sampleAccumulator_);
         }
@@ -215,8 +192,6 @@ int ClockSyncEngine::nextPacketFrameCount(int maxFrames) {
 }
 
 bool ClockSyncEngine::shouldSubmitFeedback(int64_t nowMs, bool paused) const {
-    // Keep Async Feedback IN active during Hot-Standby (paused == true while ISO OUT pumps
-    // silence) so the DAC crystal PLL remains locked across pauses without re-acquisition delay.
     (void)paused;
     return fbEnabled_ && nowMs >= nextFeedbackSubmitMs_;
 }
@@ -239,7 +214,6 @@ bool ClockSyncEngine::onFeedbackTimeout(int64_t nowMs, bool expectCancelCompleti
     lastFeedbackActivityMs_ = nowMs;
     errorFeedbackCount_.fetch_add(1, std::memory_order_relaxed);
 
-    // If already locked, hold the last good crystal rate (flywheel) instead of snapping to nominal
     if (fbValidLocal_ > 0) {
         nextFeedbackSubmitMs_ = nowMs + FEEDBACK_ERROR_BACKOFF_MS;
         return false;
@@ -265,7 +239,6 @@ bool ClockSyncEngine::onFeedbackSubmitError(int64_t nowMs, int /* errCode */) {
     errorFeedbackCount_.fetch_add(1, std::memory_order_relaxed);
 
     if (fbValidLocal_ > 0) {
-        // Hold locked crystal rate across transient submit errors
         if (fbErrorStreak_ >= FEEDBACK_ERROR_BURST_BACKOFF_THRESHOLD) {
             nextFeedbackSubmitMs_ = nowMs + FEEDBACK_ERROR_BACKOFF_MS;
         }
@@ -310,7 +283,6 @@ bool ClockSyncEngine::onFeedbackPacketReceived(
 
     lastFeedbackActivityMs_ = nowMs;
 
-    // Silently ignore unlink/cancel completions (-ENOENT, -ECONNRESET)
     if (urbStatus == -ENOENT || urbStatus == -ECONNRESET) {
         return false;
     }
@@ -319,7 +291,6 @@ bool ClockSyncEngine::onFeedbackPacketReceived(
         fbErrorStreak_++;
         errorFeedbackCount_.fetch_add(1, std::memory_order_relaxed);
 
-        // Once locked, never drop lock or snap back to nominal on transient USB jitter/errors
         if (fbValidLocal_ > 0) {
             if (fbErrorStreak_ >= FEEDBACK_ERROR_BURST_BACKOFF_THRESHOLD) {
                 nextFeedbackSubmitMs_ = nowMs + FEEDBACK_ERROR_BACKOFF_MS;
@@ -342,9 +313,6 @@ bool ClockSyncEngine::onFeedbackPacketReceived(
         return false;
     }
 
-    // Zero-Length Packet (ZLP): standard on UAC2 async endpoints between refresh frames.
-    // Never count interleaved ZLPs as errors, but guard pre-lock against stub/broken pipes that
-    // emit 100% ZLPs with zero real feedback payloads for an extended window.
     if (actualLength == 0u) {
         fbErrorStreak_ = 0;
         if (fbValidLocal_ == 0 && !fbWatchdogActive_) {
@@ -377,8 +345,6 @@ bool ClockSyncEngine::onFeedbackPacketReceived(
             allowDiv8,
             sanityTolerance,
             &decodeKind)) {
-        // Out-of-range jitter glitch (> +/- 0.75% locked or > +/- 1.0% pre-lock):
-        // reject packet completely and hold the previous filtered rate instead of dropping lock.
         outlierFeedbackCount_.fetch_add(1, std::memory_order_relaxed);
         if (fbWatchdogActive_) {
             fbMedianCount_ = 0;
@@ -386,19 +352,15 @@ bool ClockSyncEngine::onFeedbackPacketReceived(
         return false;
     }
 
-    // Valid in-range feedback packet
     fbErrorStreak_ = 0;
     nextFeedbackSubmitMs_ = 0;
 
-    // Discard initial transient packets right after stream start or sample-rate switch BEFORE
-    // latching fbDirectSeen_ so stale transitional packets cannot permanently disable DIV8_QUIRK.
     if (!fbWatchdogActive_ && fbWarmupSkipped_ < warmupSkipTarget_) {
         fbWarmupSkipped_++;
         currentSamplesPerPacket_ = nominalSamplesPerPacket_;
         return false;
     }
 
-    // Guard against 8:1 stale feedback bleed (e.g. 352.8 kHz -> 44.1 kHz or 384 kHz -> 48 kHz)
     if (decodeKind == FeedbackDecodeKind::DIV8_QUIRK) {
         fbDiv8Streak_++;
         if (fbDiv8Streak_ < FEEDBACK_DIV8_CONFIRM_STREAK) {
@@ -416,7 +378,6 @@ bool ClockSyncEngine::onFeedbackPacketReceived(
     const double maxLocked = nominalSamplesPerPacket_ * (1.0 + FEEDBACK_PLL_CLAMP_RATIO);
 
     if (fbValidLocal_ == 0) {
-        // Collect a 5-sample median window and verify stability before committing initial lock
         if (fbMedianCount_ < MEDIAN_WINDOW_SIZE) {
             fbMedianBuf_[fbMedianCount_++] = fbSamples;
         } else {
@@ -446,9 +407,6 @@ bool ClockSyncEngine::onFeedbackPacketReceived(
             return false;
         }
 
-        // Guard against locking onto a transient +/- 0.5% (+/- 5,000 ppm) DAC FIFO-fill rail right
-        // after stream start or alt-setting switch: gently nudge pacing within +/- 2,000 ppm so
-        // the DAC FIFO can refill/drain back to its watermark and settle onto its true crystal rate.
         if (std::fabs(median - nominalSamplesPerPacket_) > maxInitialLockDelta) {
             fbWideLockStreak_++;
             if (fbWideLockStreak_ < wideLockConfirmTarget_) {
@@ -480,8 +438,6 @@ bool ClockSyncEngine::onFeedbackPacketReceived(
         }
     } else {
         fbValidLocal_++;
-        // Rolling 5-sample median rejects single/double-packet USB microframe jitter spikes
-        // before they enter the PLL integrator.
         if (fbMedianCount_ < MEDIAN_WINDOW_SIZE) {
             fbMedianBuf_[fbMedianCount_++] = fbSamples;
         } else {
@@ -501,8 +457,6 @@ bool ClockSyncEngine::onFeedbackPacketReceived(
             filteredFb = sorted[MEDIAN_WINDOW_SIZE / 2];
         }
 
-        // Normalize EMA time constant (~350 ms) and slew limit (1,500 ppm/s) to actual elapsed dt
-        // so high-rate 250 Hz UAC2 feedback never hunts against the 26+ ms USB URB flight delay.
         const int64_t dtMs = (lastFeedbackUpdateMs_ > 0 && nowMs > lastFeedbackUpdateMs_)
             ? std::clamp<int64_t>(nowMs - lastFeedbackUpdateMs_, 1, FEEDBACK_POSTLOCK_DT_MAX_MS)
             : ((lastFeedbackUpdateMs_ > 0 && nowMs == lastFeedbackUpdateMs_)
@@ -544,7 +498,6 @@ bool ClockSyncEngine::onFeedbackPacketReceived(
 }
 
 void ClockSyncEngine::tripWatchdog(int64_t nowMs) {
-    // Only entered pre-lock when the feedback endpoint persistently fails; keeps probing gently.
     fbWatchdogActive_ = true;
     fbValidLocal_ = 0;
     fbWideLockStreak_ = 0;
@@ -619,7 +572,6 @@ bool ClockSyncEngine::decodeFeedbackSamples(
     const auto intervalMult = static_cast<double>(1u << outShift);
 
     if (actualLength == 4u) {
-        // UAC 2.0 / 3.0 standard 16.16 unsigned fixed-point samples per microframe/frame
         const double q16 = static_cast<double>(readLeU32(data)) / FIXED_Q16_16_SCALE;
         if (inRange(q16)) {
             outSamplesPerPacket = q16;
@@ -631,8 +583,6 @@ bool ClockSyncEngine::decodeFeedbackSamples(
             if (outKind) *outKind = FeedbackDecodeKind::INTERVAL_SCALED;
             return true;
         }
-        // Only permit per-1ms-frame div-8 quirk when explicitly allowed so stale 352.8->44.1 kHz
-        // (8:1) feedback packets cannot masquerade as valid lower-rate packets. Never multiply by 8.
         if (allowDiv8Quirk && isHighSpeed && inRange(q16 / HS_MICROFRAMES_PER_FRAME)) {
             outSamplesPerPacket = q16 / HS_MICROFRAMES_PER_FRAME;
             if (outKind) *outKind = FeedbackDecodeKind::DIV8_QUIRK;
@@ -644,7 +594,6 @@ bool ClockSyncEngine::decodeFeedbackSamples(
             if (outKind) *outKind = FeedbackDecodeKind::DIV8_QUIRK;
             return true;
         }
-        // Quirk fallback: Full-Speed bridge packing a 10.14 value into a 4-byte feedback packet
         if (!isHighSpeed && data[3] == 0u) {
             const double q14 = static_cast<double>(readLeU24(data)) / FIXED_Q10_14_SCALE;
             if (inRange(q14)) {
@@ -659,7 +608,6 @@ bool ClockSyncEngine::decodeFeedbackSamples(
             }
         }
     } else if (actualLength == 3u) {
-        // UAC 1.0 standard 10.14 unsigned fixed-point samples per 1 ms frame
         const double q14 = static_cast<double>(readLeU24(data)) / FIXED_Q10_14_SCALE;
         if (inRange(q14)) {
             outSamplesPerPacket = q14;

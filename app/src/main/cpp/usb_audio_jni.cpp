@@ -1,15 +1,4 @@
-/**
- * usb_audio_jni — JNI bridge binding UsbDacNative entrypoints to the singleton UsbAudioDriver.
- *
- * @remarks
- * Maintains a single process-wide `UsbAudioDriver` matching Android's single active USB DAC
- * lifecycle. Validates buffer bounds and enum codes at the JNI boundary to prevent UB from
- * malformed calls, and releases pinned byte arrays with `JNI_ABORT` on write paths to eliminate
- * redundant copy-back overhead on the playback thread.
- *
- * @see UsbDacNative
- * @see UsbAudioDriver
- */
+/** usb_audio_jni — JNI bridge binding UsbDacNative entrypoints to the singleton UsbAudioDriver. */
 
 // ═══ Includes ═══
 #include "pd_log.h"
@@ -29,8 +18,10 @@ namespace {
 
 UsbAudioDriver gDriver;
 jclass gStringClass = nullptr;
+jstring gEmptyString = nullptr;
+jintArray gEmptyIntArray = nullptr;
+jobjectArray gEmptyStringArray = nullptr;
 
-// Isolated native DSD-to-PCM FIR decimator for Android AudioSink fallback (speaker/Bluetooth/unplug)
 struct FallbackDsdBridge {
     std::mutex mutex;
     bool active = false;
@@ -49,7 +40,192 @@ struct FallbackDsdBridge {
 
 FallbackDsdBridge gFallbackDsd;
 constexpr size_t FALLBACK_DSD_MAX_OUT_FRAMES = 2048;
-constexpr size_t FALLBACK_DSD_MAX_RAW_BYTES = 131072; // 128 KB handles batched DSD256/DSD512 blocks
+constexpr size_t FALLBACK_DSD_MAX_RAW_BYTES = 131072;
+
+struct HalDspBridge {
+    std::mutex mutex;
+    bool configured = false;
+    UserDspConfig latestConfig{};
+    AudiophileDspEngine engine;
+};
+
+HalDspBridge gHalDsp;
+
+float sanitizeFinite(float v, float lo, float hi, float fallback) noexcept {
+    return std::isfinite(v) ? std::clamp(v, lo, hi) : fallback;
+}
+
+std::string sanitizeUtf8ForJni(const std::string& raw) {
+    bool needsSanitize = false;
+    const auto* bytes = reinterpret_cast<const unsigned char*>(raw.data());
+    const size_t len = raw.size();
+    for (size_t i = 0; i < len; ++i) {
+        if (bytes[i] == 0u || bytes[i] >= 0x80u) {
+            needsSanitize = true;
+            break;
+        }
+    }
+    if (!needsSanitize) return raw;
+
+    std::string out;
+    out.reserve(len);
+    size_t i = 0;
+    while (i < len) {
+        const unsigned char b0 = bytes[i];
+        if (b0 > 0u && b0 < 0x80u) {
+            out.push_back(static_cast<char>(b0));
+            ++i;
+        } else if ((b0 & 0xE0u) == 0xC0u && b0 >= 0xC2u && (i + 1u) < len && (bytes[i + 1u] & 0xC0u) == 0x80u) {
+            out.push_back(static_cast<char>(b0));
+            out.push_back(static_cast<char>(bytes[i + 1u]));
+            i += 2u;
+        } else if ((b0 & 0xF0u) == 0xE0u && (i + 2u) < len &&
+                   (bytes[i + 1u] & 0xC0u) == 0x80u && (bytes[i + 2u] & 0xC0u) == 0x80u) {
+            const unsigned char b1 = bytes[i + 1u];
+            const bool overlong = (b0 == 0xE0u && b1 < 0xA0u);
+            const bool surrogate = (b0 == 0xEDu && b1 >= 0xA0u);
+            if (!overlong && !surrogate) {
+                out.push_back(static_cast<char>(b0));
+                out.push_back(static_cast<char>(b1));
+                out.push_back(static_cast<char>(bytes[i + 2u]));
+            } else {
+                out.push_back('?');
+            }
+            i += 3u;
+        } else {
+            out.push_back('?');
+            ++i;
+        }
+    }
+    return out;
+}
+
+jstring makeSafeNewStringUtf(JNIEnv* env, const std::string& raw) {
+    const std::string safe = sanitizeUtf8ForJni(raw);
+    jstring s = env->NewStringUTF(safe.c_str());
+    if (!s || env->ExceptionCheck()) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        return nullptr;
+    }
+    return s;
+}
+
+PeqFilterType sanitizePeqFilterType(jint raw) {
+    switch (static_cast<PeqFilterType>(raw)) {
+        case PeqFilterType::BYPASS:
+        case PeqFilterType::PEAKING:
+        case PeqFilterType::LOW_SHELF:
+        case PeqFilterType::HIGH_SHELF:
+        case PeqFilterType::LOW_PASS:
+        case PeqFilterType::HIGH_PASS:
+        case PeqFilterType::BAND_PASS:
+            return static_cast<PeqFilterType>(raw);
+        default:
+            return PeqFilterType::PEAKING;
+    }
+}
+
+bool isValidHalPcmEncoding(jint raw) {
+    switch (static_cast<AudioInputEncoding>(raw)) {
+        case AudioInputEncoding::PCM_16BIT:
+        case AudioInputEncoding::PCM_24BIT:
+        case AudioInputEncoding::PCM_32BIT:
+        case AudioInputEncoding::PCM_FLOAT:
+            return true;
+        default:
+            return false;
+    }
+}
+
+UserDspConfig buildUserDspConfigFromJni(
+    JNIEnv* env,
+    jboolean masterEnabled,
+    jboolean peqEnabled,
+    jfloat preampDb,
+    jbooleanArray bandEnabled,
+    jintArray bandTypes,
+    jfloatArray bandFreqs,
+    jfloatArray bandGains,
+    jfloatArray bandQs,
+    jboolean crossfeedEnabled,
+    jfloat crossfeedCutoffHz,
+    jfloat crossfeedFeedDb,
+    jfloat balanceDb,
+    jboolean monoFoldDown,
+    jboolean swapChannels,
+    jboolean invertPhase,
+    jboolean limiterEnabled,
+    jboolean compressorEnabled,
+    jfloat compressorAttackMs,
+    jfloat compressorReleaseMs,
+    jfloat compressorRatio,
+    jfloat compressorFreqHz,
+    jfloat compressorThresholdDb,
+    jfloat compressorGainDb,
+    jint outputDeviceCode,
+    jfloat mediaVolumeNormalized,
+    jboolean surroundEnabled,
+    jint surroundPreset,
+    jfloat surroundWidth
+) {
+    UserDspConfig cfg{};
+    cfg.masterEnabled = (masterEnabled == JNI_TRUE);
+    cfg.peqEnabled = (peqEnabled == JNI_TRUE);
+    cfg.preampDb = sanitizeFinite(static_cast<float>(preampDb), -24.0f, 12.0f, 0.0f);
+    cfg.crossfeedEnabled = (crossfeedEnabled == JNI_TRUE);
+    cfg.crossfeedCutoffHz = sanitizeFinite(static_cast<float>(crossfeedCutoffHz), 500.0f, 1200.0f, 700.0f);
+    cfg.crossfeedFeedDb = sanitizeFinite(static_cast<float>(crossfeedFeedDb), 1.0f, 15.0f, 4.5f);
+    cfg.balanceDb = sanitizeFinite(static_cast<float>(balanceDb), -12.0f, 12.0f, 0.0f);
+    cfg.monoFoldDown = (monoFoldDown == JNI_TRUE);
+    cfg.swapChannels = (swapChannels == JNI_TRUE);
+    cfg.invertPhase = (invertPhase == JNI_TRUE);
+    cfg.limiterEnabled = (limiterEnabled == JNI_TRUE);
+    cfg.compressorEnabled = (compressorEnabled == JNI_TRUE);
+    cfg.compressorAttackMs = sanitizeFinite(static_cast<float>(compressorAttackMs), 0.5f, 200.0f, 10.0f);
+    cfg.compressorReleaseMs = sanitizeFinite(static_cast<float>(compressorReleaseMs), 10.0f, 2000.0f, 120.0f);
+    cfg.compressorRatio = sanitizeFinite(static_cast<float>(compressorRatio), 1.0f, 20.0f, 2.0f);
+    cfg.compressorFreqHz = sanitizeFinite(static_cast<float>(compressorFreqHz), 20.0f, 20000.0f, 20000.0f);
+    cfg.compressorThresholdDb = sanitizeFinite(static_cast<float>(compressorThresholdDb), -60.0f, 0.0f, -18.0f);
+    cfg.compressorGainDb = sanitizeFinite(static_cast<float>(compressorGainDb), 0.0f, 24.0f, 0.0f);
+    cfg.outputDeviceCode = static_cast<int>(outputDeviceCode);
+    cfg.mediaVolumeNormalized = sanitizeFinite(static_cast<float>(mediaVolumeNormalized), 0.0f, 1.0f, 1.0f);
+    cfg.surroundEnabled = (surroundEnabled == JNI_TRUE);
+    cfg.surroundPreset = static_cast<int>(surroundPreset);
+    cfg.surroundWidth = sanitizeFinite(static_cast<float>(surroundWidth), 0.0f, 1.0f, 0.55f);
+
+    if (bandEnabled && bandTypes && bandFreqs && bandGains && bandQs) {
+        const jsize n = std::min({
+            static_cast<jsize>(AUDIOPHILE_MAX_PEQ_BANDS),
+            env->GetArrayLength(bandEnabled),
+            env->GetArrayLength(bandTypes),
+            env->GetArrayLength(bandFreqs),
+            env->GetArrayLength(bandGains),
+            env->GetArrayLength(bandQs),
+        });
+        if (n > 0) {
+            jboolean enBuf[AUDIOPHILE_MAX_PEQ_BANDS]{};
+            jint typeBuf[AUDIOPHILE_MAX_PEQ_BANDS]{};
+            jfloat freqBuf[AUDIOPHILE_MAX_PEQ_BANDS]{};
+            jfloat gainBuf[AUDIOPHILE_MAX_PEQ_BANDS]{};
+            jfloat qBuf[AUDIOPHILE_MAX_PEQ_BANDS]{};
+            env->GetBooleanArrayRegion(bandEnabled, 0, n, enBuf);
+            env->GetIntArrayRegion(bandTypes, 0, n, typeBuf);
+            env->GetFloatArrayRegion(bandFreqs, 0, n, freqBuf);
+            env->GetFloatArrayRegion(bandGains, 0, n, gainBuf);
+            env->GetFloatArrayRegion(bandQs, 0, n, qBuf);
+
+            for (jsize i = 0; i < n; ++i) {
+                auto& b = cfg.bands[static_cast<size_t>(i)];
+                b.enabled = (enBuf[i] == JNI_TRUE);
+                b.type = sanitizePeqFilterType(typeBuf[i]);
+                b.freqHz = sanitizeFinite(static_cast<float>(freqBuf[i]), 10.0f, 384000.0f, 1000.0f);
+                b.gainDb = sanitizeFinite(static_cast<float>(gainBuf[i]), -18.0f, 18.0f, 0.0f);
+                b.q = sanitizeFinite(static_cast<float>(qBuf[i]), 0.10f, 18.0f, 1.41f);
+            }
+        }
+    }
+    return cfg;
+}
 
 bool isValidInputEncoding(jint raw) {
     switch (static_cast<AudioInputEncoding>(raw)) {
@@ -91,14 +267,26 @@ ResamplerQuality sanitizeResamplerQuality(jint raw) {
 
 jintArray makeIntArray(JNIEnv* env, const int* values, size_t count) {
     jintArray arr = env->NewIntArray(static_cast<jsize>(count));
-    if (!arr) return nullptr;
+    if (!arr || env->ExceptionCheck()) {
+        if (gEmptyIntArray) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            return gEmptyIntArray;
+        }
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        jintArray empty = env->NewIntArray(0);
+        if (!empty || env->ExceptionCheck()) {
+            return nullptr;
+        }
+        return empty;
+    }
     if (count > 0 && values != nullptr) {
         env->SetIntArrayRegion(arr, 0, static_cast<jsize>(count), reinterpret_cast<const jint*>(values));
+        if (env->ExceptionCheck()) env->ExceptionClear();
     }
     return arr;
 }
 
-} // namespace
+}
 
 // ═══ JNI Entrypoints ═══
 extern "C" {
@@ -109,9 +297,65 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* /* reserved */) {
         return JNI_ERR;
     }
     jclass strCls = env->FindClass("java/lang/String");
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        strCls = nullptr;
+    }
     if (strCls) {
-        gStringClass = reinterpret_cast<jclass>(env->NewGlobalRef(strCls));
+        auto globalRef = reinterpret_cast<jclass>(env->NewGlobalRef(strCls));
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            globalRef = nullptr;
+        }
+        gStringClass = globalRef;
         env->DeleteLocalRef(strCls);
+    }
+
+    jstring emptyStr = env->NewStringUTF("");
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        emptyStr = nullptr;
+    }
+    if (emptyStr) {
+        auto globalStr = reinterpret_cast<jstring>(env->NewGlobalRef(emptyStr));
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            globalStr = nullptr;
+        }
+        gEmptyString = globalStr;
+        env->DeleteLocalRef(emptyStr);
+    }
+
+    jintArray emptyInt = env->NewIntArray(0);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        emptyInt = nullptr;
+    }
+    if (emptyInt) {
+        auto globalInt = reinterpret_cast<jintArray>(env->NewGlobalRef(emptyInt));
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            globalInt = nullptr;
+        }
+        gEmptyIntArray = globalInt;
+        env->DeleteLocalRef(emptyInt);
+    }
+
+    if (gStringClass) {
+        jobjectArray emptyStrArr = env->NewObjectArray(0, gStringClass, nullptr);
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            emptyStrArr = nullptr;
+        }
+        if (emptyStrArr) {
+            auto globalArr = reinterpret_cast<jobjectArray>(env->NewGlobalRef(emptyStrArr));
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                globalArr = nullptr;
+            }
+            gEmptyStringArray = globalArr;
+            env->DeleteLocalRef(emptyStrArr);
+        }
     }
     return JNI_VERSION_1_6;
 }
@@ -119,6 +363,18 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* /* reserved */) {
 JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* vm, void* /* reserved */) {
     JNIEnv* env = nullptr;
     if (vm && vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) == JNI_OK && env) {
+        if (gEmptyStringArray) {
+            env->DeleteGlobalRef(gEmptyStringArray);
+            gEmptyStringArray = nullptr;
+        }
+        if (gEmptyIntArray) {
+            env->DeleteGlobalRef(gEmptyIntArray);
+            gEmptyIntArray = nullptr;
+        }
+        if (gEmptyString) {
+            env->DeleteGlobalRef(gEmptyString);
+            gEmptyString = nullptr;
+        }
         if (gStringClass) {
             env->DeleteGlobalRef(gStringClass);
             gStringClass = nullptr;
@@ -145,10 +401,13 @@ Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeAttach(
     std::string pathStr;
     if (devicePath != nullptr) {
         const char* chars = env->GetStringUTFChars(devicePath, nullptr);
-        if (chars != nullptr) {
-            pathStr.assign(chars);
-            env->ReleaseStringUTFChars(devicePath, chars);
+        if (chars == nullptr) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            PD_LOGE(PD_TAG_JNI_BRIDGE, "JNI_ATTACH_REJECT | reason=path_utf_fail fd=%d", fd);
+            return JNI_FALSE;
         }
+        pathStr.assign(chars);
+        env->ReleaseStringUTFChars(devicePath, chars);
     }
 
     jbyte* bytes = env->GetByteArrayElements(rawDescriptors, nullptr);
@@ -336,8 +595,6 @@ Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeConvertFloatToPcm(
     uint8_t* dst = dstBase;
     const auto n = static_cast<size_t>(sampleCount);
 
-    // Exact power-of-two scaling (32768 / 8388608 / 2147483648) with zero dithering preserves
-    // 16-bit and 24-bit integer FLAC/ALAC samples bit-exactly through FFmpeg's float32 output.
     if (enc == AudioInputEncoding::PCM_16BIT) {
         for (size_t i = 0; i < n; ++i) {
             float f = 0.0f;
@@ -431,6 +688,79 @@ JNIEXPORT void JNICALL
 Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeSetResamplerQuality(
         JNIEnv* /* env */, jobject /* thiz */, jint quality) {
     gDriver.setResamplerQuality(sanitizeResamplerQuality(quality));
+}
+
+JNIEXPORT void JNICALL
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeSetUserDspConfig(
+        JNIEnv* env,
+        jobject /* thiz */,
+        jboolean masterEnabled,
+        jboolean peqEnabled,
+        jfloat preampDb,
+        jbooleanArray bandEnabled,
+        jintArray bandTypes,
+        jfloatArray bandFreqs,
+        jfloatArray bandGains,
+        jfloatArray bandQs,
+        jboolean crossfeedEnabled,
+        jfloat crossfeedCutoffHz,
+        jfloat crossfeedFeedDb,
+        jfloat balanceDb,
+        jboolean monoFoldDown,
+        jboolean swapChannels,
+        jboolean invertPhase,
+        jboolean limiterEnabled,
+        jboolean compressorEnabled,
+        jfloat compressorAttackMs,
+        jfloat compressorReleaseMs,
+        jfloat compressorRatio,
+        jfloat compressorFreqHz,
+        jfloat compressorThresholdDb,
+        jfloat compressorGainDb,
+        jint outputDeviceCode,
+        jfloat mediaVolumeNormalized,
+        jboolean surroundEnabled,
+        jint surroundPreset,
+        jfloat surroundWidth) {
+    const UserDspConfig cfg = buildUserDspConfigFromJni(
+        env,
+        masterEnabled,
+        peqEnabled,
+        preampDb,
+        bandEnabled,
+        bandTypes,
+        bandFreqs,
+        bandGains,
+        bandQs,
+        crossfeedEnabled,
+        crossfeedCutoffHz,
+        crossfeedFeedDb,
+        balanceDb,
+        monoFoldDown,
+        swapChannels,
+        invertPhase,
+        limiterEnabled,
+        compressorEnabled,
+        compressorAttackMs,
+        compressorReleaseMs,
+        compressorRatio,
+        compressorFreqHz,
+        compressorThresholdDb,
+        compressorGainDb,
+        outputDeviceCode,
+        mediaVolumeNormalized,
+        surroundEnabled,
+        surroundPreset,
+        surroundWidth
+    );
+    {
+        std::lock_guard<std::mutex> lock(gHalDsp.mutex);
+        gHalDsp.latestConfig = cfg;
+        if (gHalDsp.configured) {
+            gHalDsp.engine.updateConfigLive(cfg);
+        }
+    }
+    gDriver.setUserDspConfig(cfg);
 }
 
 // ─── Hardware & 64-bit Software Volume Control ───
@@ -649,21 +979,54 @@ Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeDrainLogs(JNIEnv* env
     jclass strCls = gStringClass;
     if (!strCls) {
         localStrCls = env->FindClass("java/lang/String");
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            localStrCls = nullptr;
+        }
         strCls = localStrCls;
     }
-    if (!strCls) return nullptr;
+    if (!strCls) {
+        if (gEmptyStringArray) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            return gEmptyStringArray;
+        }
+        return nullptr;
+    }
 
-    jobjectArray arr = env->NewObjectArray(static_cast<jsize>(logs.size()), strCls, nullptr);
+    jobjectArray arr = env->NewObjectArray(static_cast<jsize>(logs.size()), strCls, gEmptyString);
+    if (!arr || env->ExceptionCheck()) {
+        if (gEmptyStringArray) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            if (localStrCls) env->DeleteLocalRef(localStrCls);
+            return gEmptyStringArray;
+        }
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        jobjectArray empty = env->NewObjectArray(0, strCls, nullptr);
+        if (localStrCls) env->DeleteLocalRef(localStrCls);
+        if (!empty || env->ExceptionCheck()) {
+            return nullptr;
+        }
+        return empty;
+    }
     if (localStrCls) {
         env->DeleteLocalRef(localStrCls);
     }
-    if (!arr) return nullptr;
 
     for (size_t i = 0; i < logs.size(); ++i) {
-        jstring s = env->NewStringUTF(logs[i].c_str());
+        jstring s = makeSafeNewStringUtf(env, logs[i]);
         if (s) {
             env->SetObjectArrayElement(arr, static_cast<jsize>(i), s);
+            if (env->ExceptionCheck()) env->ExceptionClear();
             env->DeleteLocalRef(s);
+        } else if (!gEmptyString) {
+            jstring empty = env->NewStringUTF("");
+            if (!empty || env->ExceptionCheck()) {
+                env->DeleteLocalRef(arr);
+                return gEmptyStringArray;
+            }
+            env->SetObjectArrayElement(arr, static_cast<jsize>(i), empty);
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            env->DeleteLocalRef(empty);
         }
     }
     return arr;
@@ -672,7 +1035,14 @@ Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeDrainLogs(JNIEnv* env
 JNIEXPORT jstring JNICALL
 Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetDiagnosticsSummary(JNIEnv* env, jobject /* thiz */) {
     const std::string summary = gDriver.getDiagnosticsSummary();
-    return env->NewStringUTF(summary.c_str());
+    jstring result = makeSafeNewStringUtf(env, summary);
+    if (result) return result;
+    if (gEmptyString) return gEmptyString;
+    jstring empty = env->NewStringUTF("");
+    if (!empty || env->ExceptionCheck()) {
+        return nullptr;
+    }
+    return empty;
 }
 
 // ─── Fallback DSD-to-PCM C++ FIR Bridge ───
@@ -803,8 +1173,6 @@ Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeFallbackDsdDecimate(
     const size_t unitBytes = u8BytesPerUnitPerCh * inCh;
     if (unitBytes == 0 || unitBytes > gFallbackDsd.rawScratch.size()) return 0;
 
-    // A 32-bit grouped DSD_U32_* unit yields up to 4 PCM output frames; refuse partial emission
-    // so input bytes are never consumed faster than the destination buffer can hold.
     const size_t outFramesPerUnit = (enc == AudioInputEncoding::DSD_U8)
         ? 1u
         : std::max<size_t>(1u, u8BytesPerUnitPerCh / dsdBytesPerOutFrame);
@@ -904,4 +1272,94 @@ Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeFallbackDsdDecimate(
     return static_cast<jlong>(packed);
 }
 
-} // extern "C"
+// ─── HAL Fallback Audiophile DSP Bridge (Speaker / Bluetooth / 3.5mm) ───
+JNIEXPORT jboolean JNICALL
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeHalDspConfigure(
+        JNIEnv* /* env */,
+        jobject /* thiz */,
+        jint sampleRate,
+        jint channels) {
+    if (sampleRate <= 0 || channels <= 0 || channels > AUDIOPHILE_MAX_CHANNELS) {
+        return JNI_FALSE;
+    }
+    std::lock_guard<std::mutex> lock(gHalDsp.mutex);
+    gHalDsp.engine.configure(static_cast<int>(sampleRate), static_cast<int>(channels), gHalDsp.latestConfig);
+    gHalDsp.configured = true;
+    return JNI_TRUE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeHalDspIsActive(
+        JNIEnv* /* env */, jobject /* thiz */) {
+    std::lock_guard<std::mutex> lock(gHalDsp.mutex);
+    return (gHalDsp.configured && gHalDsp.engine.isActive()) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeHalDspReset(
+        JNIEnv* /* env */, jobject /* thiz */) {
+    std::lock_guard<std::mutex> lock(gHalDsp.mutex);
+    gHalDsp.engine.resetState();
+}
+
+JNIEXPORT void JNICALL
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeHalDspRelease(
+        JNIEnv* /* env */, jobject /* thiz */) {
+    std::lock_guard<std::mutex> lock(gHalDsp.mutex);
+    gHalDsp.configured = false;
+    gHalDsp.engine.resetState(/* unconfigure = */ true);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeHalDspProcess(
+        JNIEnv* env,
+        jobject /* thiz */,
+        jobject srcBuffer,
+        jint srcOffset,
+        jint srcBytes,
+        jint pcmEncoding,
+        jobject dstBuffer,
+        jint dstOffset,
+        jint dstCapacityBytes,
+        jboolean ditherEnabled) {
+    if (!srcBuffer || !dstBuffer || srcOffset < 0 || srcBytes <= 0 || dstOffset < 0 || dstCapacityBytes < srcBytes) {
+        return 0;
+    }
+    if (!isValidHalPcmEncoding(pcmEncoding)) return 0;
+
+    const jlong srcCap = env->GetDirectBufferCapacity(srcBuffer);
+    const jlong dstCap = env->GetDirectBufferCapacity(dstBuffer);
+    if (srcCap < 0 || dstCap < 0 ||
+        static_cast<jlong>(srcOffset) + static_cast<jlong>(srcBytes) > srcCap ||
+        static_cast<jlong>(dstOffset) + static_cast<jlong>(dstCapacityBytes) > dstCap) {
+        return 0;
+    }
+
+    const auto* srcBase = static_cast<const uint8_t*>(env->GetDirectBufferAddress(srcBuffer));
+    auto* dstBase = static_cast<uint8_t*>(env->GetDirectBufferAddress(dstBuffer));
+    if (!srcBase || !dstBase) return 0;
+
+    std::lock_guard<std::mutex> lock(gHalDsp.mutex);
+    if (!gHalDsp.configured || !gHalDsp.engine.isActive()) {
+        return 0;
+    }
+
+    const auto enc = static_cast<AudioInputEncoding>(pcmEncoding);
+    const int sampleBytes = AudioDspPipeline::inputBytesPerSampleOrBlock(enc);
+    const int ch = gHalDsp.engine.channels();
+    if (sampleBytes <= 0 || ch <= 0) return 0;
+    const size_t frameBytes = static_cast<size_t>(sampleBytes) * static_cast<size_t>(ch);
+    const size_t frames = static_cast<size_t>(srcBytes) / frameBytes;
+    if (frames == 0u) return 0;
+
+    const size_t produced = gHalDsp.engine.processHalPcm(
+        srcBase + srcOffset,
+        dstBase + dstOffset,
+        frames,
+        static_cast<int>(pcmEncoding),
+        ditherEnabled == JNI_TRUE
+    );
+    return static_cast<jint>(produced);
+}
+
+}

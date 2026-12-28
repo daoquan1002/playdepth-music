@@ -1,12 +1,4 @@
-/**
- * Type — Material 3 typography scale tuned for mixed Latin and Vietnamese diacritics.
- *
- * @remarks
- * Retaining `includeFontPadding = true` and `LineHeightStyle.Trim.None` across every text
- * role prevents stacked Vietnamese tone marks from clipping in compact single-line rows.
- *
- * @see MusicPlayerTheme
- */
+/** Type — Material 3 typography scale tuned for mixed Latin and Vietnamese diacritics. */
 package com.quandot.musicplayer.core.designsystem.theme
 
 import androidx.compose.material3.Typography

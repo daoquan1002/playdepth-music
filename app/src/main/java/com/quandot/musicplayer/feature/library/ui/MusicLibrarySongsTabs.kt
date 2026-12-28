@@ -1,17 +1,6 @@
-/**
- * MusicLibrarySongsTabs — Songs tab list and grid display views for the music library screen.
- *
- * @remarks
- * Renders song track items in a vertical list ([SongsListView]) or adaptive grid cards ([SongsGridView]).
- * Integrates FastScroller jumps, active track equalizer pulse, and options action sheet triggers.
- *
- * @see MusicLibraryScreen
- * @see SongsListView
- * @see SongsGridView
- */
+/** MusicLibrarySongsTabs — Songs tab list and grid display views for the music library screen. */
 package com.quandot.musicplayer.feature.library.ui
 
-// External SDK / Jetpack / third-party libraries
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +12,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -66,11 +56,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.artwork.ArtResolutionBucket
+import com.quandot.musicplayer.core.artwork.toAlbumArtRequest
 import com.quandot.musicplayer.core.audio.AudioSpecsHelper
+import com.quandot.musicplayer.core.audio.SongQualityBadge
 import com.quandot.musicplayer.core.designsystem.components.AlbumArtImage
+import com.quandot.musicplayer.core.designsystem.components.LazyGridArtPrefetchEffect
+import com.quandot.musicplayer.core.designsystem.components.LazyListArtPrefetchEffect
 import com.quandot.musicplayer.core.designsystem.components.LibraryFastScroller
 import com.quandot.musicplayer.core.designsystem.components.LocalFastScrollingState
 import com.quandot.musicplayer.core.designsystem.components.QueueEqualizerIndicator
@@ -81,18 +74,29 @@ import com.quandot.musicplayer.core.designsystem.theme.rememberAdaptiveLayoutInf
 import com.quandot.musicplayer.core.common.localizedAlbumName
 import com.quandot.musicplayer.core.common.localizedArtistName
 
-// Domain models & theme tokens
 import com.quandot.musicplayer.core.model.Song
 import com.quandot.musicplayer.feature.library.ui.components.EmptyLibraryMessage
-import com.quandot.musicplayer.feature.library.ui.components.LibraryListTopFade
 import com.quandot.musicplayer.core.designsystem.components.noRippleClickable
+import com.quandot.musicplayer.feature.library.ui.components.SONG_ROW_DURATION_END_OFFSET
+import com.quandot.musicplayer.feature.library.ui.components.SONG_ROW_ITEM_GAP
 import com.quandot.musicplayer.feature.library.ui.components.SongDurationColumn
 import com.quandot.musicplayer.feature.library.ui.components.SongQualityBadgePill
+import com.quandot.musicplayer.feature.library.ui.components.SongRowMoreButton
 
-
-// ═══ Layout Shapes ═══
+// ═══ Layout Shapes & Row Playback Bitmask ═══
 private val SONG_ROW_SHAPE = RoundedCornerShape(12.dp)
 private val SONG_THUMB_SHAPE = RoundedCornerShape(8.dp)
+internal const val ROW_FLAG_CURRENT = 1
+internal const val ROW_FLAG_PLAYING = 2
+
+internal fun computeRowPlaybackFlags(
+    songId: Long,
+    currentSongId: Long?,
+    isPlaying: Boolean,
+): Int {
+    if (currentSongId != songId) return 0
+    return if (isPlaying) ROW_FLAG_CURRENT or ROW_FLAG_PLAYING else ROW_FLAG_CURRENT
+}
 
 // ═══ Songs List View Composable ═══
 
@@ -128,6 +132,12 @@ fun SongsListView(
 
     Box(modifier = Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalFastScrollingState provides isFastScrolling) {
+            LazyListArtPrefetchEffect(
+                listState = listState,
+                itemCount = songs.size,
+                bucket = ArtResolutionBucket.THUMBNAIL,
+                requestAtIndex = { idx -> songs.getOrNull(idx)?.toAlbumArtRequest() },
+            )
             LazyColumn(
                 state = listState,
                 contentPadding = paneContentPadding(
@@ -143,16 +153,15 @@ fun SongsListView(
                     key = { _, song -> song.id },
                     contentType = { _, _ -> "song" },
                 ) { _, song ->
-                    val isCurrent by remember(song.id, currentSongState) {
-                        derivedStateOf { currentSongState.value?.id == song.id }
-                    }
-                    val isCurrentPlaying by remember(song.id, currentSongState, isPlayingState) {
-                        derivedStateOf { (currentSongState.value?.id == song.id) && isPlayingState.value }
+                    val rowFlags by remember(song.id, currentSongState, isPlayingState) {
+                        derivedStateOf {
+                            computeRowPlaybackFlags(song.id, currentSongState.value?.id, isPlayingState.value)
+                        }
                     }
                     SongListRow(
                         song = song,
-                        isCurrent = isCurrent,
-                        isCurrentPlaying = isCurrentPlaying,
+                        isCurrent = (rowFlags and ROW_FLAG_CURRENT) != 0,
+                        isCurrentPlaying = (rowFlags and ROW_FLAG_PLAYING) != 0,
                         moreDesc = moreDesc,
                         modifier = rowWidthModifier,
                         onSongClick = onSongClick,
@@ -162,7 +171,6 @@ fun SongsListView(
             }
         }
 
-        LibraryListTopFade(listState = listState)
 
         LibraryFastScroller(
             listState = listState,
@@ -214,7 +222,6 @@ private fun SongListRow(
         ) {
             AlbumArtImage(
                 song = song,
-                icon = Icons.Default.MusicNote,
                 bucket = ArtResolutionBucket.THUMBNAIL,
                 shape = RectangleShape,
                 modifier = Modifier.fillMaxSize(),
@@ -235,7 +242,7 @@ private fun SongListRow(
             }
         }
 
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(SONG_ROW_ITEM_GAP))
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -261,16 +268,16 @@ private fun SongListRow(
             song = song,
             durationStyle = typography.bodySmall,
             durationColor = if (isCurrent) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-            modifier = Modifier.padding(horizontal = 6.dp),
+            modifier = Modifier
+                .padding(start = (SONG_ROW_ITEM_GAP - SONG_ROW_DURATION_END_OFFSET).coerceAtLeast(0.dp))
+                .offset(x = SONG_ROW_DURATION_END_OFFSET),
         )
 
-        IconButton(onClick = onMoreItem) {
-            Icon(
-                Icons.Default.MoreVert,
-                contentDescription = moreDesc,
-                tint = if (isCurrent) colorScheme.primary else colorScheme.onSurfaceVariant,
-            )
-        }
+        SongRowMoreButton(
+            contentDescription = moreDesc,
+            tint = if (isCurrent) colorScheme.primary else colorScheme.onSurfaceVariant,
+            onClick = onMoreItem,
+        )
     }
 }
 
@@ -284,6 +291,7 @@ fun SongsGridView(
     songs: List<Song>,
     onSongClick: (Song) -> Unit,
     onSongMoreClick: (Song) -> Unit = {},
+    songQualityBadges: Map<Long, SongQualityBadge> = emptyMap(),
     currentSongState: State<Song?> = remember { mutableStateOf(null) },
     isPlayingState: State<Boolean> = remember { mutableStateOf(false) },
     gridState: LazyGridState = rememberLazyGridState(),
@@ -305,6 +313,12 @@ fun SongsGridView(
 
     Box(modifier = Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalFastScrollingState provides isFastScrolling) {
+            LazyGridArtPrefetchEffect(
+                gridState = gridState,
+                itemCount = songs.size,
+                bucket = ArtResolutionBucket.CARD,
+                requestAtIndex = { idx -> songs.getOrNull(idx)?.toAlbumArtRequest() },
+            )
             LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Fixed(layout.coverGridColumns),
@@ -321,16 +335,18 @@ fun SongsGridView(
                     key = { _, song -> song.id },
                     contentType = { _, _ -> "song_grid" },
                 ) { _, song ->
-                    val isCurrent by remember(song.id, currentSongState) {
-                        derivedStateOf { currentSongState.value?.id == song.id }
+                    val rowFlags by remember(song.id, currentSongState, isPlayingState) {
+                        derivedStateOf {
+                            computeRowPlaybackFlags(song.id, currentSongState.value?.id, isPlayingState.value)
+                        }
                     }
-                    val isCurrentPlaying by remember(song.id, currentSongState, isPlayingState) {
-                        derivedStateOf { (currentSongState.value?.id == song.id) && isPlayingState.value }
-                    }
+                    val precomputedBadge = if (songQualityBadges.isNotEmpty()) songQualityBadges[song.id] else null
                     SongGridCard(
                         song = song,
-                        isCurrent = isCurrent,
-                        isCurrentPlaying = isCurrentPlaying,
+                        isCurrent = (rowFlags and ROW_FLAG_CURRENT) != 0,
+                        isCurrentPlaying = (rowFlags and ROW_FLAG_PLAYING) != 0,
+                        qualityBadge = precomputedBadge,
+                        usePrecomputedBadge = songQualityBadges.isNotEmpty(),
                         coverShape = coverShape,
                         moreDesc = moreDesc,
                         onSongClick = onSongClick,
@@ -340,7 +356,6 @@ fun SongsGridView(
             }
         }
 
-        LibraryListTopFade(gridState = gridState)
 
         LibraryFastScroller(
             gridState = gridState,
@@ -355,6 +370,8 @@ private fun SongGridCard(
     song: Song,
     isCurrent: Boolean,
     isCurrentPlaying: Boolean,
+    qualityBadge: SongQualityBadge?,
+    usePrecomputedBadge: Boolean,
     coverShape: RoundedCornerShape,
     moreDesc: String,
     onSongClick: (Song) -> Unit,
@@ -387,7 +404,6 @@ private fun SongGridCard(
         ) {
             AlbumArtImage(
                 song = song,
-                icon = Icons.Default.MusicNote,
                 bucket = ArtResolutionBucket.CARD,
                 shape = RectangleShape,
                 modifier = Modifier.fillMaxSize(),
@@ -435,10 +451,14 @@ private fun SongGridCard(
                         },
                 )
             }
-            val qualityBadge = remember(song.id, song.codec, song.bitDepth, song.sampleRate, song.path) {
-                AudioSpecsHelper.resolveSongQualityBadge(song)
+            val resolvedBadge = if (usePrecomputedBadge) {
+                qualityBadge
+            } else {
+                remember(song.id, song.codec, song.bitDepth, song.sampleRate, song.path) {
+                    AudioSpecsHelper.resolveSongQualityBadge(song)
+                }
             }
-            qualityBadge?.let {
+            resolvedBadge?.let {
                 SongQualityBadgePill(
                     badge = it,
                     modifier = Modifier

@@ -1,25 +1,11 @@
-/**
- * AudioOutputUiStateTest — Unit tests for USB DAC UI route, badge, DSP stage, and format projection.
- *
- * @remarks
- * Verifies [buildAudioOutputUiState] across disconnected/standby states, bit-perfect PCM,
- * software-attenuated Direct PCM, Native DSD, DoP, DSD-to-PCM fallback, and DSP stage badge
- * priority without touching Android runtime or native `.so` bindings.
- *
- * @see buildAudioOutputUiState
- */
+/** AudioOutputUiStateTest — Unit tests for USB DAC UI route, badge, DSP stage, and format projection. */
 package com.quandot.musicplayer.core.audio
 
-// External SDK / Jetpack / third-party libraries
+import com.quandot.musicplayer.core.model.EqMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-
-// Internal modules
-
-
-
 
 // ═══ Unit Tests ═══
 class AudioOutputUiStateTest {
@@ -204,5 +190,100 @@ class AudioOutputUiStateTest {
         ) {
             assertEquals("Dithered", audioPathBadge)
         }
+    }
+
+    @Test
+    fun buildAudioOutputUiState_surfacesAudiophileUserDspStagesAndClearsBitExact() {
+        with(
+            buildAudioOutputUiState(
+                sourceSpecs = "FLAC • 24-bit/96 kHz",
+                dac = UsbDacState(
+                    status = UsbDacStatus.STREAMING,
+                    directEnabled = true,
+                    softwareVolumeBypassed = true,
+                    activeSampleRate = 96_000,
+                    activeBitDepth = 24,
+                    activeChannels = 2,
+                    activeOutputMode = UsbDacNative.OUTPUT_MODE_PCM_DSP,
+                    activeDspFlags = UsbDacNative.DSP_FLAG_PEQ or
+                        UsbDacNative.DSP_FLAG_CROSSFEED or
+                        UsbDacNative.DSP_FLAG_LIMITER or
+                        UsbDacNative.DSP_FLAG_DITHER_TPDF,
+                ),
+            ),
+        ) {
+            assertTrue(isDirectStreaming)
+            assertFalse(isBitExactRoute)
+            assertEquals("DSP", audioPathBadge)
+            assertEquals(
+                listOf(
+                    ActiveDspStage.DITHERED,
+                    ActiveDspStage.PEQ,
+                    ActiveDspStage.CROSSFEED,
+                    ActiveDspStage.LIMITER,
+                ),
+                activeDspStages,
+            )
+        }
+    }
+
+    @Test
+    fun buildAudioOutputUiState_surfacesSurroundFlag() {
+        val ui = buildAudioOutputUiState(
+            sourceSpecs = "FLAC • 24-bit/48 kHz",
+            dac = UsbDacState(
+                status = UsbDacStatus.STREAMING,
+                directEnabled = true,
+                softwareVolumeBypassed = true,
+                activeSampleRate = 48_000,
+                activeBitDepth = 24,
+                activeChannels = 2,
+                activeOutputMode = UsbDacNative.OUTPUT_MODE_PCM_DSP,
+                activeDspFlags = UsbDacNative.DSP_FLAG_SURROUND,
+            ),
+        )
+        assertTrue(ui.isDirectStreaming)
+        assertFalse(ui.isBitExactRoute)
+        assertEquals("DSP", ui.audioPathBadge)
+        assertEquals(listOf(ActiveDspStage.SURROUND), ui.activeDspStages)
+    }
+
+    @Test
+    fun buildAudioOutputUiState_limiterAloneClearsBitExactAndReportsDspBadge() {
+        val ui = buildAudioOutputUiState(
+            sourceSpecs = "FLAC • 24-bit/96 kHz",
+            dac = UsbDacState(
+                status = UsbDacStatus.STREAMING,
+                directEnabled = true,
+                softwareVolumeBypassed = true,
+                activeSampleRate = 96_000,
+                activeBitDepth = 24,
+                activeChannels = 2,
+                activeOutputMode = UsbDacNative.OUTPUT_MODE_PCM_BIT_PERFECT,
+                activeDspFlags = UsbDacNative.DSP_FLAG_LIMITER,
+            ),
+        )
+        assertTrue(ui.isDirectStreaming)
+        assertFalse(ui.isBitExactRoute)
+        assertEquals("DSP", ui.audioPathBadge)
+        assertEquals(listOf(ActiveDspStage.LIMITER), ui.activeDspStages)
+    }
+
+    @Test
+    fun buildAudioOutputUiState_preservesActiveEqModeForStatisticsDisplay() {
+        val peqUi = buildAudioOutputUiState(
+            sourceSpecs = "FLAC • 24-bit/96 kHz",
+            dac = UsbDacState(
+                status = UsbDacStatus.STREAMING,
+                directEnabled = true,
+                activeSampleRate = 96_000,
+                activeBitDepth = 24,
+                activeOutputMode = UsbDacNative.OUTPUT_MODE_PCM_DSP,
+                activeDspFlags = UsbDacNative.DSP_FLAG_PEQ,
+            ),
+            activeEqMode = EqMode.PARAMETRIC,
+        )
+        assertEquals(EqMode.PARAMETRIC, peqUi.activeEqMode)
+        assertEquals(listOf(ActiveDspStage.PEQ), peqUi.activeDspStages)
     }
 }

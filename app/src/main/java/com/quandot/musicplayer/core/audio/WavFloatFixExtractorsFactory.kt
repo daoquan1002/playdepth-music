@@ -1,26 +1,6 @@
-/**
- * WavFloatFixExtractorsFactory — Custom Media3 ExtractorsFactory for float WAV, AIFF, and DSD.
- *
- * @remarks
- * Media3 1.5.0's `WavUtil.getPcmEncodingForType(0xFFFE, 32)` treats `WAVE_FORMAT_EXTENSIBLE`
- * identically to integer PCM (`C.ENCODING_PCM_32BIT`) without inspecting the `fmt ` chunk's
- * `SubFormat` GUID. When a 32-bit IEEE float WAV uses `0xFFFE` (common in FFmpeg, Audacity,
- * and DAW exports), downstream sinks interpret raw IEEE-754 float bytes as signed 32-bit integers,
- * producing full-scale tearing noise. This factory wraps `WavExtractor` to inspect the `fmt `
- * `SubFormat` GUID and rewrite `C.ENCODING_PCM_32BIT` to `C.ENCODING_PCM_FLOAT` when needed.
- *
- * Also registers [DsdExtractor] ahead of Media3's default extractors (preventing `Mp3Extractor`
- * from falsely matching MPEG sync patterns inside raw `.dsf`/`.dff` payloads) and [AiffExtractor]
- * for EA IFF-85 AIFF/AIFF-C containers.
- *
- * @see DsdExtractor
- * @see AiffExtractor
- * @see UsbDacAudioSink
- * @see PlaybackService
- */
+/** WavFloatFixExtractorsFactory — Custom Media3 ExtractorsFactory for float WAV, AIFF, and DSD. */
 package com.quandot.musicplayer.core.audio
 
-// External SDK / Jetpack / third-party libraries
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.C
@@ -36,6 +16,7 @@ import androidx.media3.extractor.ExtractorOutput
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
+import androidx.media3.extractor.SniffFailure
 import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.wav.WavExtractor
 
@@ -45,7 +26,6 @@ private const val WAVE_FORMAT_EXTENSIBLE = 0xFFFE
 private const val FMT_EXTENSIBLE_MIN_SIZE = 40
 private const val MAX_HEADER_SCAN_BYTES = 65_536
 
-// KSDATAFORMAT_SUBTYPE_IEEE_FLOAT: 00000003-0000-0010-8000-00aa00389b71 (mixed-endian GUID)
 private val SUBFORMAT_IEEE_FLOAT = byteArrayOf(
     0x03, 0x00, 0x00, 0x00,
     0x00, 0x00,
@@ -57,7 +37,8 @@ private val SUBFORMAT_IEEE_FLOAT = byteArrayOf(
 // ═══ ExtractorsFactory ═══
 @OptIn(UnstableApi::class)
 class WavFloatFixExtractorsFactory(
-    private val delegate: ExtractorsFactory = DefaultExtractorsFactory(),
+    private val delegate: ExtractorsFactory = DefaultExtractorsFactory()
+        .setConstantBitrateSeekingEnabled(true),
 ) : ExtractorsFactory {
 
     override fun createExtractors(): Array<Extractor> =
@@ -90,6 +71,8 @@ private class WavFloatFixExtractor(
 
     override fun sniff(input: ExtractorInput): Boolean = delegate.sniff(input)
 
+    override fun getSniffFailureDetails(): List<SniffFailure> = delegate.sniffFailureDetails
+
     override fun init(output: ExtractorOutput) {
         delegate.init(FloatFixExtractorOutput(output))
     }
@@ -109,6 +92,8 @@ private class WavFloatFixExtractor(
     override fun release() {
         delegate.release()
     }
+
+    override fun getUnderlyingImplementation(): Extractor = delegate.underlyingImplementation
 
     // ─── Header Inspection ───
     private fun detectExtensibleFloat32(input: ExtractorInput): Boolean {
@@ -163,7 +148,6 @@ private class WavFloatFixExtractor(
 
                 if (isData) return false
 
-                // RIFF chunks are 2-byte aligned; advance peek position past this chunk
                 val paddedSize = chunkSize + (chunkSize and 1L)
                 if ((paddedSize < 0L) || (paddedSize > (MAX_HEADER_SCAN_BYTES - scannedBytes))) return false
                 if (paddedSize > 0L) {
@@ -230,6 +214,8 @@ private class WavFloatFixExtractor(
             allowEndOfInput: Boolean,
             sampleDataPart: Int,
         ): Int = delegate.sampleData(input, length, allowEndOfInput, sampleDataPart)
+
+        override fun durationUs(durationUs: Long) = delegate.durationUs(durationUs)
 
         override fun sampleData(
             data: ParsableByteArray,

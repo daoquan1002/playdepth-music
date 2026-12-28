@@ -1,17 +1,6 @@
-/**
- * WebDavOfflineCacheManager — Automatic streaming audio cache & LRU auto-clean manager for WebDAV.
- *
- * @remarks
- * Wraps [WebDavDataSource] with Media3 [SimpleCache] + [CacheDataSource] inside `filesDir/webdav_audio_cache`
- * so streamed Hi-Res WebDAV byte spans are cached transparently on first playback and served from
- * disk on seeks/replays without manual download workflows. Supports user-configurable automatic
- * LRU cache eviction (toggle + size cap) and one-tap cache cleanup.
- *
- * @see WebDavDataSource
- */
+/** WebDavOfflineCacheManager — Automatic streaming audio cache & LRU auto-clean manager for WebDAV. */
 package com.quandot.musicplayer.core.network.webdav
 
-// External SDK / Jetpack / third-party libraries
 import android.content.Context
 import androidx.annotation.OptIn
 import androidx.core.content.edit
@@ -41,11 +30,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// Internal modules
 import com.quandot.musicplayer.core.common.PDLog
 import com.quandot.musicplayer.core.common.AppDispatchers
 
-// Domain models & theme tokens (last)
 import com.quandot.musicplayer.core.model.WEBDAV_URI_SCHEME
 
 // ═══ Constants ═══
@@ -172,7 +159,8 @@ class WebDavOfflineCacheManager private constructor(
     }
 
     private val prefs = appContext.getSharedPreferences(CACHE_PREFS_NAME, Context.MODE_PRIVATE)
-    private val cacheDir = File(appContext.filesDir, AUDIO_CACHE_DIR)
+    private val cacheDir = File(appContext.cacheDir, AUDIO_CACHE_DIR)
+    private val legacyFilesAudioCacheDir = File(appContext.filesDir, AUDIO_CACHE_DIR)
     private val legacyOfflineDir = File(appContext.filesDir, LEGACY_OFFLINE_CACHE_DIR)
     private val cacheLock = Any()
     private val sizeRefreshPending = AtomicBoolean(false)
@@ -315,6 +303,9 @@ class WebDavOfflineCacheManager private constructor(
     private fun cleanupLegacyOfflineDirectory() {
         if (legacyOfflineDir.exists()) {
             runCatching { legacyOfflineDir.deleteRecursively() }
+        }
+        if (legacyFilesAudioCacheDir.exists()) {
+            runCatching { legacyFilesAudioCacheDir.deleteRecursively() }
         }
     }
 

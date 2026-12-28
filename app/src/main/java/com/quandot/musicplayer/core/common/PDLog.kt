@@ -1,15 +1,4 @@
-/**
- * PDLog — Lightweight structured logging facade for PlayDepth.
- *
- * @remarks
- * Standardizes all Kotlin log sites under the `PD:<Domain>` namespace with strict level
- * semantics and grep-friendly `EVENT | key=value` payloads. `PDLog.d` is `inline` and gated
- * behind `BuildConfig.DEBUG` so R8 strips both the call site and lambda allocations completely
- * in Release builds. `ERROR`, `WARN`, and `INFO` events mirror into [AppLogManager] so user
- * diagnostic exports preserve full hardware handshakes, format negotiations, and error history.
- *
- * @see AppLogManager
- */
+/** PDLog — Lightweight structured logging facade for PlayDepth. */
 package com.quandot.musicplayer.core.common
 
 import android.util.Log
@@ -22,6 +11,7 @@ object PDLog {
     const val SCANNER = "PD:Scanner"
     const val ART_CACHE = "PD:ArtCache"
     const val USB_DAC = "PD:UsbDac"
+    const val BLUETOOTH = "PD:Bluetooth"
     const val JNI_BRIDGE = "PD:JniBridge"
 
     @JvmStatic

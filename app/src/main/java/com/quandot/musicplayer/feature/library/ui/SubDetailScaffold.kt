@@ -1,19 +1,6 @@
-/**
- * SubDetailScaffold — Shared adaptive scaffold layout and song list sorting for sub-detail screens.
- *
- * @remarks
- * Provides Material 3 top-bar navigation, split-pane landscape support, fast-scroller index integration,
- * sort controls, and per-track action sheet invocation for detail screens (Artist, Folder, Genre, Year, Playlist).
- *
- * @see ArtistDetailScreen
- * @see FolderDetailScreen
- * @see GenreDetailScreen
- * @see YearDetailScreen
- * @see PlaylistDetailScreen
- */
+/** SubDetailScaffold — Shared adaptive scaffold layout and song list sorting for sub-detail screens. */
 package com.quandot.musicplayer.feature.library.ui
 
-// External SDK / Jetpack / third-party libraries
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,6 +25,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -44,12 +33,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -57,7 +43,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -79,31 +65,26 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.withContext
-
-// Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.artwork.ArtResolutionBucket
+import com.quandot.musicplayer.core.artwork.toAlbumArtRequest
 import com.quandot.musicplayer.core.audio.MusicViewModel
-import com.quandot.musicplayer.core.designsystem.components.AlbumArtImage
-import com.quandot.musicplayer.core.designsystem.components.CircleBackButton
-import com.quandot.musicplayer.core.designsystem.components.FastDropdownMenuItem
-import com.quandot.musicplayer.core.designsystem.components.LibraryFastScroller
-import com.quandot.musicplayer.core.designsystem.components.LocalFastScrollingState
-import com.quandot.musicplayer.core.designsystem.components.QueueEqualizerIndicator
-import com.quandot.musicplayer.core.designsystem.components.SongActionBottomSheet
-import com.quandot.musicplayer.core.designsystem.components.SongInfoDialog
-import com.quandot.musicplayer.core.designsystem.components.rememberIsFastScrolling
 import com.quandot.musicplayer.core.common.AppDispatchers
 import com.quandot.musicplayer.core.common.isUnknownAlbumName
 import com.quandot.musicplayer.core.common.isUnknownArtistName
 import com.quandot.musicplayer.core.common.localizedAlbumName
 import com.quandot.musicplayer.core.common.localizedArtistName
-
-// Domain models & theme tokens (last)
-import com.quandot.musicplayer.core.model.NATURAL_TEXT_COMPARATOR
-import com.quandot.musicplayer.core.model.Song
-import com.quandot.musicplayer.core.model.SongSortOption
-import com.quandot.musicplayer.core.model.extractSongFileName
+import com.quandot.musicplayer.core.designsystem.components.AlbumArtImage
+import com.quandot.musicplayer.core.designsystem.components.CircleBackButton
+import com.quandot.musicplayer.core.designsystem.components.FastDropdownMenuItem
+import com.quandot.musicplayer.core.designsystem.components.LazyListArtPrefetchEffect
+import com.quandot.musicplayer.core.designsystem.components.LibraryFastScroller
+import com.quandot.musicplayer.core.designsystem.components.LocalFastScrollingState
+import com.quandot.musicplayer.core.designsystem.components.QueueEqualizerIndicator
+import com.quandot.musicplayer.core.designsystem.components.SongActionBottomSheet
+import com.quandot.musicplayer.core.designsystem.components.SongInfoDialog
+import com.quandot.musicplayer.core.designsystem.components.noRippleClickable
+import com.quandot.musicplayer.core.designsystem.components.rememberIsFastScrolling
 import com.quandot.musicplayer.core.designsystem.theme.AppWallpaperSurface
 import com.quandot.musicplayer.core.designsystem.theme.LocalBottomContentPadding
 import com.quandot.musicplayer.core.designsystem.theme.LocalScreenVisible
@@ -113,22 +94,31 @@ import com.quandot.musicplayer.core.designsystem.theme.paneHorizontalInsets
 import com.quandot.musicplayer.core.designsystem.theme.paneTopHorizontalInsets
 import com.quandot.musicplayer.core.designsystem.theme.paneTopInsets
 import com.quandot.musicplayer.core.designsystem.theme.rememberAdaptiveLayoutInfo
+import com.quandot.musicplayer.core.model.NATURAL_TEXT_COMPARATOR
+import com.quandot.musicplayer.core.model.Song
+import com.quandot.musicplayer.core.model.SongSortOption
+import com.quandot.musicplayer.core.model.extractSongFileName
 import com.quandot.musicplayer.feature.library.domain.localizedLabel
 import com.quandot.musicplayer.feature.library.ui.components.LibraryActionBar
-import com.quandot.musicplayer.core.designsystem.components.noRippleClickable
+import com.quandot.musicplayer.feature.library.ui.components.SONG_ROW_DURATION_END_OFFSET
+import com.quandot.musicplayer.feature.library.ui.components.SONG_ROW_ITEM_GAP
 import com.quandot.musicplayer.feature.library.ui.components.SongDurationColumn
-
+import com.quandot.musicplayer.feature.library.ui.components.SongRowMoreButton
 
 // ═══ Layout Constants ═══
-private const val LANDSCAPE_HEADER_WEIGHT_COMPACT: Float = 0.42f
-private const val LANDSCAPE_LIST_WEIGHT_COMPACT: Float = 0.58f
-private const val SUBDETAIL_ASYNC_SORT_THRESHOLD: Int = 200
+internal const val LANDSCAPE_HEADER_WEIGHT_COMPACT: Float = 0.42f
+
+internal const val LANDSCAPE_LIST_WEIGHT_COMPACT: Float = 0.58f
+
+internal const val SUBDETAIL_ASYNC_SORT_THRESHOLD: Int = 200
+
 internal val FAVORITES_ACCENT_COLOR: Color = Color(0xFFE91E63)
+
 internal val SUBDETAIL_SONG_ROW_SHAPE: RoundedCornerShape = RoundedCornerShape(12.dp)
+
 internal val SUBDETAIL_SONG_THUMB_SHAPE: RoundedCornerShape = RoundedCornerShape(8.dp)
 
 // ═══ Sub-Detail Scaffold ═══
-
 /**
  * Shared adaptive scaffold providing Material 3 top-bar navigation, split-pane landscape
  * support, sort controls, system scrollbar, and per-track action sheets.
@@ -143,11 +133,12 @@ internal fun SubDetailScaffold(
     availableSortOptions: List<SongSortOption>,
     defaultSortOption: SongSortOption,
     headerContent: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
     extraContentAboveSongs: (@Composable () -> Unit)? = null,
     topBarActions: (@Composable RowScope.() -> Unit)? = null,
     onRemoveSong: ((Song) -> Unit)? = null,
     removeSongLabel: String? = null,
-    modifier: Modifier = Modifier,
+    playCounts: Map<Long, Int>? = null,
 ) {
     val isScreenVisible = LocalScreenVisible.current
     val currentSongState = viewModel.currentSong.collectWhenActive(isScreenVisible)
@@ -159,13 +150,13 @@ internal fun SubDetailScaffold(
     var selectedSongForAction by remember { mutableStateOf<Song?>(null) }
     var infoDialogSong by remember { mutableStateOf<Song?>(null) }
 
-    val syncSortedSongs = remember(songs, sortOption) {
+    val syncSortedSongs = remember(songs, sortOption, playCounts) {
         if (
             sortOption == SongSortOption.PLAYLIST_ORDER ||
             sortOption == SongSortOption.RECENTLY_PLAYED ||
             songs.size < SUBDETAIL_ASYNC_SORT_THRESHOLD
         ) {
-            sortSubDetailSongs(songs, sortOption)
+            sortSubDetailSongs(songs, sortOption, playCounts)
         } else {
             null
         }
@@ -174,11 +165,12 @@ internal fun SubDetailScaffold(
         initialValue = emptyList(),
         songs,
         sortOption,
+        playCounts,
         syncSortedSongs,
     ) {
         if (syncSortedSongs == null) {
             value = withContext(AppDispatchers.backgroundWorker) {
-                sortSubDetailSongs(songs, sortOption)
+                sortSubDetailSongs(songs, sortOption, playCounts)
             }
         }
     }
@@ -207,7 +199,7 @@ internal fun SubDetailScaffold(
         LibraryActionBar(
             onPlayAll = {
                 if (sortedSongs.isNotEmpty()) {
-                    viewModel.playSong(sortedSongs.first(), sortedSongs, sourceName = title)
+                    viewModel.playAll(sortedSongs, sourceName = title)
                 }
             },
             onShuffleAll = {
@@ -260,7 +252,7 @@ internal fun SubDetailScaffold(
     }
 
     val onPlayTrack = remember(viewModel, sortedSongs, title) {
-        { song: Song -> viewModel.playSong(song, sortedSongs, sourceName = title) }
+        { song: Song -> viewModel.playSongFromTap(song, sortedSongs, sourceName = title) }
     }
     val onShowMoreAction = remember {
         { song: Song -> selectedSongForAction = song }
@@ -291,6 +283,7 @@ internal fun SubDetailScaffold(
                 songTitleStyle = songTitleStyle,
                 songTitleCurrentStyle = songTitleCurrentStyle,
                 songSubtitleStyle = songSubtitleStyle,
+                playCount = playCounts?.get(song.id),
                 onSongClick = onPlayTrack,
                 onMoreClick = onShowMoreAction,
                 modifier = rowWidthModifier,
@@ -299,30 +292,210 @@ internal fun SubDetailScaffold(
     }
 
     CompositionLocalProvider(LocalFastScrollingState provides isFastScrolling) {
-        if (layout.useDetailSplitPane) {
-            val layoutDir = LocalLayoutDirection.current
-            val horizontalSafePadding = paneHorizontalInsets().asPaddingValues()
-            val leftSafeStart = horizontalSafePadding.calculateStartPadding(layoutDir)
-            val rightSafeEnd = horizontalSafePadding.calculateEndPadding(layoutDir)
-            AppWallpaperSurface(
-                modifier = modifier.fillMaxSize(),
+        val songItemIndexOffset = when {
+            layout.useDetailSplitPane -> if (extraContentAboveSongs != null) 1 else 0
+            layout.isTabletOrExpanded -> 1
+            else -> if (extraContentAboveSongs != null) 4 else 3
+        }
+        LazyListArtPrefetchEffect(
+            listState = listState,
+            itemCount = sortedSongs.size,
+            bucket = ArtResolutionBucket.THUMBNAIL,
+            itemIndexOffset = songItemIndexOffset,
+            requestAtIndex = { idx -> sortedSongs.getOrNull(idx)?.toAlbumArtRequest() },
+        )
+        when {
+            layout.useDetailSplitPane -> SubDetailSplitPaneScaffold(
+                listState = listState,
+                horizontalPadding = layout.horizontalPadding,
+                bottomPadding = bottomPadding,
+                isTablet = layout.isTabletOrExpanded,
+                modifier = modifier,
+                onBackClick = onBackClick,
+                topBarActions = topBarActions,
+                headerContent = headerContent,
+                extraContentAboveSongs = extraContentAboveSongs,
+                subDetailActionBar = subDetailActionBar,
+                renderSongItems = renderSongItems,
+            )
+            layout.isTabletOrExpanded -> SubDetailTabletScaffold(
+                listState = listState,
+                horizontalPadding = layout.horizontalPadding,
+                bottomPadding = bottomPadding,
+                maxListContentWidth = layout.maxListContentWidth,
+                modifier = modifier,
+                onBackClick = onBackClick,
+                topBarActions = topBarActions,
+                headerContent = headerContent,
+                extraContentAboveSongs = extraContentAboveSongs,
+                subDetailActionBar = subDetailActionBar,
+                renderSongItems = renderSongItems,
+            )
+            else -> SubDetailPhoneScaffold(
+                listState = listState,
+                horizontalPadding = layout.horizontalPadding,
+                bottomPadding = bottomPadding,
+                modifier = modifier,
+                onBackClick = onBackClick,
+                topBarActions = topBarActions,
+                headerContent = headerContent,
+                extraContentAboveSongs = extraContentAboveSongs,
+                subDetailActionBar = subDetailActionBar,
+                renderSongItems = renderSongItems,
+            )
+        }
+    }
+
+    selectedSongForAction?.let { actionSong ->
+        SongActionBottomSheet(
+            song = actionSong,
+            viewModel = viewModel,
+            onDismissRequest = { selectedSongForAction = null },
+            onRemoveFromPlaylist = if (onRemoveSong != null) {
+                { onRemoveSong(actionSong) }
+            } else {
+                null
+            },
+            removeFromPlaylistLabel = removeSongLabel,
+            onShowSongInfo = { infoDialogSong = it },
+        )
+    }
+
+    infoDialogSong?.let { targetSong ->
+        SongInfoDialog(song = targetSong) {
+            infoDialogSong = null
+        }
+    }
+}
+
+// ═══ Adaptive Layout Panes ═══
+@Composable
+private fun SubDetailSplitPaneScaffold(
+    listState: LazyListState,
+    horizontalPadding: Dp,
+    bottomPadding: Dp,
+    isTablet: Boolean,
+    modifier: Modifier,
+    onBackClick: () -> Unit,
+    topBarActions: (@Composable RowScope.() -> Unit)?,
+    headerContent: @Composable () -> Unit,
+    extraContentAboveSongs: (@Composable () -> Unit)?,
+    subDetailActionBar: @Composable () -> Unit,
+    renderSongItems: LazyListScope.() -> Unit,
+) {
+    val layoutDir = LocalLayoutDirection.current
+    val horizontalSafePadding = paneHorizontalInsets().asPaddingValues()
+    val leftSafeStart = horizontalSafePadding.calculateStartPadding(layoutDir)
+    val rightSafeEnd = horizontalSafePadding.calculateEndPadding(layoutDir)
+    AppWallpaperSurface(modifier = modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(paneTopInsets()),
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(LANDSCAPE_HEADER_WEIGHT_COMPACT)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState())
+                    .padding(
+                        start = leftSafeStart + horizontalPadding,
+                        end = horizontalPadding,
+                        top = if (isTablet) 10.dp else 4.dp,
+                        bottom = bottomPadding,
+                    ),
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .windowInsetsPadding(paneTopInsets()),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    CircleBackButton(onClick = onBackClick)
+                    if (topBarActions != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            content = topBarActions,
+                        )
+                    }
+                }
+
+                headerContent()
+                Spacer(modifier = Modifier.height(6.dp))
+                subDetailActionBar()
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(LANDSCAPE_LIST_WEIGHT_COMPACT)
+                    .fillMaxHeight(),
+            ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 12.dp,
+                        end = rightSafeEnd + horizontalPadding,
+                        top = 8.dp,
+                        bottom = bottomPadding,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (extraContentAboveSongs != null) {
+                        item(key = "subdetail_landscape_extra", contentType = "subdetail_extra") {
+                            extraContentAboveSongs()
+                        }
+                    }
+                    renderSongItems()
+                }
+
+                LibraryFastScroller(
+                    listState = listState,
+                    bottomPadding = bottomPadding,
+                    modifier = Modifier.align(Alignment.TopEnd),
+                    getBubbleText = null,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SubDetailTabletScaffold(
+    listState: LazyListState,
+    horizontalPadding: Dp,
+    bottomPadding: Dp,
+    maxListContentWidth: Dp,
+    modifier: Modifier,
+    onBackClick: () -> Unit,
+    topBarActions: (@Composable RowScope.() -> Unit)?,
+    headerContent: @Composable () -> Unit,
+    extraContentAboveSongs: (@Composable () -> Unit)?,
+    subDetailActionBar: @Composable () -> Unit,
+    renderSongItems: LazyListScope.() -> Unit,
+) {
+    AppWallpaperSurface(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(paneTopInsets()),
+        ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = paneContentPadding(
+                    baseHorizontal = horizontalPadding,
+                    top = 10.dp,
+                    bottom = bottomPadding,
+                ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                item(key = "subdetail_tablet_header", contentType = "subdetail_header") {
                     Column(
                         modifier = Modifier
-                            .weight(LANDSCAPE_HEADER_WEIGHT_COMPACT)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState())
-                            .padding(
-                                start = leftSafeStart + layout.horizontalPadding,
-                                end = layout.horizontalPadding,
-                                top = if (layout.isTabletOrExpanded) 10.dp else 4.dp,
-                                bottom = bottomPadding,
-                            ),
+                            .widthIn(max = maxListContentWidth)
+                            .fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -339,203 +512,117 @@ internal fun SubDetailScaffold(
                         }
 
                         headerContent()
-                        Spacer(modifier = Modifier.height(6.dp))
+                        if (extraContentAboveSongs != null) {
+                            extraContentAboveSongs()
+                        }
                         subDetailActionBar()
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .weight(LANDSCAPE_LIST_WEIGHT_COMPACT)
-                            .fillMaxHeight(),
-                    ) {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(
-                                start = 12.dp,
-                                end = rightSafeEnd + layout.horizontalPadding,
-                                top = 8.dp,
-                                bottom = bottomPadding,
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            if (extraContentAboveSongs != null) {
-                                item(key = "subdetail_landscape_extra", contentType = "subdetail_extra") {
-                                    extraContentAboveSongs()
-                                }
-                            }
-                            renderSongItems()
-                        }
-
-                        LibraryFastScroller(
-                            listState = listState,
-                            bottomPadding = bottomPadding,
-                            modifier = Modifier.align(Alignment.TopEnd),
-                            getBubbleText = null,
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                            modifier = Modifier.padding(bottom = 4.dp),
                         )
                     }
                 }
+                renderSongItems()
             }
-        } else if (layout.isTabletOrExpanded) {
-            AppWallpaperSurface(
-                modifier = modifier.fillMaxSize(),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .windowInsetsPadding(paneTopInsets()),
-                ) {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = paneContentPadding(
-                            baseHorizontal = layout.horizontalPadding,
-                            top = 10.dp,
-                            bottom = bottomPadding,
-                        ),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        item(key = "subdetail_tablet_header", contentType = "subdetail_header") {
-                            Column(
-                                modifier = Modifier
-                                    .widthIn(max = layout.maxListContentWidth)
-                                    .fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    CircleBackButton(onClick = onBackClick)
-                                    if (topBarActions != null) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            content = topBarActions,
-                                        )
-                                    }
-                                }
 
-                                headerContent()
-                                if (extraContentAboveSongs != null) {
-                                    extraContentAboveSongs()
-                                }
-                                subDetailActionBar()
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                    modifier = Modifier.padding(bottom = 4.dp),
-                                )
-                            }
-                        }
-                        renderSongItems()
-                    }
-
-                    LibraryFastScroller(
-                        listState = listState,
-                        bottomPadding = bottomPadding,
-                        modifier = Modifier.align(Alignment.TopEnd),
-                        getBubbleText = null,
-                    )
-                }
-            }
-        } else {
-            AppWallpaperSurface(modifier = modifier.fillMaxSize()) {
-                Scaffold(
-                    topBar = {
-                        TopAppBar(
-                            title = { },
-                            navigationIcon = {
-                                CircleBackButton(
-                                    onClick = onBackClick,
-                                    modifier = Modifier.padding(start = 12.dp),
-                                )
-                            },
-                            actions = {
-                                if (topBarActions != null) {
-                                    Row(
-                                        modifier = Modifier.padding(end = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        content = topBarActions,
-                                    )
-                                }
-                            },
-                            windowInsets = paneTopHorizontalInsets(),
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = Color.Transparent,
-                                scrolledContainerColor = Color.Transparent,
-                            ),
-                        )
-                    },
-                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                    containerColor = Color.Transparent,
-                    modifier = Modifier.fillMaxSize(),
-                ) { innerPadding ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding),
-                    ) {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = paneContentPadding(
-                                baseHorizontal = layout.horizontalPadding,
-                                top = 4.dp,
-                                bottom = bottomPadding,
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            item(key = "subdetail_phone_header", contentType = "subdetail_header") { headerContent() }
-                            if (extraContentAboveSongs != null) {
-                                item(key = "subdetail_phone_extra", contentType = "subdetail_extra") { extraContentAboveSongs() }
-                            }
-                            item(key = "subdetail_phone_actions", contentType = "subdetail_actions") { subDetailActionBar() }
-                            item(key = "subdetail_phone_divider", contentType = "subdetail_divider") {
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                    modifier = Modifier.padding(bottom = 6.dp),
-                                )
-                            }
-                            renderSongItems()
-                        }
-
-                        LibraryFastScroller(
-                            listState = listState,
-                            bottomPadding = bottomPadding,
-                            modifier = Modifier.align(Alignment.TopEnd),
-                            getBubbleText = null,
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    selectedSongForAction?.let { actionSong ->
-        SongActionBottomSheet(
-            song = actionSong,
-            viewModel = viewModel,
-            onDismissRequest = { selectedSongForAction = null },
-            onRemoveFromPlaylist = if (onRemoveSong != null) {
-                { onRemoveSong(actionSong) }
-            } else null,
-            removeFromPlaylistLabel = removeSongLabel,
-            onShowSongInfo = { infoDialogSong = it },
-        )
-    }
-
-    infoDialogSong?.let { targetSong ->
-        SongInfoDialog(song = targetSong) {
-            infoDialogSong = null
+            LibraryFastScroller(
+                listState = listState,
+                bottomPadding = bottomPadding,
+                modifier = Modifier.align(Alignment.TopEnd),
+                getBubbleText = null,
+            )
         }
     }
 }
 
-// ═══ Sub-components ═══
-
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SubDetailSongRow(
+internal fun SubDetailPhoneScaffold(
+    listState: LazyListState,
+    horizontalPadding: Dp,
+    bottomPadding: Dp,
+    modifier: Modifier,
+    onBackClick: () -> Unit,
+    topBarActions: (@Composable RowScope.() -> Unit)?,
+    headerContent: @Composable () -> Unit,
+    extraContentAboveSongs: (@Composable () -> Unit)?,
+    subDetailActionBar: @Composable () -> Unit,
+    renderSongItems: LazyListScope.() -> Unit,
+) {
+    AppWallpaperSurface(modifier = modifier.fillMaxSize()) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { },
+                    navigationIcon = {
+                        CircleBackButton(
+                            onClick = onBackClick,
+                            modifier = Modifier.padding(start = 12.dp),
+                        )
+                    },
+                    actions = {
+                        if (topBarActions != null) {
+                            Row(
+                                modifier = Modifier.padding(end = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                content = topBarActions,
+                            )
+                        }
+                    },
+                    windowInsets = paneTopHorizontalInsets(),
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = Color.Transparent,
+                    ),
+                )
+            },
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            containerColor = Color.Transparent,
+            modifier = Modifier.fillMaxSize(),
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = paneContentPadding(
+                        baseHorizontal = horizontalPadding,
+                        top = 4.dp,
+                        bottom = bottomPadding,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    item(key = "subdetail_phone_header", contentType = "subdetail_header") { headerContent() }
+                    if (extraContentAboveSongs != null) {
+                        item(key = "subdetail_phone_extra", contentType = "subdetail_extra") { extraContentAboveSongs() }
+                    }
+                    item(key = "subdetail_phone_actions", contentType = "subdetail_actions") { subDetailActionBar() }
+                    item(key = "subdetail_phone_divider", contentType = "subdetail_divider") {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        )
+                    }
+                    renderSongItems()
+                }
+
+                LibraryFastScroller(
+                    listState = listState,
+                    bottomPadding = bottomPadding,
+                    modifier = Modifier.align(Alignment.TopEnd),
+                    getBubbleText = null,
+                )
+            }
+        }
+    }
+}
+
+// ═══ Sub-components & Track Sorting ═══
+@Composable
+internal fun SubDetailSongRow(
     song: Song,
     isCurrent: Boolean,
     isCurrentPlaying: Boolean,
@@ -546,6 +633,7 @@ private fun SubDetailSongRow(
     onSongClick: (Song) -> Unit,
     onMoreClick: (Song) -> Unit,
     modifier: Modifier = Modifier,
+    playCount: Int? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val onClickItem = remember(song.id, onSongClick) { { onSongClick(song) } }
@@ -567,7 +655,7 @@ private fun SubDetailSongRow(
                 },
             )
             .noRippleClickable(onClick = onClickItem)
-            .padding(vertical = 7.dp, horizontal = 10.dp),
+            .padding(vertical = 7.dp, horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -578,7 +666,6 @@ private fun SubDetailSongRow(
         ) {
             AlbumArtImage(
                 song = song,
-                icon = Icons.Default.MusicNote,
                 bucket = ArtResolutionBucket.THUMBNAIL,
                 shape = RectangleShape,
                 modifier = Modifier.fillMaxSize(),
@@ -599,12 +686,25 @@ private fun SubDetailSongRow(
             }
         }
 
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(SONG_ROW_ITEM_GAP))
 
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
+            if (playCount != null) {
+                Text(
+                    text = pluralStringResource(R.plurals.history_play_count, playCount, playCount),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = colorScheme.primary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Text(
                 text = song.title,
                 style = if (isCurrent) songTitleCurrentStyle else songTitleStyle,
@@ -627,24 +727,34 @@ private fun SubDetailSongRow(
             song = song,
             durationStyle = songSubtitleStyle,
             durationColor = if (isCurrent) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-            modifier = Modifier.padding(horizontal = 6.dp),
+            modifier = Modifier
+                .padding(start = (SONG_ROW_ITEM_GAP - SONG_ROW_DURATION_END_OFFSET).coerceAtLeast(0.dp))
+                .offset(x = SONG_ROW_DURATION_END_OFFSET),
         )
 
-        IconButton(onClick = onMoreItem) {
-            Icon(
-                Icons.Default.MoreVert,
-                contentDescription = moreDesc,
-                tint = if (isCurrent) colorScheme.primary else colorScheme.onSurfaceVariant,
-            )
-        }
+        SongRowMoreButton(
+            contentDescription = moreDesc,
+            tint = if (isCurrent) colorScheme.primary else colorScheme.onSurfaceVariant,
+            onClick = onMoreItem,
+        )
     }
 }
 
-// ═══ Detail Song List Sorting ═══
-
-internal fun sortSubDetailSongs(songs: List<Song>, sortOption: SongSortOption): List<Song> {
+internal fun sortSubDetailSongs(
+    songs: List<Song>,
+    sortOption: SongSortOption,
+    playCounts: Map<Long, Int>? = null,
+): List<Song> {
     return when (sortOption) {
         SongSortOption.PLAYLIST_ORDER, SongSortOption.RECENTLY_PLAYED -> songs
+        SongSortOption.MOST_PLAYED -> songs.sortedWith(
+            compareByDescending<Song> { playCounts?.get(it.id) ?: 0 }
+                .thenBy(NATURAL_TEXT_COMPARATOR) { it.title },
+        )
+        SongSortOption.LEAST_PLAYED -> songs.sortedWith(
+            compareBy<Song> { playCounts?.get(it.id) ?: 0 }
+                .thenBy(NATURAL_TEXT_COMPARATOR) { it.title },
+        )
         SongSortOption.TRACK_NUMBER -> songs.sortedWith(
             compareBy<Song> { if (it.trackNumber > 0) 0 else 1 }
                 .thenBy { if (it.discNumber > 0) it.discNumber else 0 }

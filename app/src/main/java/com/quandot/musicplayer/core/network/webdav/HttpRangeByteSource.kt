@@ -1,19 +1,6 @@
-/**
- * HttpRangeByteSource — Random-access HTTP Range (`206 Partial Content`) reader for metadata & art.
- *
- * @remarks
- * Implements [RandomAccessByteSource] using 64 KB LRU-cached chunks for container walking, direct
- * contiguous Range fetches for large multi-chunk reads (such as embedded album artwork), in-session
- * `302` redirect target caching (preserving cross-origin `Authorization` stripping), and coroutine
- * cancellation of active `OkHttp` calls. Tracks `hasNetworkError` separately from missing data so
- * callers never mistake transient I/O errors for permanently absent artwork.
- *
- * @see AudioMetadataParser
- * @see WebDavClient
- */
+/** HttpRangeByteSource — Random-access HTTP Range (`206 Partial Content`) reader for metadata & art. */
 package com.quandot.musicplayer.core.network.webdav
 
-// External SDK / Jetpack / third-party libraries
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import kotlinx.coroutines.DisposableHandle
@@ -23,7 +10,6 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-// Internal modules
 import com.quandot.musicplayer.core.database.scanner.RandomAccessByteSource
 
 // ═══ Constants ═══
@@ -79,7 +65,6 @@ internal class HttpRangeByteSource(
     override val size: Long
         get() {
             if (resolvedSize <= 0L && !isAborted()) {
-                // Probe first chunk to discover total file size from Content-Range
                 readBytes(0L, 16)
             }
             return resolvedSize
@@ -203,7 +188,6 @@ internal class HttpRangeByteSource(
         )
         if (firstAttempt != null) return firstAttempt.bytes
 
-        // Pre-signed 302 targets (e.g., OSS/S3/OneDrive) can expire mid-parse; retry via origin URL
         if (cachedRedirect != null && !isAborted() && !hasNetworkError) {
             resolvedRedirectUrl = null
             sendAuthOnRedirect = false
@@ -269,7 +253,6 @@ internal class HttpRangeByteSource(
                     }
                 } else {
                     if (rangeStart > 0L) {
-                        // Server ignored Range and returned 200 OK; abort to avoid draining large streams
                         return@use null
                     }
                     val contentLen = response.body?.contentLength() ?: -1L

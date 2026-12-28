@@ -94,27 +94,23 @@ class LyricsEnhancementCoordinatorTest {
             )
         }
 
-        // 1. Initial BYOK translation hits network once and persists to store
         val session1 = LyricsEnhancementCoordinator(store, null, null, providerFactory)
         val first = session1.enhance(doc, config, songId = 101L)
         assertEquals(EnhancementSource.BYOK, first.enhancementSource)
         assertEquals("Xin chào thế giới", first.lines[0].translation)
         assertEquals(1, server.requestCount)
 
-        // 2. Fresh coordinator instance (simulating app restart with empty RAM) reads from store with 0 network calls
         val session2 = LyricsEnhancementCoordinator(store, null, null, providerFactory)
         val fromStore = session2.enhance(doc, config, songId = 101L)
         assertEquals(EnhancementSource.BYOK, fromStore.enhancementSource)
         assertEquals("Xin chào thế giới", fromStore.lines[0].translation)
         assertEquals(1, server.requestCount)
 
-        // 3. Explicit AI retry (forceByokUpgrade = true) fetches a new translation and overwrites store
         val retried = session2.enhance(doc, config, songId = 101L, forceByokUpgrade = true)
         assertEquals(EnhancementSource.BYOK, retried.enhancementSource)
         assertEquals("Chào thế giới mới", retried.lines[0].translation)
         assertEquals(2, server.requestCount)
 
-        // 4. Subsequent session reads the updated translation from store with 0 network calls
         val session3 = LyricsEnhancementCoordinator(store, null, null, providerFactory)
         val afterRetryFromStore = session3.enhance(doc, config, songId = 101L)
         assertEquals("Chào thế giới mới", afterRetryFromStore.lines[0].translation)
@@ -163,14 +159,12 @@ class LyricsEnhancementCoordinatorTest {
             coordinator.selectedDisplayMode.value?.mode,
         )
 
-        // Reopening Now Playing on the same song preserves the selected mode
         coordinator.onActiveSongChanged(101L)
         assertEquals(
             com.quandot.musicplayer.core.model.LyricsDisplayMode.WITH_TRANSLATION,
             coordinator.selectedDisplayMode.value?.mode,
         )
 
-        // Switching to a different song clears the manual override
         coordinator.onActiveSongChanged(202L)
         assertEquals(null, coordinator.selectedDisplayMode.value)
     }
@@ -249,5 +243,79 @@ class LyricsEnhancementCoordinatorTest {
         coordinator.enhance(docA, config, songId = 404L)
         assertEquals("Dòng cũ", coordinator.peekMemoryCache(404L, config, expectedDocument = docA)?.lines?.get(0)?.translation)
         assertEquals(null, coordinator.peekMemoryCache(404L, config, expectedDocument = docB))
+    }
+
+    @Test
+    fun enhance_transliterateOnlyOnNonDeepL_prefetchesBothTrAndTlInSingleRequest() = runBlocking {
+        val store = FakeLyricEnhancementStore()
+        val baseUrl = server.url("/v1").toString().trimEnd('/')
+        server.enqueue(
+            MockResponse().setBody(
+                """{"choices":[{"message":{"content":"{\"lines\":[{\"i\":0,\"tr\":\"Sakura mau yoru\",\"tl\":\"Đêm hoa anh đào rơi\"}]}"}}]}""",
+            ),
+        )
+        val coordinator = LyricsEnhancementCoordinator(store, null, null) { cfg, _ ->
+            ByokAiProvider(
+                providerType = cfg.byokProvider,
+                apiKey = "test-key",
+                model = cfg.byokModel,
+                baseUrl = cfg.byokBaseUrl,
+            )
+        }
+        val trOnlyConfig = LyricsEnhancementConfig(
+            autoTransliterate = true,
+            autoTranslate = false,
+            targetLanguage = "vi",
+            providerMode = TranslationProviderMode.BYOK,
+            byokProvider = ByokProviderType.OPENAI_COMPATIBLE,
+            byokBaseUrl = baseUrl,
+            hasByokApiKey = true,
+        )
+        val japaneseDoc = LyricDocument(
+            lines = listOf(LyricLine(0L, 2_000L, "桜舞う夜")),
+            source = LyricSource.LRCLIB_REMOTE,
+            isWordSynced = false,
+            isInstrumental = false,
+        )
+
+        val first = coordinator.enhance(japaneseDoc, trOnlyConfig, songId = 505L)
+        assertEquals(1, server.requestCount)
+        assertEquals("Sakura mau yoru", first.lines[0].romanization)
+        assertEquals("Đêm hoa anh đào rơi", first.lines[0].translation)
+
+        val tlOnlyConfig = trOnlyConfig.copy(autoTransliterate = false, autoTranslate = true)
+        val second = coordinator.enhance(japaneseDoc, tlOnlyConfig, songId = 505L)
+        assertEquals(1, server.requestCount)
+        assertEquals("Sakura mau yoru", second.lines[0].romanization)
+        assertEquals("Đêm hoa anh đào rơi", second.lines[0].translation)
+    }
+
+    @Test
+    fun applyEnhancements_dropsCachedLatinRomanizationInJapaneseLyrics() {
+        val store = FakeLyricEnhancementStore()
+        val coordinator = LyricsEnhancementCoordinator(store, null, null, null)
+        val doc = LyricDocument(
+            lines = listOf(
+                LyricLine(0L, 1_000L, "桜が舞う"),
+                LyricLine(1_000L, 2_000L, "I love you"),
+            ),
+            source = LyricSource.LRCLIB_REMOTE,
+            isWordSynced = false,
+            isInstrumental = false,
+        )
+
+        val merged = coordinator.applyEnhancements(
+            document = doc,
+            enhancements = mapOf(
+                0 to LineEnhancement(tr = "Sakura ga mau", tl = "Hoa anh đào rơi"),
+                1 to LineEnhancement(tr = "I love you", tl = "Anh yêu em"),
+            ),
+            source = EnhancementSource.FREE_API,
+        )
+
+        assertEquals("Sakura ga mau", merged.lines[0].romanization)
+        assertEquals("Hoa anh đào rơi", merged.lines[0].translation)
+        assertEquals(null, merged.lines[1].romanization)
+        assertEquals("Anh yêu em", merged.lines[1].translation)
     }
 }

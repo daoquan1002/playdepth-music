@@ -114,6 +114,15 @@ class AudioSpecsFormattingTest {
         assertNull(
             AudioSpecsHelper.resolveSongQualityBadge("MP3", 48_000, 24, "/music/song.mp3"),
         )
+        assertNull(
+            AudioSpecsHelper.resolveSongQualityBadge("AAC", 96_000, 16, "/music/aac96.m4a"),
+        )
+        assertNull(
+            AudioSpecsHelper.resolveSongQualityBadge("OPUS", 96_000, 16, "/music/opus96.opus"),
+        )
+        assertNull(
+            AudioSpecsHelper.resolveSongQualityBadge("MP3", 96_000, 24, "/music/mp3_96.mp3", "MP3 • 24-bit/96 kHz"),
+        )
         assertEquals(
             SongQualityBadge.HI_RES,
             AudioSpecsHelper.resolveSongQualityBadge("", 0, 0, "/music/song.wav", "WAV • 24-bit/48 kHz"),
@@ -124,22 +133,16 @@ class AudioSpecsFormattingTest {
     fun resolveUniformAlbumQualityBadges_requiresAllTracksToMatchSingleQualityBadge() {
         val result = AudioSpecsHelper.resolveUniformAlbumQualityBadgesFromEntries(
             listOf(
-                // Album 1: all HR -> HR
                 1L to SongQualityBadge.HI_RES,
                 1L to SongQualityBadge.HI_RES,
-                // Album 2: all DSD -> DSD
                 2L to SongQualityBadge.DSD,
                 2L to SongQualityBadge.DSD,
-                // Album 3: all HQ -> HQ
                 3L to SongQualityBadge.HQ,
                 3L to SongQualityBadge.HQ,
-                // Album 4: mixed HR + standard -> none
                 4L to SongQualityBadge.HI_RES,
                 4L to null,
-                // Album 5: mixed HQ + HR -> none
                 5L to SongQualityBadge.HQ,
                 5L to SongQualityBadge.HI_RES,
-                // Album 6: all standard -> none
                 6L to null,
                 6L to null,
             ),

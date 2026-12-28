@@ -167,7 +167,6 @@
 
     <!-- Settings Screen -->
     <string name="settings_title">Ayarlar</string>
-    <string name="settings_about_title">Hakkında</string>
     <string name="settings_version_text">Sürüm v%1$s (%2$d)</string>
     <string name="about_app_tagline">Android için hafif ve modern bir müzik çalar.</string>
     <string name="about_driver_section_title">Ses Sürücüsü</string>
@@ -202,12 +201,12 @@
     <string name="settings_theme_system">Sistem</string>
     <string name="settings_theme_light">Açık</string>
     <string name="settings_theme_dark">Koyu</string>
-    <string name="settings_color_title">Renk paleti</string>
-    <string name="settings_color_dynamic">Dinamik (Duvar kağıdı)</string>
-    <string name="settings_color_default">Varsayılan</string>
-    <string name="settings_song_color_title">Kapak Uyumlu Tema</string>
-    <string name="settings_song_color_desc">Etkin parça kapağından Material You renk paletini türetir.</string>
+    <string name="settings_color_theme_title">Renk teması</string>
+    <string name="settings_color_theme_gold">Gold</string>
+    <string name="settings_color_theme_cobalt">Cobalt</string>
+    <string name="settings_color_theme_monet">Monet</string>
     <string name="settings_app_wallpaper_title">Uygulama duvar kağıdı</string>
+    <string name="settings_app_wallpaper_master_switch_title">Uygulama duvar kağıdını etkinleştir</string>
     <string name="settings_app_wallpaper_preview_text">Bu bir metin örneğidir</string>
     <string name="settings_app_wallpaper_empty_hint">Görsel seçilmedi</string>
     <string name="settings_app_wallpaper_transparency_title">Arka plan saydamlığı</string>
@@ -241,10 +240,8 @@
     <string name="toast_timer_track_end">Oynatma mevcut parçadan sonra duraklatılacak</string>
     <string name="toast_timer_scheduled">Oynatma %1$s saatinde duraklatılacak</string>
     <string name="settings_autoplay_title">Cihaz Bağlantısında Otomatik Oynat</string>
-    <string name="settings_autoplay_desc">Kulaklık veya USB DAC bağlandığında oynatmayı otomatik sürdürür.</string>
     <string name="settings_keep_screen_title">Ekranı Açık Tut</string>
-    <string name="settings_keep_screen_desc">Şimdi Çalıyor ekranı açıkken ekranın uyumasını engeller.</string>
-    <string name="settings_usb_dac_section_title">USB DAC</string>
+    <string name="settings_usb_dac_section_title">Özel USB</string>
     <string name="settings_usb_dac_title">Özel USB Modu</string>
     <string name="settings_usb_dac_desc_disconnected">AudioFlinger ve SRC\'yi atlayarak doğrudan USB DAC\'a Bit-Perfect ses çıkışı verir.</string>
     <string name="settings_usb_dac_desc_permission">%1$s • USB izni vermek için aşağıya dokunun</string>
@@ -267,7 +264,7 @@
     <string name="usb_stats_label_source_format">Kaynak dosya</string>
     <string name="usb_stats_label_dac_output">DAC Çıkış Biçimi</string>
     <string name="usb_stats_label_transport_mode">Aktarım modu</string>
-    <string name="usb_stats_label_dsp_stages">Etkin DSP Aşamaları</string>
+    <string name="usb_stats_label_dsp_stages">Etkin İşleme Aşamaları</string>
     <string name="usb_stats_label_hw_volume">Donanım ses seviyesi</string>
     <string name="usb_stats_label_sw_vol_bypass">SW Ses Atlama</string>
     <string name="usb_stats_label_volume_level">Ses seviyesi</string>
@@ -291,11 +288,11 @@
     <string name="usb_stats_bypass_inactive">Zayıflatılıyor (64-bit SW)</string>
     <string name="usb_stats_hw_vol_supported">UAC Özellik Birimi (%1$s)</string>
     <string name="usb_stats_hw_vol_sw_fallback">Kullanılamıyor (64-bit SW yedek)</string>
-    <string name="usb_stats_dsp_none_bypass">Yok (Bit-Perfect Atlama)</string>
+    <string name="usb_stats_dsp_none_bypass">Yok</string>
     <string name="usb_stats_muted_suffix">Sessiz</string>
     <string name="usb_dac_hud_direct">Özel USB</string>
     <string name="usb_stats_refresh">Yenile</string>
-    <string name="settings_usb_dsp_section_title">DSD ve Yedek DSP</string>
+    <string name="settings_usb_dsp_section_title">DSD ve Dönüştürücü</string>
     <string name="settings_usb_dsd_mode_title">DSD Çıkış Modu</string>
     <string name="settings_usb_dsd_mode_desc">DAC\'a DSD aktarım modunu seçer; desteklenmiyorsa otomatik geri döner.</string>
     <string name="settings_usb_dsd_mode_auto">Otomatik</string>
@@ -321,12 +318,12 @@
     <string name="settings_battery_opt_title">Sınırsız Arka Plan Etkinliği</string>
     <string name="settings_battery_opt_exempt">Pil optimizasyonundan muaf</string>
     <string name="settings_battery_opt_restricted">Kısıtlı • Optimizasyonu kapatmak için dokunun</string>
-    <string name="settings_library_title">Kitaplık yönetimi</string>
+    <string name="settings_library_title">Kitaplık istatistikleri</string>
     <string name="settings_library_stats">%1$s • %2$s</string>
     <string name="settings_rescan_title">Müzik kitaplığını yeniden tara</string>
     <string name="settings_rescan_scanning">Cihaz depolaması taranıyor…</string>
     <string name="settings_rescan_desc">Eşitlendi</string>
-    <string name="settings_lyrics_title">Şarkı sözleri</string>
+    <string name="settings_lyrics_title">Görünüm ve eylemler</string>
     <string name="settings_lyrics_font_size_title">Şarkı sözü metin boyutu</string>
     <string name="settings_lyrics_size_small">Küçük</string>
     <string name="settings_lyrics_size_medium">Orta</string>
@@ -365,7 +362,7 @@
     <!-- Diagnostics & Debug Logs -->
     <string name="settings_logs_title">Tanılama &amp; Hata Ayıklama Günlükleri</string>
     <string name="settings_logs_toggle_title">Ayrıntılı hata ayıklama günlüklerini kaydet</string>
-    <string name="settings_logs_preview_title">Tanılama &amp; günlükleri görüntüle</string>
+    <string name="settings_logs_preview_title">Tanılama &amp; Günlükleri görüntüle</string>
     <string name="settings_logs_preview_desc">Ses durumunu ve hata günlüklerini hızlıca görüntüle</string>
     <string name="settings_logs_share_title">Günlük Dosyasını Paylaş</string>
     <string name="settings_logs_share_desc">Sorun giderme için günlük dosyasını başka bir uygulamaya gönder</string>
@@ -386,27 +383,28 @@
 
     <!-- Settings Categories & Backup/Restore -->
     <string name="settings_cat_appearance_title">Görünüm</string>
+    <string name="settings_look_and_feel_title">Görünüm ve his</string>
     <string name="settings_cat_playback_title">Oynatma seçenekleri</string>
+    <string name="settings_cat_audio_title">Ses</string>
     <string name="settings_cat_lyrics_title">Şarkı sözleri</string>
     <string name="settings_cat_library_title">Kitaplık yönetimi</string>
     <string name="settings_cat_debug_title">Hata ayıklama</string>
-    <string name="settings_cat_backup_title">Yedekleme &amp; geri yükleme</string>
-    <string name="settings_backup_section_title">Veri yedekleme &amp; geri yükleme</string>
-    <string name="settings_backup_info">Uygulama ayarlarını, özel çalma listelerini, favori parçaları ve dinleme geçmişini içerir.</string>
+    <string name="settings_cat_backup_title">Yedekleme &amp; Geri yükleme</string>
+    <string name="settings_backup_section_title">Veri yedekleme &amp; Geri yükleme</string>
+    <string name="settings_backup_info">Uygulama ayarlarını, ekolayzer (DSP) profillerini ve özel yapılandırmaları, şarkı sözü çevirisini ve BYOK API anahtarlarını, WebDAV sunucularını ve parolalarını, özel duvar kağıdını, çalma listelerini, favorileri ve dinleme geçmişini içerir.</string>
     <string name="settings_backup_create_title">Yedekleme dosyası oluştur</string>
     <string name="settings_backup_restore_title">Yedekten geri yükle</string>
     <string name="toast_backup_saved">Yedek başarıyla kaydedildi</string>
-    <string name="toast_backup_restored">Yedek geri yüklendi (%1$s, %2$s)</string>
     <string name="toast_backup_error">Yedekleme / geri yükleme başarısız: %1$s</string>
-    <string name="settings_amoled_title">AMOLED modu</string>
+    <string name="settings_amoled_title">Monokrom arka plan modu</string>
     <string name="settings_amoled_desc">Koyu ve açık temalarda saf siyah ve saf beyaz kontrast</string>
     <string name="settings_now_playing_style_title">Şimdi Çalınıyor stili</string>
     <string name="settings_now_playing_style_modern">Modern</string>
     <string name="settings_now_playing_style_modern_desc">Dinamik ortam arka planına yumuşakça karışan uçtan uca albüm kapağı</string>
-    <string name="settings_now_playing_style_modern_desc_tablet">Kayan yatay HUD ve satır içi sözler &amp; sıra ile dinamik ortam arka planı üzerinde yuvarlatılmış albüm kapağı</string>
+    <string name="settings_now_playing_style_modern_desc_tablet">Kayan yatay HUD ve satır içi sözler &amp; Sıra ile dinamik ortam arka planı üzerinde yuvarlatılmış albüm kapağı</string>
     <string name="settings_now_playing_style_classic">Klasik</string>
     <string name="settings_now_playing_style_classic_desc">Standart Material 3 yüzeyinde geleneksel yuvarlatılmış albüm kapağı kartı</string>
-    <string name="settings_now_playing_style_classic_desc_tablet">Kayan yatay HUD ve satır içi sözler &amp; sıra ile standart Material 3 yüzeyinde yuvarlatılmış albüm kapağı</string>
+    <string name="settings_now_playing_style_classic_desc_tablet">Kayan yatay HUD ve satır içi sözler &amp; Sıra ile standart Material 3 yüzeyinde yuvarlatılmış albüm kapağı</string>
     <string name="cd_lyrics_short">Sözler</string>
     <string name="cd_queue_short">Sıra</string>
     <string name="settings_now_playing_blend_title">Kapak kenar geçişi</string>
@@ -587,7 +585,7 @@
     <string name="settings_lyrics_provider_byok">BYOK AI</string>
     <string name="settings_lyrics_byok_provider_title">Sağlayıcı</string>
     <string name="settings_lyrics_byok_gemini">Gemini</string>
-    <string name="settings_lyrics_byok_openai">OpenAI uyumlu</string>
+    <string name="settings_lyrics_byok_openai">OpenAI</string>
     <string name="settings_lyrics_byok_deepl">DeepL</string>
     <string name="settings_lyrics_byok_other">Diğer</string>
     <string name="settings_lyrics_byok_model_label">Model</string>
@@ -612,5 +610,244 @@
     <string name="settings_lyrics_target_lang_device_hint">Cihaz dili kullanılıyor (%1$s)</string>
     <string name="settings_lyrics_target_lang_code_hint">2 harfli ISO kodu. Cihaz dili için boş bırakın.</string>
     <string name="toast_lyrics_translate_failed">Şarkı sözleri çevrilemedi</string>
+    <string name="toast_lyrics_online_not_found">Çevrimiçi şarkı sözleri bulunamadı</string>
     <string name="translation_free_powered_by_google">Google Çeviri tarafından desteklenmektedir</string>
+
+    <!-- Audiophile DSP & Equalizer -->
+    <string name="dsp_screen_title">Ekolayzer</string>
+    <string name="dsp_master_switch_title">Ekolayzeri Etkinleştir</string>
+    <string name="dsp_action_delete_preset">Ön ayarı sil</string>
+    <string name="dsp_crossfeed_title">Kulaklık Crossfeed (BS2B)</string>
+    <string name="dsp_crossfeed_preset_default">Varsayılan</string>
+    <string name="dsp_crossfeed_preset_chumoy">Chu Moy</string>
+    <string name="dsp_crossfeed_preset_meier">Jan Meier</string>
+    <string name="dsp_crossfeed_preset_custom">Özel</string>
+    <string name="dsp_crossfeed_cutoff_label">Kesim Frekansı</string>
+    <string name="dsp_crossfeed_feed_label">Crossfeed Seviyesi</string>
+    <string name="dsp_stereo_tools_title">Denge, Stereo ve Koruma</string>
+    <string name="dsp_balance_title">Kanal Dengesi</string>
+    <string name="dsp_balance_center">Merkez</string>
+    <string name="dsp_mono_title">Mono Birleştirme</string>
+    <string name="dsp_mono_desc">Sol ve sağ kanalları eşit olarak çift monoya toplar.</string>
+    <string name="dsp_swap_lr_title">L/R Kanallarını Değiştir</string>
+    <string name="dsp_swap_lr_desc">Sol ve sağ stereo kanallarının yerini değiştirir.</string>
+    <string name="dsp_invert_phase_title">Polariteyi Ters Çevir (180°)</string>
+    <string name="dsp_invert_phase_desc">Çıkış dalga formunun mutlak faz polaritesini ters çevirir.</string>
+    <string name="dsp_limiter_title">Şeffaf Yumuşak Sınırlayıcı</string>
+    <string name="dsp_limiter_desc">Sert dijital kırpılmayı önlemek için -0.5 dBFS üzerindeki tepeleri yumuşatır.</string>
+    <string name="dsp_save_preset_dialog_title">Yapılandırmayı kaydet</string>
+    <string name="dsp_save_preset_hint">Yapılandırma adı</string>
+    <string name="dsp_autoeq_import_title">AutoEq / EqualizerAPO İçe Aktar</string>
+    <string name="dsp_autoeq_pick_file">ParametricEQ.txt Dosyası Seç</string>
+    <string name="dsp_autoeq_preset_name_optional">Yapılandırma olarak kaydet (isteğe bağlı)</string>
+    <string name="dsp_autoeq_paste_hint">ParametricEQ.txt içeriğini yapıştırın</string>
+    <string name="dsp_autoeq_import_success">%1$d PEQ filtresi içe aktarıldı</string>
+    <string name="dsp_autoeq_import_invalid">Geçerli Preamp veya Filter satırı bulunamadı</string>
+    <string name="dsp_autoeq_export_title">AutoEq ParametricEQ.txt Dışa Aktar</string>
+    <string name="dsp_autoeq_copied">AutoEq profili panoya kopyalandı</string>
+    <string name="dsp_exact_freq_title">Bant %1$d Frekansı</string>
+    <string name="dsp_cd_reset_eq">Grafik EQ\'yu sıfırla</string>
+    <string name="dsp_cd_reset_crossfeed">Crossfeed\'i sıfırla</string>
+    <string name="dsp_cd_reset_stereo">Denge ve stereoyu sıfırla</string>
+    <string name="dsp_geq_title">Grafik EQ</string>
+    <string name="dsp_peq_page_title">Parametrik EQ</string>
+    <string name="dsp_cd_reset_peq">Parametrik EQ\'yu sıfırla</string>
+    <string name="dsp_preset_default">Varsayılan</string>
+    <string name="dsp_preset_custom">Özel</string>
+    <string name="dsp_pill_save">Kaydet</string>
+    <string name="dsp_pill_import">İçe aktar</string>
+    <string name="dsp_pill_share">Paylaş</string>
+    <string name="dsp_action_apply">Uygula</string>
+    <string name="dsp_autoeq_copy_short">Kopyala</string>
+    <string name="dsp_geq_amp_label">Amp</string>
+    <string name="dsp_presets_dialog_title">Yapılandırmalar</string>
+    <string name="dsp_geq_import_title">Grafik EQ içe aktar</string>
+    <string name="dsp_geq_import_hint">AutoEq/EqualizerAPO metni kabul edilir. ISO dışı frekanslar en yakın banda (31 Hz – 16 kHz) hizalanır.</string>
+    <string name="dsp_geq_import_success">%1$d Grafik EQ bandı içe aktarıldı</string>
+    <string name="dsp_geq_import_snapped_warn">%1$d filtre 10 bant ISO\'ya hizalandı. Tam eğriler için Parametrik EQ kullanın.</string>
+    <string name="dsp_peq_import_truncated">%1$d filtre içe aktarıldı (%2$d ekstra yok sayıldı; maks. 10 bant)</string>
+    <string name="dsp_geq_export_title">Grafik EQ Dışa Aktar (.txt)</string>
+    <string name="dsp_geq_exact_amp_title">Preamp (Amp)</string>
+    <string name="dsp_geq_exact_band_title">%1$s Hz Kazanç</string>
+    <string name="dsp_peq_preamp_label">Pre Amp</string>
+    <string name="dsp_peq_frequency_label">Frekans</string>
+    <string name="dsp_peq_q_label">Q</string>
+    <string name="dsp_peq_gain_label">Kazanç</string>
+    <string name="dsp_peq_type_label">Tür</string>
+    <string name="dsp_peq_band_enable_label">Bant %1$d Etkinleştir</string>
+    <string name="dsp_peq_reset_band">Sıfırla</string>
+    <string name="dsp_band_label">Bant %1$d</string>
+    <string name="dsp_exact_q_title">Bant %1$d Q Faktörü</string>
+    <string name="dsp_exact_gain_title">Bant %1$d Kazancı</string>
+    <string name="dsp_filter_peaking">Peaking</string>
+    <string name="dsp_filter_low_shelf">Alt Raf (Low Shelf)</string>
+    <string name="dsp_filter_high_shelf">Üst Raf (High Shelf)</string>
+    <string name="dsp_filter_low_pass">Alçak Geçiren</string>
+    <string name="dsp_filter_high_pass">Yüksek Geçiren</string>
+    <string name="dsp_filter_band_pass">Bant Geçiren</string>
+    <string name="dsp_filter_bypass">Kapalı (Bypass)</string>
+    <string name="dsp_device_speaker">Hoparlör</string>
+    <string name="dsp_device_wired">Kulaklık</string>
+    <string name="dsp_device_bluetooth">Bluetooth</string>
+    <string name="dsp_device_usb_dac">USB DAC</string>
+    <string name="dsp_device_status_connected">Bağlı</string>
+    <string name="dsp_device_preview_banner">%1$s düzenleniyor • %2$s üzerinden çalınıyor</string>
+    <string name="dsp_device_switch_back">%1$s kullan</string>
+
+    <!-- Playback Options Sub-Page -->
+    <string name="settings_playback_bypassed_note">Bit-Perfect / DSD için atlanır</string>
+    <string name="settings_pb_card_playback_title">Geçişler ve Oynatma</string>
+    <string name="settings_pb_gapless_title">Kesintisiz Oynatma</string>
+    <string name="settings_pb_gapless_desc">Ardışık parçaları boşluk olmadan akıcı şekilde oynatın.</string>
+    <string name="settings_pb_fade_play_pause_title">Oynat / Duraklat Geçişi</string>
+    <string name="settings_pb_fade_play_pause_desc">Ses patlamalarını önlemek için kısa ses geçişi (~200 ms).</string>
+    <string name="settings_pb_skip_silence_title">Sessizliği Atla</string>
+    <string name="settings_pb_skip_silence_desc">Parçalar arasındaki veya içindeki sessiz bölümleri otomatik kes.</string>
+
+    <string name="settings_pb_card_queue_title">Sıra ve Kontroller</string>
+    <string name="settings_pb_restore_title">Oynatma Oturumunu Geri Yükle</string>
+    <string name="settings_pb_restore_off">Kapalı</string>
+    <string name="settings_pb_restore_queue">Sırayı ve konumu geri yükle</string>
+    <string name="settings_pb_restore_play">Geri yükle ve otomatik oynat</string>
+    <string name="settings_pb_tap_action_title">Parçaya Dokunulduğunda</string>
+    <string name="settings_pb_tap_play_list">Tüm listeyi oynat</string>
+    <string name="settings_pb_tap_insert_next">Sonrakine ekle</string>
+    <string name="settings_pb_tap_play_single">Yalnızca seçili parçayı oynat</string>
+    <string name="settings_pb_headset_buttons_title">Kulaklık ve Bluetooth Düğmeleri</string>
+    <string name="settings_pb_headset_buttons_desc">Ekran kapalıyken 1, 2 veya 3 dokunuşlu kontrolü destekle.</string>
+
+    <string name="settings_pb_card_device_title">Cihaz Bağlantısı</string>
+    <string name="settings_pb_autoplay_off">Kapalı</string>
+    <string name="settings_pb_autoplay_wired_usb">Kablolu ve USB DAC</string>
+    <string name="settings_pb_autoplay_bt">Yalnızca Bluetooth</string>
+    <string name="settings_pb_autoplay_all">Tüm cihazlar</string>
+    <string name="settings_pb_pause_disconnect_title">Bağlantı Kesilince Duraklat</string>
+    <string name="settings_pb_pause_disconnect_desc">Kablolu/USB DAC çıkarıldığında veya Bluetooth kesildiğinde duraklat.</string>
+
+    <string name="settings_pb_card_display_title">Ekran ve Arka Plan</string>
+    <string name="settings_pb_keep_screen_off">Kapalı</string>
+    <string name="settings_pb_keep_screen_playing">Oynatırken</string>
+    <string name="settings_pb_keep_screen_now_playing">Şimdi Çalınıyor ekranında her zaman</string>
+
+    <!-- Compressor -->
+    <string name="dsp_compressor_title">Kompresör</string>
+    <string name="dsp_cd_reset_compressor">Kompresörü sıfırla</string>
+    <string name="dsp_compressor_attack_label">Attack</string>
+    <string name="dsp_compressor_release_label">Release</string>
+    <string name="dsp_compressor_ratio_label">Oran</string>
+    <string name="dsp_compressor_freq_label">Frekans</string>
+    <string name="dsp_compressor_threshold_label">Eşik</string>
+    <string name="dsp_compressor_gain_label">Kazanç</string>
+    <string name="dsp_crossfeed_preset_subtle">Hafif (Subtle)</string>
+    <string name="dsp_crossfeed_preset_nearfield">Stüdyo Yakın Alan</string>
+
+    <!-- PlayDepth Speaker Boost & Surround -->
+    <string name="dsp_surround_title">Surround Ses</string>
+    <string name="dsp_cd_reset_surround">Surround sıfırla</string>
+    <string name="dsp_surround_preset_natural">Doğal</string>
+    <string name="dsp_surround_preset_music">Müzik</string>
+    <string name="dsp_surround_preset_cinema">Sinema</string>
+    <string name="dsp_surround_width">Uzamsal Genişlik</string>
+    <string name="history_playlist_name">Dinleme geçmişi</string>
+    <string name="playlist_history_desc">Otomatik oluşturulan dinleme geçmişi</string>
+    <string name="history_clear_title">Dinleme geçmişi temizlensin mi?</string>
+    <string name="history_clear_msg">Tüm dinleme geçmişini temizlemek istediğinizden emin misiniz? Cihazınızdaki şarkılar silinmez.</string>
+    <string name="history_cleared_toast">Dinleme geçmişi temizlendi</string>
+    <string name="history_removed_song_toast">Şarkı dinleme geçmişinden kaldırıldı</string>
+    <string name="song_action_remove_history">Dinleme geçmişinden kaldır</string>
+    <string name="lyrics_attribution_provider">%1$s kaynaklı şarkı sözleri</string>
+    <string name="lyrics_attribution_submitter">%1$s tarafından düzenlendi</string>
+    <string name="toast_backup_restored_summary">Yedek geri yüklendi (%1$s)</string>
+    <string name="toast_backup_restored_eq_item">Ekolayzer</string>
+    <string name="toast_backup_error_empty">Seçilen yedekleme dosyası boş</string>
+    <string name="toast_backup_error_invalid">Geçersiz veya desteklenmeyen yedekleme dosyası</string>
+    <string name="toast_backup_error_corrupt">Yedekleme dosyası bozuk veya okunamıyor</string>
+    <plurals name="webdav_account_count">
+        <item quantity="one">%1$d WebDAV sunucusu</item>
+        <item quantity="other">%1$d WebDAV sunucusu</item>
+    </plurals>
+    <plurals name="lyrics_byok_key_count">
+        <item quantity="one">%1$d API anahtarı</item>
+        <item quantity="other">%1$d API anahtarı</item>
+    </plurals>
+
+    <!-- Listening History Play Count -->
+    <string name="sort_option_most_played">En çok dinlenenler</string>
+    <string name="sort_option_least_played">En az dinlenenler</string>
+    <plurals name="history_play_count">
+        <item quantity="one">%d kez dinlendi</item>
+        <item quantity="other">%d kez dinlendi</item>
+    </plurals>
+
+    <string name="welcome_perm_notif_title">Oynatma Bildirimleri</string>
+    <string name="welcome_perm_notif_desc">Müzik arka planda çalarken bildirim panelinde ve kilit ekranında oynatma denetimlerini gösterir.</string>
+    <string name="welcome_perm_notif_optional">İsteğe bağlı</string>
+
+    <!-- Bluetooth A2DP Codec Control & LDAC Auto-Match -->
+    <string name="bt_perm_grant_btn">İzin Ver</string>
+    <string name="bt_perm_open_settings_btn">Uygulama Ayarlarını Aç</string>
+    <string name="bt_connected_device_title">Bağlı Cihaz</string>
+    <string name="bt_settings_card_title">Bluetooth Ayarları</string>
+    <string name="bt_auto_card_title">Auto-Match</string>
+    <string name="bt_device_none">Bağlı Bluetooth cihazı yok</string>
+    <string name="bt_device_battery">Pil %d%%</string>
+    <string name="bt_device_volume">Medya Sesi %1$d / %2$d</string>
+    <string name="bt_refresh">Yenile</string>
+    <string name="bt_diag_card_title">Tanılama</string>
+    <string name="bt_diag_access_rw">Okuma / Yazma</string>
+    <string name="bt_diag_access_ro">Salt Okunur</string>
+    <string name="bt_diag_access_none">Kullanılamıyor</string>
+    <string name="bt_diag_switching">Uygulanıyor ve doğrulanıyor…</string>
+    <string name="bt_result_applied">Uygulandı (doğrulandı)</string>
+    <string name="bt_result_partial">Geri alındı / kısmi: %s</string>
+    <string name="bt_result_restricted">Sistem tarafından engellendi: %s</string>
+    <string name="bt_result_failed">Başarısız: %s</string>
+    <string name="bt_manual_card_title">Manuel Kodek Kontrolü</string>
+    <string name="bt_manual_codec">Ses Kodeği</string>
+    <string name="bt_manual_sample_rate">Ses Örnekleme Hızı</string>
+    <string name="bt_manual_bit_depth">Ses Bit Derinliği</string>
+    <string name="bt_manual_channel_mode">Ses Kanal Modu</string>
+    <string name="bt_manual_ldac_quality">LDAC Oynatma Kalitesi</string>
+    <string name="bt_manual_playback_quality">Oynatma Kalitesi</string>
+    <string name="bt_quality_high">Yüksek (%s)</string>
+    <string name="bt_quality_mid">Dengeli (%s)</string>
+    <string name="bt_quality_low">Bağlantı (%s)</string>
+    <string name="bt_quality_abr">Uyarlanabilir (ABR)</string>
+    <string name="bt_quality_keep_current">Mevcut olanı koru</string>
+    <string name="bt_manual_unavailable">Manuel ayarları açmak için kodek durumu okunabilen bir Bluetooth cihazı bağlayın.</string>
+    <string name="bt_auto_enable_title">Auto-Match\'i Etkinleştir</string>
+    <string name="bt_auto_enable_desc">LDAC / LHDC için kaynak ses biçimini otomatik eşleştir</string>
+    <string name="bt_auto_match_rate_title">Örnekleme Hızını Eşleştir</string>
+    <string name="bt_auto_match_rate_desc">Tam kat örnekleme ailelerini tercih et (44.1/88.2 vs 48/96/192 kHz)</string>
+    <string name="bt_auto_match_bits_title">Bit Derinliğini Eşleştir</string>
+    <string name="bt_auto_match_bits_desc">Seçilen bit derinliği ilkesini kulaklık desteğine göre uygula</string>
+    <string name="bt_auto_bits_policy_title">Bit Derinliği İlkesi</string>
+    <string name="bt_policy_exact">Tam Eşleşme (16→16, 24→24, 32→32)</string>
+    <string name="bt_policy_cap_24">24-bit Sınırı (Önerilen)</string>
+    <string name="bt_policy_min_24">En az 24-bit (DSP Payı)</string>
+    <string name="bt_policy_min_32">Minimum 32-bit (DSP Payı)</string>
+    <string name="bt_auto_ldac_quality_title">Tercih Edilen LDAC Kalitesi</string>
+    <string name="bt_auto_preferred_quality_title">Tercih Edilen Oynatma Kalitesi</string>
+    <string name="bt_auto_force_stereo_title">Stereoyu Zorla</string>
+    <string name="bt_auto_force_stereo_desc">Kulaklık desteklediğinde her zaman Stereo iste</string>
+    <string name="bt_auto_switch_ldac_title">LDAC/LHDC\'ye Otomatik Geç</string>
+    <string name="bt_auto_switch_ldac_desc">Başka bir kodek aktifse ve kulaklık destekliyorsa otomatik olarak LDAC veya LHDC\'ye geç</string>
+    <string name="bt_auto_warmup_title">LDAC/LHDC Oynatma Gecikmesi</string>
+    <string name="bt_auto_warmup_desc">Kodek değiştirirken dijital sessizlik göndererek parçanın başının kesilmesini önler</string>
+    <string name="bt_auto_keep_config_title">Yapılandırmayı Zorla</string>
+    <string name="bt_auto_keep_config_desc">Sistem beklenmedik şekilde değiştirirse son uygulanan ayarı geri yüklemeyi dener (sınırlı deneme)</string>
+
+    <!-- WebDAV TOFU SSL Pinning -->
+    <string name="webdav_ssl_pin_title">Sunucu sertifikasına güvenilsin mi?</string>
+    <string name="webdav_ssl_pin_desc">Bu HTTPS sunucusu Android tarafından güvenilmeyen bir sertifika kullanıyor. Sabitlemeden önce aşağıdaki SHA-256 parmak izini doğrulayın.</string>
+    <string name="webdav_ssl_pin_host">Ana bilgisayar</string>
+    <string name="webdav_ssl_pin_subject">Konu</string>
+    <string name="webdav_ssl_pin_issuer">Veren</string>
+    <string name="webdav_ssl_pin_validity">Geçerlilik (UTC)</string>
+    <string name="webdav_ssl_pin_fingerprint">SHA-256 parmak izi</string>
+    <string name="webdav_ssl_pin_confirm">Güven ve Sabitle</string>
+    <string name="webdav_ssl_pinned_badge">SSL Sabitlendi</string>
+    <string name="webdav_ssl_reconfirm_badge">SSL Doğrula</string>
+    <string name="webdav_ssl_pin_required_hint">Sertifikayı doğrulamak ve sabitlemek için bağlantıyı test edin veya kaydedin.</string>
+    <string name="webdav_ssl_pinned_status">Sabitlenen sertifika: %1$s</string>
 </resources>

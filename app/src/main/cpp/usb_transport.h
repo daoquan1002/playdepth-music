@@ -1,17 +1,4 @@
-/**
- * usb_transport — Direct Linux usbdevfs ioctl transport and pre-allocated Isochronous URB pool.
- *
- * @remarks
- * Interfaces directly with Android's kernel `usbdevfs` file descriptor (`USBDEVFS_DISCONNECT_CLAIM`,
- * `USBDEVFS_CONTROL`, `USBDEVFS_SETINTERFACE`, `USBDEVFS_SUBMITURB`, `USBDEVFS_REAPURBNDELAY`,
- * `USBDEVFS_DISCARDURB`) without external third-party libraries. Pre-allocates a pool of 4–9
- * Isochronous OUT URBs (keeping total in-flight HS packets <= 224 to respect MediaTek MUSB QMU
- * TX descriptor limits) plus an optional Feedback IN URB before entering the real-time loop so
- * streaming runs with zero heap allocations.
- *
- * @see UsbAudioDriver
- * @see ClockSyncEngine
- */
+/** usb_transport — Direct Linux usbdevfs ioctl transport and pre-allocated Isochronous URB pool. */
 #pragma once
 
 // ═══ Includes ═══
@@ -25,20 +12,20 @@
 
 // ═══ Constants ═══
 constexpr int USB_MIN_ISO_URBS = 4;
-constexpr int USB_DEFAULT_ISO_URBS = 10;      // 10 * 10 ms = 100 ms on Full-Speed UAC 1.0
-constexpr int USB_MEDIATEK_MAX_ISO_URBS = 13; // Safe fallback: 13 * 16 = 208 HS packets (26 ms) <= 224 legacy MUSB QMU limit
-constexpr int USB_BASE_ISO_URBS = 16;         // Fixed 16 * 24..32 = 48..64 ms on xHCI/DWC3 and modern MTK mtu3/xHCI
-constexpr int USB_MAX_ISO_URBS = USB_BASE_ISO_URBS; // Fixed ceiling (no runtime URB expansion past 512 microframes)
-constexpr int USB_PACKETS_PER_URB_HS = 16;    // 16 * 125 us = 2 ms per URB (legacy MediaTek MUSB-safe)
-constexpr int USB_PACKETS_PER_URB_HS_MED = 24; // 24 * 125 us = 3 ms per URB (16 * 24 = 48 ms)
-constexpr int USB_PACKETS_PER_URB_HS_MAX = 32; // 32 * 125 us = 4 ms per URB (16 * 32 = 64 ms)
-constexpr int USB_PACKETS_PER_URB_FS = 10;    // 10 * 1 ms = 10 ms per URB
+constexpr int USB_DEFAULT_ISO_URBS = 10;
+constexpr int USB_MEDIATEK_MAX_ISO_URBS = 13;
+constexpr int USB_BASE_ISO_URBS = 16;
+constexpr int USB_MAX_ISO_URBS = USB_BASE_ISO_URBS;
+constexpr int USB_PACKETS_PER_URB_HS = 16;
+constexpr int USB_PACKETS_PER_URB_HS_MED = 24;
+constexpr int USB_PACKETS_PER_URB_HS_MAX = 32;
+constexpr int USB_PACKETS_PER_URB_FS = 10;
 constexpr int USB_MIN_FEEDBACK_URBS = 4;
-constexpr int USB_DEFAULT_FEEDBACK_URBS = 6;  // Continuous 4..8 in-flight Feedback IN URBs on ep_fb
+constexpr int USB_DEFAULT_FEEDBACK_URBS = 6;
 constexpr int USB_MAX_FEEDBACK_URBS = 8;
 constexpr int USB_MAX_FEEDBACK_PACKETS_PER_URB = 8;
 constexpr int USB_MAX_FEEDBACK_BYTES = 8;
-constexpr int USB_MAX_EXPLICIT_FEEDBACK_BYTES = 64; // Quirky UAC2 DACs with usageType=1 and wMaxPacketSize=16..64
+constexpr int USB_MAX_EXPLICIT_FEEDBACK_BYTES = 64;
 
 // ═══ Types & State ═══
 struct UsbIsoPoolConfig {

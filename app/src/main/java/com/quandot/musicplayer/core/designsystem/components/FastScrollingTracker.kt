@@ -1,17 +1,6 @@
-/**
- * FastScrollingTracker — Fast-scroller fling gesture detection and state sharing across lazy lists & grids.
- *
- * @remarks
- * Tracks list/grid scroll velocity to report whether an enclosing lazy view is undergoing a high-velocity fling.
- * Exposing a `State<Boolean>` via [LocalFastScrollingState] defers high-res bitmap decoding until scrolling settles,
- * avoiding dropped frames during rapid list scrubs.
- *
- * @see AlbumArtImage
- * @see LibraryFastScroller
- */
+/** FastScrollingTracker — Fast-scroller fling gesture detection and state sharing across lazy lists & grids. */
 package com.quandot.musicplayer.core.designsystem.components
 
-// External SDK / Jetpack / third-party libraries
 import android.os.SystemClock
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -25,9 +14,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import kotlin.math.abs
 
 // ═══ Fling Threshold Constants ═══
-internal const val FAST_FLING_INDEX_JUMP_THRESHOLD: Int = 3
-internal const val FAST_FLING_WINDOW_MS: Long = 65L
-internal const val SLOW_SCROLL_SETTLE_MS: Long = 90L
+internal const val FAST_FLING_INDEX_JUMP_THRESHOLD: Int = 5
+internal const val FAST_FLING_WINDOW_MS: Long = 50L
+internal const val SLOW_SCROLL_SETTLE_MS: Long = 60L
 
 // ═══ Fast-Scrolling Composition Local ═══
 
@@ -65,7 +54,7 @@ fun rememberIsFastScrolling(listState: LazyListState): State<Boolean> {
                         lastIdx = idx
                         lastTimeMs = now
                     } else if (delta > 0) {
-                        if (dt >= SLOW_SCROLL_SETTLE_MS && delta <= 1) {
+                        if (dt >= SLOW_SCROLL_SETTLE_MS && delta <= 2) {
                             fastState.value = false
                         }
                         lastIdx = idx
@@ -101,7 +90,7 @@ fun rememberIsFastScrolling(gridState: LazyGridState): State<Boolean> {
                         lastIdx = idx
                         lastTimeMs = now
                     } else if (delta > 0) {
-                        if (dt >= SLOW_SCROLL_SETTLE_MS && delta <= 1) {
+                        if (dt >= SLOW_SCROLL_SETTLE_MS && delta <= 2) {
                             fastState.value = false
                         }
                         lastIdx = idx

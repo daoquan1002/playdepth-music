@@ -1,16 +1,6 @@
-/**
- * OfflineIcuTransliterator — Zero-dependency offline transliteration backed by Android ICU.
- *
- * @remarks
- * Uses `android.icu.text.Transliterator` (guarded by API 29+) on `Dispatchers.Default` to convert
- * Korean Hangul, Chinese Han, and Russian Cyrillic lyrics in a single pass with zero APK bloat.
- * Transliterator instances are cached per rule ID to avoid repeated ICU rule compilation.
- *
- * @see LyricsScriptDetector
- */
+/** OfflineIcuTransliterator — Zero-dependency offline transliteration backed by Android ICU. */
 package com.quandot.musicplayer.core.database.lyrics
 
-// External SDK / Jetpack / third-party libraries
 import android.icu.text.Transliterator
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
@@ -19,10 +9,8 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 
-// Internal modules
 import com.quandot.musicplayer.core.common.PDLog
 
-// Domain models & theme tokens
 import com.quandot.musicplayer.core.model.EnhancementSource
 import com.quandot.musicplayer.core.model.LyricDocument
 

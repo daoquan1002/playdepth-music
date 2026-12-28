@@ -1,19 +1,8 @@
-/**
- * AppWallpaperStorage — Internal storage persistence and bounded decoding for custom app wallpapers.
- *
- * @remarks
- * Copies user-picked images into app-private `filesDir` as downsampled WebP files so wallpaper
- * loading remains fast, survives external gallery/SAF permission revocation, and avoids OOM on
- * high-megapixel photos. Hardware bitmaps are disabled during `ImageDecoder` decoding so
- * `Bitmap.compress` can serialize safely.
- *
- * @see SettingsPreferencesRepository
- */
+/** AppWallpaperStorage — Internal storage persistence and bounded decoding for custom app wallpapers. */
 @file:Suppress("ExifInterface")
 
 package com.quandot.musicplayer.core.common
 
-// External SDK / Jetpack / third-party libraries
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -27,8 +16,6 @@ import java.io.File
 import java.io.FileOutputStream
 import kotlin.math.max
 import kotlin.math.roundToInt
-
-// Internal modules
 
 import com.quandot.musicplayer.core.database.SettingsPreferencesRepository
 
@@ -179,7 +166,6 @@ object AppWallpaperStorage {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val source = ImageDecoder.createSource(context.contentResolver, sourceUri)
             return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                // Software allocator is required because hardware bitmaps cannot be compressed to disk.
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 val width = info.size.width
                 val height = info.size.height

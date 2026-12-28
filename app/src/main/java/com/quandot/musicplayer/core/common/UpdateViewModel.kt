@@ -1,16 +1,6 @@
-/**
- * UpdateViewModel — Manages GitHub release check queries, skipped version preferences, and manual APK download states.
- *
- * @remarks
- * Encapsulates version comparisons and update notifications, persisting user-skipped version codes
- * in [UpdatePreferencesStore] so release prompts do not re-appear repeatedly across app launches.
- *
- * @see UpdateRepository
- * @see UpdateInfo
- */
+/** UpdateViewModel — Manages GitHub release check queries, skipped version preferences, and manual APK download states. */
 package com.quandot.musicplayer.core.common
 
-// External SDK / Jetpack / third-party libraries
 import android.app.Application
 import android.content.Context
 import androidx.core.content.edit
@@ -23,7 +13,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-// Internal modules
 import com.quandot.musicplayer.core.network.UpdateCheckResult
 import com.quandot.musicplayer.core.network.UpdateInfo
 import com.quandot.musicplayer.core.network.UpdateRepository
@@ -90,7 +79,6 @@ class UpdateStateController(
                 }
                 UpdateCheckResult.UpToDate,
                 is UpdateCheckResult.Error -> {
-                    // Silent on startup when up-to-date or unreachable.
                 }
             }
         }

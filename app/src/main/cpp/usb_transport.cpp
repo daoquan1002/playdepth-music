@@ -1,22 +1,4 @@
-/**
- * usb_transport — Direct Linux usbdevfs ioctl transport and pre-allocated Isochronous URB pool.
- *
- * @remarks
- * Drives Android's kernel `usbdevfs` file descriptor directly via `ioctl` to detach
- * `snd-usb-audio`, claim UAC interfaces, execute control transfers, and pump overlapping
- * Isochronous URBs without third-party dependencies. Never closes the underlying file
- * descriptor because Android's `UsbDeviceConnection` retains FD ownership; closing it from
- * native code would trigger a double-close crash during teardown.
- *
- * All URB headers and contiguous payload buffers are allocated up front in `allocateIsoPool()`
- * so `submitOutUrb()`, `submitFeedbackUrb()`, `pollUrbs()`, and `reapUrbNonBlocking()` perform
- * zero heap allocations, acquire zero mutexes, and never block on I/O inside the real-time
- * audio thread.
- *
- * @see usb_transport.h
- * @see UsbAudioDriver
- * @see ClockSyncEngine
- */
+/** usb_transport — Direct Linux usbdevfs ioctl transport and pre-allocated Isochronous URB pool. */
 
 // ═══ Includes ═══
 #include "usb_transport.h"
@@ -24,6 +6,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <limits>
 #include <poll.h>
 #include <sys/ioctl.h>
 
@@ -33,15 +16,20 @@ namespace {
 constexpr uintptr_t FEEDBACK_URB_TAG_BASE = 0x10000u;
 constexpr int DEFAULT_CONTROL_TIMEOUT_MS = 1000;
 constexpr int DISCARD_DRAIN_POLL_TIMEOUT_MS = 4;
-constexpr int DISCARD_DRAIN_MAX_ROUNDS = 6;
+constexpr int DISCARD_DRAIN_MAX_ROUNDS_HS = 6;
+constexpr int DISCARD_DRAIN_MAX_ROUNDS_FS = 28;
 constexpr int MAX_REAP_DRAIN_ITERATIONS = 96;
 constexpr uint16_t UAC2_SPEED_HINT_THRESHOLD = 0x0200u;
 constexpr uint8_t USB_REQ_TYPE_STD_DEV_IN = 0x80u;
 constexpr uint8_t USB_STD_REQ_GET_CONFIGURATION = 0x08u;
 
 // ═══ Private Helpers ═══
+bool isFatalDisconnectErrno(int err) {
+    return err == ENODEV || err == ESHUTDOWN || err == EBADF;
+}
+
 bool isDisconnectErrno(int err) {
-    return err == ENODEV || err == ESHUTDOWN || err == EBADF || err == ENOENT;
+    return isFatalDisconnectErrno(err) || err == ENOENT;
 }
 
 int ioctlRetryEintr(int fd, unsigned long request, void* arg) {
@@ -52,7 +40,7 @@ int ioctlRetryEintr(int fd, unsigned long request, void* arg) {
     return ret;
 }
 
-} // namespace
+}
 
 // ═══ Device Lifecycle ═══
 UsbTransport::~UsbTransport() {
@@ -134,16 +122,14 @@ bool UsbTransport::claimInterface(int iface, int& outErrno) {
         return true;
     }
 
-    // Atomic disconnect + claim avoids a race window where snd-usb-audio rebinds before claim
     struct usbdevfs_disconnect_claim dc{};
     dc.interface = static_cast<unsigned int>(iface);
-    dc.flags = 0; // Unconditionally detach any active kernel driver before claiming
+    dc.flags = 0;
     if (ioctlRetryEintr(fd, USBDEVFS_DISCONNECT_CLAIM, &dc) == 0) {
         claimedInterfaces_.push_back(iface);
         return true;
     }
 
-    // Fallback for kernels or USB bridges where USBDEVFS_DISCONNECT_CLAIM is unsupported
     struct usbdevfs_ioctl disconnectCmd{};
     disconnectCmd.ifno = iface;
     disconnectCmd.ioctl_code = USBDEVFS_DISCONNECT;
@@ -166,7 +152,6 @@ void UsbTransport::releaseInterface(int iface) {
         auto ifno = static_cast<unsigned int>(iface);
         (void)ioctlRetryEintr(fd, USBDEVFS_RELEASEINTERFACE, &ifno);
 
-        // Re-attach kernel snd-usb-audio so Android Audio HAL can immediately reclaim the DAC
         struct usbdevfs_ioctl connectCmd{};
         connectCmd.ifno = iface;
         connectCmd.ioctl_code = USBDEVFS_CONNECT;
@@ -181,7 +166,6 @@ void UsbTransport::releaseInterface(int iface) {
 }
 
 void UsbTransport::releaseAllInterfaces() {
-    // Release in reverse claim order (AudioStreaming interfaces before AudioControl)
     while (!claimedInterfaces_.empty()) {
         const int iface = claimedInterfaces_.back();
         releaseInterface(iface);
@@ -268,11 +252,14 @@ bool UsbTransport::allocateIsoPool(const UsbIsoPoolConfig& config) {
         }
     }
 
+    const auto outPkts = static_cast<size_t>(sanitized.packetsPerOutUrb);
+    if (sanitized.allocOutPacketBytes >
+        static_cast<size_t>(std::numeric_limits<int>::max()) / outPkts) {
+        return false;
+    }
     const size_t urbHeaderBytes = sizeof(struct usbdevfs_urb) +
-                                  static_cast<size_t>(sanitized.packetsPerOutUrb) *
-                                  sizeof(struct usbdevfs_iso_packet_desc);
-    const size_t urbPayloadBytes = static_cast<size_t>(sanitized.packetsPerOutUrb) *
-                                   sanitized.allocOutPacketBytes;
+                                  outPkts * sizeof(struct usbdevfs_iso_packet_desc);
+    const size_t urbPayloadBytes = outPkts * sanitized.allocOutPacketBytes;
 
     outUrbHeaders_.resize(static_cast<size_t>(sanitized.numOutUrbs));
     outUrbPayloads_.resize(static_cast<size_t>(sanitized.numOutUrbs));
@@ -298,11 +285,15 @@ bool UsbTransport::allocateIsoPool(const UsbIsoPoolConfig& config) {
     fbInFlightCount_ = 0;
 
     if (sanitized.enableFeedback) {
+        const auto fbPkts = static_cast<size_t>(sanitized.packetsPerFeedbackUrb);
+        const auto fbPktBytes = static_cast<size_t>(sanitized.feedbackPacketBytes);
+        if (fbPktBytes > static_cast<size_t>(std::numeric_limits<int>::max()) / fbPkts) {
+            freeIsoPool();
+            return false;
+        }
         const size_t fbHeaderBytes = sizeof(struct usbdevfs_urb) +
-                                     static_cast<size_t>(sanitized.packetsPerFeedbackUrb) *
-                                     sizeof(struct usbdevfs_iso_packet_desc);
-        const size_t fbPayloadBytes = static_cast<size_t>(sanitized.packetsPerFeedbackUrb) *
-                                      static_cast<size_t>(sanitized.feedbackPacketBytes);
+                                     fbPkts * sizeof(struct usbdevfs_iso_packet_desc);
+        const size_t fbPayloadBytes = fbPkts * fbPktBytes;
         fbUrbHeaders_.resize(static_cast<size_t>(sanitized.numFeedbackUrbs));
         fbUrbPayloads_.resize(static_cast<size_t>(sanitized.numFeedbackUrbs));
 
@@ -356,7 +347,9 @@ bool UsbTransport::submitOutUrb(int urbIndex, const uint32_t* packetLengths, int
     const int fd = fd_.load(std::memory_order_acquire);
     if (fd < 0 ||
         urbIndex < 0 ||
+        urbIndex >= USB_MAX_ISO_URBS ||
         static_cast<size_t>(urbIndex) >= outUrbHeaders_.size() ||
+        outSlotInFlight_[urbIndex] ||
         packetLengths == nullptr ||
         packetCount <= 0 ||
         packetCount > poolConfig_.packetsPerOutUrb) {
@@ -497,9 +490,15 @@ void UsbTransport::discardAllInFlightUrbs() {
         auto* urb = reinterpret_cast<struct usbdevfs_urb*>(hdr.data());
         if (ioctlRetryEintr(fd, USBDEVFS_DISCARDURB, urb) == 0) {
             anyDiscarded = true;
-        } else if (isDisconnectErrno(errno)) {
-            disconnected = true;
-            break;
+        } else {
+            const int err = errno;
+            if (isFatalDisconnectErrno(err)) {
+                disconnected = true;
+                break;
+            }
+            if (err == ENOENT) {
+                anyDiscarded = true;
+            }
         }
     }
 
@@ -511,22 +510,30 @@ void UsbTransport::discardAllInFlightUrbs() {
             auto* fbUrb = reinterpret_cast<struct usbdevfs_urb*>(hdr.data());
             if (ioctlRetryEintr(fd, USBDEVFS_DISCARDURB, fbUrb) == 0) {
                 anyDiscarded = true;
-            } else if (isDisconnectErrno(errno)) {
-                disconnected = true;
-                break;
+            } else {
+                const int err = errno;
+                if (isFatalDisconnectErrno(err)) {
+                    disconnected = true;
+                    break;
+                }
+                if (err == ENOENT) {
+                    anyDiscarded = true;
+                }
             }
         }
     }
 
-    // Drain completed and asynchronously unlinked URBs before releasing or reusing pool memory
+    const int maxDrainRounds = isHighSpeed_.load(std::memory_order_acquire)
+        ? DISCARD_DRAIN_MAX_ROUNDS_HS
+        : DISCARD_DRAIN_MAX_ROUNDS_FS;
     int drainIterations = 0;
-    for (int round = 0; round < DISCARD_DRAIN_MAX_ROUNDS && drainIterations < MAX_REAP_DRAIN_ITERATIONS; ++round) {
+    for (int round = 0; round < maxDrainRounds && drainIterations < MAX_REAP_DRAIN_ITERATIONS; ++round) {
         bool reapedAny = false;
         while (drainIterations < MAX_REAP_DRAIN_ITERATIONS) {
             struct usbdevfs_urb* reaped = nullptr;
             if (ioctlRetryEintr(fd, USBDEVFS_REAPURBNDELAY, &reaped) != 0) {
                 const int err = errno;
-                if (isDisconnectErrno(err)) {
+                if (isFatalDisconnectErrno(err)) {
                     disconnected = true;
                 }
                 break;
@@ -564,7 +571,6 @@ void UsbTransport::discardAllInFlightUrbs() {
             break;
         }
 
-        // Wait briefly for asynchronous kernel usb_unlink_urb completions to surface in the reap queue
         struct pollfd pfd{};
         pfd.fd = fd;
         pfd.events = POLLOUT | POLLIN;
@@ -640,8 +646,6 @@ int UsbTransport::reapUrbNonBlocking(UsbReapedUrb& outEvent, int& outErrno) {
         outEvent.isFeedback = true;
         outEvent.urbIndex = validFbSlot ? fbIdx : -1;
 
-        // Scan ISO IN packet descriptors from newest to oldest to pick the freshest valid 3/4-byte
-        // feedback payload while ignoring interleaved ZLPs (actual_length == 0).
         const int pktCount = std::min(reaped->number_of_packets, poolConfig_.packetsPerFeedbackUrb);
         const bool validPayloadSlot = validFbSlot && static_cast<size_t>(fbIdx) < fbUrbPayloads_.size();
         const uint8_t* baseBuf = validPayloadSlot ? fbUrbPayloads_[static_cast<size_t>(fbIdx)].data() : nullptr;

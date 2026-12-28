@@ -1,24 +1,12 @@
-/**
- * LibrarySortOptions — Tab sorting modes, localized string label extensions, and processed library state.
- *
- * @remarks
- * Defines sort mode enums for all library tabs (Albums, Artists, Genres, Years, Folders, Playlists)
- * and provides Composable localized label extensions (`.localizedLabel()`) backed by localized string resources.
- *
- * @see MusicLibraryScreen
- * @see SortOption
- */
+/** LibrarySortOptions — Tab sorting modes, localized string label extensions, and processed library state. */
 package com.quandot.musicplayer.feature.library.ui
 
-// External SDK / Jetpack / third-party libraries
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 
-// Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.audio.SongQualityBadge
 
-// Domain models & theme tokens
 import com.quandot.musicplayer.core.model.Album
 import com.quandot.musicplayer.core.model.AlbumSortOption
 import com.quandot.musicplayer.core.model.Artist
@@ -88,6 +76,7 @@ internal data class LibraryProcessedData(
     val sortedSongs: List<Song> = emptyList(),
     val filteredAlbums: List<Album> = emptyList(),
     val albumQualityBadges: Map<Long, SongQualityBadge> = emptyMap(),
+    val songQualityBadges: Map<Long, SongQualityBadge> = emptyMap(),
     val filteredArtists: List<Artist> = emptyList(),
     val filteredGenres: List<Genre> = emptyList(),
     val filteredYears: List<YearGroup> = emptyList(),
@@ -185,6 +174,8 @@ internal fun PlaylistSortMode.localizedLabel(): String = when (this) {
 internal fun SongSortOption.localizedLabel(): String = when (this) {
     SongSortOption.PLAYLIST_ORDER -> stringResource(R.string.sort_option_playlist_order)
     SongSortOption.RECENTLY_PLAYED -> stringResource(R.string.sort_option_date_added)
+    SongSortOption.MOST_PLAYED -> stringResource(R.string.sort_option_most_played)
+    SongSortOption.LEAST_PLAYED -> stringResource(R.string.sort_option_least_played)
     SongSortOption.TRACK_NUMBER -> stringResource(R.string.sort_option_track_number)
     SongSortOption.TITLE_AZ -> stringResource(R.string.sort_option_title_az)
     SongSortOption.TITLE_ZA -> stringResource(R.string.sort_option_title_za)

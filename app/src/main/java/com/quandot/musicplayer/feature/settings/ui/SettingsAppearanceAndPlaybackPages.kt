@@ -1,18 +1,6 @@
-/**
- * SettingsAppearanceAndPlaybackPages — Appearance and Playback/USB DAC settings sub-pages.
- *
- * @remarks
- * Each section card scopes its own `StateFlow` subscriptions and activity launchers so preference
- * updates, telemetry ticks, or wallpaper picker flows never recompose unrelated cards or the root
- * [SettingsScreen]. Binder IPC calls (`LocaleManager`, `PowerManager`) run on
- * [AppDispatchers.backgroundWorker] instead of the Main thread.
- *
- * @see SettingsScreen
- * @see AppWallpaperSettingsCard
- */
+/** SettingsAppearanceAndPlaybackPages — Appearance and Playback settings sub-pages & selectors. */
 package com.quandot.musicplayer.feature.settings.ui
 
-// External SDK / Jetpack / third-party libraries
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -20,31 +8,16 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Usb
-import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,193 +30,139 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.core.net.toUri
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
-import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-// Internal modules
 import com.quandot.musicplayer.R
-import com.quandot.musicplayer.core.audio.UsbDacNative
-import com.quandot.musicplayer.core.audio.UsbDacStatus
-import com.quandot.musicplayer.core.audio.AudioSpecsHelper
-import com.quandot.musicplayer.core.common.PDLog
-import com.quandot.musicplayer.core.audio.AudioOutputUiState
 import com.quandot.musicplayer.core.audio.MusicViewModel
 import com.quandot.musicplayer.core.common.AppDispatchers
 import com.quandot.musicplayer.core.common.LocaleUtils
-
-// Domain models & theme tokens (last)
+import com.quandot.musicplayer.core.designsystem.theme.AdaptiveLayoutInfo
+import com.quandot.musicplayer.core.designsystem.theme.AppColorTheme
+import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
+import com.quandot.musicplayer.core.designsystem.theme.M3Motion
+import com.quandot.musicplayer.core.model.AutoPlayConnectMode
+import com.quandot.musicplayer.core.model.KeepScreenOnMode
 import com.quandot.musicplayer.core.model.NowPlayingBlendStyle
 import com.quandot.musicplayer.core.model.NowPlayingSeekbarStyle
 import com.quandot.musicplayer.core.model.NowPlayingStyle
-import com.quandot.musicplayer.core.designsystem.theme.AdaptiveLayoutInfo
-import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
-import com.quandot.musicplayer.core.designsystem.theme.M3Motion
-import com.quandot.musicplayer.feature.settings.ui.components.formatSignedGainDb
-import com.quandot.musicplayer.feature.settings.ui.components.SETTINGS_PILL_SHAPE
+import com.quandot.musicplayer.core.model.PlaybackOptionsSnapshot
+import com.quandot.musicplayer.core.model.SessionRestoreMode
+import com.quandot.musicplayer.core.model.TrackTapAction
 import com.quandot.musicplayer.feature.settings.ui.components.SettingsActionRow
 import com.quandot.musicplayer.feature.settings.ui.components.SettingsSectionCard
 import com.quandot.musicplayer.feature.settings.ui.components.SettingsSegmentedPill
+import com.quandot.musicplayer.feature.settings.ui.components.SettingsSelectorRow
+import com.quandot.musicplayer.feature.settings.ui.components.SettingsSingleChoiceDialog
 import com.quandot.musicplayer.feature.settings.ui.components.SettingsSwitchRow
 
-// ═══ Constants & Shapes ═══
-private const val THEME_SYSTEM = "system"
-private const val THEME_LIGHT = "light"
-private const val THEME_DARK = "dark"
+// ═══ Constants ═══
+internal const val THEME_SYSTEM = "system"
 
-private const val DEFAULT_USB_WARMUP_MS = 500
-private const val DEFAULT_USB_IDLE_TIMEOUT_SEC = 15
-private const val DEFAULT_USB_MAX_VOLUME_STEPS = 100
+internal const val THEME_LIGHT = "light"
 
-private const val CONTENT_TYPE_SECTION_CARD = "settings_section_card"
-private const val CONTENT_TYPE_WALLPAPER_CARD = "wallpaper_card"
+internal const val THEME_DARK = "dark"
 
-private val USB_WARMUP_OPTIONS_MS = listOf(0, 300, 500, 1000, 2000)
-private val USB_WARMUP_LABELS = listOf("0s", "0.3s", "0.5s", "1s", "2s")
-private val USB_IDLE_TIMEOUT_OPTIONS_SEC = listOf(0, 5, 15, 30, 60)
-private val USB_IDLE_TIMEOUT_LABELS = listOf("0s", "5s", "15s", "30s", "60s")
-private val USB_VOLUME_STEP_OPTIONS = listOf(20, 40, 50, 100)
-private val USB_VOLUME_STEP_LABELS = listOf("20", "40", "50", "100")
-private val USB_DSD_MODE_OPTIONS = listOf(
-    UsbDacNative.DSD_MODE_AUTO,
-    UsbDacNative.DSD_MODE_NATIVE,
-    UsbDacNative.DSD_MODE_DOP,
-    UsbDacNative.DSD_MODE_PCM_DECIMATE,
-)
-private val USB_DSD_GAIN_OPTIONS_DB = listOf(0.0f, 3.0f, 6.0f)
-private val USB_DSD_GAIN_LABELS = listOf("0 dB", "+3 dB", "+6 dB")
-private val USB_RESAMPLER_QUALITY_OPTIONS = listOf(
-    UsbDacNative.RESAMPLER_QUALITY_MEDIUM,
-    UsbDacNative.RESAMPLER_QUALITY_HIGH,
-    UsbDacNative.RESAMPLER_QUALITY_ULTRA,
-)
-private val USB_PERMISSION_BUTTON_SHAPE = RoundedCornerShape(16.dp)
+internal const val APP_CONTENT_TYPE_SECTION_CARD = "settings_section_card"
+
+// ═══ Shared Segmented Setting Helper ═══
+@Composable
+internal fun SettingsLabeledSegmentedGroup(
+    title: String,
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    description: String? = null,
+    caption: String? = null,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Text(
+        text = title,
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.Medium,
+        color = colorScheme.onSurface,
+    )
+    if (!description.isNullOrBlank()) {
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodySmall,
+            color = colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
+        )
+    } else {
+        Spacer(modifier = Modifier.height(8.dp))
+    }
+    SettingsSegmentedPill(
+        options = options,
+        selectedIndex = selectedIndex,
+        onSelect = onSelect,
+    )
+    if (!caption.isNullOrBlank()) {
+        Text(
+            text = caption,
+            style = MaterialTheme.typography.bodySmall,
+            color = colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 10.dp),
+        )
+    }
+}
 
 // ═══ Appearance Sub-Page ═══
-
 @Composable
 internal fun AppearanceSubPageContent(
     viewModel: MusicViewModel,
     layout: AdaptiveLayoutInfo,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues,
+    onOpenAppWallpaper: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
-    var isUpdatingWallpaper by remember { mutableStateOf(value = false) }
-
-    val handlePickedWallpaperUri: (Uri?) -> Unit = { selectedUri ->
-        if (selectedUri != null) {
-            coroutineScope.launch {
-                isUpdatingWallpaper = true
-                try {
-                    val saved = viewModel.setAppWallpaperFromUri(selectedUri)
-                    Toast.makeText(
-                        context,
-                        context.getString(
-                            if (saved) R.string.toast_app_wallpaper_updated else R.string.toast_app_wallpaper_error,
-                        ),
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                } finally {
-                    isUpdatingWallpaper = false
-                }
-            }
-        }
-    }
-
-    val pickWallpaperMediaLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        handlePickedWallpaperUri(uri)
-    }
-
-    val pickWallpaperDocumentLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        handlePickedWallpaperUri(uri)
-    }
-
-    val openWallpaperPicker: () -> Unit = {
-        runCatching {
-            pickWallpaperMediaLauncher.launch(
-                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-            )
-        }.onFailure {
-            runCatching {
-                pickWallpaperDocumentLauncher.launch(arrayOf("image/*"))
-            }.onFailure { err ->
-                PDLog.e(PDLog.UI, "WALLPAPER_PICKER_ERR", "err=${err.message}", err)
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.toast_app_wallpaper_error),
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }
-        }
-    }
-
     LazyColumn(
         modifier = modifier,
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item(key = "appearance_theme_color_card", contentType = CONTENT_TYPE_SECTION_CARD) {
-            AppearanceThemeAndColorCard(viewModel = viewModel)
-        }
-        item(key = "now_playing_style_card", contentType = CONTENT_TYPE_SECTION_CARD) {
-            NowPlayingStyleCard(viewModel = viewModel, isTablet = layout.isTabletOrExpanded)
-        }
-        item(key = "app_wallpaper_card", contentType = CONTENT_TYPE_WALLPAPER_CARD) {
-            AppWallpaperSettingsCardHost(
+        item(key = "appearance_theme_color_card", contentType = APP_CONTENT_TYPE_SECTION_CARD) {
+            AppearanceThemeAndColorCard(
                 viewModel = viewModel,
-                isUpdatingWallpaper = isUpdatingWallpaper,
-                openWallpaperPicker = openWallpaperPicker,
+                onOpenAppWallpaper = onOpenAppWallpaper,
             )
+        }
+        item(key = "now_playing_style_card", contentType = APP_CONTENT_TYPE_SECTION_CARD) {
+            NowPlayingStyleCard(viewModel = viewModel, isTablet = layout.isTabletOrExpanded)
         }
     }
 }
 
 @Composable
-private fun AppearanceThemeAndColorCard(viewModel: MusicViewModel) {
+internal fun AppearanceThemeAndColorCard(
+    viewModel: MusicViewModel,
+    onOpenAppWallpaper: () -> Unit,
+) {
     val context = LocalContext.current
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
-    val dynamicColor by viewModel.dynamicColor.collectAsStateWithLifecycle()
-    val songDynamicColor by viewModel.songDynamicColor.collectAsStateWithLifecycle()
+    val colorTheme by viewModel.colorTheme.collectAsStateWithLifecycle()
     val amoledMode by viewModel.amoledMode.collectAsStateWithLifecycle()
-    val supportsDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-
     val colorScheme = MaterialTheme.colorScheme
     val dividerColor = colorScheme.outlineVariant.copy(alpha = 0.28f)
 
     SettingsSectionCard(
-        icon = Icons.Outlined.Palette,
-        title = stringResource(R.string.settings_cat_appearance_title),
+        title = stringResource(R.string.settings_look_and_feel_title),
     ) {
         Spacer(modifier = Modifier.height(10.dp))
 
-        Text(
-            text = stringResource(R.string.settings_theme_title),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            color = colorScheme.onSurface,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        SettingsSegmentedPill(
+        SettingsLabeledSegmentedGroup(
+            title = stringResource(R.string.settings_theme_title),
             options = listOf(
                 stringResource(R.string.settings_theme_system),
                 stringResource(R.string.settings_theme_light),
@@ -255,34 +174,35 @@ private fun AppearanceThemeAndColorCard(viewModel: MusicViewModel) {
                 else -> 0
             },
             onSelect = { idx ->
-                val mode = when (idx) {
-                    1 -> THEME_LIGHT
-                    2 -> THEME_DARK
-                    else -> THEME_SYSTEM
-                }
-                viewModel.setThemeMode(mode)
+                viewModel.setThemeMode(
+                    when (idx) {
+                        1 -> THEME_LIGHT
+                        2 -> THEME_DARK
+                        else -> THEME_SYSTEM
+                    },
+                )
             },
         )
 
-        if (supportsDynamicColor) {
-            Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
-            Text(
-                text = stringResource(R.string.settings_color_title),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                color = colorScheme.onSurface,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            SettingsSegmentedPill(
-                options = listOf(
-                    stringResource(R.string.settings_color_dynamic),
-                    stringResource(R.string.settings_color_default),
-                ),
-                selectedIndex = if (dynamicColor) 0 else 1,
-                onSelect = { idx -> viewModel.setDynamicColor(idx == 0) },
-            )
-        }
+        val availableColorThemes = remember { AppColorTheme.availableEntries() }
+        SettingsLabeledSegmentedGroup(
+            title = stringResource(R.string.settings_color_theme_title),
+            options = availableColorThemes.map { theme ->
+                stringResource(
+                    when (theme) {
+                        AppColorTheme.GOLD -> R.string.settings_color_theme_gold
+                        AppColorTheme.COBALT -> R.string.settings_color_theme_cobalt
+                        AppColorTheme.MONET -> R.string.settings_color_theme_monet
+                    },
+                )
+            },
+            selectedIndex = availableColorThemes.indexOf(colorTheme).coerceAtLeast(0),
+            onSelect = { idx ->
+                availableColorThemes.getOrNull(idx)?.let { viewModel.setColorTheme(it) }
+            },
+        )
 
         HorizontalDivider(
             color = dividerColor,
@@ -291,22 +211,27 @@ private fun AppearanceThemeAndColorCard(viewModel: MusicViewModel) {
 
         SettingsSwitchRow(
             icon = null,
-            title = stringResource(R.string.settings_song_color_title),
-            subtitle = stringResource(R.string.settings_song_color_desc),
-            checked = songDynamicColor,
-        ) { viewModel.setSongDynamicColor(it) }
+            title = stringResource(R.string.settings_amoled_title),
+            subtitle = stringResource(R.string.settings_amoled_desc),
+            checked = amoledMode,
+        ) { viewModel.setAmoledMode(it) }
 
         HorizontalDivider(
             color = dividerColor,
             modifier = Modifier.padding(vertical = 4.dp),
         )
-
-        SettingsSwitchRow(
+        SettingsActionRow(
             icon = null,
-            title = stringResource(R.string.settings_amoled_title),
-            subtitle = stringResource(R.string.settings_amoled_desc),
-            checked = amoledMode,
-        ) { viewModel.setAmoledMode(it) }
+            title = stringResource(R.string.settings_app_wallpaper_title),
+            trailingContent = {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = colorScheme.onSurfaceVariant,
+                )
+            },
+            onClick = onOpenAppWallpaper,
+        )
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             HorizontalDivider(
@@ -343,7 +268,7 @@ private fun AppearanceThemeAndColorCard(viewModel: MusicViewModel) {
 }
 
 @Composable
-private fun NowPlayingStyleCard(
+internal fun NowPlayingStyleCard(
     viewModel: MusicViewModel,
     isTablet: Boolean,
 ) {
@@ -355,9 +280,9 @@ private fun NowPlayingStyleCard(
 
     val colorScheme = MaterialTheme.colorScheme
     val dividerColor = colorScheme.outlineVariant.copy(alpha = 0.28f)
+    val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
 
     SettingsSectionCard(
-        icon = Icons.Outlined.MusicNote,
         title = stringResource(R.string.settings_now_playing_style_title),
     ) {
         Spacer(modifier = Modifier.height(10.dp))
@@ -369,23 +294,18 @@ private fun NowPlayingStyleCard(
             ),
             selectedIndex = if (nowPlayingStyle == NowPlayingStyle.MODERN) 0 else 1,
             onSelect = { idx ->
-                viewModel.setNowPlayingStyle(
-                    if (idx == 0) NowPlayingStyle.MODERN else NowPlayingStyle.CLASSIC,
-                )
+                viewModel.setNowPlayingStyle(if (idx == 0) NowPlayingStyle.MODERN else NowPlayingStyle.CLASSIC)
             },
         )
 
         Text(
             text = stringResource(
                 when {
-                    (isTablet && (nowPlayingStyle == NowPlayingStyle.MODERN)) ->
+                    isTablet && (nowPlayingStyle == NowPlayingStyle.MODERN) ->
                         R.string.settings_now_playing_style_modern_desc_tablet
-                    isTablet ->
-                        R.string.settings_now_playing_style_classic_desc_tablet
-                    nowPlayingStyle == NowPlayingStyle.MODERN ->
-                        R.string.settings_now_playing_style_modern_desc
-                    else ->
-                        R.string.settings_now_playing_style_classic_desc
+                    isTablet -> R.string.settings_now_playing_style_classic_desc_tablet
+                    nowPlayingStyle == NowPlayingStyle.MODERN -> R.string.settings_now_playing_style_modern_desc
+                    else -> R.string.settings_now_playing_style_classic_desc
                 },
             ),
             style = MaterialTheme.typography.bodySmall,
@@ -393,12 +313,10 @@ private fun NowPlayingStyleCard(
             modifier = Modifier.padding(top = 10.dp),
         )
 
-        // Artwork edge feathering applies to Modern portrait playback on both phone and tablet
-        val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
         AnimatedVisibility(
             visible = nowPlayingStyle == NowPlayingStyle.MODERN,
-            enter = M3Motion.simpleFadeIn(110, animationsEnabled),
-            exit = M3Motion.simpleFadeOut(85, animationsEnabled),
+            enter = M3Motion.expandableEnter(animationsEnabled),
+            exit = M3Motion.expandableExit(animationsEnabled),
         ) {
             Column {
                 HorizontalDivider(
@@ -406,14 +324,8 @@ private fun NowPlayingStyleCard(
                     modifier = Modifier.padding(top = 14.dp, bottom = 12.dp),
                 )
 
-                Text(
-                    text = stringResource(R.string.settings_now_playing_blend_title),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = colorScheme.onSurface,
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                SettingsSegmentedPill(
+                SettingsLabeledSegmentedGroup(
+                    title = stringResource(R.string.settings_now_playing_blend_title),
                     options = listOf(
                         stringResource(R.string.settings_now_playing_blend_linear),
                         stringResource(R.string.settings_now_playing_blend_curved),
@@ -424,18 +336,13 @@ private fun NowPlayingStyleCard(
                             if (idx == 0) NowPlayingBlendStyle.LINEAR else NowPlayingBlendStyle.CURVED,
                         )
                     },
-                )
-                Text(
-                    text = stringResource(
+                    caption = stringResource(
                         if (nowPlayingBlendStyle == NowPlayingBlendStyle.LINEAR) {
                             R.string.settings_now_playing_blend_linear_desc
                         } else {
                             R.string.settings_now_playing_blend_curved_desc
                         },
                     ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 10.dp),
                 )
             }
         }
@@ -445,14 +352,8 @@ private fun NowPlayingStyleCard(
             modifier = Modifier.padding(top = 14.dp, bottom = 12.dp),
         )
 
-        Text(
-            text = stringResource(R.string.settings_now_playing_seekbar_title),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            color = colorScheme.onSurface,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        SettingsSegmentedPill(
+        SettingsLabeledSegmentedGroup(
+            title = stringResource(R.string.settings_now_playing_seekbar_title),
             options = listOf(
                 stringResource(R.string.settings_now_playing_seekbar_slider),
                 stringResource(R.string.settings_now_playing_seekbar_wavy),
@@ -463,18 +364,13 @@ private fun NowPlayingStyleCard(
                     if (idx == 0) NowPlayingSeekbarStyle.SLIDER else NowPlayingSeekbarStyle.WAVY,
                 )
             },
-        )
-        Text(
-            text = stringResource(
+            caption = stringResource(
                 if (nowPlayingSeekbarStyle == NowPlayingSeekbarStyle.SLIDER) {
                     R.string.settings_now_playing_seekbar_slider_desc
                 } else {
                     R.string.settings_now_playing_seekbar_wavy_desc
                 },
             ),
-            style = MaterialTheme.typography.bodySmall,
-            color = colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 10.dp),
         )
 
         HorizontalDivider(
@@ -489,108 +385,151 @@ private fun NowPlayingStyleCard(
             checked = nowPlayingShowTrackBadges,
         ) { viewModel.setNowPlayingShowTrackBadges(it) }
 
-        AnimatedVisibility(
-            visible = nowPlayingStyle == NowPlayingStyle.MODERN,
-            enter = M3Motion.simpleFadeIn(110, animationsEnabled),
-            exit = M3Motion.simpleFadeOut(85, animationsEnabled),
-        ) {
-            Column {
-                HorizontalDivider(
-                    color = dividerColor,
-                    modifier = Modifier.padding(vertical = 4.dp),
-                )
+        HorizontalDivider(
+            color = dividerColor,
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
 
-                SettingsSwitchRow(
-                    icon = null,
-                    title = stringResource(R.string.settings_now_playing_audio_reactive_bg_title),
-                    subtitle = stringResource(
-                        if (animationsEnabled) {
-                            R.string.settings_now_playing_audio_reactive_bg_desc
-                        } else {
-                            R.string.settings_now_playing_audio_reactive_bg_reduced_motion
-                        },
-                    ),
-                    checked = nowPlayingAudioReactiveBg && animationsEnabled,
-                    enabled = animationsEnabled,
-                ) { viewModel.setNowPlayingAudioReactiveBg(it) }
-            }
-        }
+        SettingsSwitchRow(
+            icon = null,
+            title = stringResource(R.string.settings_now_playing_audio_reactive_bg_title),
+            subtitle = stringResource(
+                if (animationsEnabled) {
+                    R.string.settings_now_playing_audio_reactive_bg_desc
+                } else {
+                    R.string.settings_now_playing_audio_reactive_bg_reduced_motion
+                },
+            ),
+            checked = nowPlayingAudioReactiveBg && animationsEnabled,
+            enabled = animationsEnabled,
+        ) { viewModel.setNowPlayingAudioReactiveBg(it) }
     }
 }
 
-@Composable
-private fun AppWallpaperSettingsCardHost(
-    viewModel: MusicViewModel,
-    isUpdatingWallpaper: Boolean,
-    openWallpaperPicker: () -> Unit,
-) {
-    val context = LocalContext.current
-    val wallpaperStateHolder = viewModel.appWallpaperState.collectAsStateWithLifecycle()
-    AppWallpaperSettingsCard(
-        wallpaperStateHolder = wallpaperStateHolder,
-        isUpdating = isUpdatingWallpaper,
-        onEnabledChange = { viewModel.setAppWallpaperEnabled(it) },
-        onPickImage = openWallpaperPicker,
-        onPreviewTransparency = { viewModel.previewAppWallpaperTransparency(it) },
-        onCommitTransparency = { viewModel.commitAppWallpaperTransparency(it) },
-        onRemoveImage = {
-            viewModel.clearAppWallpaper()
-            Toast.makeText(
-                context,
-                context.getString(R.string.toast_app_wallpaper_removed),
-                Toast.LENGTH_SHORT,
-            ).show()
-        },
-    )
-}
-
 // ═══ Playback Sub-Page ═══
+internal enum class PlaybackSelectorDialog {
+    SESSION_RESTORE,
+    TRACK_TAP_ACTION,
+    AUTO_PLAY_CONNECT,
+    KEEP_SCREEN_ON,
+}
 
 @Composable
 internal fun PlaybackSubPageContent(
     viewModel: MusicViewModel,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues,
-    onOpenUsbDacStats: () -> Unit,
 ) {
-    val audioOutputState by viewModel.audioOutputState.collectAsStateWithLifecycle()
+    val playbackOptions by viewModel.playbackOptions.collectAsStateWithLifecycle()
+    var activeSelector by remember { mutableStateOf<PlaybackSelectorDialog?>(null) }
 
     LazyColumn(
         modifier = modifier,
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item(key = "playback_display_card", contentType = CONTENT_TYPE_SECTION_CARD) {
-            PlaybackDisplayCard(viewModel = viewModel)
-        }
-        item(key = "usb_dac_card", contentType = CONTENT_TYPE_SECTION_CARD) {
-            UsbDacControlCard(
+        item(key = "playback_queue_controls_card", contentType = APP_CONTENT_TYPE_SECTION_CARD) {
+            PlaybackQueueControlsCard(
                 viewModel = viewModel,
-                audioOutputState = audioOutputState,
-                onOpenUsbDacStats = onOpenUsbDacStats,
+                sessionRestoreMode = playbackOptions.sessionRestoreMode,
+                trackTapAction = playbackOptions.trackTapAction,
+                headsetControlsEnabled = playbackOptions.headsetControlsEnabled,
+                onSelectSessionRestore = { activeSelector = PlaybackSelectorDialog.SESSION_RESTORE },
+                onSelectTrackTap = { activeSelector = PlaybackSelectorDialog.TRACK_TAP_ACTION },
             )
         }
-        if (audioOutputState.directEnabled) {
-            item(key = "usb_dsp_dsd_card", contentType = CONTENT_TYPE_SECTION_CARD) {
-                UsbDacDspCard(
-                    viewModel = viewModel,
-                    audioOutputState = audioOutputState,
-                )
-            }
+        item(key = "playback_device_focus_card", contentType = APP_CONTENT_TYPE_SECTION_CARD) {
+            PlaybackDeviceFocusCard(
+                viewModel = viewModel,
+                autoPlayConnectMode = playbackOptions.autoPlayConnectMode,
+                pauseOnDisconnect = playbackOptions.pauseOnDisconnect,
+                onSelectAutoPlay = { activeSelector = PlaybackSelectorDialog.AUTO_PLAY_CONNECT },
+            )
         }
+        item(key = "playback_display_card", contentType = APP_CONTENT_TYPE_SECTION_CARD) {
+            PlaybackDisplayCard(
+                keepScreenOnMode = playbackOptions.keepScreenOnMode,
+                onSelectKeepScreenOn = { activeSelector = PlaybackSelectorDialog.KEEP_SCREEN_ON },
+            )
+        }
+    }
+
+    activeSelector?.let { dialogType ->
+        PlaybackOptionSelectorDialogHost(
+            dialogType = dialogType,
+            playbackOptions = playbackOptions,
+            viewModel = viewModel,
+            onDismiss = { activeSelector = null },
+        )
+    }
+}
+
+@Composable
+internal fun PlaybackQueueControlsCard(
+    viewModel: MusicViewModel,
+    sessionRestoreMode: SessionRestoreMode,
+    trackTapAction: TrackTapAction,
+    headsetControlsEnabled: Boolean,
+    onSelectSessionRestore: () -> Unit,
+    onSelectTrackTap: () -> Unit,
+) {
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+    SettingsSectionCard(title = stringResource(R.string.settings_pb_card_queue_title)) {
+        Spacer(modifier = Modifier.height(6.dp))
+        SettingsSelectorRow(
+            title = stringResource(R.string.settings_pb_restore_title),
+            selectedLabel = sessionRestoreLabel(sessionRestoreMode),
+            onClick = onSelectSessionRestore,
+        )
+        HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 4.dp))
+        SettingsSelectorRow(
+            title = stringResource(R.string.settings_pb_tap_action_title),
+            selectedLabel = trackTapActionLabel(trackTapAction),
+            onClick = onSelectTrackTap,
+        )
+        HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 4.dp))
+        SettingsSwitchRow(
+            title = stringResource(R.string.settings_pb_headset_buttons_title),
+            subtitle = stringResource(R.string.settings_pb_headset_buttons_desc),
+            checked = headsetControlsEnabled,
+            onCheckedChange = { viewModel.setHeadsetControlsEnabled(it) },
+        )
+    }
+}
+
+@Composable
+internal fun PlaybackDeviceFocusCard(
+    viewModel: MusicViewModel,
+    autoPlayConnectMode: AutoPlayConnectMode,
+    pauseOnDisconnect: Boolean,
+    onSelectAutoPlay: () -> Unit,
+) {
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f)
+    SettingsSectionCard(title = stringResource(R.string.settings_pb_card_device_title)) {
+        Spacer(modifier = Modifier.height(6.dp))
+        SettingsSelectorRow(
+            title = stringResource(R.string.settings_autoplay_title),
+            selectedLabel = autoPlayConnectLabel(autoPlayConnectMode),
+            onClick = onSelectAutoPlay,
+        )
+        HorizontalDivider(color = dividerColor, modifier = Modifier.padding(vertical = 4.dp))
+        SettingsSwitchRow(
+            title = stringResource(R.string.settings_pb_pause_disconnect_title),
+            subtitle = stringResource(R.string.settings_pb_pause_disconnect_desc),
+            checked = pauseOnDisconnect,
+            onCheckedChange = { viewModel.setPauseOnDisconnect(it) },
+        )
     }
 }
 
 @SuppressLint("BatteryLife")
 @Composable
-private fun PlaybackDisplayCard(viewModel: MusicViewModel) {
+internal fun PlaybackDisplayCard(
+    keepScreenOnMode: KeepScreenOnMode,
+    onSelectKeepScreenOn: () -> Unit,
+) {
     val context = LocalContext.current
-    val autoPlayOnHeadset by viewModel.autoPlayOnHeadset.collectAsStateWithLifecycle()
-    val keepScreenOnInPlayer by viewModel.keepScreenOnInPlayer.collectAsStateWithLifecycle()
-
-    val powerManager = remember(context) {
-        context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-    }
+    val powerManager = remember(context) { context.getSystemService(Context.POWER_SERVICE) as? PowerManager }
     var isIgnoringBatteryOpt by remember { mutableStateOf(value = true) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -600,68 +539,36 @@ private fun PlaybackDisplayCard(viewModel: MusicViewModel) {
             val pm = powerManager ?: return
             val packageName = context.packageName
             scope.launch(AppDispatchers.backgroundWorker) {
-                val ignored = runCatching {
-                    pm.isIgnoringBatteryOptimizations(packageName)
-                }.getOrElse { true }
-                withContext(Dispatchers.Main.immediate) {
-                    isIgnoringBatteryOpt = ignored
-                }
+                val ignored = runCatching { pm.isIgnoringBatteryOptimizations(packageName) }.getOrElse { true }
+                withContext(Dispatchers.Main.immediate) { isIgnoringBatteryOpt = ignored }
             }
         }
         refreshBatteryOpt()
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                refreshBatteryOpt()
-            }
+            if (event == Lifecycle.Event.ON_RESUME) refreshBatteryOpt()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val colorScheme = MaterialTheme.colorScheme
-    val dividerColor = colorScheme.outlineVariant.copy(alpha = 0.28f)
-
-    SettingsSectionCard(
-        icon = Icons.Outlined.Tune,
-        title = stringResource(R.string.settings_cat_playback_title),
-    ) {
+    SettingsSectionCard(title = stringResource(R.string.settings_pb_card_display_title)) {
         Spacer(modifier = Modifier.height(6.dp))
-
-        SettingsSwitchRow(
-            icon = null,
-            title = stringResource(R.string.settings_autoplay_title),
-            subtitle = stringResource(R.string.settings_autoplay_desc),
-            checked = autoPlayOnHeadset,
-            onCheckedChange = { viewModel.setAutoPlayOnHeadset(it) },
-        )
-
-        HorizontalDivider(
-            color = dividerColor,
-            modifier = Modifier.padding(vertical = 4.dp),
-        )
-
-        SettingsSwitchRow(
-            icon = null,
+        SettingsSelectorRow(
             title = stringResource(R.string.settings_keep_screen_title),
-            subtitle = stringResource(R.string.settings_keep_screen_desc),
-            checked = keepScreenOnInPlayer,
-            onCheckedChange = { viewModel.setKeepScreenOnInPlayer(it) },
+            selectedLabel = keepScreenOnLabel(keepScreenOnMode),
+            onClick = onSelectKeepScreenOn,
         )
-
         HorizontalDivider(
-            color = dividerColor,
+            color = colorScheme.outlineVariant.copy(alpha = 0.28f),
             modifier = Modifier.padding(vertical = 4.dp),
         )
-
         SettingsActionRow(
             icon = null,
             title = stringResource(R.string.settings_battery_opt_title),
             subtitle = stringResource(
-                if (isIgnoringBatteryOpt) {
-                    R.string.settings_battery_opt_exempt
-                } else {
-                    R.string.settings_battery_opt_restricted
-                },
+                if (isIgnoringBatteryOpt) R.string.settings_battery_opt_exempt
+                else R.string.settings_battery_opt_restricted,
             ),
             iconTint = if (isIgnoringBatteryOpt) colorScheme.primary else colorScheme.error,
             onClick = {
@@ -671,9 +578,7 @@ private fun PlaybackDisplayCard(viewModel: MusicViewModel) {
                     }
                     context.startActivity(reqIntent)
                 } catch (_: Throwable) {
-                    runCatching {
-                        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                    }
+                    runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
                 }
             },
         )
@@ -681,385 +586,94 @@ private fun PlaybackDisplayCard(viewModel: MusicViewModel) {
 }
 
 @Composable
-private fun UsbDacControlCard(
+internal fun PlaybackOptionSelectorDialogHost(
+    dialogType: PlaybackSelectorDialog,
+    playbackOptions: PlaybackOptionsSnapshot,
     viewModel: MusicViewModel,
-    audioOutputState: AudioOutputUiState,
-    onOpenUsbDacStats: () -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    val colorScheme = MaterialTheme.colorScheme
-    val dividerColor = colorScheme.outlineVariant.copy(alpha = 0.28f)
-    val pillBgColor = colorScheme.primary.copy(alpha = 0.14f)
-
-    SettingsSectionCard(
-        icon = Icons.Default.Usb,
-        title = stringResource(R.string.settings_usb_dac_section_title),
-    ) {
-        Spacer(modifier = Modifier.height(6.dp))
-
-        SettingsSwitchRow(
-            icon = null,
-            title = stringResource(R.string.settings_usb_dac_title),
-            subtitle = buildUsbDacSubtitle(audioOutputState),
-            checked = audioOutputState.directEnabled,
-            onCheckedChange = { viewModel.setUsbDirectEnabled(it) },
-        )
-
-        HorizontalDivider(
-            color = dividerColor,
-            modifier = Modifier.padding(vertical = 4.dp),
-        )
-
-        SettingsActionRow(
-            icon = null,
-            title = stringResource(R.string.settings_usb_stats_btn_title),
-            subtitle = null,
-            trailingContent = {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-            },
-            onClick = onOpenUsbDacStats,
-        )
-
-        val dacAnimationsEnabled = LocalMotionConfig.current.value.animationsEnabled
-        AnimatedVisibility(
-            visible = audioOutputState.directEnabled,
-            enter = M3Motion.simpleFadeIn(110, dacAnimationsEnabled),
-            exit = M3Motion.simpleFadeOut(85, dacAnimationsEnabled),
-        ) {
-            Column {
-                HorizontalDivider(
-                    color = dividerColor,
-                    modifier = Modifier.padding(vertical = 4.dp),
-                )
-                SettingsSwitchRow(
-                    icon = null,
-                    title = stringResource(R.string.settings_usb_keep_alive_title),
-                    subtitle = stringResource(R.string.settings_usb_keep_alive_desc),
-                    checked = audioOutputState.keepAliveAudioEnabled,
-                    onCheckedChange = { viewModel.setUsbKeepAliveAudioEnabled(it) },
-                )
-
-                HorizontalDivider(
-                    color = dividerColor,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
-                )
-
-                val selectedWarmUpIdx = USB_WARMUP_OPTIONS_MS.indexOf(audioOutputState.warmUpMs)
-                    .takeIf { it >= 0 }
-                    ?: USB_WARMUP_OPTIONS_MS.indices.minByOrNull {
-                        abs(USB_WARMUP_OPTIONS_MS[it] - audioOutputState.warmUpMs)
-                    }
-                    ?: 2
-                SettingPillHeader(
-                    title = stringResource(R.string.settings_usb_warmup_title),
-                    badgeText = if (audioOutputState.warmUpMs == 0) "0s" else "${audioOutputState.warmUpMs} ms",
-                    pillBgColor = pillBgColor,
-                )
-                Text(
-                    text = stringResource(R.string.settings_usb_warmup_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
-                )
-                SettingsSegmentedPill(
-                    options = USB_WARMUP_LABELS,
-                    selectedIndex = selectedWarmUpIdx,
-                    onSelect = { idx ->
-                        viewModel.setUsbWarmUpMs(
-                            USB_WARMUP_OPTIONS_MS.getOrElse(idx) { DEFAULT_USB_WARMUP_MS },
-                        )
-                    },
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                val selectedIdleIdx = USB_IDLE_TIMEOUT_OPTIONS_SEC.indexOf(audioOutputState.idleTimeoutSec)
-                    .takeIf { it >= 0 }
-                    ?: USB_IDLE_TIMEOUT_OPTIONS_SEC.indices.minByOrNull {
-                        abs(USB_IDLE_TIMEOUT_OPTIONS_SEC[it] - audioOutputState.idleTimeoutSec)
-                    }
-                    ?: 2
-                SettingPillHeader(
-                    title = stringResource(R.string.settings_usb_idle_timeout_title),
-                    badgeText = "${audioOutputState.idleTimeoutSec}s",
-                    pillBgColor = pillBgColor,
-                )
-                Text(
-                    text = stringResource(R.string.settings_usb_idle_timeout_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
-                )
-                SettingsSegmentedPill(
-                    options = USB_IDLE_TIMEOUT_LABELS,
-                    selectedIndex = selectedIdleIdx,
-                    onSelect = { idx ->
-                        viewModel.setUsbIdleTimeoutSec(
-                            USB_IDLE_TIMEOUT_OPTIONS_SEC.getOrElse(idx) { DEFAULT_USB_IDLE_TIMEOUT_SEC },
-                        )
-                    },
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                val selectedStepIdx = USB_VOLUME_STEP_OPTIONS
-                    .indexOf(audioOutputState.maxVolumeSteps)
-                    .takeIf { it >= 0 } ?: 3
-                SettingPillHeader(
-                    title = stringResource(R.string.settings_usb_vol_steps_title),
-                    badgeText = "${audioOutputState.volumeStep} / ${audioOutputState.maxVolumeSteps}",
-                    pillBgColor = pillBgColor,
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                SettingsSegmentedPill(
-                    options = USB_VOLUME_STEP_LABELS,
-                    selectedIndex = selectedStepIdx,
-                    onSelect = { idx ->
-                        viewModel.setUsbMaxVolumeSteps(
-                            USB_VOLUME_STEP_OPTIONS.getOrElse(idx) { DEFAULT_USB_MAX_VOLUME_STEPS },
-                        )
-                    },
-                )
-            }
-        }
-
-        AnimatedVisibility(
-            visible = (audioOutputState.dacStatus == UsbDacStatus.PERMISSION_REQUIRED) && audioOutputState.directEnabled,
-            enter = M3Motion.simpleFadeIn(110, dacAnimationsEnabled),
-            exit = M3Motion.simpleFadeOut(85, dacAnimationsEnabled),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp)
-                    .clip(USB_PERMISSION_BUTTON_SHAPE)
-                    .background(colorScheme.primaryContainer)
-                    .clickable { viewModel.requestUsbDacPermission() }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_usb_dac_grant_permission),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colorScheme.onPrimaryContainer,
-                )
-                Icon(
-                    imageVector = Icons.Default.Usb,
-                    contentDescription = null,
-                    tint = colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun UsbDacDspCard(
-    viewModel: MusicViewModel,
-    audioOutputState: AudioOutputUiState,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val pillBgColor = colorScheme.primary.copy(alpha = 0.14f)
-
-    SettingsSectionCard(
-        icon = Icons.Outlined.GraphicEq,
-        title = stringResource(R.string.settings_usb_dsp_section_title),
-    ) {
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Text(
-            text = stringResource(R.string.settings_usb_dsd_mode_title),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            color = colorScheme.onSurface,
-        )
-        Text(
-            text = stringResource(R.string.settings_usb_dsd_mode_desc),
-            style = MaterialTheme.typography.bodySmall,
-            color = colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
-        )
-        val selectedDsdModeIdx = USB_DSD_MODE_OPTIONS
-            .indexOf(audioOutputState.dsdMode)
-            .takeIf { it >= 0 } ?: 0
-        SettingsSegmentedPill(
-            options = listOf(
-                stringResource(R.string.settings_usb_dsd_mode_auto),
-                stringResource(R.string.settings_usb_dsd_mode_native),
-                stringResource(R.string.settings_usb_dsd_mode_dop),
-                stringResource(R.string.settings_usb_dsd_mode_pcm),
-            ),
-            selectedIndex = selectedDsdModeIdx,
-            onSelect = { idx ->
-                viewModel.setUsbDsdMode(
-                    USB_DSD_MODE_OPTIONS.getOrElse(idx) { UsbDacNative.DSD_MODE_AUTO },
-                )
-            },
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        SettingPillHeader(
-            title = stringResource(R.string.settings_usb_dsd_gain_title),
-            badgeText = formatSignedGainDb(audioOutputState.dsdGainCompensationDb),
-            pillBgColor = pillBgColor,
-        )
-        Text(
-            text = stringResource(R.string.settings_usb_dsd_gain_desc),
-            style = MaterialTheme.typography.bodySmall,
-            color = colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
-        )
-        val selectedGainIdx = USB_DSD_GAIN_OPTIONS_DB.indices.minByOrNull { idx ->
-            abs(USB_DSD_GAIN_OPTIONS_DB[idx] - audioOutputState.dsdGainCompensationDb)
-        } ?: 2
-        SettingsSegmentedPill(
-            options = USB_DSD_GAIN_LABELS,
-            selectedIndex = selectedGainIdx,
-            onSelect = { idx ->
-                viewModel.setUsbDsdGainCompensationDb(
-                    USB_DSD_GAIN_OPTIONS_DB.getOrElse(idx) { 6.0f },
-                )
-            },
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Text(
-            text = stringResource(R.string.settings_usb_resampler_title),
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            color = colorScheme.onSurface,
-        )
-        Text(
-            text = stringResource(R.string.settings_usb_resampler_desc),
-            style = MaterialTheme.typography.bodySmall,
-            color = colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
-        )
-        val selectedResamplerIdx = USB_RESAMPLER_QUALITY_OPTIONS
-            .indexOf(audioOutputState.resamplerQuality)
-            .takeIf { it >= 0 } ?: 1
-        SettingsSegmentedPill(
-            options = listOf(
-                stringResource(R.string.settings_usb_resampler_medium),
-                stringResource(R.string.settings_usb_resampler_high),
-                stringResource(R.string.settings_usb_resampler_ultra),
-            ),
-            selectedIndex = selectedResamplerIdx,
-            onSelect = { idx ->
-                viewModel.setUsbResamplerQuality(
-                    USB_RESAMPLER_QUALITY_OPTIONS.getOrElse(idx) {
-                        UsbDacNative.RESAMPLER_QUALITY_HIGH
-                    },
-                )
-            },
-        )
-
-        HorizontalDivider(
-            color = colorScheme.outlineVariant.copy(alpha = 0.28f),
-            modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
-        )
-
-        SettingsSwitchRow(
-            icon = null,
-            title = stringResource(R.string.settings_usb_dither_title),
-            subtitle = stringResource(R.string.settings_usb_dither_desc),
-            checked = audioOutputState.ditherEnabled,
-            onCheckedChange = { viewModel.setUsbDitherEnabled(it) },
-        )
-    }
-}
-
-// ═══ Private Helpers ═══
-
-@Composable
-private fun SettingPillHeader(
-    title: String,
-    badgeText: String,
-    pillBgColor: androidx.compose.ui.graphics.Color,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            color = colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = badgeText,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = colorScheme.primary,
-            modifier = Modifier
-                .background(pillBgColor, SETTINGS_PILL_SHAPE)
-                .padding(horizontal = 8.dp, vertical = 2.dp),
-        )
-    }
-}
-
-@Composable
-private fun buildUsbDacSubtitle(audioOutputState: AudioOutputUiState): String {
-    if (!audioOutputState.directEnabled) {
-        return stringResource(R.string.settings_usb_dac_desc_disconnected)
-    }
-    return when (audioOutputState.dacStatus) {
-        UsbDacStatus.STREAMING, UsbDacStatus.PAUSED -> {
-            val modeText = audioOutputState.audioPathBadge.ifBlank {
-                stringResource(
-                    if (audioOutputState.dacStatus == UsbDacStatus.PAUSED) {
-                        R.string.usb_stats_status_paused
-                    } else {
-                        R.string.usb_stats_status_streaming
-                    },
-                )
-            }
-            val wireText = audioOutputState.wireFormatLabel.ifBlank {
-                val rateLabel = AudioSpecsHelper.formatKhz(audioOutputState.wireSampleRate)
-                    .ifBlank { "${audioOutputState.wireSampleRate} Hz" }
-                "$rateLabel / ${audioOutputState.wireBitDepth}-bit"
-            }
-            stringResource(
-                R.string.settings_usb_dac_desc_streaming_mode,
-                audioOutputState.deviceName,
-                modeText,
-                wireText,
+    when (dialogType) {
+        PlaybackSelectorDialog.SESSION_RESTORE -> {
+            val modes = SessionRestoreMode.entries
+            SettingsSingleChoiceDialog(
+                title = stringResource(R.string.settings_pb_restore_title),
+                options = modes.map { sessionRestoreLabel(it) },
+                selectedIndex = modes.indexOf(playbackOptions.sessionRestoreMode).coerceAtLeast(0),
+                onSelect = { idx -> viewModel.setSessionRestoreMode(modes[idx]) },
+                onDismiss = onDismiss,
             )
         }
-        UsbDacStatus.READY -> {
-            val uacLabel = audioOutputState.uacVersionLabel.ifBlank { "USB" }
-            stringResource(
-                R.string.settings_usb_dac_desc_ready,
-                audioOutputState.deviceName,
-                uacLabel,
+        PlaybackSelectorDialog.TRACK_TAP_ACTION -> {
+            val modes = TrackTapAction.entries
+            SettingsSingleChoiceDialog(
+                title = stringResource(R.string.settings_pb_tap_action_title),
+                options = modes.map { trackTapActionLabel(it) },
+                selectedIndex = modes.indexOf(playbackOptions.trackTapAction).coerceAtLeast(0),
+                onSelect = { idx -> viewModel.setTrackTapAction(modes[idx]) },
+                onDismiss = onDismiss,
             )
         }
-        UsbDacStatus.PERMISSION_REQUIRED -> stringResource(
-            R.string.settings_usb_dac_desc_permission,
-            audioOutputState.deviceName,
-        )
-        UsbDacStatus.ERROR -> {
-            val errorDesc = audioOutputState.errorMessage ?: stringResource(R.string.usb_stats_status_error)
-            "${audioOutputState.deviceName}: $errorDesc"
+        PlaybackSelectorDialog.AUTO_PLAY_CONNECT -> {
+            val modes = AutoPlayConnectMode.entries
+            SettingsSingleChoiceDialog(
+                title = stringResource(R.string.settings_autoplay_title),
+                options = modes.map { autoPlayConnectLabel(it) },
+                selectedIndex = modes.indexOf(playbackOptions.autoPlayConnectMode).coerceAtLeast(0),
+                onSelect = { idx -> viewModel.setAutoPlayConnectMode(modes[idx]) },
+                onDismiss = onDismiss,
+            )
         }
-        UsbDacStatus.DISCONNECTED -> stringResource(R.string.settings_usb_dac_desc_disconnected)
+        PlaybackSelectorDialog.KEEP_SCREEN_ON -> {
+            val modes = KeepScreenOnMode.entries
+            SettingsSingleChoiceDialog(
+                title = stringResource(R.string.settings_keep_screen_title),
+                options = modes.map { keepScreenOnLabel(it) },
+                selectedIndex = modes.indexOf(playbackOptions.keepScreenOnMode).coerceAtLeast(0),
+                onSelect = { idx -> viewModel.setKeepScreenOnMode(modes[idx]) },
+                onDismiss = onDismiss,
+            )
+        }
     }
 }
 
-private fun formatDisplayLanguage(locale: Locale): String =
+@Composable
+internal fun sessionRestoreLabel(mode: SessionRestoreMode): String = stringResource(
+    when (mode) {
+        SessionRestoreMode.OFF -> R.string.settings_pb_restore_off
+        SessionRestoreMode.RESTORE_QUEUE_AND_POSITION -> R.string.settings_pb_restore_queue
+        SessionRestoreMode.RESTORE_AND_PLAY -> R.string.settings_pb_restore_play
+    },
+)
+
+@Composable
+internal fun trackTapActionLabel(action: TrackTapAction): String = stringResource(
+    when (action) {
+        TrackTapAction.PLAY_LIST -> R.string.settings_pb_tap_play_list
+        TrackTapAction.INSERT_NEXT -> R.string.settings_pb_tap_insert_next
+        TrackTapAction.PLAY_SINGLE -> R.string.settings_pb_tap_play_single
+    },
+)
+
+@Composable
+internal fun autoPlayConnectLabel(mode: AutoPlayConnectMode): String = stringResource(
+    when (mode) {
+        AutoPlayConnectMode.OFF -> R.string.settings_pb_autoplay_off
+        AutoPlayConnectMode.WIRED_AND_USB -> R.string.settings_pb_autoplay_wired_usb
+        AutoPlayConnectMode.BLUETOOTH_ONLY -> R.string.settings_pb_autoplay_bt
+        AutoPlayConnectMode.ALL -> R.string.settings_pb_autoplay_all
+    },
+)
+
+@Composable
+internal fun keepScreenOnLabel(mode: KeepScreenOnMode): String = stringResource(
+    when (mode) {
+        KeepScreenOnMode.OFF -> R.string.settings_pb_keep_screen_off
+        KeepScreenOnMode.WHILE_PLAYING -> R.string.settings_pb_keep_screen_playing
+        KeepScreenOnMode.ALWAYS_IN_NOW_PLAYING -> R.string.settings_pb_keep_screen_now_playing
+    },
+)
+
+internal fun formatDisplayLanguage(locale: Locale): String =
     locale.getDisplayName(locale).replaceFirstChar { ch ->
         if (ch.isLowerCase()) ch.titlecase(locale) else ch.toString()
     }

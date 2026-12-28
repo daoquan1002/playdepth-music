@@ -1,11 +1,4 @@
-/**
- * NowPlayingSeekbar — Isolated playback seekbar and audio specification badges for Now Playing.
- *
- * @remarks
- * Extracted from [com.quandot.musicplayer.feature.nowplaying.ui.NowPlayingSheet] so 60 Hz
- * progress ticks and 1 Hz elapsed timestamp updates stay strictly scoped without recomposing
- * the parent sheet or sibling controls.
- */
+/** NowPlayingSeekbar — Isolated playback seekbar for Now Playing supporting wavy and standard styles. */
 package com.quandot.musicplayer.feature.nowplaying.ui.components
 
 import android.os.SystemClock
@@ -46,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -62,6 +56,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -82,27 +77,49 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-// Internal modules
-import com.quandot.musicplayer.core.model.NowPlayingSeekbarStyle
+import com.quandot.musicplayer.core.designsystem.components.NowPlayingPalette
+import com.quandot.musicplayer.core.designsystem.components.formatElapsedMmSs
+import com.quandot.musicplayer.core.designsystem.components.rememberVsyncSmoothProgress
+
 import com.quandot.musicplayer.core.designsystem.theme.LocalIsUiForeground
 import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
 import com.quandot.musicplayer.core.designsystem.theme.M3Motion
 import com.quandot.musicplayer.core.designsystem.theme.collectWhenActive
-import com.quandot.musicplayer.core.designsystem.components.formatElapsedMmSs
-import com.quandot.musicplayer.core.designsystem.components.NowPlayingPalette
+import com.quandot.musicplayer.core.model.NowPlayingSeekbarStyle
 
-
-// ═══ Constants ═══
+// ═══ Constants & Pure Helpers ═══
 private val SEEKBAR_THUMB_SHAPE = RoundedCornerShape(50)
-private const val MIN_WAVY_FRAME_INTERVAL_NS = 14_000_000L // Margin below 16.6ms VSync keeps 60fps on 60/120Hz and 45fps on 90Hz
+private const val MIN_WAVY_FRAME_INTERVAL_NS = 14_000_000L
 private const val MAX_WAVY_DT_SEC = 0.08f
+private const val NANOS_PER_SEC_FLOAT = 1_000_000_000f
+private const val WAVE_PHASE_RAD_PER_SEC = 3.4f
+private const val WAVE_AMPLITUDE_TWEEN_MS = 240
+private const val REWIND_END_THRESHOLD_FRAC = 0.80f
+private const val REWIND_TARGET_MAX_FRAC = 0.08f
+private const val REWIND_INTERRUPT_MIN_FRAC = 0.12f
+private const val REWIND_POST_SEEK_COOLDOWN_MS = 600L
+private const val SEEKBAR_VSYNC_EXTRAPOLATION_CAP_MS = 180f
+private const val STANDARD_SLIDER_VSYNC_MIN_INTERVAL_NS = 14_000_000L
 
-// ═══ Seekbar & Audio Badges ═══
+internal fun computeClampedWavyDtSec(
+    lastCommittedNanos: Long,
+    nowNanos: Long,
+): Float {
+    if (lastCommittedNanos <= 0L) return 0f
+    return ((nowNanos - lastCommittedNanos) / NANOS_PER_SEC_FLOAT).coerceIn(0f, MAX_WAVY_DT_SEC)
+}
 
-/**
- * Isolated playback seekbar preventing 10Hz progress updates from recomposing
- * [com.quandot.musicplayer.feature.nowplaying.ui.NowPlayingSheet].
- */
+internal fun shouldStartTrackEndSpringRewind(
+    prevFraction: Float,
+    currFraction: Float,
+    animationsEnabled: Boolean,
+    msSinceUserSeekEnd: Long,
+): Boolean = animationsEnabled &&
+    (prevFraction >= REWIND_END_THRESHOLD_FRAC) &&
+    (currFraction <= REWIND_TARGET_MAX_FRAC) &&
+    (msSinceUserSeekEnd >= REWIND_POST_SEEK_COOLDOWN_MS)
+
+// ═══ Public Seekbar Composable ═══
 @Composable
 internal fun NowPlayingSeekbar(
     songId: Long,
@@ -127,7 +144,6 @@ internal fun NowPlayingSeekbar(
     val seekProgressProvider = remember(seekProgressState) { { seekProgressState.floatValue } }
     val currentOnSeekingChanged by rememberUpdatedState(onSeekingChanged)
 
-    // Never leave parent HUD / seek state stuck when track changes, sheet hides, or composable disposes mid-drag
     LaunchedEffect(isActive, songId, instanceId) {
         if (isUserSeeking) {
             isUserSeeking = false
@@ -163,6 +179,7 @@ internal fun NowPlayingSeekbar(
                     songId = songId,
                     instanceId = instanceId,
                     progressFlow = progressFlow,
+                    durationMs = durationMs,
                     isActive = isActive,
                     isPlaying = isPlaying,
                     seekbarStyle = seekbarStyle,
@@ -215,6 +232,7 @@ internal fun NowPlayingSeekbar(
                     songId = songId,
                     instanceId = instanceId,
                     progressFlow = progressFlow,
+                    durationMs = durationMs,
                     isActive = isActive,
                     isPlaying = isPlaying,
                     seekbarStyle = seekbarStyle,
@@ -315,11 +333,13 @@ private fun NowPlayingElapsedTimeText(
     )
 }
 
+// ═══ Seekbar Track Controller ═══
 @Composable
 private fun NowPlayingSeekbarSliderTrack(
     songId: Long,
     instanceId: Long,
     progressFlow: StateFlow<Float>,
+    durationMs: Long,
     isActive: Boolean,
     isPlaying: Boolean,
     seekbarStyle: NowPlayingSeekbarStyle,
@@ -333,7 +353,6 @@ private fun NowPlayingSeekbarSliderTrack(
     slimVertical: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    // Keep 10Hz progressState out of Composition so WAVY draw-phase reads incur 0 recompositions
     val progressState = progressFlow.collectWhenActive(isActive)
 
     val rewindAnim = remember { Animatable(0f) }
@@ -347,7 +366,6 @@ private fun NowPlayingSeekbarSliderTrack(
     val motionConfigState = LocalMotionConfig.current
     val animationsEnabled = motionConfigState.value.animationsEnabled
 
-    // Detect end-of-track wrap and animate rewind in Effect scope rather than Composition
     LaunchedEffect(isActive, isUserSeeking, songId, instanceId) {
         if (!isActive || isUserSeeking) {
             rewindTokenRef[0]++
@@ -360,7 +378,7 @@ private fun NowPlayingSeekbarSliderTrack(
         var prev = progressState.value
         snapshotFlow { progressState.value }.collect { curr ->
             if (isRewindingState.value) {
-                if (curr > 0.12f) {
+                if (curr > REWIND_INTERRUPT_MIN_FRAC) {
                     rewindTokenRef[0]++
                     rewindJob?.cancel()
                     rewindJob = null
@@ -368,10 +386,12 @@ private fun NowPlayingSeekbarSliderTrack(
                     hasSnappedRewindState.value = false
                 }
             } else if (
-                motionConfigState.value.animationsEnabled &&
-                (prev >= 0.80f) &&
-                (curr <= 0.08f) &&
-                ((SystemClock.uptimeMillis() - lastUserSeekEndMsRef[0]) >= 600L)
+                shouldStartTrackEndSpringRewind(
+                    prevFraction = prev,
+                    currFraction = curr,
+                    animationsEnabled = motionConfigState.value.animationsEnabled,
+                    msSinceUserSeekEnd = SystemClock.uptimeMillis() - lastUserSeekEndMsRef[0],
+                )
             ) {
                 val startFrom = prev.coerceIn(0f, 1f)
                 rewindJob?.cancel()
@@ -406,8 +426,25 @@ private fun NowPlayingSeekbarSliderTrack(
         }
     }
 
+    val smoothProgressState = rememberVsyncSmoothProgress(
+        songId = songId,
+        instanceId = instanceId,
+        durationMs = durationMs,
+        progressState = progressState,
+        isActive = isActive,
+        isPlaying = isPlaying,
+        isUserSeeking = isUserSeeking,
+        isRewinding = isRewindingState.value,
+        maxExtrapolationMs = SEEKBAR_VSYNC_EXTRAPOLATION_CAP_MS,
+        minFrameIntervalNs = if (seekbarStyle == NowPlayingSeekbarStyle.WAVY) {
+            0L
+        } else {
+            STANDARD_SLIDER_VSYNC_MIN_INTERVAL_NS
+        },
+    )
+
     val displayProgressProvider = remember(
-        progressState,
+        smoothProgressState,
         isUserSeeking,
         seekProgressProvider,
         isRewindingState,
@@ -421,20 +458,19 @@ private fun NowPlayingSeekbarSliderTrack(
                 isRewindingState.value -> {
                     if (hasSnappedRewindState.value) rewindAnim.value else rewindAnchorProgressState.floatValue
                 }
-                else -> progressState.value
+                else -> smoothProgressState.readFraction()
             }
             if (raw.isFinite()) raw.coerceIn(0f, 1f) else 0f
         }
     }
 
-    val cancelRewind = remember(rewindJob, isRewindingState, hasSnappedRewindState) {
-        {
-            if (isRewindingState.value) {
-                rewindJob?.cancel()
-                rewindJob = null
-                isRewindingState.value = false
-                hasSnappedRewindState.value = false
-            }
+    val cancelRewind = {
+        if (isRewindingState.value) {
+            rewindTokenRef[0]++
+            rewindJob?.cancel()
+            rewindJob = null
+            isRewindingState.value = false
+            hasSnappedRewindState.value = false
         }
     }
 
@@ -447,13 +483,12 @@ private fun NowPlayingSeekbarSliderTrack(
 
     if (seekbarStyle == NowPlayingSeekbarStyle.WAVY) {
         val isUiForeground = LocalIsUiForeground.current.value
-        val isMotionTransitioning = com.quandot.musicplayer.core.designsystem.theme.LocalIsMotionTransitioning.current.value
         val shouldAnimateWave = isActive && isUiForeground && animationsEnabled &&
-            !isMotionTransitioning && isPlaying && !isUserSeeking && !isRewindingState.value
+            isPlaying && !isUserSeeking && !isRewindingState.value
         val waveAmplitudeFractionState = animateFloatAsState(
             targetValue = if (shouldAnimateWave) 1f else 0f,
             animationSpec = M3Motion.effectTween(
-                durationMillis = 240,
+                durationMillis = WAVE_AMPLITUDE_TWEEN_MS,
                 easing = M3Motion.Standard,
                 enabled = animationsEnabled,
             ),
@@ -471,9 +506,10 @@ private fun NowPlayingSeekbarSliderTrack(
                     }
                     val deltaNanos = nowNanos - lastCommittedNanos
                     if (deltaNanos < MIN_WAVY_FRAME_INTERVAL_NS) return@withFrameNanos
+                    val dtSec = computeClampedWavyDtSec(lastCommittedNanos, nowNanos)
                     lastCommittedNanos = nowNanos
-                    val dtSec = (deltaNanos / 1_000_000_000f).coerceIn(0f, MAX_WAVY_DT_SEC)
-                    wavePhaseState.floatValue = (wavePhaseState.floatValue + (dtSec * 3.4f)) % (2f * PI.toFloat())
+                    wavePhaseState.floatValue =
+                        (wavePhaseState.floatValue + (dtSec * WAVE_PHASE_RAD_PER_SEC)) % (2f * PI.toFloat())
                 }
             }
         }
@@ -482,7 +518,8 @@ private fun NowPlayingSeekbarSliderTrack(
             displayProgressProvider = displayProgressProvider,
             waveAmplitudeProvider = { waveAmplitudeFractionState.value },
             wavePhaseProvider = { wavePhaseState.floatValue },
-            activeColor = palette.accentColor,
+            isAnimating = shouldAnimateWave || isRewindingState.value || smoothProgressState.isSmoothingEnabled,
+            activeColor = palette.seekbarActiveColor,
             inactiveColor = palette.inactiveTrackColor,
             thumbHeight = thumbHeight,
             onSeekStartOrUpdate = { clamped ->
@@ -491,6 +528,7 @@ private fun NowPlayingSeekbarSliderTrack(
             },
             onSeekCommit = { clamped ->
                 lastUserSeekEndMsRef[0] = SystemClock.uptimeMillis()
+                smoothProgressState.snapTo(clamped)
                 onSeekCommit(clamped)
             },
             modifier = modifier,
@@ -506,6 +544,7 @@ private fun NowPlayingSeekbarSliderTrack(
             },
             onSeekCommit = { clamped ->
                 lastUserSeekEndMsRef[0] = SystemClock.uptimeMillis()
+                smoothProgressState.snapTo(clamped)
                 onSeekCommit(clamped)
             },
             modifier = modifier,
@@ -513,11 +552,13 @@ private fun NowPlayingSeekbarSliderTrack(
     }
 }
 
+// ═══ WAVY & STANDARD Draw Renderers ═══
 @Composable
 private fun WavySeekbarCanvas(
     displayProgressProvider: () -> Float,
     waveAmplitudeProvider: () -> Float,
     wavePhaseProvider: () -> Float,
+    isAnimating: Boolean,
     activeColor: Color,
     inactiveColor: Color,
     thumbHeight: Dp,
@@ -545,11 +586,10 @@ private fun WavySeekbarCanvas(
         }
     }
 
-    // Use Layout directly instead of Spacer + defaultMinSize so drawWithCache receives the real
-    // resolved height (Spacer leaves measuredSize.height == 0 when height isn't fixed).
     Layout(
         content = {},
         modifier = modifier
+            .preferredFrameRate(if (isAnimating) FrameRateCategory.High else FrameRateCategory.Default)
             .semantics(mergeDescendants = true) {
                 progressBarRangeInfo = ProgressBarRangeInfo(
                     current = semanticsProgress,
@@ -732,8 +772,8 @@ private fun StandardSeekbarSlider(
         latestSeekProgressRef[0] = displayProgress
     }
     val sliderColors = SliderDefaults.colors(
-        thumbColor = palette.accentColor,
-        activeTrackColor = palette.accentColor,
+        thumbColor = palette.seekbarActiveColor,
+        activeTrackColor = palette.seekbarActiveColor,
         inactiveTrackColor = palette.inactiveTrackColor,
     )
 
@@ -749,7 +789,6 @@ private fun StandardSeekbarSlider(
             onSeekCommit(if (liveSeek.isFinite()) liveSeek.coerceIn(0f, 1f) else 0f)
         },
         modifier = modifier.layout { measurable, constraints ->
-            // Compensate for Material 3 Slider's 6dp horizontal thumb inset so the track aligns flush with margins
             val overExtension = 6.dp.roundToPx()
             val safeMaxWidth = if (constraints.hasBoundedWidth) {
                 (constraints.maxWidth + (overExtension * 2)).coerceAtLeast(0)
@@ -776,7 +815,7 @@ private fun StandardSeekbarSlider(
             Box(
                 modifier = Modifier
                     .size(width = 4.dp, height = thumbHeight)
-                    .background(palette.accentColor, SEEKBAR_THUMB_SHAPE),
+                    .background(palette.seekbarActiveColor, SEEKBAR_THUMB_SHAPE),
             )
         },
         track = { sliderState ->

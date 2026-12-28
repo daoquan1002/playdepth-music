@@ -1,20 +1,6 @@
-/**
- * AiffMetadataHelper — Direct AIFF/AIF/AIFC (`FORM` EA IFF-85) metadata and audio-spec parser.
- *
- * @remarks
- * Android's built-in `MediaStore` scanner omits duration, audio parameters, and trailing `ID3 `
- * tags for `.aiff`/`.aif`/`.aifc` tracks. Seeking directly across top-level EA IFF chunks reads
- * the `COMM` header (sample rate via 80-bit IEEE-754 extended float, bit-depth, channels, AIFC
- * compression, duration) and extracts `TIT2`/`TPE1`/`TALB`/`TRCK`/`TDRC`/`TYER`/`TCON` frames
- * from `ID3 `/`id3 ` chunks in O(chunks) without buffering compressed audio or `APIC` artwork.
- *
- * @see AiffExtractor
- * @see AudioSpecsHelper
- * @see MusicRepository
- */
+/** AiffMetadataHelper — Direct AIFF/AIF/AIFC (`FORM` EA IFF-85) metadata and audio-spec parser. */
 package com.quandot.musicplayer.core.audio
 
-// External SDK / Jetpack / third-party libraries
 import android.content.Context
 import android.net.Uri
 import java.io.File
@@ -25,7 +11,6 @@ import java.nio.charset.Charset
 import java.util.Locale
 import kotlin.math.roundToInt
 
-// Domain models & theme tokens (last)
 import com.quandot.musicplayer.core.model.Song
 import com.quandot.musicplayer.core.database.MusicRepository
 
@@ -82,8 +67,9 @@ object AiffMetadataHelper {
 
     fun readMetadataFromUri(context: Context, uri: Uri): AiffTrackMetadata? {
         if (uri == Uri.EMPTY) return null
-        if ((uri.scheme == "file") && !uri.path.isNullOrBlank()) {
-            readMetadata(uri.path!!)?.let { return it }
+        val path = uri.path
+        if ((uri.scheme == "file") && !path.isNullOrBlank()) {
+            readMetadata(path)?.let { return it }
         }
         return runCatching {
             context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
@@ -99,6 +85,7 @@ object AiffMetadataHelper {
      */
     fun decodeIeee80BitFloat(buf: ByteArray, offset: Int): Int {
         if ((offset + 10) > buf.size) return 0
+        if ((buf[offset].toInt() and 0x80) != 0) return 0
         val exponent = ((buf[offset].toInt() and 0x7F) shl 8) or (buf[offset + 1].toInt() and 0xFF)
         var mantissaHi = 0L
         for (i in 2..5) {
@@ -311,7 +298,6 @@ object AiffMetadataHelper {
                 }
             }
 
-            // Advance past APIC / binary frames directly by offset without allocating image buffers
             offset = contentStart + frameSize.toLong()
         }
 

@@ -12,6 +12,7 @@ add_library(
     usb_transport.cpp
     clock_sync.cpp
     audio_dsp_pipeline.cpp
+    audiophile_dsp.cpp
     usb_audio_driver.cpp
     usb_audio_jni.cpp
 )
@@ -44,6 +45,7 @@ target_compile_options(playdepth_usbdac PRIVATE
 # -Og in Debug to keep native debugging accurate without audio underruns.
 set_source_files_properties(
     audio_dsp_pipeline.cpp
+    audiophile_dsp.cpp
     clock_sync.cpp
     usb_transport.cpp
     usb_audio_driver.cpp
@@ -64,7 +66,7 @@ if(ANDROID_ABI STREQUAL "arm64-v8a")
 elseif(ANDROID_ABI STREQUAL "armeabi-v7a")
     target_compile_options(playdepth_usbdac PRIVATE -mfpu=neon)
     # Full 32-bit ARM ISA improves register allocation & NEON/VFP throughput in tight DSP FIR/resampler loops
-    set_property(SOURCE audio_dsp_pipeline.cpp APPEND PROPERTY COMPILE_OPTIONS "-marm")
+    set_property(SOURCE audio_dsp_pipeline.cpp audiophile_dsp.cpp APPEND PROPERTY COMPILE_OPTIONS "-marm")
 endif()
 
 target_link_options(playdepth_usbdac PRIVATE

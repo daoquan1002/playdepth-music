@@ -1,14 +1,6 @@
-/**
- * NowPlayingMarqueeText — Horizontal edge-fading marquee text and fade math helpers.
- *
- * @remarks
- * Extracted from [com.quandot.musicplayer.feature.nowplaying.ui.NowPlayingSheet] while
- * preserving `internal` visibility on [computeMarqueeEdgeFadeFactors] for unit tests and
- * draw-phase GPU optimization.
- */
+/** NowPlayingMarqueeText — Horizontal edge-fading marquee text and fade math helpers. */
 package com.quandot.musicplayer.core.designsystem.components
 
-// External SDK / Jetpack / third-party libraries
 import android.os.Build
 import android.view.View
 import androidx.compose.animation.core.Animatable
@@ -17,10 +9,15 @@ import androidx.compose.animation.core.tween
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.preferredFrameRate
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
@@ -33,7 +30,6 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -51,7 +47,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-// Domain models & theme tokens
 import com.quandot.musicplayer.core.designsystem.theme.LocalIsUiForeground
 import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
 
@@ -65,12 +60,6 @@ internal const val MAX_OFFSCREEN_MARQUEE_TEXTURE_PX = 3840
 /**
  * Single-line marquee text constrained strictly within its frame bounds (`clipToBounds`),
  * remaining crisp at rest and fading overflowing edges smoothly during scroll.
- *
- * @remarks
- * Renders the wrapped marquee copy via a cached [rememberGraphicsLayer] recording in the Draw
- * phase rather than conditionally composing a second `Text`, eliminating frame-1 Layout ->
- * Composition backwards writes. Passing [resetKey] (such as a track instance ID) keeps title
- * and artist marquees synchronized even when consecutive tracks share the same artist text.
  */
 @Composable
 internal fun MarqueeFadingText(
@@ -88,19 +77,19 @@ internal fun MarqueeFadingText(
     resetKey: Any? = Unit,
 ) {
     val density = LocalDensity.current
-    val hostView = LocalView.current
     val gapPx = remember(density) { with(density) { MARQUEE_GAP_DP.dp.toPx() } }
     val velocityPxPerSec = remember(density) { with(density) { MARQUEE_VELOCITY_DP_PER_SEC.dp.toPx() } }
     val edgeFadePx = remember(density, edgeFadeWidth) { with(density) { edgeFadeWidth.toPx() } }
 
-    // Written in onSizeChanged/onTextLayout and read strictly in LaunchedEffect & Draw phase
     val containerWidthPxState = remember { mutableIntStateOf(0) }
     val textWidthPxState = remember { mutableIntStateOf(0) }
     val placedYRef = remember { intArrayOf(0) }
     val copy2BaseXRef = remember { floatArrayOf(0f) }
-    val scrollAnim = remember(text, resetKey) { Animatable(0f) }
+    val scrollAnim = remember { Animatable(0f) }
     val textLayer = rememberGraphicsLayer()
     val layerCache = remember { MarqueeLayerCacheState() }
+    var isActivelyScrolling by remember { mutableStateOf(value = false) }
+    val lastTrackScrollKeyRef = remember { arrayOfNulls<Any>(2) }
 
     val isUiForeground = LocalIsUiForeground.current.value
     val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
@@ -115,6 +104,13 @@ internal fun MarqueeFadingText(
         isScreenVisible,
         animationsEnabled,
     ) {
+        if ((lastTrackScrollKeyRef[0] != text) || (lastTrackScrollKeyRef[1] != resetKey)) {
+            lastTrackScrollKeyRef[0] = text
+            lastTrackScrollKeyRef[1] = resetKey
+            if (scrollAnim.value != 0f) {
+                scrollAnim.snapTo(0f)
+            }
+        }
         snapshotFlow {
             val containerW = containerWidthPxState.intValue
             val textW = textWidthPxState.intValue
@@ -140,11 +136,14 @@ internal fun MarqueeFadingText(
                     val remainingPx = (cyclePx - startVal).coerceAtLeast(0f)
                     val remainingMs = ((remainingPx / cyclePx) * totalDurationMs).roundToInt().coerceAtLeast(1)
                     if (remainingPx > 0.5f) {
-                        MarqueeHighRefreshRateVoter.withHighRefreshRate(hostView) {
+                        isActivelyScrolling = true
+                        try {
                             scrollAnim.animateTo(
                                 targetValue = cyclePx,
                                 animationSpec = tween(durationMillis = remainingMs, easing = LinearEasing),
                             )
+                        } finally {
+                            isActivelyScrolling = false
                         }
                     }
                     scrollAnim.snapTo(0f)
@@ -160,6 +159,7 @@ internal fun MarqueeFadingText(
 
     Layout(
         modifier = modifier
+            .preferredFrameRate(if (isActivelyScrolling) FrameRateCategory.High else FrameRateCategory.Default)
             .clipToBounds()
             .onSizeChanged { containerWidthPxState.intValue = it.width }
             .horizontalFadingEdge(
@@ -225,10 +225,17 @@ internal fun MarqueeFadingText(
                         if ((size.width >= 1f) && (size.height >= 1f)) {
                             val w = size.width.roundToInt()
                             val h = size.height.roundToInt()
-                            val useOffscreenTexture = shouldUseOffscreenMarqueeTexture(
-                                containerWidthPx = containerWidthPxState.intValue,
-                                textWidthPx = w,
-                            )
+                            val isOverflowing = containerWidthPxState.intValue in 1..<w
+                            val isScrollingOrOffset = isActivelyScrolling || (scrollAnim.value > 0.01f)
+                            if (!isOverflowing || !isScrollingOrOffset) {
+                                drawContent()
+                                return@drawWithContent
+                            }
+                            val useOffscreenTexture = animationsEnabled && (marqueeIterations > 0) &&
+                                shouldUseOffscreenMarqueeTexture(
+                                    containerWidthPx = containerWidthPxState.intValue,
+                                    textWidthPx = w,
+                                )
                             if (!layerCache.isValidFor(
                                     text = text,
                                     style = style,
@@ -241,9 +248,6 @@ internal fun MarqueeFadingText(
                                     useOffscreenTexture = useOffscreenTexture,
                                 )
                             ) {
-                                // Backing overflowing text with a hardware offscreen texture enables
-                                // GPU bilinear sub-pixel filtering (<1px/frame at 120Hz/144Hz) and
-                                // avoids re-recording/re-rasterizing text glyphs on every VSync.
                                 textLayer.compositingStrategy = if (useOffscreenTexture) {
                                     LayerCompositingStrategy.Offscreen
                                 } else {

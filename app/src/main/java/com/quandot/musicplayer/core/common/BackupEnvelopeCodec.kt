@@ -1,20 +1,6 @@
-/**
- * BackupEnvelopeCodec — Portable AES-256-GCM encryption envelope and legacy backup decoder.
- *
- * @remarks
- * Portable backups cannot use `AndroidKeyStore` keys because hardware-bound keys are wiped on
- * uninstall and cannot move across devices. Instead, v2 backups GZIP-compress the JSON payload
- * and encrypt it with a per-file 256-bit AES-GCM key derived via HKDF-SHA256 from a split
- * application secret and a random 16-byte salt, binding format metadata via GCM AAD.
- *
- * Restoring auto-detects v2 encrypted envelopes while transparently accepting legacy unencrypted
- * v1 (`version: 1`) and pre-v1 (`favorites`/`playlists`/`history`) JSON backups.
- *
- * @see com.quandot.musicplayer.ui.MusicViewModel
- */
+/** BackupEnvelopeCodec — Portable AES-256-GCM encryption envelope and legacy backup decoder. */
 package com.quandot.musicplayer.core.common
 
-// External SDK / Jetpack / third-party libraries
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
@@ -54,7 +40,6 @@ private const val GZIP_BUFFER_BYTES = 8192
 private val ENVELOPE_AAD_BYTES =
     "$ENVELOPE_FORMAT_ID:v$ENVELOPE_VERSION:$CIPHER_ALG_LABEL".toByteArray(StandardCharsets.UTF_8)
 
-// Split key-material segments combined at runtime so no single plaintext key literal exists in DEX
 private val SECRET_SEGMENT_A = intArrayOf(
     0x4B, 0x91, 0x2E, 0xC7, 0x58, 0xA3, 0x19, 0xE4,
     0x7C, 0x35, 0xD2, 0x8F, 0x06, 0xB4, 0x6A, 0xF1,
@@ -114,7 +99,19 @@ data class BackupWebDavAccount(
     val enabled: Boolean = true,
     val createdAt: Long = 0L,
     val lastSyncedAt: Long = 0L,
+    val pinnedCertSha256: String? = null,
+    val pinnedCertHost: String? = null,
+    val pinnedCertSubject: String? = null,
+    val pinnedCertDerBase64: String? = null,
 )
+
+@Serializable
+data class BackupLyricsByokKeys(
+    val profileKeys: Map<String, String> = emptyMap(),
+    val providerKeys: Map<String, String> = emptyMap(),
+) {
+    fun isEmpty(): Boolean = profileKeys.isEmpty() && providerKeys.isEmpty()
+}
 
 // ═══ Backup Envelope Codec ═══
 object BackupEnvelopeCodec {
@@ -251,6 +248,13 @@ object BackupEnvelopeCodec {
     fun decodeWebDavAccounts(rawJson: String): List<BackupWebDavAccount> =
         runCatching { envelopeJson.decodeFromString<List<BackupWebDavAccount>>(rawJson) }
             .getOrDefault(emptyList())
+
+    fun encodeLyricsByokKeys(keys: BackupLyricsByokKeys): String =
+        envelopeJson.encodeToString(keys)
+
+    fun decodeLyricsByokKeys(rawJson: String): BackupLyricsByokKeys =
+        runCatching { envelopeJson.decodeFromString<BackupLyricsByokKeys>(rawJson) }
+            .getOrDefault(BackupLyricsByokKeys())
 
     // ═══ Private Crypto & Compression Helpers ═══
 

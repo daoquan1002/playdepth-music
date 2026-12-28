@@ -1,20 +1,11 @@
-/**
- * PlaylistActionDialogs — Add to playlist picker dialog and create playlist input dialog.
- *
- * @remarks
- * Renders playlist selection dialogs ([AddToPlaylistDialog]) and user playlist creation dialogs ([CreatePlaylistDialog])
- * with width-adapted frames and system bar contrast synchronization.
- *
- * @see SongActionBottomSheet
- * @see AppDialogInfrastructure
- */
+/** PlaylistActionDialogs — Add to playlist picker dialog and create playlist input dialog. */
 package com.quandot.musicplayer.core.designsystem.components
 
-// External SDK / Jetpack / third-party libraries
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -22,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -43,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -50,14 +43,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-// Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.database.MusicDbHelper
 import com.quandot.musicplayer.core.audio.MusicViewModel
 import com.quandot.musicplayer.core.designsystem.theme.rememberAdaptiveLayoutInfo
 import com.quandot.musicplayer.core.common.localizedPlaylistName
 
-// Domain models & theme tokens
 import com.quandot.musicplayer.core.model.Playlist
 import com.quandot.musicplayer.core.model.Song
 
@@ -78,6 +69,7 @@ fun AddToPlaylistDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val selectablePlaylists = remember(playlists) {
         playlists.filterNot { it.id == MusicDbHelper.HISTORY_PLAYLIST_ID }
@@ -102,38 +94,52 @@ fun AddToPlaylistDialog(
         },
         text = {
             val layout = rememberAdaptiveLayoutInfo()
-            LazyColumn(
+            val listState = rememberLazyListState()
+            val showScrollbar = rememberIsScrollable(listState)
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = if (layout.isShortLandscape) 140.dp else 280.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(
-                    items = selectablePlaylists,
-                    key = { it.id },
-                    contentType = { "playlist_picker_item" },
-                ) { pl ->
-                    val onSelectPlaylist = remember(pl.id, pl.name, pl.isSystem, song.id, viewModel, context, onDismiss) {
-                        {
-                            viewModel.addSongToPlaylist(pl.id, song.id)
-                            val displayPlaylistName = if (pl.isSystem) {
-                                context.getString(R.string.favorites_playlist_name)
-                            } else {
-                                pl.name
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = if (showScrollbar) 16.dp else 0.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(
+                        items = selectablePlaylists,
+                        key = { it.id },
+                        contentType = { "playlist_picker_item" },
+                    ) { pl ->
+                        val onSelectPlaylist = remember(pl.id, pl.name, pl.isSystem, song.id, viewModel, context, resources, onDismiss) {
+                            {
+                                viewModel.addSongToPlaylist(pl.id, song.id)
+                                val displayPlaylistName = if (pl.isSystem) {
+                                    resources.getString(R.string.favorites_playlist_name)
+                                } else {
+                                    pl.name
+                                }
+                                Toast.makeText(
+                                    context,
+                                    resources.getString(R.string.toast_added_to_playlist, displayPlaylistName),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                                onDismiss()
                             }
-                            Toast.makeText(
-                                context,
-                                context.getString(R.string.toast_added_to_playlist, displayPlaylistName),
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                            onDismiss()
                         }
+                        PlaylistPickerRow(
+                            playlist = pl,
+                            onClick = onSelectPlaylist,
+                        )
                     }
-                    PlaylistPickerRow(
-                        playlist = pl,
-                        onClick = onSelectPlaylist,
-                    )
                 }
+                Material3SystemScrollbar(
+                    listState = listState,
+                    alwaysVisible = true,
+                    modifier = Modifier.matchParentSize(),
+                )
             }
         },
         dismissButton = {
@@ -160,7 +166,7 @@ fun AddToPlaylistDialog(
             onDismiss = { showCreateDialog = false },
             onCreated = { newId: Long ->
                 viewModel.addSongToPlaylist(newId, song.id)
-                Toast.makeText(context, context.getString(R.string.toast_added_to_new_playlist), Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, resources.getString(R.string.toast_added_to_new_playlist), Toast.LENGTH_SHORT).show()
                 showCreateDialog = false
                 onDismiss()
             },
@@ -182,6 +188,7 @@ fun CreatePlaylistDialog(
     var name by remember { mutableStateOf("") }
     var isCreating by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val resources = LocalResources.current
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
 
@@ -216,7 +223,7 @@ fun CreatePlaylistDialog(
                     if (trimmed.isNotEmpty() && !isCreating) {
                         isCreating = true
                         viewModel.createPlaylist(trimmed) { id ->
-                            Toast.makeText(context, context.getString(R.string.toast_created_playlist, trimmed), Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, resources.getString(R.string.toast_created_playlist, trimmed), Toast.LENGTH_SHORT).show()
                             onCreated?.invoke(id)
                         }
                         if (onCreated == null) onDismiss()

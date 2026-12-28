@@ -14,7 +14,6 @@ class WebDavUrlUtilsTest {
         val original = "/Nhạc Việt/01 - Đêm & Ngày + #1 [24-192] (100%).flac"
         val encoded = WebDavUrlUtils.encodePathSegments(original)
 
-        // Spaces must be %20 (never '+') and literal '+' must be %2B
         assertTrue(encoded.contains("%20"))
         assertFalseContainsRawPlus(encoded)
         assertTrue(encoded.contains("%2B"))
@@ -63,5 +62,12 @@ class WebDavUrlUtilsTest {
         assertNotEquals(id1a, id2)
         assertTrue("ID must be <= -2L to avoid 0L and -1L sentinel: $id1a", id1a <= -2L)
         assertTrue("ID must be <= -2L to avoid 0L and -1L sentinel: $id2", id2 <= -2L)
+    }
+
+    @Test
+    fun parentRemotePath_enforcesSlashBoundary() {
+        assertEquals(null, WebDavUrlUtils.parentRemotePath("/Music", "/Music"))
+        assertEquals(null, WebDavUrlUtils.parentRemotePath("/Music2", "/Music"))
+        assertEquals("/Music", WebDavUrlUtils.parentRemotePath("/Music/Jazz", "/Music"))
     }
 }

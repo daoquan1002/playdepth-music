@@ -1,17 +1,6 @@
-/**
- * AppWallpaper — Shared CompositionLocal state and backdrop composables for custom app wallpapers.
- *
- * @remarks
- * Reads `transparency` inside `graphicsLayer` during the GPU draw phase and isolates `bitmap`
- * via `derivedStateOf` so live transparency slider drags never recompose backgrounded screens.
- * Full-screen slide-over pages use [AppWallpaperSurface] to keep an opaque `surface` base under
- * the wallpaper so underlying routes never bleed through during transitions.
- *
- * @see SettingsPreferencesRepository
- */
+/** AppWallpaper — Shared CompositionLocal state and backdrop composables for custom app wallpapers. */
 package com.quandot.musicplayer.core.designsystem.theme
 
-// External SDK / Jetpack / third-party libraries
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -33,7 +22,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 
-// Internal modules
 import com.quandot.musicplayer.core.database.SettingsPreferencesRepository
 
 // ═══ State & CompositionLocal ═══
@@ -92,7 +80,6 @@ fun AppWallpaperSurface(
     baseColor: Color = MaterialTheme.colorScheme.surface,
     content: @Composable BoxScope.() -> Unit
 ) {
-    // Plain drawBehind Box avoids Material Surface's full-screen RenderNode clip wrapper
     Box(
         modifier = modifier.drawBehind {
             drawRect(color = baseColor)

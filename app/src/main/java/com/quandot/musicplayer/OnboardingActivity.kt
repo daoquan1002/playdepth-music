@@ -1,18 +1,9 @@
 /**
  * OnboardingActivity — Standalone onboarding Activity coordinating library scan mode selection,
  * SAF folder picking, and optional runtime permissions.
- *
- * @remarks
- * Returning users who completed onboarding and retain valid access for their active [LibraryScanMode]
- * bypass directly to [MainActivity] before composition so cold-start latency stays minimal.
- *
- * @see MainActivity
- * @see WelcomeScreen
- * @see PermissionHelper
  */
 package com.quandot.musicplayer
 
-// External SDK / Jetpack / third-party libraries
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -24,6 +15,7 @@ import android.content.res.Resources
 import android.os.Build
 import android.os.Bundle
 import android.os.LocaleList
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -45,16 +37,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.app.ActivityCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 
-// Internal modules
 import com.quandot.musicplayer.core.common.LibraryScanMode
 import com.quandot.musicplayer.core.common.LocaleUtils
 import com.quandot.musicplayer.core.common.PDLog
@@ -63,13 +54,13 @@ import com.quandot.musicplayer.core.common.StoragePermissionStep
 import com.quandot.musicplayer.feature.onboarding.ui.WelcomeScreen
 import com.quandot.musicplayer.feature.onboarding.ui.components.SettingsRedirectReason
 
-// Domain models & theme tokens (last)
+import com.quandot.musicplayer.core.designsystem.theme.AppColorTheme
 import com.quandot.musicplayer.core.designsystem.theme.MusicPlayerTheme
 
 // ═══ Constants ═══
 private const val PREFS_NAME = "music_playback_prefs"
 private const val PREF_THEME_MODE = "theme_mode"
-private const val PREF_DYNAMIC_COLOR = "dynamic_color"
+private const val PREF_APP_COLOR_THEME = "app_color_theme"
 private const val PREF_AMOLED_MODE = "amoled_mode"
 private const val PREF_SAF_SCAN_URIS = "saf_scan_uris"
 private const val DEFAULT_THEME_MODE = "system"
@@ -106,10 +97,17 @@ class OnboardingActivity : ComponentActivity() {
             )
         )
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         window.setBackgroundDrawable(null)
 
-        // Work around Android launcher re-launch bug: resume existing task instead of duplicating root
         if (!isTaskRoot && intent.hasCategory(Intent.CATEGORY_LAUNCHER) && intent.action == Intent.ACTION_MAIN) {
             finish()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -121,7 +119,6 @@ class OnboardingActivity : ComponentActivity() {
             return
         }
 
-        // Returning users with valid access for their scan mode enter MainActivity immediately
         if (savedInstanceState == null && PermissionHelper.canEnterMainActivity(this)) {
             navigateToMain(animated = false)
             return
@@ -129,7 +126,7 @@ class OnboardingActivity : ComponentActivity() {
 
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val savedThemeMode = prefs.getString(PREF_THEME_MODE, DEFAULT_THEME_MODE) ?: DEFAULT_THEME_MODE
-        val savedDynamicColor = prefs.getBoolean(PREF_DYNAMIC_COLOR, true)
+        val savedColorTheme = AppColorTheme.fromPrefValue(prefs.getString(PREF_APP_COLOR_THEME, null))
         val savedAmoledMode = prefs.getBoolean(PREF_AMOLED_MODE, false)
 
         setContent {
@@ -142,6 +139,7 @@ class OnboardingActivity : ComponentActivity() {
 
             val baseContext = LocalContext.current
             val composeConfig = LocalConfiguration.current
+            val containerSize = LocalWindowInfo.current.containerSize
             val activeConfig = latestConfig ?: composeConfig
             val targetLocale = remember(configRevision, activeConfig.locales) {
                 LocaleUtils.getResolvedLocale(baseContext)
@@ -150,8 +148,8 @@ class OnboardingActivity : ComponentActivity() {
             val localizedConfig = remember(
                 configRevision,
                 activeConfig.orientation,
-                activeConfig.screenWidthDp,
-                activeConfig.screenHeightDp,
+                containerSize.width,
+                containerSize.height,
                 targetLocale
             ) {
                 Configuration(activeConfig).apply {
@@ -188,7 +186,6 @@ class OnboardingActivity : ComponentActivity() {
                 return latest
             }
 
-            // Re-evaluate live permissions whenever the user returns from System Settings
             val lifecycleOwner = LocalLifecycleOwner.current
             DisposableEffect(lifecycleOwner, selectedScanMode) {
                 val observer = LifecycleEventObserver { _, event ->
@@ -227,7 +224,6 @@ class OnboardingActivity : ComponentActivity() {
                 refreshPermissions(selectedScanMode)
             }
 
-            // Android 13+: Music & Audio permission (Default mode)
             val musicAudioLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestPermission()
             ) {
@@ -243,7 +239,13 @@ class OnboardingActivity : ComponentActivity() {
                 }
             }
 
-            // Android 12 and below: External storage read permission (Default mode)
+            val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.RequestPermission()
+            ) {
+                PermissionHelper.markNotificationPermissionPrompted(this@OnboardingActivity)
+                refreshPermissions()
+            }
+
             val legacyStorageLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestMultiplePermissions()
             ) {
@@ -305,8 +307,8 @@ class OnboardingActivity : ComponentActivity() {
             ) {
                 MusicPlayerTheme(
                     darkTheme = darkTheme,
-                    dynamicColor = savedDynamicColor,
-                    amoledMode = savedAmoledMode
+                    colorTheme = savedColorTheme,
+                    amoledMode = savedAmoledMode,
                 ) {
                     SystemBarsColorController(
                         statusBarColor = MaterialTheme.colorScheme.surface,
@@ -325,11 +327,18 @@ class OnboardingActivity : ComponentActivity() {
                             onPickSafFolder = { runCatching { pickSafFolderLauncher.launch(null) } },
                             onRemoveSafFolder = ::handleRemoveSafFolder,
                             onRequestStoragePermission = ::handleRequestStoragePermission,
+                            onRequestNotificationPermission = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    PermissionHelper.markNotificationPermissionPrompted(this@OnboardingActivity)
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            },
                             onStartApp = {
                                 PermissionHelper.setScanMode(this@OnboardingActivity, selectedScanMode)
                                 val verified = refreshPermissions(selectedScanMode)
                                 if (verified.allRequiredGranted) {
                                     PermissionHelper.markWelcomeCompleted(this@OnboardingActivity)
+                                    PermissionHelper.markNotificationPermissionPrompted(this@OnboardingActivity)
                                     navigateToMain(animated = true)
                                 }
                             },

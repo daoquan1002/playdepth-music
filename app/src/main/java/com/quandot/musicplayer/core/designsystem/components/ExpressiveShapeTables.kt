@@ -1,17 +1,6 @@
-/**
- * ExpressiveShapeTables — Precomputed Material 3 Expressive LoadingIndicator shape tables and trig lookup arrays.
- *
- * @remarks
- * Precomputes normalized radius tables for 7 Material 3 Expressive shapes
- * (SoftBurst -> Cookie9Sided -> Pentagon -> Pill -> Sunny -> Cookie4Sided -> Oval)
- * and pre-populates sine/cosine lookup tables for 72 sample points to enable zero-allocation
- * shape morphing on Compose Canvas.
- *
- * @see ExpressiveLoadingIndicator
- */
+/** ExpressiveShapeTables — Precomputed Material 3 Expressive LoadingIndicator shape tables and trig lookup arrays. */
 package com.quandot.musicplayer.core.designsystem.components
 
-// External SDK / Jetpack / third-party libraries
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI

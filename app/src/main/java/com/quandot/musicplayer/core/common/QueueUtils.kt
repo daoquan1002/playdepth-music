@@ -1,29 +1,11 @@
-/**
- * QueueUtils — Helper utilities for queue instance matching, Media3 media ID encoding, and index math.
- *
- * @remarks
- * Maintains unique per-instance track addressability (`instanceId`) so duplicate tracks within a queue
- * remain independently indexable across Media3 player transitions. Standardizes `songId#instanceId` Media3 ID
- * formatting and parsing.
- *
- * @see Song
- * @see MusicViewModel
- */
+/** QueueUtils — Helper utilities for queue instance matching, Media3 media ID encoding, and index math. */
 package com.quandot.musicplayer.core.common
 
-// Domain models & theme tokens
 import com.quandot.musicplayer.core.model.Song
-import com.quandot.musicplayer.core.audio.MusicViewModel
 
 // ═══ Instance & Identity Helpers ═══
 
-/**
- * Checks whether two [Song] instances represent the exact same queue item.
- *
- * @remarks
- * Prefers non-zero [Song.instanceId] matching. If either song lacks an instance ID, falls back to reference equality
- * or database song ID equality.
- */
+/** Checks whether two [Song] instances represent the exact same queue item. */
 fun isSameSongInstance(songA: Song?, songB: Song?): Boolean {
     if (songA == null || songB == null) return false
     if (songA === songB) return true

@@ -1,17 +1,6 @@
-/**
- * MusicLibraryPlaylistsTab — Playlists list view including system Favorites, user custom playlists, and creation/rename dialogs.
- *
- * @remarks
- * Renders system Favorites with a pink/purple linear gradient and user-created playlists with track counts,
- * rename dialogs, and deletion confirmation dialogs.
- *
- * @see MusicLibraryScreen
- * @see PlaylistsListView
- */
+/** MusicLibraryPlaylistsTab — Playlists list view including system Favorites, user custom playlists, and creation/rename dialogs. */
 package com.quandot.musicplayer.feature.library.ui
 
-// External SDK / Jetpack / third-party libraries
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -60,7 +48,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.database.MusicDbHelper
 import com.quandot.musicplayer.core.audio.MusicViewModel
@@ -71,17 +58,15 @@ import com.quandot.musicplayer.core.designsystem.components.FastDropdownMenuItem
 import com.quandot.musicplayer.core.designsystem.components.LibraryFastScroller
 import com.quandot.musicplayer.core.designsystem.components.appDialogWidth
 import com.quandot.musicplayer.core.designsystem.theme.LocalBottomContentPadding
-import com.quandot.musicplayer.core.designsystem.theme.LocalIsDarkTheme
+import com.quandot.musicplayer.core.designsystem.theme.ThemedArtworkIcon
 import com.quandot.musicplayer.core.designsystem.theme.paneContentPadding
 import com.quandot.musicplayer.core.designsystem.theme.rememberAdaptiveLayoutInfo
+import com.quandot.musicplayer.core.designsystem.theme.themedDrawableRes
 import com.quandot.musicplayer.core.common.localizedPlaylistName
 
-// Domain models & theme tokens
 import com.quandot.musicplayer.core.model.Playlist
 import com.quandot.musicplayer.feature.library.ui.components.EmptyLibraryMessage
-import com.quandot.musicplayer.feature.library.ui.components.LibraryListTopFade
 import com.quandot.musicplayer.core.designsystem.components.NoRippleSurface
-
 
 // ═══ Constants & Shapes ═══
 private val PLAYLIST_CARD_SHAPE = RoundedCornerShape(16.dp)
@@ -116,7 +101,21 @@ fun PlaylistsListView(
 
     val layout = rememberAdaptiveLayoutInfo()
     val bottomPadding = LocalBottomContentPadding.current
-    val isDarkTheme = LocalIsDarkTheme.current
+    val historyIconRes = themedDrawableRes(
+        R.drawable.ic_history_playlist,
+        R.drawable.ic_history_playlist_light,
+        R.drawable.ic_history_playlist_mono,
+    )
+    val favoriteIconRes = themedDrawableRes(
+        R.drawable.ic_favorite_playlist,
+        R.drawable.ic_favorite_playlist_light,
+        R.drawable.ic_favorite_playlist_mono,
+    )
+    val playlistIconRes = themedDrawableRes(
+        R.drawable.ic_playlist,
+        R.drawable.ic_playlist_light,
+        R.drawable.ic_playlist_mono,
+    )
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     val moreDesc = stringResource(R.string.action_more)
@@ -155,12 +154,12 @@ fun PlaylistsListView(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         val iconRes = when {
-                            isHistory -> if (isDarkTheme) R.drawable.ic_history_playlist else R.drawable.ic_history_playlist_light
-                            pl.isSystem -> if (isDarkTheme) R.drawable.ic_favorite_playlist else R.drawable.ic_favorite_playlist_light
-                            else -> if (isDarkTheme) R.drawable.ic_playlist else R.drawable.ic_playlist_light
+                            isHistory -> historyIconRes
+                            pl.isSystem -> favoriteIconRes
+                            else -> playlistIconRes
                         }
-                        Image(
-                            painter = painterResource(iconRes),
+                        ThemedArtworkIcon(
+                            iconRes = iconRes,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -253,7 +252,6 @@ fun PlaylistsListView(
             }
         }
 
-        LibraryListTopFade(listState = listState)
 
         LibraryFastScroller(
             listState = listState,

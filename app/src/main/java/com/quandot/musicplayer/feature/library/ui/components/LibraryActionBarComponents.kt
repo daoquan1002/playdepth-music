@@ -1,16 +1,6 @@
-/**
- * LibraryActionBarComponents — Shared action bar, sort dropdown menus, header icons, and tab row composables.
- *
- * @remarks
- * Encapsulates the top-level controls shared across music library tab views and detail screens, including
- * fading edge tab rows, Play All/Shuffle/Sort pills, and fast dropdown sort menus.
- *
- * @see MusicLibraryScreen
- * @see LibraryActionBar
- */
+/** LibraryActionBarComponents — Shared action bar, sort dropdown menus, header icons, and tab row composables. */
 package com.quandot.musicplayer.feature.library.ui.components
 
-// External SDK / Jetpack / third-party libraries
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -65,7 +55,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-// Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.designsystem.components.FastDropdownMenu
 import com.quandot.musicplayer.core.designsystem.components.FastDropdownMenuItem
@@ -116,9 +105,9 @@ internal fun LibraryTabsRow(
     selectedTabIndex: Int,
     onSelectTab: (Int) -> Unit,
     contentPadding: PaddingValues,
+    modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     showFadingEdges: Boolean = false,
-    modifier: Modifier = Modifier,
 ) {
     val showLeftFadeState = remember(listState) { derivedStateOf { listState.canScrollBackward } }
     val showRightFadeState = remember(listState) { derivedStateOf { listState.canScrollForward } }
@@ -260,6 +249,7 @@ internal fun LibraryTabsRow(
 fun LibraryActionBar(
     onPlayAll: () -> Unit,
     onShuffleAll: () -> Unit,
+    modifier: Modifier = Modifier,
     isPlayEnabled: Boolean = true,
     showPlaybackActions: Boolean = true,
     showSort: Boolean = true,
@@ -272,7 +262,6 @@ fun LibraryActionBar(
     horizontalPadding: Dp? = null,
     verticalPadding: Dp = 6.dp,
     sortMenuContent: (@Composable ColumnScope.(closeMenu: () -> Unit) -> Unit)? = null,
-    modifier: Modifier = Modifier,
 ) {
     val layout = rememberAdaptiveLayoutInfo()
     val colorScheme = MaterialTheme.colorScheme

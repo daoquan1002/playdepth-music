@@ -1,18 +1,6 @@
-/**
- * WebDavModels — Domain models, error contracts, and deterministic negative ID helpers for WebDAV.
- *
- * @remarks
- * Credentials (passwords) are deliberately excluded from [WebDavAccount] and stored exclusively in
- * [com.quandot.musicplayer.data.webdav.WebDavCredentialVault]. WebDAV tracks always receive
- * deterministic negative `Song.id` values (`<= -2L`) hashed from their canonical `webdav://` URI so
- * they never collide with positive `MediaStore._ID`s or the `-1L` `PREF_LAST_SONG_ID` sentinel.
- *
- * @see com.quandot.musicplayer.data.webdav.WebDavAccountRepository
- * @see com.quandot.musicplayer.data.webdav.WebDavUrlUtils
- */
+/** WebDavModels — Domain models, error contracts, and deterministic negative ID helpers for WebDAV. */
 package com.quandot.musicplayer.core.model
 
-// External SDK / Jetpack / third-party libraries
 import android.net.Uri
 import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
@@ -36,7 +24,41 @@ data class WebDavAccount(
     val scanFolders: List<String> = emptyList(),
     val enabled: Boolean = true,
     val createdAt: Long = 0L,
-    val lastSyncedAt: Long = 0L
+    val lastSyncedAt: Long = 0L,
+    val pinnedCertSha256: String? = null,
+    val pinnedCertHost: String? = null,
+    val pinnedCertSubject: String? = null,
+    val pinnedCertDerBase64: String? = null,
+) {
+    /**
+     * Returns true when this account has a complete TOFU certificate pin matching [host].
+     */
+    fun hasValidSslPinForHost(host: String?): Boolean =
+        allowSelfSignedSsl &&
+            !pinnedCertSha256.isNullOrBlank() &&
+            !pinnedCertDerBase64.isNullOrBlank() &&
+            !host.isNullOrBlank() &&
+            pinnedCertHost.equals(host, ignoreCase = true)
+
+    /**
+     * Returns true when HTTPS self-signed mode is enabled without a matching pinned certificate
+     * for [currentHost], requiring explicit user TOFU confirmation before trusting the server.
+     */
+    fun needsSslCertConfirmation(currentHost: String?): Boolean =
+        allowSelfSignedSsl &&
+            serverUrl.startsWith("https://", ignoreCase = true) &&
+            !hasValidSslPinForHost(currentHost)
+}
+
+@Immutable
+data class WebDavServerCertificateInfo(
+    val host: String,
+    val sha256Fingerprint: String,
+    val subject: String,
+    val issuer: String,
+    val validFromEpochMs: Long,
+    val validUntilEpochMs: Long,
+    val derBase64: String,
 )
 
 @Immutable
@@ -67,6 +89,10 @@ enum class WebDavErrorKind {
 
 sealed interface WebDavConnectionResult {
     data class Success(val statusCode: Int, val latencyMs: Long) : WebDavConnectionResult
+    data class UntrustedCertificate(
+        val certificate: WebDavServerCertificateInfo,
+        val detail: String = "",
+    ) : WebDavConnectionResult
     data class Failure(
         val kind: WebDavErrorKind,
         val statusCode: Int = 0,

@@ -1,27 +1,10 @@
-/**
- * AudioOutputUiState — Immutable UI state definitions and resolution utilities for PlayDepth audio routes.
- *
- * @remarks
- * Encapsulates the active signal path parameters, USB DAC hardware state, DSP stages, bit-exact
- * indicators, and badge text mappings for PlayDepth's high-resolution audio engine. Evaluates transport
- * modes and DSP flags top-down so UI components render strict-priority badges without concatenating strings.
- *
- * @see UsbDacManager
- * @see UsbDacState
- * @see UsbDacStatus
- */
+/** AudioOutputUiState — Immutable UI state definitions and resolution utilities for PlayDepth audio routes. */
 package com.quandot.musicplayer.core.audio
 
-// External SDK / Jetpack / third-party libraries
 import androidx.compose.runtime.Immutable
 import java.util.Locale
 
-// Internal modules
-
-
-
-
-
+import com.quandot.musicplayer.core.model.EqMode
 
 // ═══ Constants & Badges ═══
 private const val DSD64_THRESHOLD_HZ: Int = 2_822_400
@@ -29,10 +12,18 @@ private const val BADGE_NATIVE_DSD: String = "Native DSD"
 private const val BADGE_DOP: String = "DoP"
 private const val BADGE_BIT_PERFECT: String = "Bit-Perfect"
 private const val BADGE_DSD_TO_PCM: String = "DSD to PCM"
+private const val BADGE_HI_FI_DSP: String = "DSP"
 private const val BADGE_RESAMPLED: String = "Resampled"
 private const val BADGE_DOWNMIX: String = "Downmix"
 private const val BADGE_DITHERED: String = "Dithered"
 private const val BADGE_DIRECT_PCM: String = "Direct PCM"
+private const val USER_DSP_ACTIVE_MASK: Int =
+    UsbDacNative.DSP_FLAG_PEQ or
+        UsbDacNative.DSP_FLAG_CROSSFEED or
+        UsbDacNative.DSP_FLAG_STEREO_TOOLS or
+        UsbDacNative.DSP_FLAG_COMPRESSOR or
+        UsbDacNative.DSP_FLAG_SURROUND or
+        UsbDacNative.DSP_FLAG_LIMITER
 
 // ═══ Route & DSP Models ═══
 
@@ -59,7 +50,13 @@ enum class ActiveDspStage {
     DITHERED,
     SW_VOLUME,
     ZERO_PADDED,
-    FLOAT_TO_PCM
+    FLOAT_TO_PCM,
+    PEQ,
+    CROSSFEED,
+    STEREO_TOOLS,
+    COMPRESSOR,
+    SURROUND,
+    LIMITER,
 }
 
 /**
@@ -87,6 +84,7 @@ data class AudioOutputUiState(
     val wireFormatLabel: String = "",
     val audioPathBadge: String = "",
     val activeDspStages: List<ActiveDspStage> = emptyList(),
+    val activeEqMode: EqMode = EqMode.GRAPHIC,
     val isBitExactRoute: Boolean = false,
     val hasHardwareVolume: Boolean = false,
     val hardwareVolumeMinDb256: Int = 0,
@@ -113,16 +111,11 @@ data class AudioOutputUiState(
 
 // ═══ State Builder & Formatters ═══
 
-/**
- * Constructs an [AudioOutputUiState] projection from raw USB DAC engine state and source track specs.
- *
- * @remarks
- * Maps transport modes, active DSP flags, volume bypass configurations, and hardware parameters into
- * a single reactive state object for Compose UI components.
- */
+/** Constructs an [AudioOutputUiState] projection from raw USB DAC engine state and source track specs. */
 fun buildAudioOutputUiState(
     sourceSpecs: String,
     dac: UsbDacState,
+    activeEqMode: EqMode = EqMode.GRAPHIC,
 ): AudioOutputUiState {
     val isDirectStreaming = dac.directEnabled &&
         ((dac.status == UsbDacStatus.STREAMING) || (dac.status == UsbDacStatus.PAUSED)) &&
@@ -131,12 +124,14 @@ fun buildAudioOutputUiState(
     val swVolActive = (flags and UsbDacNative.DSP_FLAG_SW_VOLUME) != 0
     val swVolBypassed = dac.softwareVolumeBypassed && !swVolActive
 
+    val userDspActive = (flags and USER_DSP_ACTIVE_MASK) != 0
+
     val routeMode = if (!isDirectStreaming) {
         AudioOutputRouteMode.ANDROID_DEFAULT
     } else {
         when (dac.activeOutputMode) {
             UsbDacNative.OUTPUT_MODE_PCM_BIT_PERFECT -> {
-                if (swVolBypassed) AudioOutputRouteMode.PCM_BIT_PERFECT else AudioOutputRouteMode.PCM_DSP_FALLBACK
+                if (swVolBypassed && !userDspActive) AudioOutputRouteMode.PCM_BIT_PERFECT else AudioOutputRouteMode.PCM_DSP_FALLBACK
             }
             UsbDacNative.OUTPUT_MODE_NATIVE_DSD -> AudioOutputRouteMode.NATIVE_DSD
             UsbDacNative.OUTPUT_MODE_DOP -> AudioOutputRouteMode.DOP
@@ -165,6 +160,12 @@ fun buildAudioOutputUiState(
             if (swVolActive) add(ActiveDspStage.SW_VOLUME)
             if ((flags and UsbDacNative.DSP_FLAG_ZERO_PADDING) != 0) add(ActiveDspStage.ZERO_PADDED)
             if ((flags and UsbDacNative.DSP_FLAG_FLOAT_TO_PCM) != 0) add(ActiveDspStage.FLOAT_TO_PCM)
+            if ((flags and UsbDacNative.DSP_FLAG_PEQ) != 0) add(ActiveDspStage.PEQ)
+            if ((flags and UsbDacNative.DSP_FLAG_CROSSFEED) != 0) add(ActiveDspStage.CROSSFEED)
+            if ((flags and UsbDacNative.DSP_FLAG_STEREO_TOOLS) != 0) add(ActiveDspStage.STEREO_TOOLS)
+            if ((flags and UsbDacNative.DSP_FLAG_COMPRESSOR) != 0) add(ActiveDspStage.COMPRESSOR)
+            if ((flags and UsbDacNative.DSP_FLAG_SURROUND) != 0) add(ActiveDspStage.SURROUND)
+            if ((flags and UsbDacNative.DSP_FLAG_LIMITER) != 0) add(ActiveDspStage.LIMITER)
         }
     }
 
@@ -222,6 +223,7 @@ fun buildAudioOutputUiState(
         wireFormatLabel = wireFormatLabel,
         audioPathBadge = audioPathBadge,
         activeDspStages = activeStages,
+        activeEqMode = activeEqMode,
         isBitExactRoute = isBitExactRoute,
         hasHardwareVolume = dac.hasHardwareVolume,
         hardwareVolumeMinDb256 = dac.hardwareVolumeMinDb256,
@@ -247,13 +249,7 @@ fun buildAudioOutputUiState(
     )
 }
 
-/**
- * Resolves the single strict-priority audio path badge for an active USB DAC stream.
- *
- * @remarks
- * Evaluates transport modes and DSP stage flags top-down so only the most significant
- * signal-path state is shown without concatenating multiple tags or sample-rate text.
- */
+/** Resolves the single strict-priority audio path badge for an active USB DAC stream. */
 private fun resolveAudioPathBadge(
     isDirectStreaming: Boolean,
     outputMode: Int,
@@ -263,8 +259,9 @@ private fun resolveAudioPathBadge(
     !isDirectStreaming -> ""
     outputMode == UsbDacNative.OUTPUT_MODE_NATIVE_DSD -> BADGE_NATIVE_DSD
     outputMode == UsbDacNative.OUTPUT_MODE_DOP -> BADGE_DOP
-    (outputMode == UsbDacNative.OUTPUT_MODE_PCM_BIT_PERFECT) && swVolBypassed -> BADGE_BIT_PERFECT
+    (outputMode == UsbDacNative.OUTPUT_MODE_PCM_BIT_PERFECT) && swVolBypassed && ((dspFlags and USER_DSP_ACTIVE_MASK) == 0) -> BADGE_BIT_PERFECT
     ((dspFlags and UsbDacNative.DSP_FLAG_DSD_TO_PCM) != 0) || (outputMode == UsbDacNative.OUTPUT_MODE_DSD_TO_PCM) -> BADGE_DSD_TO_PCM
+    (dspFlags and USER_DSP_ACTIVE_MASK) != 0 -> BADGE_HI_FI_DSP
     (dspFlags and UsbDacNative.DSP_FLAG_RESAMPLER) != 0 -> BADGE_RESAMPLED
     (dspFlags and UsbDacNative.DSP_FLAG_CHANNEL_DOWNMIX) != 0 -> BADGE_DOWNMIX
     (dspFlags and UsbDacNative.DSP_FLAG_DITHER_TPDF) != 0 -> BADGE_DITHERED

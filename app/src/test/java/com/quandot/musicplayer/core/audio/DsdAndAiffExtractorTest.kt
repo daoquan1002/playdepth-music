@@ -1,18 +1,6 @@
-/**
- * DsdAndAiffExtractorTest — JVM unit tests for DSF/DFF DSD demuxing and AIFF PCM byte-swapping.
- *
- * @remarks
- * Exercises [DsdExtractor] and [AiffExtractor] against in-memory [ExtractorInput] buffers to
- * verify container sniffing, Sony DSF planar-to-interleaved + LSB-to-MSB conversion, sampleCount
- * tail clamping against ID3v2/zero-padding clicks, Philips DSDIFF `DSD ` demuxing, and AIFF
- * big-endian to little-endian PCM normalization.
- *
- * @see DsdExtractor
- * @see AiffExtractor
- */
+/** DsdAndAiffExtractorTest — JVM unit tests for DSF/DFF DSD demuxing and AIFF PCM byte-swapping. */
 package com.quandot.musicplayer.core.audio
 
-// External SDK / Jetpack / third-party libraries
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -65,8 +53,6 @@ class DsdAndAiffExtractorTest {
         val output = RecordingExtractorOutput()
         extractor.init(output)
 
-        // L: 0x80 (LSB -> 0x01 MSB), 0x0F (LSB -> 0xF0 MSB), plus 2 tail-padding bytes ignored via sampleCount=16
-        // R: 0x01 (LSB -> 0x80 MSB), 0x55 (LSB -> 0xAA MSB), plus 2 tail-padding bytes ignored via sampleCount=16
         val dsf = buildMinimalDsf(
             leftBlock = byteArrayOf(0x80.toByte(), 0x0F, 0x77, 0x66),
             rightBlock = byteArrayOf(0x01, 0x55, 0x44, 0x33),
@@ -83,8 +69,6 @@ class DsdAndAiffExtractorTest {
         assertNotNull(output.seekMap)
         assertTrue(output.endedTracks)
 
-        // Expected chronological MSB-first interleaved frames: [L0, R0, L1, R1]
-        // plus balanced 0x69 DSD silence padding up to a 4-frame (32-bit DSD_U32) boundary
         assertArrayEquals(
             byteArrayOf(
                 0x01, 0x80.toByte(), 0xF0.toByte(), 0xAA.toByte(),
@@ -120,12 +104,11 @@ class DsdAndAiffExtractorTest {
         val output = RecordingExtractorOutput()
         extractor.init(output)
 
-        // 2 frames stereo 16-bit big-endian -> little-endian, ignoring trailing ID3 chunk
         val ssndPayload = byteArrayOf(
-            0x12, 0x34, // L0 BE -> 0x34, 0x12 LE
-            0xAB.toByte(), 0xCD.toByte(), // R0 BE -> 0xCD, 0xAB LE
-            0x01, 0x02, // L1 BE -> 0x02, 0x01 LE
-            0x7F, 0x80.toByte(), // R1 BE -> 0x80, 0x7F LE
+            0x12, 0x34,
+            0xAB.toByte(), 0xCD.toByte(),
+            0x01, 0x02,
+            0x7F, 0x80.toByte(),
         )
         val aiff = buildMinimalAiff16Bit(
             pcmBigEndian = ssndPayload,
@@ -183,24 +166,21 @@ class DsdAndAiffExtractorTest {
         val totalFileSize = metadataOffset + trailingGarbage.size.toLong()
 
         return ByteArrayOutputStream().apply {
-            // "DSD " chunk (28 bytes)
             writeAscii("DSD ")
             writeLe64(28L)
             writeLe64(totalFileSize)
             writeLe64(metadataOffset)
-            // "fmt " chunk (52 bytes)
             writeAscii("fmt ")
             writeLe64(52L)
-            writeLe32(1) // format version
-            writeLe32(0) // raw DSD
+            writeLe32(1)
+            writeLe32(0)
             writeLe32(2)
             writeLe32(channels)
             writeLe32(sampleRate)
             writeLe32(bitsPerSample)
             writeLe64(sampleCountBits)
             writeLe32(blockSize)
-            writeLe32(0) // reserved
-            // "data" chunk
+            writeLe32(0)
             writeAscii("data")
             writeLe64(dataChunkSize)
             write(leftBlock)
@@ -255,7 +235,6 @@ class DsdAndAiffExtractorTest {
             writeBe16(channels)
             writeBe32(numSampleFrames)
             writeBe16(16)
-            // IEEE 80-bit extended representation for 44100 Hz: 0x400E 0xAC44 0x0000 0x0000 0x0000
             write(byteArrayOf(0x40, 0x0E, 0xAC.toByte(), 0x44, 0, 0, 0, 0, 0, 0))
         }.toByteArray()
         val ssndChunkSize = 8 + pcmBigEndian.size
@@ -270,8 +249,8 @@ class DsdAndAiffExtractorTest {
             write(commPayload)
             writeAscii("SSND")
             writeBe32(ssndChunkSize)
-            writeBe32(0) // offset
-            writeBe32(0) // blockSize
+            writeBe32(0)
+            writeBe32(0)
             write(pcmBigEndian)
             write(trailingChunk)
         }.toByteArray()
@@ -308,9 +287,9 @@ class DsdAndAiffExtractorTest {
         }
 
         override fun sampleData(data: ParsableByteArray, length: Int, sampleDataPart: Int) {
-            val buf = ByteArray(length)
-            data.readBytes(buf, 0, length)
-            out.write(buf, 0, length)
+            val start = data.position
+            out.write(data.data, start, length)
+            data.position = start + length
         }
 
         override fun sampleMetadata(

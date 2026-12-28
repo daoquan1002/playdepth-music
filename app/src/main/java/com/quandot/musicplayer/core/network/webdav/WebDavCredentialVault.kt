@@ -1,32 +1,23 @@
-/**
- * WebDavCredentialVault — Android Keystore AES-256-GCM encrypted storage for WebDAV passwords.
- *
- * @remarks
- * Credentials are encrypted with a hardware-backed (when available) AndroidKeyStore AES-GCM key
- * and stored as `IV(12B) || ciphertext || tag(16B)` Base64 blobs in a private SharedPreferences
- * file. Plain-text passwords are never persisted to disk or written to `PDLog`.
- *
- * @see WebDavAccountRepository
- */
+/** WebDavCredentialVault — Android Keystore AES-256-GCM encrypted storage for WebDAV passwords. */
 package com.quandot.musicplayer.core.network.webdav
 
-// External SDK / Jetpack / third-party libraries
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.content.edit
 import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.UnrecoverableKeyException
 import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-// Internal modules
 import com.quandot.musicplayer.core.common.PDLog
 
 // ═══ Constants ═══
@@ -87,17 +78,29 @@ class AndroidKeyStoreAesGcmCipher(
     override fun encrypt(plaintext: ByteArray): ByteArray {
         return try {
             encryptWithKey(plaintext, getOrCreateSecretKey())
-        } catch (_: GeneralSecurityException) {
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            recoverInvalidatedKeyAndEncrypt(plaintext, e)
+        } catch (e: UnrecoverableKeyException) {
+            recoverInvalidatedKeyAndEncrypt(plaintext, e)
+        } catch (e: GeneralSecurityException) {
             cachedKey = null
-            // Recover once if the AndroidKeyStore key was permanently invalidated (e.g. lockscreen change)
-            runCatching {
-                val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-                if (keyStore.containsAlias(keyAlias)) {
-                    keyStore.deleteEntry(keyAlias)
-                }
-            }
-            encryptWithKey(plaintext, getOrCreateSecretKey())
+            throw e
         }
+    }
+
+    private fun recoverInvalidatedKeyAndEncrypt(
+        plaintext: ByteArray,
+        cause: GeneralSecurityException,
+    ): ByteArray {
+        PDLog.w(PDLog.SCANNER, "WEBDAV_VAULT_KEY_RESET", "err=${cause.message}", cause)
+        cachedKey = null
+        runCatching {
+            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            if (keyStore.containsAlias(keyAlias)) {
+                keyStore.deleteEntry(keyAlias)
+            }
+        }
+        return encryptWithKey(plaintext, getOrCreateSecretKey())
     }
 
     private fun encryptWithKey(plaintext: ByteArray, secretKey: SecretKey): ByteArray {

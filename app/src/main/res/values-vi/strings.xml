@@ -174,7 +174,6 @@
 
     <!-- Settings Screen -->
     <string name="settings_title">Cài đặt</string>
-    <string name="settings_about_title">Giới thiệu</string>
     <string name="settings_version_text">Phiên bản v%1$s (%2$d)</string>
     <string name="about_app_tagline">Trình phát nhạc nhẹ và hiện đại cho Android.</string>
     <string name="about_driver_section_title">Trình điều khiển âm thanh</string>
@@ -209,12 +208,12 @@
     <string name="settings_theme_system">Hệ thống</string>
     <string name="settings_theme_light">Sáng</string>
     <string name="settings_theme_dark">Tối</string>
-    <string name="settings_color_title">Màu sắc giao diện</string>
-    <string name="settings_color_dynamic">Màu động (Hình nền)</string>
-    <string name="settings_color_default">Mặc định</string>
-    <string name="settings_song_color_title">Màu giao diện theo ảnh bìa</string>
-    <string name="settings_song_color_desc">Trích xuất bảng màu Material You từ ảnh bìa bản nhạc đang phát.</string>
+    <string name="settings_color_theme_title">Chủ đề màu giao diện</string>
+    <string name="settings_color_theme_gold">Gold</string>
+    <string name="settings_color_theme_cobalt">Cobalt</string>
+    <string name="settings_color_theme_monet">Monet</string>
     <string name="settings_app_wallpaper_title">Hình nền ứng dụng</string>
+    <string name="settings_app_wallpaper_master_switch_title">Bật hình nền ứng dụng</string>
     <string name="settings_app_wallpaper_preview_text">Đây là ví dụ về văn bản</string>
     <string name="settings_app_wallpaper_empty_hint">Chưa chọn ảnh nền</string>
     <string name="settings_app_wallpaper_transparency_title">Độ trong suốt ảnh nền</string>
@@ -248,11 +247,9 @@
     <string name="toast_timer_track_end">Sẽ dừng phát sau khi hết bài hiện tại</string>
     <string name="toast_timer_scheduled">Nhạc sẽ tự dừng lúc %1$s</string>
     <string name="settings_autoplay_title">Tự động phát khi kết nối thiết bị</string>
-    <string name="settings_autoplay_desc">Tự động tiếp tục phát khi kết nối tai nghe hoặc USB DAC.</string>
     <string name="settings_keep_screen_title">Giữ sáng màn hình</string>
-    <string name="settings_keep_screen_desc">Ngăn tắt màn hình khi đang mở giao diện Đang phát.</string>
-    <string name="settings_usb_dac_section_title">USB DAC</string>
-    <string name="settings_usb_dac_title">Chế độ USB độc quyền</string>
+    <string name="settings_usb_dac_section_title">USB Độc quyền</string>
+    <string name="settings_usb_dac_title">Chế độ USB Độc quyền</string>
     <string name="settings_usb_dac_desc_disconnected">Xuất tín hiệu Bit-Perfect trực tiếp tới USB DAC, bỏ qua AudioFlinger và SRC.</string>
     <string name="settings_usb_dac_desc_permission">%1$s • Chạm bên dưới để cấp quyền USB</string>
     <string name="settings_usb_dac_desc_ready">%1$s • Sẵn sàng (%2$s)</string>
@@ -262,7 +259,7 @@
     <string name="settings_usb_stats_screen_title">Thống kê DAC</string>
     <string name="usb_stats_section_hardware">Phần cứng USB DAC</string>
     <string name="usb_stats_section_stream">Luồng xử lý âm thanh</string>
-    <string name="usb_stats_section_volume_clock">Âm lượng &amp; đồng bộ xung nhịp</string>
+    <string name="usb_stats_section_volume_clock">Âm lượng &amp; Đồng bộ xung nhịp</string>
     <string name="usb_stats_label_device">Thiết bị DAC</string>
     <string name="usb_stats_label_protocol">Chuẩn USB Audio</string>
     <string name="usb_stats_label_supported_rates">Tần số lấy mẫu PCM</string>
@@ -274,7 +271,7 @@
     <string name="usb_stats_label_source_format">Định dạng gốc</string>
     <string name="usb_stats_label_dac_output">Đầu ra thực tế trên DAC</string>
     <string name="usb_stats_label_transport_mode">Chế độ truyền</string>
-    <string name="usb_stats_label_dsp_stages">Tầng DSP đang hoạt động</string>
+    <string name="usb_stats_label_dsp_stages">Tầng xử lý đang hoạt động</string>
     <string name="usb_stats_label_hw_volume">Âm lượng phần cứng</string>
     <string name="usb_stats_label_sw_vol_bypass">Bỏ qua âm lượng phần mềm</string>
     <string name="usb_stats_label_volume_level">Mức âm lượng</string>
@@ -298,11 +295,11 @@
     <string name="usb_stats_bypass_inactive">Đang giảm âm (64-bit SW)</string>
     <string name="usb_stats_hw_vol_supported">UAC Feature Unit (%1$s)</string>
     <string name="usb_stats_hw_vol_sw_fallback">Không hỗ trợ (dự phòng 64-bit SW)</string>
-    <string name="usb_stats_dsp_none_bypass">Không (Bỏ qua DSP)</string>
+    <string name="usb_stats_dsp_none_bypass">Không</string>
     <string name="usb_stats_muted_suffix">Tắt tiếng</string>
-    <string name="usb_dac_hud_direct">USB độc quyền</string>
+    <string name="usb_dac_hud_direct">USB Độc quyền</string>
     <string name="usb_stats_refresh">Làm mới</string>
-    <string name="settings_usb_dsp_section_title">DSD &amp; DSP dự phòng</string>
+    <string name="settings_usb_dsp_section_title">DSD &amp; Bộ chuyển đổi</string>
     <string name="settings_usb_dsd_mode_title">Chế độ xuất DSD</string>
     <string name="settings_usb_dsd_mode_desc">Chọn phương thức truyền tín hiệu DSD tới DAC, tự động chuyển đổi nếu không hỗ trợ.</string>
     <string name="settings_usb_dsd_mode_auto">Tự động</string>
@@ -323,17 +320,17 @@
     <string name="settings_usb_idle_timeout_title">Thời gian giữ xung nhịp DAC</string>
     <string name="settings_usb_idle_timeout_desc">Giữ khóa xung nhịp DAC khi tạm dừng để phát lại tức thì trước khi vào chế độ nghỉ.</string>
     <string name="settings_usb_vol_steps_title">Bước âm lượng DAC</string>
-    <string name="settings_usb_keep_alive_title">Duy trì phát nền USB độc quyền</string>
+    <string name="settings_usb_keep_alive_title">Duy trì phát nền USB Độc quyền</string>
     <string name="settings_usb_keep_alive_desc">Duy trì luồng âm thanh dưới ngưỡng nghe nhằm tránh hệ thống đóng băng tiến trình nền.</string>
     <string name="settings_battery_opt_title">Chạy nền không giới hạn</string>
     <string name="settings_battery_opt_exempt">Đã miễn tối ưu hóa pin</string>
     <string name="settings_battery_opt_restricted">Bị giới hạn • Chạm để tắt tối ưu hóa pin</string>
-    <string name="settings_library_title">Quản lý thư viện</string>
+    <string name="settings_library_title">Thống kê thư viện</string>
     <string name="settings_library_stats">%1$s • %2$s</string>
     <string name="settings_rescan_title">Quét lại thư viện nhạc</string>
     <string name="settings_rescan_scanning">Đang quét thiết bị…</string>
     <string name="settings_rescan_desc">Đã đồng bộ</string>
-    <string name="settings_lyrics_title">Lời bài hát</string>
+    <string name="settings_lyrics_title">Nhìn &amp; Hành động</string>
     <string name="settings_lyrics_font_size_title">Cỡ chữ lời bài hát</string>
     <string name="settings_lyrics_size_small">Nhỏ</string>
     <string name="settings_lyrics_size_medium">Vừa</string>
@@ -374,7 +371,7 @@
     <!-- Diagnostics & Debug Logs -->
     <string name="settings_logs_title">Nhật ký &amp; Gỡ lỗi</string>
     <string name="settings_logs_toggle_title">Ghi nhật ký hoạt động chi tiết</string>
-    <string name="settings_logs_preview_title">Xem chẩn đoán &amp; nhật ký</string>
+    <string name="settings_logs_preview_title">Xem chẩn đoán &amp; Nhật ký</string>
     <string name="settings_logs_preview_desc">Xem nhanh trạng thái âm thanh và nhật ký lỗi</string>
     <string name="settings_logs_share_title">Chia sẻ tệp nhật ký</string>
     <string name="settings_logs_share_desc">Gửi tệp nhật ký qua ứng dụng khác để hỗ trợ sửa lỗi</string>
@@ -395,23 +392,25 @@
 
     <!-- Settings Categories & Backup/Restore -->
     <string name="settings_cat_appearance_title">Giao diện</string>
+    <string name="settings_look_and_feel_title">Nhìn &amp; Cảm nhận</string>
     <string name="settings_cat_playback_title">Tùy chọn phát</string>
+    <string name="settings_cat_audio_title">Âm thanh</string>
     <string name="settings_cat_lyrics_title">Lời bài hát</string>
     <string name="settings_cat_library_title">Quản lý thư viện</string>
     <string name="settings_cat_debug_title">Gỡ lỗi</string>
     <string name="settings_cat_backup_title">Sao lưu và khôi phục</string>
-    <string name="settings_backup_section_title">Sao lưu &amp; khôi phục dữ liệu</string>
-    <string name="settings_backup_info">Bao gồm cài đặt ứng dụng, máy chủ và mật khẩu WebDAV, hình nền, danh sách phát tự tạo, bài hát yêu thích và lịch sử nghe nhạc.</string>
+    <string name="settings_backup_section_title">Sao lưu &amp; Khôi phục dữ liệu</string>
+    <string name="settings_backup_info">Bao gồm cài đặt ứng dụng, bộ chỉnh âm (Equalizer / DSP) và cấu hình tùy chỉnh, cấu hình dịch/phiên âm lời và khóa API BYOK, máy chủ và mật khẩu WebDAV, hình nền, danh sách phát tự tạo, bài hát yêu thích và lịch sử nghe nhạc.</string>
     <string name="settings_backup_create_title">Tạo bản sao lưu</string>
     <string name="settings_backup_restore_title">Khôi phục từ bản sao lưu</string>
     <string name="toast_backup_saved">Đã lưu tệp sao lưu thành công</string>
-    <string name="toast_backup_restored">Đã khôi phục dữ liệu (%1$s, %2$s)</string>
-    <string name="toast_backup_restored_with_webdav">Đã khôi phục dữ liệu (%1$s, %2$s, %3$s)</string>
+    <string name="toast_backup_restored_summary">Đã khôi phục dữ liệu (%1$s)</string>
+    <string name="toast_backup_restored_eq_item">Bộ chỉnh âm</string>
     <string name="toast_backup_error">Lỗi sao lưu / khôi phục: %1$s</string>
     <string name="toast_backup_error_empty">Tệp sao lưu trống</string>
     <string name="toast_backup_error_invalid">Tệp sao lưu không hợp lệ hoặc không được hỗ trợ</string>
     <string name="toast_backup_error_corrupt">Tệp sao lưu bị hỏng hoặc không thể đọc</string>
-    <string name="settings_amoled_title">Chế độ AMOLED</string>
+    <string name="settings_amoled_title">Chế độ nền đơn sắc</string>
     <string name="settings_amoled_desc">Đổi nền và giao diện sang đen sâu và trắng thuần khiết ở cả chế độ tối và sáng</string>
     <string name="settings_now_playing_style_title">Kiểu giao diện phát nhạc</string>
     <string name="settings_now_playing_style_modern">Hiện đại</string>
@@ -440,7 +439,7 @@
     <string name="settings_lyrics_delay_section_title">Độ trễ lời bài hát (ms)</string>
     <string name="settings_lyrics_delay_normal_title">Loa / Có dây</string>
     <string name="settings_lyrics_delay_bt_title">Bluetooth</string>
-    <string name="settings_lyrics_delay_bp_title">USB độc quyền</string>
+    <string name="settings_lyrics_delay_bp_title">USB Độc quyền</string>
     <string name="settings_lyrics_delay_reset">Đặt lại</string>
     <string name="settings_folders_title">Thư viện nhạc</string>
     <string name="settings_scan_mode_title">Chế độ quét</string>
@@ -491,6 +490,9 @@
     </plurals>
     <plurals name="webdav_account_count">
         <item quantity="other">%1$d máy chủ WebDAV</item>
+    </plurals>
+    <plurals name="lyrics_byok_key_count">
+        <item quantity="other">%1$d khóa API</item>
     </plurals>
     <plurals name="album_card_subtitle">
         <item quantity="other">%1$s • %2$d bài</item>
@@ -588,7 +590,7 @@
     <string name="settings_lyrics_provider_byok">BYOK AI</string>
     <string name="settings_lyrics_byok_provider_title">Nhà cung cấp</string>
     <string name="settings_lyrics_byok_gemini">Gemini</string>
-    <string name="settings_lyrics_byok_openai">Chuẩn OpenAI</string>
+    <string name="settings_lyrics_byok_openai">OpenAI</string>
     <string name="settings_lyrics_byok_deepl">DeepL</string>
     <string name="settings_lyrics_byok_other">Khác</string>
     <string name="settings_lyrics_byok_model_label">Model</string>
@@ -613,5 +615,222 @@
     <string name="settings_lyrics_target_lang_device_hint">Đang dùng ngôn ngữ thiết bị (%1$s)</string>
     <string name="settings_lyrics_target_lang_code_hint">Mã ISO 2 ký tự. Bỏ trống để theo thiết bị.</string>
     <string name="toast_lyrics_translate_failed">Không thể dịch lời bài hát</string>
+    <string name="toast_lyrics_online_not_found">Không tìm thấy lời bài hát trực tuyến</string>
     <string name="translation_free_powered_by_google">Cung cấp bởi Google Dịch</string>
+
+    <!-- Audiophile DSP & Equalizer -->
+    <string name="dsp_screen_title">Bộ chỉnh âm</string>
+    <string name="dsp_master_switch_title">Bật bộ chỉnh âm</string>
+    <string name="dsp_action_delete_preset">Xóa preset</string>
+    <string name="dsp_crossfeed_title">Headphone Crossfeed (BS2B)</string>
+    <string name="dsp_crossfeed_preset_default">Mặc định</string>
+    <string name="dsp_crossfeed_preset_chumoy">Chu Moy</string>
+    <string name="dsp_crossfeed_preset_meier">Jan Meier</string>
+    <string name="dsp_crossfeed_preset_custom">Tùy chỉnh</string>
+    <string name="dsp_crossfeed_cutoff_label">Tần số cắt</string>
+    <string name="dsp_crossfeed_feed_label">Mức Crossfeed</string>
+    <string name="dsp_stereo_tools_title">Cân bằng, Stereo &amp; Bảo vệ</string>
+    <string name="dsp_balance_title">Cân bằng L/R</string>
+    <string name="dsp_balance_center">Giữa</string>
+    <string name="dsp_mono_title">Gộp Mono (Fold-Down)</string>
+    <string name="dsp_mono_desc">Trộn đều hai kênh Trái và Phải thành tín hiệu mono kép.</string>
+    <string name="dsp_swap_lr_title">Đảo kênh L/R</string>
+    <string name="dsp_swap_lr_desc">Hoán đổi kênh Trái và Phải với nhau.</string>
+    <string name="dsp_invert_phase_title">Đảo pha (180°)</string>
+    <string name="dsp_invert_phase_desc">Đảo cực tính pha tuyệt đối của dạng sóng đầu ra.</string>
+    <string name="dsp_limiter_title">Soft-Limiter chống vỡ tiếng</string>
+    <string name="dsp_limiter_desc">Bo mượt đỉnh sóng vượt ngưỡng -0.5 dBFS để chống clip kỹ thuật số.</string>
+    <string name="dsp_save_preset_dialog_title">Lưu cấu hình</string>
+    <string name="dsp_save_preset_hint">Tên cấu hình</string>
+    <string name="dsp_autoeq_import_title">Nhập AutoEq / EqualizerAPO</string>
+    <string name="dsp_autoeq_pick_file">Chọn tệp ParametricEQ.txt</string>
+    <string name="dsp_autoeq_preset_name_optional">Lưu thành cấu hình (tùy chọn)</string>
+    <string name="dsp_autoeq_paste_hint">Dán nội dung ParametricEQ.txt</string>
+    <string name="dsp_autoeq_import_success">Đã nhập %1$d bộ lọc PEQ</string>
+    <string name="dsp_autoeq_import_invalid">Không tìm thấy dòng Preamp hoặc Filter hợp lệ</string>
+    <string name="dsp_autoeq_export_title">Xuất AutoEq ParametricEQ.txt</string>
+    <string name="dsp_autoeq_copied">Đã sao chép cấu hình AutoEq vào bộ nhớ tạm</string>
+    <string name="dsp_exact_freq_title">Tần số Band %1$d</string>
+    <string name="dsp_cd_reset_eq">Đặt lại Graphic EQ</string>
+    <string name="dsp_cd_reset_crossfeed">Đặt lại Crossfeed</string>
+    <string name="dsp_cd_reset_stereo">Đặt lại Cân bằng &amp; Stereo</string>
+    <string name="dsp_geq_title">Graphic EQ</string>
+    <string name="dsp_peq_page_title">Parametric EQ</string>
+    <string name="dsp_cd_reset_peq">Đặt lại Parametric EQ</string>
+    <string name="dsp_preset_default">Mặc định</string>
+    <string name="dsp_preset_custom">Tùy chỉnh</string>
+    <string name="dsp_pill_save">Lưu</string>
+    <string name="dsp_pill_import">Nhập</string>
+    <string name="dsp_pill_share">Chia sẻ</string>
+    <string name="dsp_action_apply">Áp dụng</string>
+    <string name="dsp_autoeq_copy_short">Sao chép</string>
+    <string name="dsp_geq_amp_label">Amp</string>
+    <string name="dsp_presets_dialog_title">Các cấu hình</string>
+    <string name="dsp_geq_import_title">Nhập Graphic EQ</string>
+    <string name="dsp_geq_import_hint">Hỗ trợ cú pháp AutoEq/EqualizerAPO. Tần số lệch chuẩn ISO sẽ tự quy về dải gần nhất (31 Hz – 16 kHz).</string>
+    <string name="dsp_geq_import_success">Đã nhập %1$d dải Graphic EQ</string>
+    <string name="dsp_geq_import_snapped_warn">Đã nhập %1$d bộ lọc (đã quy về/giới hạn theo chuẩn ISO 10 dải). Dùng Parametric EQ để giữ nguyên đường cong.</string>
+    <string name="dsp_peq_import_truncated">Đã nhập %1$d bộ lọc (bỏ qua %2$d bộ lọc dư; tối đa 10 band)</string>
+    <string name="dsp_geq_export_title">Xuất Graphic EQ (.txt)</string>
+    <string name="dsp_geq_exact_amp_title">Preamp (Amp)</string>
+    <string name="dsp_geq_exact_band_title">Gain %1$s Hz</string>
+    <string name="dsp_peq_preamp_label">Pre Amp</string>
+    <string name="dsp_peq_frequency_label">Tần số</string>
+    <string name="dsp_peq_q_label">Q</string>
+    <string name="dsp_peq_gain_label">Gain</string>
+    <string name="dsp_peq_type_label">Loại lọc</string>
+    <string name="dsp_peq_band_enable_label">Bật Band %1$d</string>
+    <string name="dsp_peq_reset_band">Đặt lại</string>
+    <string name="dsp_band_label">Band %1$d</string>
+    <string name="dsp_exact_q_title">Hệ số Q Band %1$d</string>
+    <string name="dsp_exact_gain_title">Gain Band %1$d</string>
+    <string name="dsp_filter_peaking">Peaking</string>
+    <string name="dsp_filter_low_shelf">Low Shelf</string>
+    <string name="dsp_filter_high_shelf">High Shelf</string>
+    <string name="dsp_filter_low_pass">Low Pass</string>
+    <string name="dsp_filter_high_pass">High Pass</string>
+    <string name="dsp_filter_band_pass">Band Pass</string>
+    <string name="dsp_filter_bypass">Tắt (Bypass)</string>
+    <string name="dsp_device_speaker">Loa</string>
+    <string name="dsp_device_wired">Tai nghe</string>
+    <string name="dsp_device_bluetooth">Bluetooth</string>
+    <string name="dsp_device_usb_dac">USB DAC</string>
+    <string name="dsp_device_status_connected">Đang kết nối</string>
+    <string name="dsp_device_preview_banner">Đang chỉnh %1$s • Đang phát qua %2$s</string>
+    <string name="dsp_device_switch_back">Về %1$s</string>
+
+    <!-- Playback Options Sub-Page -->
+    <string name="settings_playback_bypassed_note">Không áp dụng cho Bit-perfect / DSD</string>
+    <string name="settings_pb_card_playback_title">Chuyển bài &amp; Phát nhạc</string>
+    <string name="settings_pb_gapless_title">Phát liền mạch (Gapless)</string>
+    <string name="settings_pb_gapless_desc">Chuyển bài liên tiếp mượt mà, không khoảng ngắt.</string>
+    <string name="settings_pb_fade_play_pause_title">Làm mượt khi Phát / Tạm dừng</string>
+    <string name="settings_pb_fade_play_pause_desc">Tăng/giảm âm lượng ngắn (~200 ms) tránh tiếng bụp.</string>
+    <string name="settings_pb_skip_silence_title">Bỏ qua khoảng lặng</string>
+    <string name="settings_pb_skip_silence_desc">Tự động bỏ qua các đoạn im lặng kéo dài trong bài.</string>
+
+    <string name="settings_pb_card_queue_title">Hàng đợi &amp; Điều khiển</string>
+    <string name="settings_pb_restore_title">Khôi phục phiên nghe khi mở ứng dụng</string>
+    <string name="settings_pb_restore_off">Tắt</string>
+    <string name="settings_pb_restore_queue">Khôi phục hàng đợi &amp; Vị trí</string>
+    <string name="settings_pb_restore_play">Khôi phục &amp; Tự động phát</string>
+    <string name="settings_pb_tap_action_title">Khi chạm vào bài hát</string>
+    <string name="settings_pb_tap_play_list">Phát toàn bộ danh sách</string>
+    <string name="settings_pb_tap_insert_next">Chèn vào Phát tiếp theo</string>
+    <string name="settings_pb_tap_play_single">Chỉ phát bài đó</string>
+    <string name="settings_pb_headset_buttons_title">Nút bấm tai nghe &amp; Bluetooth</string>
+    <string name="settings_pb_headset_buttons_desc">Hỗ trợ nhấn 1, 2 hoặc 3 lần nút đa năng khi tắt màn hình.</string>
+
+    <string name="settings_pb_card_device_title">Kết nối thiết bị</string>
+    <string name="settings_pb_autoplay_off">Tắt</string>
+    <string name="settings_pb_autoplay_wired_usb">Tai nghe dây &amp; USB DAC</string>
+    <string name="settings_pb_autoplay_bt">Chỉ Bluetooth</string>
+    <string name="settings_pb_autoplay_all">Tất cả</string>
+    <string name="settings_pb_pause_disconnect_title">Tự động tạm dừng khi ngắt kết nối</string>
+    <string name="settings_pb_pause_disconnect_desc">Dừng phát khi rút tai nghe, USB DAC hoặc ngắt Bluetooth.</string>
+
+    <string name="settings_pb_card_display_title">Màn hình &amp; Chạy nền</string>
+    <string name="settings_pb_keep_screen_off">Tắt</string>
+    <string name="settings_pb_keep_screen_playing">Chỉ khi đang phát</string>
+    <string name="settings_pb_keep_screen_now_playing">Luôn bật ở màn hình Đang phát</string>
+
+    <!-- Compressor -->
+    <string name="dsp_compressor_title">Bộ nén động</string>
+    <string name="dsp_cd_reset_compressor">Đặt lại bộ nén động</string>
+    <string name="dsp_compressor_attack_label">Attack</string>
+    <string name="dsp_compressor_release_label">Release</string>
+    <string name="dsp_compressor_ratio_label">Tỷ lệ nén</string>
+    <string name="dsp_compressor_freq_label">Tần số</string>
+    <string name="dsp_compressor_threshold_label">Ngưỡng</string>
+    <string name="dsp_compressor_gain_label">Gain</string>
+    <string name="dsp_crossfeed_preset_subtle">Nhẹ (Subtle)</string>
+    <string name="dsp_crossfeed_preset_nearfield">Loa kiểm âm gần (Nearfield)</string>
+
+    <!-- PlayDepth Speaker Boost -->
+
+    <!-- Surround Virtualizer -->
+    <string name="dsp_surround_title">Âm thanh vòm</string>
+    <string name="dsp_cd_reset_surround">Đặt lại Âm thanh vòm</string>
+    <string name="dsp_surround_preset_natural">Tự nhiên</string>
+    <string name="dsp_surround_preset_music">Âm nhạc</string>
+    <string name="dsp_surround_preset_cinema">Rạp phim</string>
+    <string name="dsp_surround_width">Độ mở không gian</string>
+
+    <!-- Listening History Play Count -->
+    <string name="sort_option_most_played">Nghe nhiều nhất</string>
+    <string name="sort_option_least_played">Nghe ít nhất</string>
+    <plurals name="history_play_count">
+        <item quantity="other">Đã nghe %d lần</item>
+    </plurals>
+
+    <!-- Bluetooth A2DP Codec Control & LDAC Auto-Match -->
+    <string name="bt_perm_grant_btn">Cấp quyền</string>
+    <string name="bt_perm_open_settings_btn">Mở Cài đặt ứng dụng</string>
+    <string name="bt_connected_device_title">Thiết bị đang kết nối</string>
+    <string name="bt_settings_card_title">Cài đặt Bluetooth</string>
+    <string name="bt_auto_card_title">Auto-Match</string>
+    <string name="bt_device_none">Chưa có thiết bị Bluetooth nào kết nối</string>
+    <string name="bt_device_battery">Pin %d%%</string>
+    <string name="bt_device_volume">Âm lượng media %1$d / %2$d</string>
+    <string name="bt_refresh">Làm mới</string>
+    <string name="bt_diag_card_title">Chẩn đoán</string>
+    <string name="bt_diag_access_rw">Đọc / Ghi</string>
+    <string name="bt_diag_access_ro">Chỉ đọc</string>
+    <string name="bt_diag_access_none">Không khả dụng</string>
+    <string name="bt_diag_switching">Đang áp dụng &amp; xác minh…</string>
+    <string name="bt_result_applied">Đã áp dụng (đã xác minh)</string>
+    <string name="bt_result_partial">Bị trả về / một phần: %s</string>
+    <string name="bt_result_restricted">Bị hệ thống chặn: %s</string>
+    <string name="bt_result_failed">Lỗi: %s</string>
+    <string name="bt_manual_card_title">Điều khiển bộ giải mã thủ công</string>
+    <string name="bt_manual_codec">Bộ giải mã âm thanh</string>
+    <string name="bt_manual_sample_rate">Tỷ lệ mẫu âm thanh</string>
+    <string name="bt_manual_bit_depth">Bit-Depth âm thanh</string>
+    <string name="bt_manual_channel_mode">Chế độ kênh âm thanh</string>
+    <string name="bt_manual_ldac_quality">Chất lượng phát lại LDAC</string>
+    <string name="bt_manual_playback_quality">Chất lượng phát</string>
+    <string name="bt_quality_high">Cao (%s)</string>
+    <string name="bt_quality_mid">Cân bằng (%s)</string>
+    <string name="bt_quality_low">Ổn định kết nối (%s)</string>
+    <string name="bt_quality_abr">Tự động (ABR)</string>
+    <string name="bt_quality_keep_current">Giữ nguyên hiện tại</string>
+    <string name="bt_manual_unavailable">Kết nối thiết bị Bluetooth có thể đọc trạng thái bộ giải mã để mở cài đặt thủ công.</string>
+    <string name="bt_auto_enable_title">Bật Auto-Match</string>
+    <string name="bt_auto_enable_desc">Tự động khớp thông số nguồn phát cho LDAC / LHDC</string>
+    <string name="bt_auto_match_rate_title">Khớp tỷ lệ mẫu</string>
+    <string name="bt_auto_match_rate_desc">Ưu tiên cùng họ bội số (44.1/88.2 so với 48/96/192 kHz)</string>
+    <string name="bt_auto_match_bits_title">Khớp Bit-Depth</string>
+    <string name="bt_auto_match_bits_desc">Áp dụng chính sách Bit-Depth theo khả năng của tai nghe</string>
+    <string name="bt_auto_bits_policy_title">Chính sách Bit-Depth</string>
+    <string name="bt_policy_exact">Giữ đúng gốc (16→16, 24→24, 32→32)</string>
+    <string name="bt_policy_cap_24">Giới hạn 24-bit (Khuyến nghị)</string>
+    <string name="bt_policy_min_24">Tối thiểu 24-bit (Headroom DSP)</string>
+    <string name="bt_policy_min_32">Tối thiểu 32-bit (Dự phòng DSP)</string>
+    <string name="bt_auto_ldac_quality_title">Chất lượng LDAC ưu tiên</string>
+    <string name="bt_auto_preferred_quality_title">Chất lượng phát ưu tiên</string>
+    <string name="bt_auto_force_stereo_title">Ép Stereo</string>
+    <string name="bt_auto_force_stereo_desc">Luôn yêu cầu Stereo nếu tai nghe hỗ trợ</string>
+    <string name="bt_auto_switch_ldac_title">Tự chuyển sang LDAC/LHDC</string>
+    <string name="bt_auto_switch_ldac_desc">Tự đổi sang LDAC hoặc LHDC nếu đang dùng bộ giải mã khác và tai nghe hỗ trợ</string>
+    <string name="bt_auto_warmup_title">Độ trễ phát LDAC/LHDC</string>
+    <string name="bt_auto_warmup_desc">Phát khoảng lặng số trong lúc đổi bộ giải mã để không bị mất phần đầu của bài hát</string>
+    <string name="bt_auto_keep_config_title">Ép cấu hình</string>
+    <string name="bt_auto_keep_config_desc">Thử khôi phục cấu hình vừa áp dụng nếu hệ điều hành tự đổi (giới hạn số lần thử)</string>
+    <string name="welcome_perm_notif_title">Thông báo phát nhạc</string>
+    <string name="welcome_perm_notif_desc">Hiển thị điều khiển phát nhạc trên thanh thông báo và màn hình khóa khi phát nhạc nền.</string>
+    <string name="welcome_perm_notif_optional">Tùy chọn</string>
+
+    <!-- WebDAV TOFU SSL Pinning -->
+    <string name="webdav_ssl_pin_title">Tin cậy chứng chỉ máy chủ?</string>
+    <string name="webdav_ssl_pin_desc">Máy chủ HTTPS này dùng chứng chỉ chưa được Android tin cậy. Hãy đối chiếu mã vân tay SHA-256 bên dưới trước khi tin cậy và ghim cho máy chủ này.</string>
+    <string name="webdav_ssl_pin_host">Máy chủ</string>
+    <string name="webdav_ssl_pin_subject">Chủ thể</string>
+    <string name="webdav_ssl_pin_issuer">Đơn vị cấp</string>
+    <string name="webdav_ssl_pin_validity">Hiệu lực (UTC)</string>
+    <string name="webdav_ssl_pin_fingerprint">Vân tay SHA-256</string>
+    <string name="webdav_ssl_pin_confirm">Tin cậy &amp; Ghim</string>
+    <string name="webdav_ssl_pinned_badge">SSL đã ghim</string>
+    <string name="webdav_ssl_reconfirm_badge">Xác minh SSL</string>
+    <string name="webdav_ssl_pin_required_hint">Kiểm tra kết nối hoặc lưu để xác minh và ghim chứng chỉ máy chủ.</string>
+    <string name="webdav_ssl_pinned_status">Chứng chỉ đã ghim: %1$s</string>
 </resources>

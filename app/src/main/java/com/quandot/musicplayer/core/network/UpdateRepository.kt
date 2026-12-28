@@ -17,6 +17,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
+import com.quandot.musicplayer.core.network.awaitCancellable
+import com.quandot.musicplayer.core.network.isLoopbackHost
+import com.quandot.musicplayer.core.network.readUtf8Bounded
+
 data class UpdateInfo(
     val versionName: String,
     val versionCode: Int,
@@ -46,19 +50,24 @@ class UpdateRepository(
     suspend fun checkForUpdate(): UpdateCheckResult = withContext(ioDispatcher) {
         try {
             val requestUrl = buildCacheBustedUrl(versionJsonUrl, clock())
+            val parsedRequestUrl = requestUrl.toHttpUrlOrNull()
+                ?: return@withContext UpdateCheckResult.Error("Invalid update URL")
+            if (!parsedRequestUrl.isHttps && !isLoopbackHost(parsedRequestUrl.host)) {
+                return@withContext UpdateCheckResult.Error("Insecure update URL")
+            }
             val request = Request.Builder()
-                .url(requestUrl)
+                .url(parsedRequestUrl)
                 .get()
                 .header("Accept", "application/json")
                 .header("Cache-Control", "no-cache")
                 .build()
 
-            client.newCall(request).execute().use { response ->
+            client.newCall(request).awaitCancellable().use { response ->
                 if (!response.isSuccessful) {
                     return@withContext UpdateCheckResult.Error("HTTP ${response.code}")
                 }
-                val body = response.body?.string()
-                if (body.isNullOrBlank()) {
+                val body = response.body?.readUtf8Bounded(MAX_VERSION_PAYLOAD_BYTES).orEmpty()
+                if (body.isBlank()) {
                     return@withContext UpdateCheckResult.Error("Empty response body")
                 }
                 parseVersionPayload(body)
@@ -94,6 +103,10 @@ class UpdateRepository(
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
             ?: DEFAULT_RELEASE_URL
+        val parsedDownloadUrl = downloadUrl.toHttpUrlOrNull()
+        if (parsedDownloadUrl == null || !parsedDownloadUrl.isHttps) {
+            return UpdateCheckResult.Error("Insecure download URL")
+        }
 
         val forceUpdate = root["forceUpdate"]
             ?.takeUnless { it is JsonNull }
@@ -142,6 +155,8 @@ class UpdateRepository(
         const val DEFAULT_RELEASE_URL =
             "https://github.com/daoquan1002/playdepth-music/releases/latest"
         private const val TIMEOUT_MS = 5_000L
+        private const val CALL_TIMEOUT_MS = 15_000L
+        private const val MAX_VERSION_PAYLOAD_BYTES = 256 * 1024
 
         private val json = Json {
             ignoreUnknownKeys = true
@@ -151,6 +166,7 @@ class UpdateRepository(
         fun defaultClient(): OkHttpClient = NetworkClients.sharedBaseClient.newBuilder()
             .connectTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .readTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .callTimeout(CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .build()
     }
 }

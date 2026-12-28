@@ -167,7 +167,6 @@
 
     <!-- Settings Screen -->
     <string name="settings_title">Einstellungen</string>
-    <string name="settings_about_title">Über</string>
     <string name="settings_version_text">Version v%1$s (%2$d)</string>
     <string name="about_app_tagline">Ein leichter, moderner Musikplayer für Android.</string>
     <string name="about_driver_section_title">Audiotreiber</string>
@@ -202,12 +201,12 @@
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_light">Hell</string>
     <string name="settings_theme_dark">Dunkel</string>
-    <string name="settings_color_title">Farbpalette</string>
-    <string name="settings_color_dynamic">Dynamisch (Hintergrundbild)</string>
-    <string name="settings_color_default">Standard</string>
-    <string name="settings_song_color_title">Cover-adaptives Design</string>
-    <string name="settings_song_color_desc">Leitet die Material You-Farbpalette vom aktuellen Titelcover ab.</string>
+    <string name="settings_color_theme_title">Farbschema</string>
+    <string name="settings_color_theme_gold">Gold</string>
+    <string name="settings_color_theme_cobalt">Cobalt</string>
+    <string name="settings_color_theme_monet">Monet</string>
     <string name="settings_app_wallpaper_title">App-Hintergrundbild</string>
+    <string name="settings_app_wallpaper_master_switch_title">App-Hintergrundbild aktivieren</string>
     <string name="settings_app_wallpaper_preview_text">Dies ist ein Beispieltext</string>
     <string name="settings_app_wallpaper_empty_hint">Kein Bild ausgewählt</string>
     <string name="settings_app_wallpaper_transparency_title">Hintergrundtransparenz</string>
@@ -241,10 +240,8 @@
     <string name="toast_timer_track_end">Wiedergabe pausiert nach dem aktuellen Titel</string>
     <string name="toast_timer_scheduled">Wiedergabe pausiert um %1$s</string>
     <string name="settings_autoplay_title">Autoplay bei Geräteverbindung</string>
-    <string name="settings_autoplay_desc">Setzt die Wiedergabe automatisch fort, wenn ein Headset oder USB DAC verbunden wird.</string>
     <string name="settings_keep_screen_title">Bildschirm aktiv lassen</string>
-    <string name="settings_keep_screen_desc">Verhindert das Ausschalten des Displays bei geöffneter Wiedergabeansicht.</string>
-    <string name="settings_usb_dac_section_title">USB DAC</string>
+    <string name="settings_usb_dac_section_title">USB Exklusiv</string>
     <string name="settings_usb_dac_title">Exklusiver USB-Modus</string>
     <string name="settings_usb_dac_desc_disconnected">Gibt Bit-Perfect-Audio direkt an den USB DAC aus und umgeht AudioFlinger und SRC.</string>
     <string name="settings_usb_dac_desc_permission">%1$s • Unten tippen, um USB-Berechtigung zu erteilen</string>
@@ -267,7 +264,7 @@
     <string name="usb_stats_label_source_format">Quelldatei</string>
     <string name="usb_stats_label_dac_output">DAC-Ausgabeformat</string>
     <string name="usb_stats_label_transport_mode">Übertragungsmodus</string>
-    <string name="usb_stats_label_dsp_stages">Aktive DSP-Stufen</string>
+    <string name="usb_stats_label_dsp_stages">Aktive Verarbeitungsstufen</string>
     <string name="usb_stats_label_hw_volume">Hardware-Lautstärke</string>
     <string name="usb_stats_label_sw_vol_bypass">SW-Lautstärke-Bypass</string>
     <string name="usb_stats_label_volume_level">Lautstärkepegel</string>
@@ -291,11 +288,11 @@
     <string name="usb_stats_bypass_inactive">Dämpfung (64-Bit-SW)</string>
     <string name="usb_stats_hw_vol_supported">UAC Feature Unit (%1$s)</string>
     <string name="usb_stats_hw_vol_sw_fallback">Nicht verfügbar (64-Bit-SW-Fallback)</string>
-    <string name="usb_stats_dsp_none_bypass">Keine (Bit-Perfect-Bypass)</string>
+    <string name="usb_stats_dsp_none_bypass">Keine</string>
     <string name="usb_stats_muted_suffix">Stumm</string>
     <string name="usb_dac_hud_direct">USB Exklusiv</string>
     <string name="usb_stats_refresh">Aktualisieren</string>
-    <string name="settings_usb_dsp_section_title">DSD &amp; Fallback-DSP</string>
+    <string name="settings_usb_dsp_section_title">DSD &amp; Konverter</string>
     <string name="settings_usb_dsd_mode_title">DSD-Ausgabemodus</string>
     <string name="settings_usb_dsd_mode_desc">Wählt den DSD-Transportmodus zum DAC mit automatischem Fallback bei fehlender Unterstützung.</string>
     <string name="settings_usb_dsd_mode_auto">Auto</string>
@@ -321,12 +318,12 @@
     <string name="settings_battery_opt_title">Uneingeschränkte Hintergrundaktivität</string>
     <string name="settings_battery_opt_exempt">Von Akkuoptimierung ausgenommen</string>
     <string name="settings_battery_opt_restricted">Eingeschränkt • Tippen zum Deaktivieren</string>
-    <string name="settings_library_title">Bibliotheksverwaltung</string>
+    <string name="settings_library_title">Bibliotheksstatistiken</string>
     <string name="settings_library_stats">%1$s • %2$s</string>
     <string name="settings_rescan_title">Musikbibliothek neu scannen</string>
     <string name="settings_rescan_scanning">Gerätespeicher wird gescannt…</string>
     <string name="settings_rescan_desc">Synchronisiert</string>
-    <string name="settings_lyrics_title">Songtexte</string>
+    <string name="settings_lyrics_title">Aussehen &amp; Aktionen</string>
     <string name="settings_lyrics_font_size_title">Songtext-Schriftgröße</string>
     <string name="settings_lyrics_size_small">Klein</string>
     <string name="settings_lyrics_size_medium">Mittel</string>
@@ -386,19 +383,20 @@
 
     <!-- Settings Categories & Backup/Restore -->
     <string name="settings_cat_appearance_title">Darstellung</string>
+    <string name="settings_look_and_feel_title">Aussehen &amp; Verhalten</string>
     <string name="settings_cat_playback_title">Wiedergabeoptionen</string>
+    <string name="settings_cat_audio_title">Audio</string>
     <string name="settings_cat_lyrics_title">Songtexte</string>
     <string name="settings_cat_library_title">Bibliotheksverwaltung</string>
     <string name="settings_cat_debug_title">Fehlersuche</string>
     <string name="settings_cat_backup_title">Sicherung &amp; Wiederherstellung</string>
     <string name="settings_backup_section_title">Datensicherung &amp; Wiederherstellung</string>
-    <string name="settings_backup_info">Umfasst App-Einstellungen, benutzerdefinierte Playlists, Lieblingssongs und Wiedergabeverlauf.</string>
+    <string name="settings_backup_info">Umfasst App-Einstellungen, Equalizer-Profile (DSP) &amp; benutzerdefinierte Konfigurationen, Liedtext-Übersetzung &amp; BYOK-API-Schlüssel, WebDAV-Server &amp; Passwörter, eigenes Hintergrundbild, Playlists, Favoriten und Hörverlauf.</string>
     <string name="settings_backup_create_title">Sicherungsdatei erstellen</string>
     <string name="settings_backup_restore_title">Aus Sicherung wiederherstellen</string>
     <string name="toast_backup_saved">Sicherung erfolgreich gespeichert</string>
-    <string name="toast_backup_restored">Sicherung wiederhergestellt (%1$s, %2$s)</string>
     <string name="toast_backup_error">Sicherung / Wiederherstellung fehlgeschlagen: %1$s</string>
-    <string name="settings_amoled_title">AMOLED-Modus</string>
+    <string name="settings_amoled_title">Monochromer Hintergrundmodus</string>
     <string name="settings_amoled_desc">Reines Schwarz und reines Weiß als Kontrast in dunklen und hellen Designs</string>
     <string name="settings_now_playing_style_title">Stil der aktuellen Wiedergabe</string>
     <string name="settings_now_playing_style_modern">Modern</string>
@@ -587,7 +585,7 @@
     <string name="settings_lyrics_provider_byok">BYOK AI</string>
     <string name="settings_lyrics_byok_provider_title">Anbieter</string>
     <string name="settings_lyrics_byok_gemini">Gemini</string>
-    <string name="settings_lyrics_byok_openai">OpenAI-kompatibel</string>
+    <string name="settings_lyrics_byok_openai">OpenAI</string>
     <string name="settings_lyrics_byok_deepl">DeepL</string>
     <string name="settings_lyrics_byok_other">Andere</string>
     <string name="settings_lyrics_byok_model_label">Modell</string>
@@ -612,5 +610,244 @@
     <string name="settings_lyrics_target_lang_device_hint">Gerätesprache wird genutzt (%1$s)</string>
     <string name="settings_lyrics_target_lang_code_hint">2-stelliger ISO-Code. Leer lassen für Gerätesprache.</string>
     <string name="toast_lyrics_translate_failed">Liedtext konnte nicht übersetzt werden</string>
+    <string name="toast_lyrics_online_not_found">Online-Songtext nicht gefunden</string>
     <string name="translation_free_powered_by_google">Bereitgestellt von Google Übersetzer</string>
+
+    <!-- Audiophile DSP & Equalizer -->
+    <string name="dsp_screen_title">Equalizer</string>
+    <string name="dsp_master_switch_title">Equalizer aktivieren</string>
+    <string name="dsp_action_delete_preset">Voreinstellung löschen</string>
+    <string name="dsp_crossfeed_title">Kopfhörer-Crossfeed (BS2B)</string>
+    <string name="dsp_crossfeed_preset_default">Standard</string>
+    <string name="dsp_crossfeed_preset_chumoy">Chu Moy</string>
+    <string name="dsp_crossfeed_preset_meier">Jan Meier</string>
+    <string name="dsp_crossfeed_preset_custom">Benutzerdefiniert</string>
+    <string name="dsp_crossfeed_cutoff_label">Grenzfrequenz</string>
+    <string name="dsp_crossfeed_feed_label">Crossfeed-Pegel</string>
+    <string name="dsp_stereo_tools_title">Balance, Stereo &amp; Schutz</string>
+    <string name="dsp_balance_title">Kanalbalance</string>
+    <string name="dsp_balance_center">Mitte</string>
+    <string name="dsp_mono_title">Mono-Summierung</string>
+    <string name="dsp_mono_desc">Summiert den linken und rechten Kanal gleichmäßig zu Dual-Mono.</string>
+    <string name="dsp_swap_lr_title">L/R-Kanäle tauschen</string>
+    <string name="dsp_swap_lr_desc">Vertauscht den linken und rechten Stereokanal.</string>
+    <string name="dsp_invert_phase_title">Polarität invertieren (180°)</string>
+    <string name="dsp_invert_phase_desc">Kehrt die absolute Phasenpolarität des Ausgangssignals um.</string>
+    <string name="dsp_limiter_title">Transparenter Soft-Limiter</string>
+    <string name="dsp_limiter_desc">Begrenzt Spitzen über -0,5 dBFS sanft, um hartes digitales Clipping zu verhindern.</string>
+    <string name="dsp_save_preset_dialog_title">Konfiguration speichern</string>
+    <string name="dsp_save_preset_hint">Konfigurationsname</string>
+    <string name="dsp_autoeq_import_title">AutoEq / EqualizerAPO importieren</string>
+    <string name="dsp_autoeq_pick_file">ParametricEQ.txt-Datei auswählen</string>
+    <string name="dsp_autoeq_preset_name_optional">Als Konfiguration speichern (optional)</string>
+    <string name="dsp_autoeq_paste_hint">Inhalt von ParametricEQ.txt einfügen</string>
+    <string name="dsp_autoeq_import_success">%1$d PEQ-Filter importiert</string>
+    <string name="dsp_autoeq_import_invalid">Keine gültigen Preamp- oder Filter-Zeilen gefunden</string>
+    <string name="dsp_autoeq_export_title">AutoEq ParametricEQ.txt exportieren</string>
+    <string name="dsp_autoeq_copied">AutoEq-Profil in die Zwischenablage kopiert</string>
+    <string name="dsp_exact_freq_title">Band-%1$d-Frequenz</string>
+    <string name="dsp_cd_reset_eq">Grafik-EQ zurücksetzen</string>
+    <string name="dsp_cd_reset_crossfeed">Crossfeed zurücksetzen</string>
+    <string name="dsp_cd_reset_stereo">Balance &amp; Stereo zurücksetzen</string>
+    <string name="dsp_geq_title">Grafik-EQ</string>
+    <string name="dsp_peq_page_title">Parametrischer EQ</string>
+    <string name="dsp_cd_reset_peq">Parametrischen EQ zurücksetzen</string>
+    <string name="dsp_preset_default">Standard</string>
+    <string name="dsp_preset_custom">Benutzerdefiniert</string>
+    <string name="dsp_pill_save">Speichern</string>
+    <string name="dsp_pill_import">Importieren</string>
+    <string name="dsp_pill_share">Teilen</string>
+    <string name="dsp_action_apply">Anwenden</string>
+    <string name="dsp_autoeq_copy_short">Kopieren</string>
+    <string name="dsp_geq_amp_label">Amp</string>
+    <string name="dsp_presets_dialog_title">Konfigurationen</string>
+    <string name="dsp_geq_import_title">Grafischen EQ importieren</string>
+    <string name="dsp_geq_import_hint">Akzeptiert AutoEq-/EqualizerAPO-Text. Nicht-ISO-Frequenzen rasten auf das nächste Band ein (31 Hz – 16 kHz).</string>
+    <string name="dsp_geq_import_success">%1$d Grafik-EQ-Bänder importiert</string>
+    <string name="dsp_geq_import_snapped_warn">%1$d Filter importiert und auf 10-Band ISO gerastet/begrenzt. Für exakte Kurven den parametrischen EQ verwenden.</string>
+    <string name="dsp_peq_import_truncated">%1$d Filter importiert (%2$d zusätzliche ignoriert; max. 10 Bänder)</string>
+    <string name="dsp_geq_export_title">Grafik-EQ exportieren (.txt)</string>
+    <string name="dsp_geq_exact_amp_title">Vorverstärker (Amp)</string>
+    <string name="dsp_geq_exact_band_title">%1$s Hz Gain</string>
+    <string name="dsp_peq_preamp_label">Pre-Amp</string>
+    <string name="dsp_peq_frequency_label">Frequenz</string>
+    <string name="dsp_peq_q_label">Q</string>
+    <string name="dsp_peq_gain_label">Gain</string>
+    <string name="dsp_peq_type_label">Typ</string>
+    <string name="dsp_peq_band_enable_label">Band %1$d aktivieren</string>
+    <string name="dsp_peq_reset_band">Zurücksetzen</string>
+    <string name="dsp_band_label">Band %1$d</string>
+    <string name="dsp_exact_q_title">Band-%1$d-Q-Faktor</string>
+    <string name="dsp_exact_gain_title">Band-%1$d-Gain</string>
+    <string name="dsp_filter_peaking">Peaking</string>
+    <string name="dsp_filter_low_shelf">Low-Shelf</string>
+    <string name="dsp_filter_high_shelf">High-Shelf</string>
+    <string name="dsp_filter_low_pass">Tiefpass</string>
+    <string name="dsp_filter_high_pass">Hochpass</string>
+    <string name="dsp_filter_band_pass">Bandpass</string>
+    <string name="dsp_filter_bypass">Aus (Bypass)</string>
+    <string name="dsp_device_speaker">Lautsprecher</string>
+    <string name="dsp_device_wired">Kopfhörer</string>
+    <string name="dsp_device_bluetooth">Bluetooth</string>
+    <string name="dsp_device_usb_dac">USB DAC</string>
+    <string name="dsp_device_status_connected">Verbunden</string>
+    <string name="dsp_device_preview_banner">Bearbeite %1$s • Wiedergabe über %2$s</string>
+    <string name="dsp_device_switch_back">%1$s nutzen</string>
+
+    <!-- Playback Options Sub-Page -->
+    <string name="settings_playback_bypassed_note">Bei Bit-Perfect / DSD umgangen</string>
+    <string name="settings_pb_card_playback_title">Übergänge &amp; Wiedergabe</string>
+    <string name="settings_pb_gapless_title">Lückenlose Wiedergabe</string>
+    <string name="settings_pb_gapless_desc">Aufeinanderfolgende Titel nahtlos ohne Pausen abspielen.</string>
+    <string name="settings_pb_fade_play_pause_title">Ein-/Ausblenden bei Wiedergabe / Pause</string>
+    <string name="settings_pb_fade_play_pause_desc">Kurze Lautstärkerampe (~200 ms) zur Vermeidung von Knackgeräuschen.</string>
+    <string name="settings_pb_skip_silence_title">Stille überspringen</string>
+    <string name="settings_pb_skip_silence_desc">Stille Passagen zwischen oder innerhalb von Titeln automatisch kürzen.</string>
+
+    <string name="settings_pb_card_queue_title">Warteschlange &amp; Steuerung</string>
+    <string name="settings_pb_restore_title">Wiedergabesitzung wiederherstellen</string>
+    <string name="settings_pb_restore_off">Aus</string>
+    <string name="settings_pb_restore_queue">Warteschlange &amp; Position wiederherstellen</string>
+    <string name="settings_pb_restore_play">Wiederherstellen &amp; Automatisch abspielen</string>
+    <string name="settings_pb_tap_action_title">Beim Tippen auf einen Titel</string>
+    <string name="settings_pb_tap_play_list">Gesamte Liste abspielen</string>
+    <string name="settings_pb_tap_insert_next">Als Nächstes einfügen</string>
+    <string name="settings_pb_tap_play_single">Nur ausgewählten Titel abspielen</string>
+    <string name="settings_pb_headset_buttons_title">Headset- &amp; Bluetooth-Tasten</string>
+    <string name="settings_pb_headset_buttons_desc">1-, 2- oder 3-fach-Klick der Taste bei ausgeschaltetem Bildschirm unterstützen.</string>
+
+    <string name="settings_pb_card_device_title">Geräteverbindung</string>
+    <string name="settings_pb_autoplay_off">Aus</string>
+    <string name="settings_pb_autoplay_wired_usb">Kabel &amp; USB DAC</string>
+    <string name="settings_pb_autoplay_bt">Nur Bluetooth</string>
+    <string name="settings_pb_autoplay_all">Alle Geräte</string>
+    <string name="settings_pb_pause_disconnect_title">Beim Trennen pausieren</string>
+    <string name="settings_pb_pause_disconnect_desc">Pausieren, wenn Kabel/USB DAC getrennt oder Bluetooth getrennt wird.</string>
+
+    <string name="settings_pb_card_display_title">Anzeige &amp; Hintergrund</string>
+    <string name="settings_pb_keep_screen_off">Aus</string>
+    <string name="settings_pb_keep_screen_playing">Während der Wiedergabe</string>
+    <string name="settings_pb_keep_screen_now_playing">Immer in Aktuelle Wiedergabe</string>
+
+    <!-- Compressor -->
+    <string name="dsp_compressor_title">Kompressor</string>
+    <string name="dsp_cd_reset_compressor">Kompressor zurücksetzen</string>
+    <string name="dsp_compressor_attack_label">Attack</string>
+    <string name="dsp_compressor_release_label">Release</string>
+    <string name="dsp_compressor_ratio_label">Ratio</string>
+    <string name="dsp_compressor_freq_label">Frequenz</string>
+    <string name="dsp_compressor_threshold_label">Threshold</string>
+    <string name="dsp_compressor_gain_label">Gain</string>
+    <string name="dsp_crossfeed_preset_subtle">Subtil</string>
+    <string name="dsp_crossfeed_preset_nearfield">Studio-Nahfeld</string>
+
+    <!-- PlayDepth Speaker Boost & Surround -->
+    <string name="dsp_surround_title">Surround-Klang</string>
+    <string name="dsp_cd_reset_surround">Surround zurücksetzen</string>
+    <string name="dsp_surround_preset_natural">Natürlich</string>
+    <string name="dsp_surround_preset_music">Musik</string>
+    <string name="dsp_surround_preset_cinema">Kino</string>
+    <string name="dsp_surround_width">Raumbreite</string>
+    <string name="history_playlist_name">Hörverlauf</string>
+    <string name="playlist_history_desc">Automatisch erstellter Hörverlauf</string>
+    <string name="history_clear_title">Hörverlauf löschen?</string>
+    <string name="history_clear_msg">Möchtest du wirklich den gesamten Hörverlauf löschen? Titel auf deinem Gerät werden nicht gelöscht.</string>
+    <string name="history_cleared_toast">Hörverlauf gelöscht</string>
+    <string name="history_removed_song_toast">Titel aus dem Hörverlauf entfernt</string>
+    <string name="song_action_remove_history">Aus Hörverlauf entfernen</string>
+    <string name="lyrics_attribution_provider">Liedtext von %1$s</string>
+    <string name="lyrics_attribution_submitter">Zusammengestellt von %1$s</string>
+    <string name="toast_backup_restored_summary">Sicherung wiederhergestellt (%1$s)</string>
+    <string name="toast_backup_restored_eq_item">Equalizer</string>
+    <string name="toast_backup_error_empty">Die ausgewählte Sicherungsdatei ist leer</string>
+    <string name="toast_backup_error_invalid">Ungültige oder nicht unterstützte Sicherungsdatei</string>
+    <string name="toast_backup_error_corrupt">Sicherungsdatei ist beschädigt oder nicht lesbar</string>
+    <plurals name="webdav_account_count">
+        <item quantity="one">%1$d WebDAV-Server</item>
+        <item quantity="other">%1$d WebDAV-Server</item>
+    </plurals>
+    <plurals name="lyrics_byok_key_count">
+        <item quantity="one">%1$d API-Schlüssel</item>
+        <item quantity="other">%1$d API-Schlüssel</item>
+    </plurals>
+
+    <!-- Listening History Play Count -->
+    <string name="sort_option_most_played">Am häufigsten gehört</string>
+    <string name="sort_option_least_played">Am seltensten gehört</string>
+    <plurals name="history_play_count">
+        <item quantity="one">%d-mal gehört</item>
+        <item quantity="other">%d-mal gehört</item>
+    </plurals>
+
+    <string name="welcome_perm_notif_title">Wiedergabebenachrichtigungen</string>
+    <string name="welcome_perm_notif_desc">Zeigt Wiedergabesteuerungen in der Benachrichtigungsleiste und auf dem Sperrbildschirm an, während Musik im Hintergrund läuft.</string>
+    <string name="welcome_perm_notif_optional">Optional</string>
+
+    <!-- Bluetooth A2DP Codec Control & LDAC Auto-Match -->
+    <string name="bt_perm_grant_btn">Berechtigung erteilen</string>
+    <string name="bt_perm_open_settings_btn">App-Einstellungen öffnen</string>
+    <string name="bt_connected_device_title">Verbundenes Gerät</string>
+    <string name="bt_settings_card_title">Bluetooth-Einstellungen</string>
+    <string name="bt_auto_card_title">Auto-Match</string>
+    <string name="bt_device_none">Kein Bluetooth-Gerät verbunden</string>
+    <string name="bt_device_battery">Akku %d%%</string>
+    <string name="bt_device_volume">Medienlautstärke %1$d / %2$d</string>
+    <string name="bt_refresh">Aktualisieren</string>
+    <string name="bt_diag_card_title">Diagnose</string>
+    <string name="bt_diag_access_rw">Lesen / Schreiben</string>
+    <string name="bt_diag_access_ro">Nur lesen</string>
+    <string name="bt_diag_access_none">Nicht verfügbar</string>
+    <string name="bt_diag_switching">Wird angewendet &amp; überprüft…</string>
+    <string name="bt_result_applied">Angewendet (bestätigt)</string>
+    <string name="bt_result_partial">Zurückgesetzt / teilweise: %s</string>
+    <string name="bt_result_restricted">Vom System blockiert: %s</string>
+    <string name="bt_result_failed">Fehlgeschlagen: %s</string>
+    <string name="bt_manual_card_title">Manuelle Codec-Steuerung</string>
+    <string name="bt_manual_codec">Audio-Codec</string>
+    <string name="bt_manual_sample_rate">Audio-Abtastrate</string>
+    <string name="bt_manual_bit_depth">Audio-Bittiefe</string>
+    <string name="bt_manual_channel_mode">Audio-Kanalmodus</string>
+    <string name="bt_manual_ldac_quality">LDAC-Wiedergabequalität</string>
+    <string name="bt_manual_playback_quality">Wiedergabequalität</string>
+    <string name="bt_quality_high">Hoch (%s)</string>
+    <string name="bt_quality_mid">Ausgewogen (%s)</string>
+    <string name="bt_quality_low">Verbindung (%s)</string>
+    <string name="bt_quality_abr">Adaptiv (ABR)</string>
+    <string name="bt_quality_keep_current">Aktuelle beibehalten</string>
+    <string name="bt_manual_unavailable">Verbinde ein Bluetooth-Gerät mit lesbarem Codec-Status, um manuelle Einstellungen freizuschalten.</string>
+    <string name="bt_auto_enable_title">Auto-Match aktivieren</string>
+    <string name="bt_auto_enable_desc">Quellformat für LDAC / LHDC automatisch anpassen</string>
+    <string name="bt_auto_match_rate_title">Abtastrate anpassen</string>
+    <string name="bt_auto_match_rate_desc">Ganzzahlige Frequenzfamilien bevorzugen (44,1/88,2 vs. 48/96/192 kHz)</string>
+    <string name="bt_auto_match_bits_title">Bittiefe anpassen</string>
+    <string name="bt_auto_match_bits_desc">Gewählte Bittiefenrichtlinie innerhalb der Headset-Fähigkeiten anwenden</string>
+    <string name="bt_auto_bits_policy_title">Bittiefenrichtlinie</string>
+    <string name="bt_policy_exact">Exakt (16→16, 24→24, 32→32)</string>
+    <string name="bt_policy_cap_24">Auf 24-Bit begrenzen (Empfohlen)</string>
+    <string name="bt_policy_min_24">Mindestens 24-Bit (DSP-Headroom)</string>
+    <string name="bt_policy_min_32">Mindestens 32-Bit (DSP-Reserve)</string>
+    <string name="bt_auto_ldac_quality_title">Bevorzugte LDAC-Qualität</string>
+    <string name="bt_auto_preferred_quality_title">Bevorzugte Wiedergabequalität</string>
+    <string name="bt_auto_force_stereo_title">Stereo erzwingen</string>
+    <string name="bt_auto_force_stereo_desc">Immer Stereo anfordern, wenn das Headset es unterstützt</string>
+    <string name="bt_auto_switch_ldac_title">Automatisch zu LDAC/LHDC wechseln</string>
+    <string name="bt_auto_switch_ldac_desc">Automatisch zu LDAC oder LHDC wechseln, wenn ein anderer Codec aktiv ist und das Headset es unterstützt</string>
+    <string name="bt_auto_warmup_title">LDAC/LHDC-Wiedergabeverzögerung</string>
+    <string name="bt_auto_warmup_desc">Sendet digitale Stille beim Codec-Wechsel, damit der Anfang eines Titels nicht verloren geht</string>
+    <string name="bt_auto_keep_config_title">Konfiguration erzwingen</string>
+    <string name="bt_auto_keep_config_desc">Versucht die zuletzt angewendete Konfiguration wiederherzustellen, falls das System sie unerwartet ändert (begrenzte Versuche)</string>
+
+    <!-- WebDAV TOFU SSL Pinning -->
+    <string name="webdav_ssl_pin_title">Serverzertifikat vertrauen?</string>
+    <string name="webdav_ssl_pin_desc">Dieser HTTPS-Server verwendet ein von Android nicht vertrautes Zertifikat. Prüfen Sie den SHA-256-Fingerabdruck, bevor Sie es für diesen Host anheften.</string>
+    <string name="webdav_ssl_pin_host">Host</string>
+    <string name="webdav_ssl_pin_subject">Antragsteller</string>
+    <string name="webdav_ssl_pin_issuer">Aussteller</string>
+    <string name="webdav_ssl_pin_validity">Gültigkeit (UTC)</string>
+    <string name="webdav_ssl_pin_fingerprint">SHA-256-Fingerabdruck</string>
+    <string name="webdav_ssl_pin_confirm">Vertrauen &amp; Anheften</string>
+    <string name="webdav_ssl_pinned_badge">SSL angeheftet</string>
+    <string name="webdav_ssl_reconfirm_badge">SSL prüfen</string>
+    <string name="webdav_ssl_pin_required_hint">Verbindung testen oder speichern, um das Serverzertifikat zu prüfen und anzuheften.</string>
+    <string name="webdav_ssl_pinned_status">Angeheftetes Zertifikat: %1$s</string>
 </resources>

@@ -1,17 +1,6 @@
-/**
- * FolderListComponents — Top-level folder card list view and shared folder shape constants.
- *
- * @remarks
- * Renders the primary list view of media folders in the Music Library Folders tab with index fast-scroller
- * bubbles and empty state feedback.
- *
- * @see MusicFoldersListView
- * @see Folder
- */
+/** FolderListComponents — Top-level folder card list view and shared folder shape constants. */
 package com.quandot.musicplayer.feature.library.ui.components
 
-// External SDK / Jetpack / third-party libraries
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,7 +34,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -55,7 +43,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.artwork.ArtResolutionBucket
 import com.quandot.musicplayer.core.designsystem.components.AlbumArtImage
@@ -64,11 +51,11 @@ import com.quandot.musicplayer.core.designsystem.components.NoRippleSurface
 import com.quandot.musicplayer.core.designsystem.components.QueueEqualizerIndicator
 import com.quandot.musicplayer.core.designsystem.components.noRippleClickable
 import com.quandot.musicplayer.core.designsystem.theme.LocalBottomContentPadding
+import com.quandot.musicplayer.core.designsystem.theme.ThemedArtworkIcon
 import com.quandot.musicplayer.core.designsystem.theme.paneContentPadding
 import com.quandot.musicplayer.core.designsystem.theme.rememberAdaptiveLayoutInfo
 import com.quandot.musicplayer.core.designsystem.theme.themedDrawableRes
 
-// Domain models & theme tokens
 import com.quandot.musicplayer.core.model.Folder
 import com.quandot.musicplayer.core.model.Song
 
@@ -77,8 +64,6 @@ internal val FOLDER_CARD_SHAPE: RoundedCornerShape = RoundedCornerShape(16.dp)
 internal val FOLDER_ICON_SHAPE: RoundedCornerShape = RoundedCornerShape(12.dp)
 internal val VOLUME_CARD_SHAPE: RoundedCornerShape = RoundedCornerShape(18.dp)
 internal val VOLUME_ICON_SHAPE: RoundedCornerShape = RoundedCornerShape(14.dp)
-internal val FOLDER_SONG_ROW_SHAPE: RoundedCornerShape = RoundedCornerShape(12.dp)
-internal val FOLDER_SONG_THUMB_SHAPE: RoundedCornerShape = RoundedCornerShape(8.dp)
 internal val FOLDER_CRUMB_SHAPE: RoundedCornerShape = RoundedCornerShape(10.dp)
 internal val FOLDER_ACTION_BTN_SHAPE: RoundedCornerShape = RoundedCornerShape(12.dp)
 internal val FOLDER_SORT_MENU_SHAPE: RoundedCornerShape = RoundedCornerShape(20.dp)
@@ -104,7 +89,7 @@ fun MusicFoldersListView(
 
     val layout = rememberAdaptiveLayoutInfo()
     val bottomPadding = LocalBottomContentPadding.current
-    val folderIconRes = themedDrawableRes(R.drawable.ic_folder, R.drawable.ic_folder_light)
+    val folderIconRes = themedDrawableRes(R.drawable.ic_folder, R.drawable.ic_folder_light, R.drawable.ic_folder_mono)
     val typography = MaterialTheme.typography
     val colorScheme = MaterialTheme.colorScheme
     val folderTitleStyle = remember(typography) {
@@ -148,8 +133,8 @@ fun MusicFoldersListView(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Image(
-                        painter = painterResource(folderIconRes),
+                    ThemedArtworkIcon(
+                        iconRes = folderIconRes,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -195,7 +180,6 @@ fun MusicFoldersListView(
             }
         }
 
-        LibraryListTopFade(listState = listState)
 
         LibraryFastScroller(
             listState = listState,
@@ -264,8 +248,8 @@ internal fun FolderDirectoryCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Image(
-            painter = painterResource(themedDrawableRes(R.drawable.ic_folder, R.drawable.ic_folder_light)),
+        ThemedArtworkIcon(
+            iconRes = themedDrawableRes(R.drawable.ic_folder, R.drawable.ic_folder_light, R.drawable.ic_folder_mono),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier
@@ -305,7 +289,7 @@ internal fun FolderDirectoryCard(
 }
 
 /**
- * Unified borderless song row used in both local and WebDAV folder views.
+ * Unified folder-styled song card used in both local and WebDAV folder views.
  */
 @Composable
 internal fun FolderSongItemRow(
@@ -329,23 +313,24 @@ internal fun FolderSongItemRow(
         modifier = Modifier
             .then(if (maxRowWidth != null) Modifier.widthIn(max = maxRowWidth) else Modifier)
             .fillMaxWidth()
+            .clip(FOLDER_CARD_SHAPE)
+            .background(colorScheme.surfaceContainer)
             .then(
-                if (isCurrent) Modifier.background(colorScheme.primary.copy(alpha = 0.12f), FOLDER_SONG_ROW_SHAPE)
-                else Modifier
+                if (isCurrent) Modifier.background(colorScheme.primary.copy(alpha = 0.12f))
+                else Modifier,
             )
             .noRippleClickable(onClick = onClick)
-            .padding(vertical = 7.dp, horizontal = 8.dp),
+            .padding(start = 16.dp, top = 13.dp, bottom = 13.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(48.dp)
-                .clip(FOLDER_SONG_THUMB_SHAPE),
+                .size(46.dp)
+                .clip(FOLDER_ICON_SHAPE),
             contentAlignment = Alignment.Center,
         ) {
             AlbumArtImage(
                 song = song,
-                icon = Icons.Default.MusicNote,
                 bucket = ArtResolutionBucket.THUMBNAIL,
                 shape = RectangleShape,
                 modifier = Modifier.fillMaxSize(),
@@ -366,9 +351,12 @@ internal fun FolderSongItemRow(
             }
         }
 
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(SONG_ROW_ITEM_GAP))
 
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(
                 text = displayTitle,
                 style = if (isCurrent) titleCurrentStyle else titleStyle,
@@ -392,12 +380,13 @@ internal fun FolderSongItemRow(
         } else {
             colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
         }
+        val trailingModifier = Modifier.padding(start = SONG_ROW_ITEM_GAP)
         if (song.duration > 0L) {
             SongDurationColumn(
                 song = song,
                 durationStyle = typography.bodySmall,
                 durationColor = durationColor,
-                modifier = Modifier.padding(horizontal = 6.dp),
+                modifier = trailingModifier,
             )
         } else if (!trailingFallbackText.isNullOrBlank()) {
             Text(
@@ -406,16 +395,15 @@ internal fun FolderSongItemRow(
                 color = durationColor,
                 maxLines = 1,
                 softWrap = false,
-                modifier = Modifier.padding(horizontal = 6.dp),
+                modifier = trailingModifier,
             )
         }
 
-        IconButton(onClick = onMoreClick) {
-            Icon(
-                imageVector = Icons.Default.MoreVert,
-                contentDescription = moreContentDescription,
-                tint = if (isCurrent) colorScheme.primary else colorScheme.onSurfaceVariant,
-            )
-        }
+        SongRowMoreButton(
+            contentDescription = moreContentDescription,
+            tint = if (isCurrent) colorScheme.primary else colorScheme.onSurfaceVariant,
+            onClick = onMoreClick,
+            endOffset = 0.dp,
+        )
     }
 }

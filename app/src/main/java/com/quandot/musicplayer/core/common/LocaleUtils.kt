@@ -1,20 +1,8 @@
-/**
- * LocaleUtils — Automatic system-locale resolution and legacy sentinel string localization.
- *
- * @remarks
- * Constrains the app locale exclusively to Vietnamese (`vi`) or English (`en`) so unsupported OS
- * languages do not produce partially translated screens from mixed resource fallbacks. The
- * `@Composable` `localized*` helpers also map persisted Vietnamese/English sentinel strings from
- * historical SQLite scans onto localized `R.string.*` resources at render time without requiring a
- * database rescan on locale switch.
- *
- * @see MainActivity
- */
+/** LocaleUtils — Automatic system-locale resolution and legacy sentinel string localization. */
 @file:Suppress("AppBundleLocaleChanges")
 
 package com.quandot.musicplayer.core.common
 
-// External SDK / Jetpack / third-party libraries
 import android.app.LocaleManager
 import android.content.Context
 import android.content.res.Configuration
@@ -25,7 +13,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import java.util.Locale
 
-// Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.database.MusicDbHelper
 
@@ -76,9 +63,6 @@ object LocaleUtils {
     ): Context {
         val targetLocale = localeForCode(languageCode)
         Locale.setDefault(targetLocale)
-        // Use an empty Configuration delta so only locale/layoutDirection are overridden;
-        // copying baseContext's Configuration freezes screenWidthDp/screenHeightDp/orientation
-        // across rotations and breaks Compose Dialog window sizing in landscape.
         val config = Configuration().apply {
             setLocale(targetLocale)
             setLocales(LocaleList(targetLocale))

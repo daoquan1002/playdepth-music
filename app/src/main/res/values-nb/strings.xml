@@ -167,7 +167,6 @@
 
     <!-- Settings Screen -->
     <string name="settings_title">Innstillinger</string>
-    <string name="settings_about_title">Om</string>
     <string name="settings_version_text">Versjon v%1$s (%2$d)</string>
     <string name="about_app_tagline">En lett og moderne musikkspiller for Android.</string>
     <string name="about_driver_section_title">Lyddriver</string>
@@ -202,12 +201,12 @@
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_light">Lyst</string>
     <string name="settings_theme_dark">Mørkt</string>
-    <string name="settings_color_title">Fargepalett</string>
-    <string name="settings_color_dynamic">Dynamisk (Bakgrunn)</string>
-    <string name="settings_color_default">Standard</string>
-    <string name="settings_song_color_title">Omslagsbasert tema</string>
-    <string name="settings_song_color_desc">Utleder Material You-paletten fra omslagsbildet til det aktive sporet.</string>
+    <string name="settings_color_theme_title">Fargetema</string>
+    <string name="settings_color_theme_gold">Gold</string>
+    <string name="settings_color_theme_cobalt">Cobalt</string>
+    <string name="settings_color_theme_monet">Monet</string>
     <string name="settings_app_wallpaper_title">Appbakgrunn</string>
+    <string name="settings_app_wallpaper_master_switch_title">Aktiver appbakgrunn</string>
     <string name="settings_app_wallpaper_preview_text">Dette er et eksempel på tekst</string>
     <string name="settings_app_wallpaper_empty_hint">Ingen bilder valgt</string>
     <string name="settings_app_wallpaper_transparency_title">Bakgrunnsgjennomsiktighet</string>
@@ -241,10 +240,8 @@
     <string name="toast_timer_track_end">Avspilling settes på pause etter gjeldende spor</string>
     <string name="toast_timer_scheduled">Avspilling settes på pause kl. %1$s</string>
     <string name="settings_autoplay_title">Autoavspilling ved tilkobling</string>
-    <string name="settings_autoplay_desc">Gjenopptar avspilling automatisk når et hodesett eller en USB DAC kobles til.</string>
     <string name="settings_keep_screen_title">Hold skjermen på</string>
-    <string name="settings_keep_screen_desc">Forhindrer at skjermen slår seg av mens Spilles nå-skjermen er åpen.</string>
-    <string name="settings_usb_dac_section_title">USB DAC</string>
+    <string name="settings_usb_dac_section_title">Eksklusiv USB</string>
     <string name="settings_usb_dac_title">Eksklusiv USB-modus</string>
     <string name="settings_usb_dac_desc_disconnected">Sender Bit-Perfect-lyd direkte til USB DAC og omgår AudioFlinger og SRC.</string>
     <string name="settings_usb_dac_desc_permission">%1$s • Trykk nedenfor for å gi USB-tillatelse</string>
@@ -267,7 +264,7 @@
     <string name="usb_stats_label_source_format">Kildefil</string>
     <string name="usb_stats_label_dac_output">DAC-utdataformat</string>
     <string name="usb_stats_label_transport_mode">Transportmodus</string>
-    <string name="usb_stats_label_dsp_stages">Aktive DSP-trinn</string>
+    <string name="usb_stats_label_dsp_stages">Aktive behandlingstrinn</string>
     <string name="usb_stats_label_hw_volume">Maskinvarevolum</string>
     <string name="usb_stats_label_sw_vol_bypass">Omgåelse av SW-volum</string>
     <string name="usb_stats_label_volume_level">Volumnivå</string>
@@ -291,11 +288,11 @@
     <string name="usb_stats_bypass_inactive">Demper (64-bit SW)</string>
     <string name="usb_stats_hw_vol_supported">UAC-funksjonsenhet (%1$s)</string>
     <string name="usb_stats_hw_vol_sw_fallback">Utilgjengelig (64-bit SW-reserve)</string>
-    <string name="usb_stats_dsp_none_bypass">Ingen (Bit-Perfect-omgåelse)</string>
+    <string name="usb_stats_dsp_none_bypass">Ingen</string>
     <string name="usb_stats_muted_suffix">Dempet</string>
     <string name="usb_dac_hud_direct">Eksklusiv USB</string>
     <string name="usb_stats_refresh">Oppdater</string>
-    <string name="settings_usb_dsp_section_title">DSD og reserve-DSP</string>
+    <string name="settings_usb_dsp_section_title">DSD og konverter</string>
     <string name="settings_usb_dsd_mode_title">DSD-utgangsmodus</string>
     <string name="settings_usb_dsd_mode_desc">Velger DSD-overføringsmodus til DAC med automatisk reserve hvis det ikke støttes.</string>
     <string name="settings_usb_dsd_mode_auto">Auto</string>
@@ -321,12 +318,12 @@
     <string name="settings_battery_opt_title">Ubegrenset bakgrunnsaktivitet</string>
     <string name="settings_battery_opt_exempt">Unntatt fra batterioptimalisering</string>
     <string name="settings_battery_opt_restricted">Begrenset • Trykk for å deaktivere optimalisering</string>
-    <string name="settings_library_title">Bibliotekadministrasjon</string>
+    <string name="settings_library_title">Bibliotekstatistikk</string>
     <string name="settings_library_stats">%1$s • %2$s</string>
     <string name="settings_rescan_title">Skann musikkbibliotek på nytt</string>
     <string name="settings_rescan_scanning">Skanner enhetslagring…</string>
     <string name="settings_rescan_desc">Synkronisert</string>
-    <string name="settings_lyrics_title">Sangtekster</string>
+    <string name="settings_lyrics_title">Utseende og handlinger</string>
     <string name="settings_lyrics_font_size_title">Tekststørrelse for sangtekst</string>
     <string name="settings_lyrics_size_small">Liten</string>
     <string name="settings_lyrics_size_medium">Middels</string>
@@ -363,9 +360,9 @@
     <string name="toast_lyrics_cache_cleared">Sangteksthurtigbuffer tømt</string>
 
     <!-- Diagnostics & Debug Logs -->
-    <string name="settings_logs_title">Diagnostikk &amp; feilsøkingslogger</string>
+    <string name="settings_logs_title">Diagnostikk &amp; Feilsøkingslogger</string>
     <string name="settings_logs_toggle_title">Registrer detaljerte feilsøkingslogger</string>
-    <string name="settings_logs_preview_title">Vis diagnostikk &amp; logger</string>
+    <string name="settings_logs_preview_title">Vis diagnostikk &amp; Logger</string>
     <string name="settings_logs_preview_desc">Se lydstatus og feillogger raskt</string>
     <string name="settings_logs_share_title">Del loggfil</string>
     <string name="settings_logs_share_desc">Send loggfilen til en annen app for feilsøking</string>
@@ -373,7 +370,7 @@
     <string name="settings_logs_save_desc">Eksporterer diagnoselogger som en .txt-fil til enhetslagringen.</string>
     <string name="settings_logs_clear_title">Tøm feilsøkingslogger</string>
     <string name="settings_logs_clear_desc">Slett alle lagrede logger</string>
-    <string name="dialog_logs_preview_title">Lyddiagnostikk &amp; logger</string>
+    <string name="dialog_logs_preview_title">Lyddiagnostikk &amp; Logger</string>
     <string name="dialog_logs_clear_title">Tømme feilsøkingslogger?</string>
     <string name="dialog_logs_clear_msg">Sletter alle registrerte diagnoselogger fra applagringen.</string>
     <string name="action_copy">Kopier</string>
@@ -386,27 +383,28 @@
 
     <!-- Settings Categories & Backup/Restore -->
     <string name="settings_cat_appearance_title">Utseende</string>
+    <string name="settings_look_and_feel_title">Utseende og følelse</string>
     <string name="settings_cat_playback_title">Avspillingsalternativer</string>
+    <string name="settings_cat_audio_title">Lyd</string>
     <string name="settings_cat_lyrics_title">Sangtekster</string>
     <string name="settings_cat_library_title">Bibliotekadministrasjon</string>
     <string name="settings_cat_debug_title">Feilsøking</string>
-    <string name="settings_cat_backup_title">Sikkerhetskopi &amp; gjenoppretting</string>
-    <string name="settings_backup_section_title">Sikkerhetskopiering &amp; gjenoppretting av data</string>
-    <string name="settings_backup_info">Inkluderer appinnstillinger, egendefinerte spillelister, favorittspor og lyttehistorikk.</string>
+    <string name="settings_cat_backup_title">Sikkerhetskopi &amp; Gjenoppretting</string>
+    <string name="settings_backup_section_title">Sikkerhetskopiering &amp; Gjenoppretting av data</string>
+    <string name="settings_backup_info">Inkluderer appinnstillinger, equalizer-profiler (DSP) og egendefinerte konfigurasjoner, tekstoversettelse og BYOK API-nøkler, WebDAV-servere og passord, egendefinert bakgrunn, spillelister, favoritter og lyttehistorikk.</string>
     <string name="settings_backup_create_title">Opprett sikkerhetskopifil</string>
     <string name="settings_backup_restore_title">Gjenopprett fra sikkerhetskopi</string>
     <string name="toast_backup_saved">Sikkerhetskopi lagret</string>
-    <string name="toast_backup_restored">Sikkerhetskopi gjenopprettet (%1$s, %2$s)</string>
     <string name="toast_backup_error">Sikkerhetskopiering / gjenoppretting mislyktes: %1$s</string>
-    <string name="settings_amoled_title">AMOLED-modus</string>
+    <string name="settings_amoled_title">Monokrom bakgrunnsmodus</string>
     <string name="settings_amoled_desc">Ren svart og ren hvit kontrast på tvers av mørke og lyse temaer</string>
     <string name="settings_now_playing_style_title">Stil for Spiller nå</string>
     <string name="settings_now_playing_style_modern">Moderne</string>
     <string name="settings_now_playing_style_modern_desc">Kant-til-kant albumomslag mykt tonet inn i en dynamisk omgivelsesbakgrunn</string>
-    <string name="settings_now_playing_style_modern_desc_tablet">Avrundet albumomslag på en dynamisk omgivelsesbakgrunn med flytende liggende HUD og innebygd sangtekst &amp; kø</string>
+    <string name="settings_now_playing_style_modern_desc_tablet">Avrundet albumomslag på en dynamisk omgivelsesbakgrunn med flytende liggende HUD og innebygd sangtekst &amp; Kø</string>
     <string name="settings_now_playing_style_classic">Klassisk</string>
     <string name="settings_now_playing_style_classic_desc">Tradisjonelt avrundet albumomslagskort på standard Material 3-overflate</string>
-    <string name="settings_now_playing_style_classic_desc_tablet">Avrundet albumomslag på standard Material 3-overflate med flytende liggende HUD og innebygd sangtekst &amp; kø</string>
+    <string name="settings_now_playing_style_classic_desc_tablet">Avrundet albumomslag på standard Material 3-overflate med flytende liggende HUD og innebygd sangtekst &amp; Kø</string>
     <string name="cd_lyrics_short">Sangtekst</string>
     <string name="cd_queue_short">Kø</string>
     <string name="settings_now_playing_blend_title">Kanttoning av omslag</string>
@@ -587,7 +585,7 @@
     <string name="settings_lyrics_provider_byok">BYOK AI</string>
     <string name="settings_lyrics_byok_provider_title">Leverandør</string>
     <string name="settings_lyrics_byok_gemini">Gemini</string>
-    <string name="settings_lyrics_byok_openai">OpenAI-kompatibel</string>
+    <string name="settings_lyrics_byok_openai">OpenAI</string>
     <string name="settings_lyrics_byok_deepl">DeepL</string>
     <string name="settings_lyrics_byok_other">Annet</string>
     <string name="settings_lyrics_byok_model_label">Modell</string>
@@ -612,5 +610,244 @@
     <string name="settings_lyrics_target_lang_device_hint">Bruker enhetens språk (%1$s)</string>
     <string name="settings_lyrics_target_lang_code_hint">2-bokstavers ISO-kode. Tomt for enhetsspråk.</string>
     <string name="toast_lyrics_translate_failed">Kunne ikke oversette sangteksten</string>
+    <string name="toast_lyrics_online_not_found">Fant ikke sangtekst på nett</string>
     <string name="translation_free_powered_by_google">Drevet av Google Oversetter</string>
+
+    <!-- Audiophile DSP & Equalizer -->
+    <string name="dsp_screen_title">Equalizer</string>
+    <string name="dsp_master_switch_title">Aktiver equalizer</string>
+    <string name="dsp_action_delete_preset">Slett forhåndsinnstilling</string>
+    <string name="dsp_crossfeed_title">Hodetelefon-crossfeed (BS2B)</string>
+    <string name="dsp_crossfeed_preset_default">Standard</string>
+    <string name="dsp_crossfeed_preset_chumoy">Chu Moy</string>
+    <string name="dsp_crossfeed_preset_meier">Jan Meier</string>
+    <string name="dsp_crossfeed_preset_custom">Egendefinert</string>
+    <string name="dsp_crossfeed_cutoff_label">Delefrekvens</string>
+    <string name="dsp_crossfeed_feed_label">Crossfeed-nivå</string>
+    <string name="dsp_stereo_tools_title">Balanse, stereo og beskyttelse</string>
+    <string name="dsp_balance_title">Kanalbalanse</string>
+    <string name="dsp_balance_center">Midt</string>
+    <string name="dsp_mono_title">Mononedmiksing</string>
+    <string name="dsp_mono_desc">Summerer venstre og høyre kanal likt til dobbel mono.</string>
+    <string name="dsp_swap_lr_title">Bytt L/R-kanaler</string>
+    <string name="dsp_swap_lr_desc">Bytter om på venstre og høyre stereokanal.</string>
+    <string name="dsp_invert_phase_title">Inverter polaritet (180°)</string>
+    <string name="dsp_invert_phase_desc">Snur absolutt fasepolaritet på utgangsbølgeformen.</string>
+    <string name="dsp_limiter_title">Transparent myk limiter</string>
+    <string name="dsp_limiter_desc">Avrunder topper over -0,5 dBFS mykt for å unngå hard digital klipping.</string>
+    <string name="dsp_save_preset_dialog_title">Lagre konfigurasjon</string>
+    <string name="dsp_save_preset_hint">Konfigurasjonsnavn</string>
+    <string name="dsp_autoeq_import_title">Importer AutoEq / EqualizerAPO</string>
+    <string name="dsp_autoeq_pick_file">Velg ParametricEQ.txt-fil</string>
+    <string name="dsp_autoeq_preset_name_optional">Lagre som konfigurasjon (valgfritt)</string>
+    <string name="dsp_autoeq_paste_hint">Lim inn ParametricEQ.txt-innhold</string>
+    <string name="dsp_autoeq_import_success">Importerte %1$d PEQ-filtre</string>
+    <string name="dsp_autoeq_import_invalid">Fant ingen gyldige Preamp- eller Filter-linjer</string>
+    <string name="dsp_autoeq_export_title">Eksporter AutoEq ParametricEQ.txt</string>
+    <string name="dsp_autoeq_copied">Kopierte AutoEq-profil til utklippstavlen</string>
+    <string name="dsp_exact_freq_title">Frekvens for bånd %1$d</string>
+    <string name="dsp_cd_reset_eq">Tilbakestill grafisk EQ</string>
+    <string name="dsp_cd_reset_crossfeed">Tilbakestill crossfeed</string>
+    <string name="dsp_cd_reset_stereo">Tilbakestill balanse og stereo</string>
+    <string name="dsp_geq_title">Grafisk EQ</string>
+    <string name="dsp_peq_page_title">Parametrisk EQ</string>
+    <string name="dsp_cd_reset_peq">Tilbakestill parametrisk EQ</string>
+    <string name="dsp_preset_default">Standard</string>
+    <string name="dsp_preset_custom">Egendefinert</string>
+    <string name="dsp_pill_save">Lagre</string>
+    <string name="dsp_pill_import">Importer</string>
+    <string name="dsp_pill_share">Del</string>
+    <string name="dsp_action_apply">Bruk</string>
+    <string name="dsp_autoeq_copy_short">Kopier</string>
+    <string name="dsp_geq_amp_label">Preamp</string>
+    <string name="dsp_presets_dialog_title">Konfigurasjoner</string>
+    <string name="dsp_geq_import_title">Importer grafisk EQ</string>
+    <string name="dsp_geq_import_hint">Godtar AutoEq/EqualizerAPO-tekst. Ikke-ISO-frekvenser justeres til nærmeste bånd (31 Hz – 16 kHz).</string>
+    <string name="dsp_geq_import_success">Importerte %1$d bånd for grafisk EQ</string>
+    <string name="dsp_geq_import_snapped_warn">Importerte %1$d filtre justert/begrenset til 10-bånds ISO. Bruk parametrisk EQ for eksakte kurver.</string>
+    <string name="dsp_peq_import_truncated">Importerte %1$d filtre (%2$d ekstra ignorert; maks 10 bånd)</string>
+    <string name="dsp_geq_export_title">Eksporter grafisk EQ (.txt)</string>
+    <string name="dsp_geq_exact_amp_title">Forforsterker (Amp)</string>
+    <string name="dsp_geq_exact_band_title">Forsterkning ved %1$s Hz</string>
+    <string name="dsp_peq_preamp_label">Pre Amp</string>
+    <string name="dsp_peq_frequency_label">Frekvens</string>
+    <string name="dsp_peq_q_label">Q</string>
+    <string name="dsp_peq_gain_label">Forsterkning</string>
+    <string name="dsp_peq_type_label">Type</string>
+    <string name="dsp_peq_band_enable_label">Aktiver bånd %1$d</string>
+    <string name="dsp_peq_reset_band">Tilbakestill</string>
+    <string name="dsp_band_label">Bånd %1$d</string>
+    <string name="dsp_exact_q_title">Q-faktor for bånd %1$d</string>
+    <string name="dsp_exact_gain_title">Forsterkning for bånd %1$d</string>
+    <string name="dsp_filter_peaking">Peaking</string>
+    <string name="dsp_filter_low_shelf">Lav hylle (Low Shelf)</string>
+    <string name="dsp_filter_high_shelf">Høy hylle (High Shelf)</string>
+    <string name="dsp_filter_low_pass">Lavpass</string>
+    <string name="dsp_filter_high_pass">Høypass</string>
+    <string name="dsp_filter_band_pass">Båndpass</string>
+    <string name="dsp_filter_bypass">Av (Bypass)</string>
+    <string name="dsp_device_speaker">Høyttaler</string>
+    <string name="dsp_device_wired">Hodetelefoner</string>
+    <string name="dsp_device_bluetooth">Bluetooth</string>
+    <string name="dsp_device_usb_dac">USB DAC</string>
+    <string name="dsp_device_status_connected">Tilkoblet</string>
+    <string name="dsp_device_preview_banner">Redigerer %1$s • Spiller via %2$s</string>
+    <string name="dsp_device_switch_back">Bruk %1$s</string>
+
+    <!-- Playback Options Sub-Page -->
+    <string name="settings_playback_bypassed_note">Forbikoblet for Bit-Perfect / DSD</string>
+    <string name="settings_pb_card_playback_title">Overganger og avspilling</string>
+    <string name="settings_pb_gapless_title">Avspilling uten pause (Gapless)</string>
+    <string name="settings_pb_gapless_desc">Spill etterfølgende spor sømløst uten opphold.</string>
+    <string name="settings_pb_fade_play_pause_title">Ton inn/ut ved spill / pause</string>
+    <string name="settings_pb_fade_play_pause_desc">Kort volumrampe (~200 ms) for å unngå klikkelyder.</string>
+    <string name="settings_pb_skip_silence_title">Hopp over stillhet</string>
+    <string name="settings_pb_skip_silence_desc">Klipp automatisk bort stille partier mellom eller inne i spor.</string>
+
+    <string name="settings_pb_card_queue_title">Kø og kontroller</string>
+    <string name="settings_pb_restore_title">Gjenopprett avspillingsøkt</string>
+    <string name="settings_pb_restore_off">Av</string>
+    <string name="settings_pb_restore_queue">Gjenopprett kø og posisjon</string>
+    <string name="settings_pb_restore_play">Gjenopprett og spill av automatisk</string>
+    <string name="settings_pb_tap_action_title">Ved trykk på spor</string>
+    <string name="settings_pb_tap_play_list">Spill hele listen</string>
+    <string name="settings_pb_tap_insert_next">Sett inn som neste spor</string>
+    <string name="settings_pb_tap_play_single">Spill kun valgt spor</string>
+    <string name="settings_pb_headset_buttons_title">Hodesett- og Bluetooth-knapper</string>
+    <string name="settings_pb_headset_buttons_desc">Støtt 1-, 2- eller 3-trykks knappekontroller når skjermen er av.</string>
+
+    <string name="settings_pb_card_device_title">Enhetstilkobling</string>
+    <string name="settings_pb_autoplay_off">Av</string>
+    <string name="settings_pb_autoplay_wired_usb">Kablet og USB DAC</string>
+    <string name="settings_pb_autoplay_bt">Kun Bluetooth</string>
+    <string name="settings_pb_autoplay_all">Alle enheter</string>
+    <string name="settings_pb_pause_disconnect_title">Sett på pause ved frakobling</string>
+    <string name="settings_pb_pause_disconnect_desc">Sett på pause når du kobler fra kablet/USB DAC eller Bluetooth.</string>
+
+    <string name="settings_pb_card_display_title">Skjerm og bakgrunn</string>
+    <string name="settings_pb_keep_screen_off">Av</string>
+    <string name="settings_pb_keep_screen_playing">Under avspilling</string>
+    <string name="settings_pb_keep_screen_now_playing">Alltid på Spiller nå</string>
+
+    <!-- Compressor -->
+    <string name="dsp_compressor_title">Kompressor</string>
+    <string name="dsp_cd_reset_compressor">Tilbakestill kompressor</string>
+    <string name="dsp_compressor_attack_label">Attack</string>
+    <string name="dsp_compressor_release_label">Release</string>
+    <string name="dsp_compressor_ratio_label">Ratio</string>
+    <string name="dsp_compressor_freq_label">Frekvens</string>
+    <string name="dsp_compressor_threshold_label">Terskel</string>
+    <string name="dsp_compressor_gain_label">Forsterkning</string>
+    <string name="dsp_crossfeed_preset_subtle">Subtil</string>
+    <string name="dsp_crossfeed_preset_nearfield">Studio nærfelt</string>
+
+    <!-- PlayDepth Speaker Boost & Surround -->
+    <string name="dsp_surround_title">Surroundlyd</string>
+    <string name="dsp_cd_reset_surround">Tilbakestill surround</string>
+    <string name="dsp_surround_preset_natural">Naturlig</string>
+    <string name="dsp_surround_preset_music">Musikk</string>
+    <string name="dsp_surround_preset_cinema">Kino</string>
+    <string name="dsp_surround_width">Romlig bredde</string>
+    <string name="history_playlist_name">Lyttehistorikk</string>
+    <string name="playlist_history_desc">Automatisk generert lyttehistorikk</string>
+    <string name="history_clear_title">Tømme lyttehistorikken?</string>
+    <string name="history_clear_msg">Er du sikker på at du vil tømme hele lyttehistorikken? Sanger på enheten din blir ikke slettet.</string>
+    <string name="history_cleared_toast">Lyttehistorikken er tømt</string>
+    <string name="history_removed_song_toast">Sang fjernet fra lyttehistorikken</string>
+    <string name="song_action_remove_history">Fjern fra lyttehistorikk</string>
+    <string name="lyrics_attribution_provider">Sangtekst fra %1$s</string>
+    <string name="lyrics_attribution_submitter">Kuratert av %1$s</string>
+    <string name="toast_backup_restored_summary">Sikkerhetskopi gjenopprettet (%1$s)</string>
+    <string name="toast_backup_restored_eq_item">Equalizer</string>
+    <string name="toast_backup_error_empty">Den valgte sikkerhetskopifilen er tom</string>
+    <string name="toast_backup_error_invalid">Ugyldig eller ikke-støttet sikkerhetskopifil</string>
+    <string name="toast_backup_error_corrupt">Sikkerhetskopifilen er skadet eller uleselig</string>
+    <plurals name="webdav_account_count">
+        <item quantity="one">%1$d WebDAV-server</item>
+        <item quantity="other">%1$d WebDAV-servere</item>
+    </plurals>
+    <plurals name="lyrics_byok_key_count">
+        <item quantity="one">%1$d API-nøkkel</item>
+        <item quantity="other">%1$d API-nøkler</item>
+    </plurals>
+
+    <!-- Listening History Play Count -->
+    <string name="sort_option_most_played">Mest avspilt</string>
+    <string name="sort_option_least_played">Minst avspilt</string>
+    <plurals name="history_play_count">
+        <item quantity="one">Spilt %d gang</item>
+        <item quantity="other">Spilt %d ganger</item>
+    </plurals>
+
+    <string name="welcome_perm_notif_title">Avspillingsvarsler</string>
+    <string name="welcome_perm_notif_desc">Viser avspillingskontroller i varslingsskyggen og på låseskjermen mens musikk spilles i bakgrunnen.</string>
+    <string name="welcome_perm_notif_optional">Valgfritt</string>
+
+    <!-- Bluetooth A2DP Codec Control & LDAC Auto-Match -->
+    <string name="bt_perm_grant_btn">Gi tillatelse</string>
+    <string name="bt_perm_open_settings_btn">Åpne appinnstillinger</string>
+    <string name="bt_connected_device_title">Tilkoblet enhet</string>
+    <string name="bt_settings_card_title">Bluetooth-innstillinger</string>
+    <string name="bt_auto_card_title">Auto-Match</string>
+    <string name="bt_device_none">Ingen Bluetooth-enhet tilkoblet</string>
+    <string name="bt_device_battery">Batteri %d%%</string>
+    <string name="bt_device_volume">Medievolum %1$d / %2$d</string>
+    <string name="bt_refresh">Oppdater</string>
+    <string name="bt_diag_card_title">Diagnostikk</string>
+    <string name="bt_diag_access_rw">Lese / Skrive</string>
+    <string name="bt_diag_access_ro">Skrivebeskyttet</string>
+    <string name="bt_diag_access_none">Utilgjengelig</string>
+    <string name="bt_diag_switching">Bruker og bekrefter…</string>
+    <string name="bt_result_applied">Brukt (verifisert)</string>
+    <string name="bt_result_partial">Tilbakestilt / delvis: %s</string>
+    <string name="bt_result_restricted">Blokkert av systemet: %s</string>
+    <string name="bt_result_failed">Mislyktes: %s</string>
+    <string name="bt_manual_card_title">Manuell kodekkontroll</string>
+    <string name="bt_manual_codec">Lydkodek</string>
+    <string name="bt_manual_sample_rate">Samplingsfrekvens</string>
+    <string name="bt_manual_bit_depth">Bitdybde</string>
+    <string name="bt_manual_channel_mode">Kanalmodus</string>
+    <string name="bt_manual_ldac_quality">LDAC-avspillingskvalitet</string>
+    <string name="bt_manual_playback_quality">Avspillingskvalitet</string>
+    <string name="bt_quality_high">Høy (%s)</string>
+    <string name="bt_quality_mid">Balansert (%s)</string>
+    <string name="bt_quality_low">Tilkobling (%s)</string>
+    <string name="bt_quality_abr">Adaptiv (ABR)</string>
+    <string name="bt_quality_keep_current">Behold nåværende</string>
+    <string name="bt_manual_unavailable">Koble til en Bluetooth-enhet med lesbar kodekstatus for å låse opp manuelle innstillinger.</string>
+    <string name="bt_auto_enable_title">Aktiver Auto-Match</string>
+    <string name="bt_auto_enable_desc">Tilpass kildeformatet automatisk for LDAC / LHDC</string>
+    <string name="bt_auto_match_rate_title">Tilpass samplingsfrekvens</string>
+    <string name="bt_auto_match_rate_desc">Foretrekk heltallsmultipler (44,1/88,2 vs. 48/96/192 kHz)</string>
+    <string name="bt_auto_match_bits_title">Tilpass bitdybde</string>
+    <string name="bt_auto_match_bits_desc">Bruk valgt bitdybderegel innenfor hodetelefonenes støtte</string>
+    <string name="bt_auto_bits_policy_title">Bitdybderegel</string>
+    <string name="bt_policy_exact">Eksakt (16→16, 24→24, 32→32)</string>
+    <string name="bt_policy_cap_24">Begrens til 24-bit (Anbefalt)</string>
+    <string name="bt_policy_min_24">Minimum 24-bit (DSP-margin)</string>
+    <string name="bt_policy_min_32">Minimum 32-bit (DSP-margin)</string>
+    <string name="bt_auto_ldac_quality_title">Foretrukket LDAC-kvalitet</string>
+    <string name="bt_auto_preferred_quality_title">Foretrukket avspillingskvalitet</string>
+    <string name="bt_auto_force_stereo_title">Tving stereo</string>
+    <string name="bt_auto_force_stereo_desc">Be alltid om stereo når hodesettet støtter det</string>
+    <string name="bt_auto_switch_ldac_title">Bytt automatisk til LDAC/LHDC</string>
+    <string name="bt_auto_switch_ldac_desc">Bytt automatisk til LDAC eller LHDC hvis en annen kodek er aktiv og hodetelefonene støtter det</string>
+    <string name="bt_auto_warmup_title">LDAC/LHDC-avspillingsforsinkelse</string>
+    <string name="bt_auto_warmup_desc">Sender digital stillhet under kodekbytte slik at starten av sporet aldri kuttes</string>
+    <string name="bt_auto_keep_config_title">Tving konfigurasjon</string>
+    <string name="bt_auto_keep_config_desc">Forsøk å gjenopprette sist brukte oppsett hvis systemet endrer det uventet (begrenset antall forsøk)</string>
+
+    <!-- WebDAV TOFU SSL Pinning -->
+    <string name="webdav_ssl_pin_title">Stole på serversertifikatet?</string>
+    <string name="webdav_ssl_pin_desc">Denne HTTPS-serveren bruker et sertifikat Android ikke stoler på. Kontroller SHA-256-fingeravtrykket før du fester det for denne verten.</string>
+    <string name="webdav_ssl_pin_host">Vert</string>
+    <string name="webdav_ssl_pin_subject">Emne</string>
+    <string name="webdav_ssl_pin_issuer">Utsteder</string>
+    <string name="webdav_ssl_pin_validity">Gyldighet (UTC)</string>
+    <string name="webdav_ssl_pin_fingerprint">SHA-256-fingeravtrykk</string>
+    <string name="webdav_ssl_pin_confirm">Stol på og fest</string>
+    <string name="webdav_ssl_pinned_badge">SSL festet</string>
+    <string name="webdav_ssl_reconfirm_badge">Bekreft SSL</string>
+    <string name="webdav_ssl_pin_required_hint">Test tilkobling eller lagre for å bekrefte og feste sertifikatet.</string>
+    <string name="webdav_ssl_pinned_status">Festet sertifikat: %1$s</string>
 </resources>

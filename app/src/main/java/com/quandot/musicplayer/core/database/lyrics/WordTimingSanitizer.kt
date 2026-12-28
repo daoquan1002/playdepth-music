@@ -1,143 +1,208 @@
-/**
- * WordTimingSanitizer — Shared word-level timestamp repair for karaoke lyrics parsers.
- *
- * @remarks
- * Forced-alignment pipelines (Whisper, Gentle, auto-synced LRC/TTML/YAML) frequently emit
- * degenerate word intervals: duplicate `startMs` groups, zero-duration trailing words, and
- * compressed bursts where 3+ words are crammed into `< 65ms` each (either after a stalled word
- * or at the start of a line before trailing silence). Sanitizing these during parsing keeps the
- * Compose draw path allocation-free and guarantees consistent sweep behavior across YAML, TTML,
- * and Enhanced LRC sources.
- *
- * @see YamlLyricsParser
- * @see TtmlLyricsParser
- * @see LrcLyricsParser
- */
+/** WordTimingSanitizer — Minimal word timestamp hygiene and document-level corruption downgrade to line-sync. */
 package com.quandot.musicplayer.core.database.lyrics
 
-// Domain models & theme tokens
+import kotlin.math.abs
+
+import com.quandot.musicplayer.core.model.LyricLine
 import com.quandot.musicplayer.core.model.LyricWord
 
 // ═══ Constants ═══
-private const val MIN_TRAILING_WORD_DURATION_MS = 160L
-private const val TARGET_TRAILING_WORD_DURATION_MS = 220L
-private const val MIN_BURST_WORDS = 3
-private const val BURST_WORD_THRESHOLD_MS = 65L
-private const val STALL_PRECEDING_WORD_MS = 600L
-private const val NATURAL_STALL_KEEP_MS = 300L
-private const val TARGET_BURST_WORD_MS = 180L
-private const val MAX_EXPANDED_BURST_SPAN_MS = 3_500L
+private const val MIN_ZERO_DURATION_DUPLICATE_RUN_MS = 220L
+private const val MIN_EVALUATED_WORD_LINES = 4
+private const val MIN_CORRUPTED_WORD_LINES = 2
+private const val CORRUPTED_LINE_RATIO_THRESHOLD = 0.20f
+private const val LATE_TAIL_DRIFT_MS = 400L
+private const val SIMULTANEOUS_LINE_START_WINDOW_MS = 350L
+private const val ADJACENT_LINE_SEARCH_WINDOW_MS = 2_000L
+private const val SHARED_WORD_MATCH_TOLERANCE_MS = 25L
+private const val MIN_SHARED_WORD_STOLEN_COUNT = 2
+private const val SYNTHETIC_BURST_MAX_WORD_MS = 55L
+private const val SYNTHETIC_BURST_MIN_WORDS = 4
 
 // ═══ Sanitizer ═══
 internal object WordTimingSanitizer {
 
     /**
-     * Repairs degenerate word timings for a single lyric line without encroaching on [nextLineStartMs].
-     *
-     * Returns the sanitized word list alongside the (possibly extended) effective line end timestamp.
+     * Applies minimal non-destructive word timestamp hygiene for a single lyric line:
+     * ensures non-negative bounds (`endMs >= startMs`) and splits consecutive words sharing
+     * an identical `startMs` by character weight without altering genuinely timed words.
      */
     fun sanitize(
         words: List<LyricWord>,
         lineEndMs: Long,
         nextLineStartMs: Long?,
     ): Pair<List<LyricWord>, Long> {
-        if (words.isEmpty() || words.none { it.startMs > 0L }) return words to lineEndMs
-        val out = words.toMutableList()
+        if (words.isEmpty()) return words to lineEndMs
+        val out = ArrayList<LyricWord>(words.size)
+        var changed = false
+        for (word in words) {
+            val safeStart = word.startMs.coerceAtLeast(0L)
+            val safeEnd = word.endMs.coerceAtLeast(safeStart)
+            if ((safeStart != word.startMs) || (safeEnd != word.endMs)) {
+                out.add(word.copy(startMs = safeStart, endMs = safeEnd))
+                changed = true
+            } else {
+                out.add(word)
+            }
+        }
+        if (out.none { it.startMs > 0L }) {
+            return (if (changed) out else words) to lineEndMs
+        }
+
         var effectiveLineEndMs = lineEndMs
+        var idx = 0
+        while (idx < out.size) {
+            var endIdx = idx
+            val runStart = out[idx].startMs
+            var runMaxEnd = out[idx].endMs
+            while ((endIdx + 1 < out.size) && (out[endIdx + 1].startMs == runStart)) {
+                endIdx++
+                if (out[endIdx].endMs > runMaxEnd) {
+                    runMaxEnd = out[endIdx].endMs
+                }
+            }
+            if (endIdx > idx) {
+                val targetEnd = resolveDuplicateRunEndMs(
+                    out = out,
+                    endIdx = endIdx,
+                    runStart = runStart,
+                    runMaxEnd = runMaxEnd,
+                    lineEndMs = effectiveLineEndMs,
+                    nextLineStartMs = nextLineStartMs,
+                )
+                if (targetEnd > runStart) {
+                    redistributeRangeByCharWeight(out, idx, endIdx, runStart, targetEnd)
+                    changed = true
+                    if (endIdx == out.lastIndex) {
+                        effectiveLineEndMs = maxOf(effectiveLineEndMs, targetEnd)
+                    }
+                }
+            }
+            idx = endIdx + 1
+        }
 
-        // 1. Split identical startMs word groups that already span a positive window
-        splitDuplicateStartRuns(out)
+        return (if (changed) out else words) to effectiveLineEndMs
+    }
 
-        // 2. Decompress forced-alignment bursts (>= 3 consecutive words averaging < 65ms)
-        var i = 0
-        while (i <= out.size - MIN_BURST_WORDS) {
-            if ((out[i].endMs - out[i].startMs) >= BURST_WORD_THRESHOLD_MS) {
-                i++
+    /**
+     * Evaluates document-wide word-sync integrity and downgrades severely corrupted forced-aligned
+     * lyrics to clean line-synced mode by stripping unreliable word lists while preserving line timings.
+     */
+    fun downgradeCorruptedWordSync(lines: List<LyricLine>): Pair<List<LyricLine>, Boolean> {
+        if (!hasSeverelyCorruptedWordTimings(lines)) return lines to false
+        val stripped = lines.map { line ->
+            if (line.words.isEmpty()) line else line.copy(words = emptyList())
+        }
+        return stripped to true
+    }
+
+    /**
+     * Returns `true` when a significant fraction of timed word lines exhibit clear forced-alignment
+     * corruption (words outside line bounds, cross-line stolen word starts, or synthetic <=55ms bursts).
+     */
+    fun hasSeverelyCorruptedWordTimings(lines: List<LyricLine>): Boolean {
+        if (lines.size < MIN_EVALUATED_WORD_LINES) return false
+        var evaluatedCount = 0
+        var corruptedCount = 0
+        for (i in lines.indices) {
+            val line = lines[i]
+            val words = line.words
+            if (words.isEmpty() || (line.endMs <= line.startMs) || words.none { it.startMs > 0L }) {
                 continue
             }
-            var j = i
-            while (j + 1 < out.size && (out[j + 1].endMs - out[j + 1].startMs) < BURST_WORD_THRESHOLD_MS) {
-                j++
-            }
-            val burstCount = j - i + 1
-            if (burstCount >= MIN_BURST_WORDS) {
-                val prev = if (i > 0) out[i - 1] else null
-                val prevDur = if (prev != null) prev.endMs - prev.startMs else 0L
-                if (prev != null && prevDur >= STALL_PRECEDING_WORD_MS) {
-                    // Case A: Borrow excess time from the preceding stalled word
-                    val prevNewEnd = prev.startMs + NATURAL_STALL_KEEP_MS
-                    val burstEnd = out[j].endMs
-                    if (burstEnd > prevNewEnd) {
-                        out[i - 1] = prev.copy(endMs = prevNewEnd)
-                        redistributeRangeByCharWeight(out, i, j, prevNewEnd, burstEnd)
-                    }
-                } else {
-                    // Case B: Whole-line or leading burst — expand forward into available trailing gap
-                    val burstStart = out[i].startMs
-                    val desiredSpan = (burstCount * TARGET_BURST_WORD_MS)
-                        .coerceAtMost(MAX_EXPANDED_BURST_SPAN_MS)
-                    val desiredEnd = burstStart + desiredSpan
-                    val availableEnd = when {
-                        j < out.lastIndex -> out[j + 1].startMs
-                        nextLineStartMs != null && nextLineStartMs > burstStart -> nextLineStartMs
-                        nextLineStartMs == null -> desiredEnd
-                        else -> maxOf(effectiveLineEndMs, out[j].endMs)
-                    }
-                    val targetEnd = minOf(desiredEnd, availableEnd)
-                    if (targetEnd > out[j].endMs) {
-                        redistributeRangeByCharWeight(out, i, j, burstStart, targetEnd)
-                        if (j == out.lastIndex) {
-                            effectiveLineEndMs = maxOf(effectiveLineEndMs, targetEnd)
-                        }
-                    }
-                }
-            }
-            i = j + 1
-        }
-
-        // 3. Give zero/near-zero trailing words a natural sweep window without encroaching on the next line
-        val last = out.last()
-        if ((last.endMs - last.startMs) < MIN_TRAILING_WORD_DURATION_MS) {
-            val desiredEnd = last.startMs + TARGET_TRAILING_WORD_DURATION_MS
-            val clampedEnd = when {
-                nextLineStartMs != null && nextLineStartMs > last.startMs -> minOf(desiredEnd, nextLineStartMs)
-                nextLineStartMs == null -> desiredEnd
-                else -> last.endMs
-            }
-            if (clampedEnd > last.endMs) {
-                val oldEnd = last.endMs
-                var groupStartIdx = out.lastIndex
-                for (k in out.lastIndex downTo 0) {
-                    if (k == out.lastIndex || (out[k].endMs == oldEnd && out[k].startMs == last.startMs)) {
-                        out[k] = out[k].copy(endMs = clampedEnd)
-                        groupStartIdx = k
-                    } else {
-                        break
-                    }
-                }
-                if (groupStartIdx < out.lastIndex) {
-                    redistributeRangeByCharWeight(out, groupStartIdx, out.lastIndex, last.startMs, clampedEnd)
-                }
-                effectiveLineEndMs = maxOf(effectiveLineEndMs, clampedEnd)
+            evaluatedCount++
+            val isCorrupted = hasDisplacedWordWindow(line) ||
+                hasSyntheticCompressedBurst(words) ||
+                sharesWordStartsWithLaterSequentialLine(lines, i)
+            if (isCorrupted) {
+                corruptedCount++
             }
         }
-
-        return out to effectiveLineEndMs
+        if ((evaluatedCount < MIN_EVALUATED_WORD_LINES) || (corruptedCount < MIN_CORRUPTED_WORD_LINES)) {
+            return false
+        }
+        return (corruptedCount.toFloat() / evaluatedCount.toFloat()) >= CORRUPTED_LINE_RATIO_THRESHOLD
     }
 
     // ═══ Private Helpers ═══
 
-    private fun splitDuplicateStartRuns(words: MutableList<LyricWord>) {
-        var idx = 0
-        while (idx < words.size) {
-            var endIdx = idx
-            while (endIdx + 1 < words.size && words[endIdx + 1].startMs == words[idx].startMs) {
-                endIdx++
+    private fun hasDisplacedWordWindow(line: LyricLine): Boolean {
+        val words = line.words
+        val lineStart = line.startMs
+        val lineEnd = line.endMs
+        val firstStart = words.first().startMs
+        val lastEnd = words.last().endMs
+
+        if ((firstStart >= lineEnd) || (lastEnd <= lineStart)) return true
+        val midPoint = lineStart + ((lineEnd - lineStart) / 2L)
+        return (firstStart > midPoint) && (lastEnd > (lineEnd + LATE_TAIL_DRIFT_MS))
+    }
+
+    private fun hasSyntheticCompressedBurst(words: List<LyricWord>): Boolean {
+        if (words.size < SYNTHETIC_BURST_MIN_WORDS) return false
+        var run = 0
+        for (w in words) {
+            val dur = w.endMs - w.startMs
+            if ((dur > 0L) && (dur <= SYNTHETIC_BURST_MAX_WORD_MS)) {
+                run++
+                if (run >= SYNTHETIC_BURST_MIN_WORDS) return true
+            } else {
+                run = 0
             }
-            if (endIdx > idx && words[endIdx].endMs > words[idx].startMs) {
-                redistributeRangeByCharWeight(words, idx, endIdx, words[idx].startMs, words[endIdx].endMs)
+        }
+        return false
+    }
+
+    private fun sharesWordStartsWithLaterSequentialLine(lines: List<LyricLine>, idx: Int): Boolean {
+        val current = lines[idx]
+        val curWords = current.words
+        if (curWords.size < MIN_SHARED_WORD_STOLEN_COUNT) return false
+        val maxSearchStart = current.endMs + ADJACENT_LINE_SEARCH_WINDOW_MS
+        for (j in (idx + 1) until lines.size) {
+            val next = lines[j]
+            if (next.startMs > maxSearchStart) break
+            if (((next.startMs - current.startMs) <= SIMULTANEOUS_LINE_START_WINDOW_MS) ||
+                !isSameVocalChannel(current, next)
+            ) {
+                continue
             }
-            idx = endIdx + 1
+            if (next.words.isEmpty()) continue
+            var sharedCount = 0
+            for (cw in curWords) {
+                if (next.words.any { nw -> abs(cw.startMs - nw.startMs) <= SHARED_WORD_MATCH_TOLERANCE_MS }) {
+                    sharedCount++
+                    if (sharedCount >= MIN_SHARED_WORD_STOLEN_COUNT) return true
+                }
+            }
+        }
+        return false
+    }
+
+    private fun isSameVocalChannel(a: LyricLine, b: LyricLine): Boolean {
+        if (a.isBackgroundVocal != b.isBackgroundVocal) return false
+        val agentA = a.agent?.takeIf { it.isNotBlank() }?.lowercase()
+        val agentB = b.agent?.takeIf { it.isNotBlank() }?.lowercase()
+        return agentA == agentB
+    }
+
+    private fun resolveDuplicateRunEndMs(
+        out: List<LyricWord>,
+        endIdx: Int,
+        runStart: Long,
+        runMaxEnd: Long,
+        lineEndMs: Long,
+        nextLineStartMs: Long?,
+    ): Long {
+        if (runMaxEnd > runStart) return runMaxEnd
+        if (endIdx < out.lastIndex) {
+            return out[endIdx + 1].startMs.coerceAtLeast(runStart)
+        }
+        if (lineEndMs > runStart) return lineEndMs
+        val fallbackEnd = runStart + MIN_ZERO_DURATION_DUPLICATE_RUN_MS
+        return if ((nextLineStartMs != null) && (nextLineStartMs > runStart)) {
+            minOf(fallbackEnd, nextLineStartMs)
+        } else {
+            fallbackEnd
         }
     }
 

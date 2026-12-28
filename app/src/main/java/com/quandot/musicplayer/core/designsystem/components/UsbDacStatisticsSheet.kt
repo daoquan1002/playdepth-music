@@ -1,128 +1,33 @@
-/**
- * UsbDacStatisticsSheet — Reusable USB DAC telemetry cards and Now Playing flyout bottom sheet.
- *
- * @remarks
- * Provides a single source of truth for hardware capabilities, active signal-path telemetry, and
- * hardware capabilities, active signal-path telemetry, and
- * volume/clock-sync diagnostics shared between the full-screen statistics page in
- * [com.quandot.musicplayer.feature.settings.ui.SettingsScreen]
- * and the interactive modal flyout triggered by tapping the USB DAC status badge in
- * [com.quandot.musicplayer.feature.nowplaying.ui.NowPlayingSheet].
- *
- * @see com.quandot.musicplayer.feature.settings.ui.SettingsScreen
- * @see com.quandot.musicplayer.feature.nowplaying.ui.NowPlayingSheet
- */
+/** UsbDacStatisticsSheet — Reusable USB DAC hardware & signal-path telemetry cards. */
 package com.quandot.musicplayer.core.designsystem.components
 
-// External SDK / Jetpack / third-party libraries
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Alignment
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 
-// Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.audio.ActiveDspStage
 import com.quandot.musicplayer.core.audio.AudioOutputUiState
 import com.quandot.musicplayer.core.audio.UsbDacStatus
 
-// Domain models & theme tokens (last)
-import com.quandot.musicplayer.core.designsystem.theme.rememberAdaptiveLayoutInfo
+import com.quandot.musicplayer.core.model.EqMode
 
-
-// ═══ Constants ═══
-private val SHEET_SHAPE_TABLET = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-private val SHEET_SHAPE_PHONE = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-
-// ═══ Modal Flyout Bottom Sheet (Now Playing) ═══
-@Suppress("DestructuringDeclarationWithTooManyEntries")
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun UsbDacStatisticsBottomSheet(
+// ═══ Shared Statistics Cards ═══
+fun LazyListScope.usbDacStatisticsItems(
     audioOutputState: AudioOutputUiState,
-    onRefresh: () -> Unit,
-    onDismissRequest: () -> Unit,
+    cardColor: Color? = null,
 ) {
-    LaunchedEffect(Unit) {
-        onRefresh()
-    }
-
-    val (_, screenHeightDp, _, _, _, isTabletOrExpanded) = rememberAdaptiveLayoutInfo()
-    val listState = rememberLazyListState()
-    val controller = rememberAppModalSheetController(onDismissRequest)
-
-    AppModalBottomSheet(
-        onDismissRequest = onDismissRequest,
-        controller = controller,
-        sheetMaxWidth = if (isTabletOrExpanded) 580.dp else BottomSheetDefaults.SheetMaxWidth,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = if (isTabletOrExpanded) SHEET_SHAPE_TABLET else SHEET_SHAPE_PHONE,
-    ) { navBottomPadding ->
-        val maxListHeight = (screenHeightDp * 0.68f).coerceIn(160f, 640f).dp
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 16.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.settings_usb_stats_screen_title),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            CircleIconButton(
-                onClick = { controller.dismiss() },
-                icon = Icons.Default.Close,
-                contentDescription = stringResource(R.string.action_close),
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-
-        val sheetCardColor = MaterialTheme.colorScheme.surfaceContainerLow
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = maxListHeight + navBottomPadding),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 4.dp,
-                bottom = 20.dp + navBottomPadding,
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            usbDacStatisticsItems(
-                audioOutputState = audioOutputState,
-                cardColor = sheetCardColor,
-            )
-        }
-    }
+    usbDacStatisticsPrimaryItems(audioOutputState = audioOutputState, cardColor = cardColor)
+    usbDacStatisticsSecondaryItems(audioOutputState = audioOutputState, cardColor = cardColor)
 }
 
-// ═══ Shared Statistics Cards (Settings Page + Flyout) ═══
-fun LazyListScope.usbDacStatisticsItems(
+fun LazyListScope.usbDacStatisticsPrimaryItems(
     audioOutputState: AudioOutputUiState,
     cardColor: Color? = null,
 ) {
@@ -282,6 +187,16 @@ fun LazyListScope.usbDacStatisticsItems(
                         ActiveDspStage.SW_VOLUME -> "SW Volume (64-bit)"
                         ActiveDspStage.ZERO_PADDED -> "Zero-Padded"
                         ActiveDspStage.FLOAT_TO_PCM -> "Float32 to PCM"
+                        ActiveDspStage.PEQ -> if (audioOutputState.activeEqMode == EqMode.PARAMETRIC) {
+                            "Parametric EQ (64-bit)"
+                        } else {
+                            "Graphic EQ (64-bit)"
+                        }
+                        ActiveDspStage.CROSSFEED -> "Crossfeed (BS2B)"
+                        ActiveDspStage.STEREO_TOOLS -> "Balance / Stereo"
+                        ActiveDspStage.COMPRESSOR -> "Compressor (64-bit)"
+                        ActiveDspStage.SURROUND -> "Surround (64-bit)"
+                        ActiveDspStage.LIMITER -> "Soft-Limiter"
                     }
                 }
                 if (stageNames.isEmpty()) {
@@ -296,7 +211,12 @@ fun LazyListScope.usbDacStatisticsItems(
             )
         }
     }
+}
 
+fun LazyListScope.usbDacStatisticsSecondaryItems(
+    audioOutputState: AudioOutputUiState,
+    cardColor: Color? = null,
+) {
     item(key = "usb_stats_volume_clock", contentType = "usb_stats_card") {
         val noneText = stringResource(R.string.usb_stats_none)
         val idleText = stringResource(R.string.usb_stats_idle)
@@ -353,7 +273,11 @@ fun LazyListScope.usbDacStatisticsItems(
             UsbStatDivider()
             UsbStatRow(
                 label = stringResource(R.string.usb_stats_label_clock_sync),
-                value = formatClockSyncLabel(audioOutputState.clockSyncMode, idleText),
+                value = if (audioOutputState.isDirectStreaming) {
+                    formatClockSyncLabel(audioOutputState.clockSyncMode, idleText)
+                } else {
+                    idleText
+                },
             )
             UsbStatDivider()
             val fbLockValue = if (!audioOutputState.isDirectStreaming) {

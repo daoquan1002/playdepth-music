@@ -1,23 +1,11 @@
-/**
- * DirectFileAudioDataSource — Storage Access Framework (`DocumentsContract`) audio discovery.
- *
- * @remarks
- * Traverses user-granted SAF document trees (`ACTION_OPEN_DOCUMENT_TREE`) without requiring
- * `READ_MEDIA_AUDIO`, `READ_EXTERNAL_STORAGE`, or `MANAGE_EXTERNAL_STORAGE`. Captures all
- * audiophile formats ignored by Android's MediaScanner (`.dsf`, `.dff`, `.ape`, `.wv`, `.aiff`)
- * and respects user-selected folders even when they contain `.nomedia`, while isolating per-folder
- * `SecurityException`/`IOException` so ejected SD/USB volumes never abort the remaining trees.
- *
- * @see MediaStoreAudioDataSource
- * @see HybridLibraryScanner
- */
+/** DirectFileAudioDataSource — Storage Access Framework (`DocumentsContract`) audio discovery. */
 package com.quandot.musicplayer.core.database.scanner
 
-// External SDK / Jetpack / third-party libraries
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.core.net.toUri
+import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -25,6 +13,7 @@ import kotlinx.coroutines.ensureActive
 
 // ═══ Constants ═══
 private const val MAX_VISITED_DIRS_PER_ROOT = 12_000
+private const val TIMESTAMP_SECONDS_CEILING = 10_000_000_000L
 private val SYSTEM_SKIP_DIR_NAMES = setOf(
     "android",
     "lost.dir",
@@ -34,11 +23,22 @@ private val SYSTEM_SKIP_DIR_NAMES = setOf(
     ".trashed",
     "\$recycle.bin"
 )
+private val SUPPORTED_SAF_AUDIO_MIMES = setOf(
+    "audio/mpeg", "audio/mp3", "audio/flac", "audio/x-flac",
+    "audio/wav", "audio/x-wav", "audio/wave",
+    "audio/mp4", "audio/m4a", "audio/x-m4a", "audio/aac", "audio/aacp",
+    "audio/ogg", "audio/opus", "audio/alac", "audio/x-alac",
+    "audio/ape", "audio/x-ape", "audio/x-wavpack", "audio/wavpack",
+    "audio/dsf", "audio/x-dsf", "audio/dff", "audio/x-dff",
+    "audio/aiff", "audio/x-aiff", "audio/x-ms-wma"
+)
 
 // ═══ Result Contract ═══
 data class SafTraversalResult(
     val candidates: List<ScannedFileCandidate>,
-    val anyTreeAccessible: Boolean
+    val anyTreeAccessible: Boolean,
+    val allTreesFullyAccessible: Boolean = anyTreeAccessible,
+    val failedRoots: Set<String> = emptySet()
 )
 
 // ═══ SAF Data Source ═══
@@ -46,32 +46,52 @@ class DirectFileAudioDataSource(private val context: Context) {
 
     /**
      * Traverses persisted Storage Access Framework (SAF) document trees. Tracks whether at least
-     * one configured tree root was readable so callers can distinguish an empty folder from a
-     * temporarily detached SD card or USB OTG volume.
+     * one configured tree root was readable, plus any inaccessible roots/subdirectories so callers
+     * never prune tracks belonging to temporarily detached SD cards or revoked USB OTG folders.
      */
     suspend fun traverseSafTrees(safTreeUris: Set<String>): SafTraversalResult {
         if (safTreeUris.isEmpty()) {
-            return SafTraversalResult(candidates = emptyList(), anyTreeAccessible = true)
+            return SafTraversalResult(
+                candidates = emptyList(),
+                anyTreeAccessible = true,
+                allTreesFullyAccessible = true
+            )
         }
         val results = ArrayList<ScannedFileCandidate>(256)
+        val failedRoots = HashSet<String>()
         var anyAccessible = false
+        var allFullyAccessible = true
         for (rawTreeUri in safTreeUris) {
             currentCoroutineContext().ensureActive()
-            val treeUri = runCatching { rawTreeUri.toUri() }.getOrNull() ?: continue
-            if (traverseSafTree(treeUri = treeUri, out = results)) {
-                anyAccessible = true
+            val treeUri = runCatching { rawTreeUri.toUri() }.getOrNull() ?: run {
+                allFullyAccessible = false
+                continue
             }
+            val treeOutcome = traverseSafTree(treeUri = treeUri, out = results, failedRoots = failedRoots)
+            if (treeOutcome.rootReadable) anyAccessible = true
+            if (!treeOutcome.fullyAccessible) allFullyAccessible = false
         }
-        return SafTraversalResult(candidates = results, anyTreeAccessible = anyAccessible)
+        return SafTraversalResult(
+            candidates = results,
+            anyTreeAccessible = anyAccessible,
+            allTreesFullyAccessible = allFullyAccessible,
+            failedRoots = failedRoots
+        )
     }
+
+    private data class TreeOutcome(val rootReadable: Boolean, val fullyAccessible: Boolean)
 
     // ═══ SAF DocumentsContract Traversal ═══
     private suspend fun traverseSafTree(
         treeUri: Uri,
-        out: MutableList<ScannedFileCandidate>
-    ): Boolean {
+        out: MutableList<ScannedFileCandidate>,
+        failedRoots: MutableSet<String>
+    ): TreeOutcome {
         val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
-            ?: return false
+            ?: run {
+                failedRoots.add("saf://$treeUri")
+                return TreeOutcome(rootReadable = false, fullyAccessible = false)
+            }
         val stack = ArrayDeque<String>()
         val visitedDocIds = HashSet<String>()
         visitedDocIds.add(rootDocId)
@@ -86,6 +106,7 @@ class DirectFileAudioDataSource(private val context: Context) {
         )
 
         var rootReadable = false
+        var fullyAccessible = true
         var visitedDirs = 0
         while (stack.isNotEmpty() && visitedDirs < MAX_VISITED_DIRS_PER_ROOT) {
             currentCoroutineContext().ensureActive()
@@ -94,22 +115,37 @@ class DirectFileAudioDataSource(private val context: Context) {
 
             val childrenUri = runCatching {
                 DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, currentDocId)
-            }.getOrNull() ?: continue
+            }.getOrNull() ?: run {
+                fullyAccessible = false
+                resolveDocumentIdToFilePath(currentDocId)?.let(failedRoots::add)
+                continue
+            }
 
             try {
-                context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val cursor = context.contentResolver.query(childrenUri, projection, null, null, null)
+                if (cursor == null) {
+                    fullyAccessible = false
+                    if (currentDocId == rootDocId) {
+                        resolveDocumentIdToFilePath(rootDocId)?.let(failedRoots::add)
+                        failedRoots.add("saf://$treeUri")
+                    } else {
+                        resolveDocumentIdToFilePath(currentDocId)?.let(failedRoots::add)
+                    }
+                    continue
+                }
+                cursor.use { c ->
                     if (currentDocId == rootDocId) rootReadable = true
-                    val idCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                    val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                    val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
-                    val sizeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
-                    val modCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                    val idCol = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                    val nameCol = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                    val mimeCol = c.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                    val sizeCol = c.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                    val modCol = c.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
 
-                    while (cursor.moveToNext()) {
+                    while (c.moveToNext()) {
                         currentCoroutineContext().ensureActive()
-                        val docId = cursor.getString(idCol) ?: continue
-                        val name = if (nameCol >= 0) cursor.getString(nameCol).orEmpty() else ""
-                        val mime = if (mimeCol >= 0) cursor.getString(mimeCol).orEmpty() else ""
+                        val docId = c.getString(idCol) ?: continue
+                        val name = if (nameCol >= 0 && !c.isNull(nameCol)) c.getString(nameCol).orEmpty() else ""
+                        val mime = if (mimeCol >= 0 && !c.isNull(mimeCol)) c.getString(mimeCol).orEmpty() else ""
 
                         if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                             val lower = name.lowercase(Locale.ROOT)
@@ -119,14 +155,27 @@ class DirectFileAudioDataSource(private val context: Context) {
                             continue
                         }
 
-                        if (!isSupportedAudioName(name)) continue
-                        val hasSize = sizeCol >= 0 && !cursor.isNull(sizeCol)
-                        val size = if (hasSize) cursor.getLong(sizeCol) else 0L
-                        if (hasSize && size <= 0L) continue
+                        val mimeLower = mime.lowercase(Locale.ROOT)
+                        if (!isSupportedAudioName(name) && mimeLower !in SUPPORTED_SAF_AUDIO_MIMES) continue
+
+                        val hasSize = sizeCol >= 0 && !c.isNull(sizeCol)
+                        var size = if (hasSize) c.getLong(sizeCol) else 0L
+                        val hasMod = modCol >= 0 && !c.isNull(modCol)
+                        var modSec = if (hasMod) normalizeTimestampToSeconds(c.getLong(modCol)) else 0L
 
                         val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
                         val resolvedFilePath = resolveDocumentIdToFilePath(docId).orEmpty()
-                        val modSec = if (modCol >= 0) cursor.getLong(modCol) / 1_000L else 0L
+                        if ((size <= 0L || modSec <= 0L) && resolvedFilePath.isNotBlank()) {
+                            val localFile = File(resolvedFilePath)
+                            runCatching {
+                                if (localFile.exists() && localFile.isFile) {
+                                    if (size <= 0L) size = localFile.length()
+                                    if (modSec <= 0L) modSec = localFile.lastModified() / 1_000L
+                                }
+                            }
+                        }
+                        if (hasSize && size <= 0L) continue
+
                         val lookupKey = resolvedFilePath.ifBlank { "saf://$docUri" }
                         out.add(
                             ScannedFileCandidate(
@@ -148,10 +197,22 @@ class DirectFileAudioDataSource(private val context: Context) {
             } catch (ce: CancellationException) {
                 throw ce
             } catch (_: Throwable) {
-                // Skip inaccessible SAF directory without failing the rest of the scan
+                fullyAccessible = false
+                if (currentDocId == rootDocId) {
+                    failedRoots.add("saf://$treeUri")
+                }
+                resolveDocumentIdToFilePath(currentDocId)?.let(failedRoots::add)
             }
         }
-        return rootReadable
+        if (stack.isNotEmpty()) {
+            fullyAccessible = false
+        }
+        return TreeOutcome(rootReadable = rootReadable, fullyAccessible = fullyAccessible)
+    }
+
+    private fun normalizeTimestampToSeconds(rawTimestamp: Long): Long {
+        if (rawTimestamp <= 0L) return 0L
+        return if (rawTimestamp < TIMESTAMP_SECONDS_CEILING) rawTimestamp else rawTimestamp / 1_000L
     }
 
     private fun resolveDocumentIdToFilePath(docId: String): String? {

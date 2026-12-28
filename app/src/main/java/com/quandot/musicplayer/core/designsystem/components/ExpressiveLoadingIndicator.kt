@@ -1,17 +1,7 @@
-/**
- * ExpressiveLoadingIndicator — Material 3 Expressive morphing-polygon indeterminate loading indicator.
- *
- * @remarks
- * Implements the Material 3 Expressive `LoadingIndicator` choreography (continuous morphing across
- * 7 signature Material shapes — SoftBurst, Cookie9Sided, Pentagon, Pill, Sunny, Cookie4Sided, Oval
- * — paired with a spring-driven 90° twist per 650 ms beat and continuous clockwise rotation).
- * All polygon radii and trigonometric tables are precomputed once globally, and per-frame rendering
- * reuses a single [Path] and coordinate buffers for zero-allocation 60/120 fps drawing.
- */
+/** ExpressiveLoadingIndicator — Material 3 Expressive morphing-polygon indeterminate loading indicator. */
 package com.quandot.musicplayer.core.designsystem.components
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +21,7 @@ import androidx.compose.ui.semantics.semantics
 import com.quandot.musicplayer.core.designsystem.theme.LocalIsUiForeground
 import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
 import com.quandot.musicplayer.core.designsystem.theme.LocalScreenVisible
+import com.quandot.musicplayer.core.designsystem.theme.M3Motion
 import kotlin.math.min
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
@@ -73,9 +64,9 @@ fun ExpressiveLoadingIndicator(
             }
         }
 
-        val morphSpring = spring(
-            dampingRatio = 0.6f,
+        val morphSpring = M3Motion.spatialSpring(
             stiffness = 200f,
+            dampingRatio = 0.6f,
             visibilityThreshold = 0.005f,
         )
         while (true) {

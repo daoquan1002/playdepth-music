@@ -1,32 +1,12 @@
-/**
- * UsbDacManager — USB Audio DAC discovery, permission workflow, lifecycle, WakeLock, and volume controller.
- *
- * @remarks
- * Coordinates Android `UsbManager` attach/detach broadcasts, runtime permission prompts,
- * kernel `snd-usb-audio` detachment via `UsbDeviceConnection.claimInterface(iface, true)`,
- * and native `usbdevfs` handoff through [UsbDacNative]. Invokes permission-granted listeners
- * strictly before routing-change listeners so ExoPlayer pauses and flushes active fallback
- * sinks prior to audio capabilities reconfiguration.
- *
- * Enforces a one-time per-DAC (`VID:PID`) 30% safe volume cap because UAC2/UAC3 Feature Units
- * frequently initialize at 0 dB full scale on first attachment, and mirrors the single
- * process-wide `PARTIAL_WAKE_LOCK` owned by [PlaybackService] in [UsbDacManager.state] so CPU sleep never
- * starves the real-time URB pipeline without acquiring duplicate locks. Hardware volume slider writes update [UsbDacManager.state] immediately for
- * zero-lag UI feedback while dispatching native USB control transfers through a conflated
- * coroutine pipeline (`Channel.CONFLATED` + 25 ms pacing) so Full-Speed UAC 1.0 per-channel L/R
- * transfers never queue up and stagger audibly during rapid slider drags.
- *
- * @see UsbDacNative
- * @see UsbDacAudioSink
- */
+/** UsbDacManager — Lean USB Audio DAC discovery, permission workflow, lifecycle, and volume controller. */
 package com.quandot.musicplayer.core.audio
 
-// External SDK / Jetpack / third-party libraries
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
@@ -39,32 +19,89 @@ import android.os.Looper
 import android.os.PerformanceHintManager
 import android.os.PowerManager
 import android.os.Process
+import android.os.SystemClock
 import androidx.compose.runtime.Immutable
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.time.Duration.Companion.milliseconds
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.roundToInt
 
-// Internal modules
 import com.quandot.musicplayer.core.common.AppLogManager
 import com.quandot.musicplayer.core.common.PDLog
 import com.quandot.musicplayer.core.common.PerfTrace
+
+// ═══ Constants ═══
+private const val ACTION_USB_PERMISSION = "com.quandot.playdepth.music.USB_DAC_PERMISSION"
+private const val USB_DAC_PREFS_NAME = "music_playback_prefs"
+private const val KEY_USB_DIRECT_ENABLED = "usb_dac_direct_enabled"
+private const val KEY_USB_WARMUP_MS = "usb_dac_warmup_ms"
+private const val KEY_USB_IDLE_TIMEOUT_SEC = "usb_dac_idle_timeout_sec"
+private const val KEY_USB_KEEP_ALIVE_AUDIO = "usb_dac_keep_alive_audio"
+private const val KEY_USB_KEEP_ALIVE_USER_SET = "usb_dac_keep_alive_user_set"
+private const val KEY_USB_VOLUME_STEP = "usb_dac_volume_step_val"
+private const val KEY_USB_MAX_VOLUME_STEPS = "usb_dac_max_volume_steps"
+private const val KEY_USB_SAFE_INIT_APPLIED = "usb_dac_first_safe_volume_applied"
+private const val KEY_USB_SAFE_CHECKED_DEVICES = "usb_dac_safe_checked_devices"
+private const val KEY_USB_DSD_MODE = "usb_dac_dsd_mode"
+private const val KEY_USB_DSD_GAIN_DB = "usb_dac_dsd_gain_db"
+private const val KEY_USB_DITHER_ENABLED = "usb_dac_dither_enabled"
+private const val KEY_USB_RESAMPLER_QUALITY = "usb_dac_resampler_quality"
+
+private const val USB_SUBCLASS_AUDIOCONTROL = 0x01
+private const val USB_SUBCLASS_AUDIOSTREAMING = 0x02
+
+private const val MAX_WARMUP_MS = 3_000
+private const val MAX_IDLE_TIMEOUT_SEC = 300
+private const val IDLE_TIMEOUT_OFF_GRACE_MS = 300L
+private const val EXPIRE_STANDBY_DEBOUNCE_MS = 50L
+private const val DEFERRED_STREAM_CLOSE_MS = 2_000L
+private const val SYSTEM_USB_PROMPT_PAUSE_GRACE_MS = 1_500L
+
+private const val DEFAULT_DSD_GAIN_DB = 6.0f
+private const val MIN_DSD_GAIN_DB = -6.0f
+private const val MAX_DSD_GAIN_DB = 12.0f
+private const val SAFE_MAX_VOLUME_FRACTION = 0.30f
+
+private const val VOLUME_DISPATCH_THROTTLE_MS = 25L
+private const val VOLUME_PREFS_PERSIST_DELAY_MS = 150L
+private const val VOLUME_LOG_COALESCE_MS = 600L
+private const val POST_STREAM_VOLUME_SYNC_DELAY_MS = 120L
+private const val POST_STREAM_VOLUME_SYNC_MIN_DELAY_MS = 80L
+
+private const val STREAM_TID_POLL_STEP_MS = 10L
+private const val STREAM_TID_POLL_ATTEMPTS = 8
+private const val TELEMETRY_POLL_INTERVAL_MS = 1_500L
+
+private const val PERF_HINT_DEFAULT_TARGET_NS = 4_000_000L
+private const val PERF_HINT_MIN_TARGET_NS = 2_000_000L
+private const val PERF_HINT_MAX_TARGET_NS = 10_000_000L
+private const val PERF_HINT_REPORT_INTERVAL_MS = 50L
+private const val PERF_HINT_MAX_IDLE_TICKS = 20
+
+private const val DIRTY_DIRECT_ENABLED = 1 shl 0
+private const val DIRTY_WARMUP_MS = 1 shl 1
+private const val DIRTY_IDLE_TIMEOUT = 1 shl 2
+private const val DIRTY_KEEP_ALIVE = 1 shl 3
+private const val DIRTY_VOLUME = 1 shl 4
+private const val DIRTY_DSD_MODE = 1 shl 5
+private const val DIRTY_DSD_GAIN = 1 shl 6
+private const val DIRTY_DITHER = 1 shl 7
+private const val DIRTY_RESAMPLER = 1 shl 8
+
+private val SUPPORTED_VOLUME_STEP_SCALES = intArrayOf(20, 40, 50, 100)
 
 // ═══ State & Contracts ═══
 enum class UsbDacStatus {
@@ -73,7 +110,7 @@ enum class UsbDacStatus {
     READY,
     PAUSED,
     STREAMING,
-    ERROR
+    ERROR,
 }
 
 @Immutable
@@ -114,10 +151,10 @@ data class UsbDacState(
     val warmUpMs: Int = UsbDacManager.DEFAULT_WARMUP_MS,
     val idleTimeoutSec: Int = UsbDacManager.DEFAULT_IDLE_TIMEOUT_SEC,
     val volumeStep: Int = 50,
-    val maxVolumeSteps: Int = 100,
+    val maxVolumeSteps: Int = UsbDacManager.DEFAULT_VOLUME_STEPS,
     val isMuted: Boolean = false,
     val dsdMode: Int = UsbDacNative.DSD_MODE_AUTO,
-    val dsdGainCompensationDb: Float = 6.0f,
+    val dsdGainCompensationDb: Float = DEFAULT_DSD_GAIN_DB,
     val ditherEnabled: Boolean = true,
     val resamplerQuality: Int = UsbDacNative.RESAMPLER_QUALITY_HIGH,
     val wakeLockHeld: Boolean = false,
@@ -140,62 +177,186 @@ data class UsbDacState(
         wakeLockHeld = false,
         keepAliveAudioEnabled = keepAliveAudioEnabled,
     )
+
+    internal fun withClearedStream(
+        newStatus: UsbDacStatus = status,
+        clearCapabilities: Boolean = false,
+        softwareVolumeBypassedOverride: Boolean = softwareVolumeBypassed,
+    ): UsbDacState = copy(
+        status = newStatus,
+        uacVersion = if (clearCapabilities) 0 else uacVersion,
+        supportedSampleRates = if (clearCapabilities) emptyList() else supportedSampleRates,
+        supportedBitDepths = if (clearCapabilities) emptyList() else supportedBitDepths,
+        maxSupportedChannels = if (clearCapabilities) 2 else maxSupportedChannels,
+        supportsNativeDsd = if (clearCapabilities) false else supportsNativeDsd,
+        supportsDop = if (clearCapabilities) false else supportsDop,
+        maxDsdRate = if (clearCapabilities) 0 else maxDsdRate,
+        hasHardwareVolume = if (clearCapabilities) false else hasHardwareVolume,
+        hardwareVolumeMinDb256 = if (clearCapabilities) 0 else hardwareVolumeMinDb256,
+        hardwareVolumeMaxDb256 = if (clearCapabilities) 0 else hardwareVolumeMaxDb256,
+        hardwareVolumeResDb256 = if (clearCapabilities) 256 else hardwareVolumeResDb256,
+        softwareVolumeBypassed = if (clearCapabilities) true else softwareVolumeBypassedOverride,
+        inputSampleRate = 0,
+        inputBitDepth = 0,
+        inputChannels = 0,
+        inputEncoding = 0,
+        activeSampleRate = 0,
+        activeBitDepth = 0,
+        activeChannels = 0,
+        activeOutputMode = UsbDacNative.OUTPUT_MODE_INACTIVE,
+        activeDspFlags = UsbDacNative.DSP_FLAG_NONE,
+        clockSyncMode = UsbDacNative.SYNC_MODE_NONE,
+        feedbackLocked = false,
+        clockDriftPpmX10 = 0,
+        underrunCount = 0L,
+        stallCount = 0L,
+        maxStallMs = 0L,
+        wakeLockHeld = if (clearCapabilities) false else wakeLockHeld,
+        errorMessage = if (clearCapabilities) null else errorMessage,
+    )
+
+    internal fun isConnectedStatus(): Boolean =
+        (status == UsbDacStatus.READY) ||
+            (status == UsbDacStatus.PAUSED) ||
+            (status == UsbDacStatus.STREAMING)
+}
+
+private data class NativeStreamTelemetry(
+    val activeSampleRate: Int,
+    val activeBitDepth: Int,
+    val activeChannels: Int,
+    val activeOutputMode: Int,
+    val activeDspFlags: Int,
+    val clockSyncMode: Int,
+    val feedbackLocked: Boolean,
+    val clockDriftPpmX10: Int,
+    val underrunCount: Long,
+    val stallCount: Long,
+    val maxStallMs: Long,
+    val softwareVolumeBypassed: Boolean,
+)
+
+// ═══ Pure Sanitizers & Formatters ═══
+internal fun sanitizeVolumeStepScale(steps: Int): Int =
+    if (steps in SUPPORTED_VOLUME_STEP_SCALES) steps else UsbDacManager.DEFAULT_VOLUME_STEPS
+
+internal fun scaleVolumeStep(oldStep: Int, oldMax: Int, newMax: Int): Int {
+    val safeOldMax = oldMax.coerceAtLeast(1)
+    val safeNewMax = newMax.coerceAtLeast(1)
+    val clampedOld = oldStep.coerceIn(0, safeOldMax)
+    return ((clampedOld.toFloat() / safeOldMax.toFloat()) * safeNewMax.toFloat())
+        .roundToInt()
+        .coerceIn(0, safeNewMax)
+}
+
+internal fun safeCapStepForScale(maxSteps: Int): Int {
+    val safeMax = maxSteps.coerceAtLeast(1)
+    return (safeMax * SAFE_MAX_VOLUME_FRACTION).roundToInt().coerceIn(1, safeMax)
+}
+
+internal fun sanitizeDsdMode(mode: Int): Int = when (mode) {
+    UsbDacNative.DSD_MODE_AUTO,
+    UsbDacNative.DSD_MODE_NATIVE,
+    UsbDacNative.DSD_MODE_DOP,
+    UsbDacNative.DSD_MODE_PCM_DECIMATE,
+    -> mode
+    else -> UsbDacNative.DSD_MODE_AUTO
+}
+
+internal fun sanitizeResamplerQuality(quality: Int): Int = when (quality) {
+    UsbDacNative.RESAMPLER_QUALITY_MEDIUM,
+    UsbDacNative.RESAMPLER_QUALITY_HIGH,
+    UsbDacNative.RESAMPLER_QUALITY_ULTRA,
+    -> quality
+    else -> UsbDacNative.RESAMPLER_QUALITY_HIGH
+}
+
+internal fun sanitizeDsdGainDb(gainDb: Float): Float =
+    if (gainDb.isFinite()) gainDb.coerceIn(MIN_DSD_GAIN_DB, MAX_DSD_GAIN_DB) else DEFAULT_DSD_GAIN_DB
+
+internal fun effectiveInputBitDepth(inputEncoding: Int, preferredBitDepth: Int): Int = when (inputEncoding) {
+    UsbDacNative.ENCODING_PCM_16BIT -> 16
+    UsbDacNative.ENCODING_PCM_24BIT -> 24
+    UsbDacNative.ENCODING_PCM_32BIT,
+    UsbDacNative.ENCODING_PCM_FLOAT,
+    -> 32
+    UsbDacNative.ENCODING_DSD_U8,
+    UsbDacNative.ENCODING_DSD_U32_BE,
+    UsbDacNative.ENCODING_DSD_U32_LE,
+    -> 1
+    else -> preferredBitDepth.coerceAtLeast(16)
+}
+
+internal fun formatUsbVidPid(vendorId: Int, productId: Int): String =
+    String.format(Locale.US, "%04x:%04x", vendorId, productId)
+
+internal fun formatUsbDeviceLabel(
+    manufacturer: String?,
+    product: String?,
+    vendorId: Int,
+    productId: Int,
+): String {
+    val mfg = manufacturer?.trim().orEmpty()
+    val prod = product?.trim().orEmpty()
+    return when {
+        mfg.isNotEmpty() && prod.isNotEmpty() && !prod.startsWith(mfg, ignoreCase = true) -> "$mfg $prod"
+        prod.isNotEmpty() -> prod
+        mfg.isNotEmpty() -> mfg
+        else -> "USB Audio DAC (${String.format(Locale.US, "%04X:%04X", vendorId, productId)})"
+    }
+}
+
+internal fun usbOutputModeLabel(mode: Int): String = when (mode) {
+    UsbDacNative.OUTPUT_MODE_PCM_BIT_PERFECT -> "PCM_BIT_PERFECT"
+    UsbDacNative.OUTPUT_MODE_PCM_DSP -> "PCM_DSP"
+    UsbDacNative.OUTPUT_MODE_DOP -> "DOP"
+    UsbDacNative.OUTPUT_MODE_NATIVE_DSD -> "NATIVE_DSD"
+    UsbDacNative.OUTPUT_MODE_DSD_TO_PCM -> "DSD_TO_PCM"
+    else -> "INACTIVE"
+}
+
+internal fun computePostStreamVolumeSyncDelayMs(warmUpMs: Int): Long =
+    if (warmUpMs > 0) {
+        minOf(POST_STREAM_VOLUME_SYNC_DELAY_MS, (warmUpMs / 2L).coerceAtLeast(POST_STREAM_VOLUME_SYNC_MIN_DELAY_MS))
+    } else {
+        POST_STREAM_VOLUME_SYNC_DELAY_MS
+    }
+
+internal fun computeAdpfTargetDurationNs(
+    isHighSpeed: Boolean,
+    sampleRate: Int,
+    bitDepth: Int,
+    outputMode: Int,
+): Long {
+    if (!isHighSpeed) return PERF_HINT_MAX_TARGET_NS
+    val isHighRateOrDsd =
+        (sampleRate > 48_000) ||
+            (bitDepth >= 24) ||
+            (outputMode == UsbDacNative.OUTPUT_MODE_NATIVE_DSD) ||
+            (outputMode == UsbDacNative.OUTPUT_MODE_DOP) ||
+            (outputMode == UsbDacNative.OUTPUT_MODE_DSD_TO_PCM)
+    val raw = if (isHighRateOrDsd) PERF_HINT_MIN_TARGET_NS else PERF_HINT_DEFAULT_TARGET_NS
+    return raw.coerceIn(PERF_HINT_MIN_TARGET_NS, PERF_HINT_MAX_TARGET_NS)
+}
+
+internal fun shouldTreatSystemUsbPromptAsForeground(
+    activityForeground: Boolean,
+    lastActivityPausedRealtimeMs: Long,
+    nowRealtimeMs: Long,
+): Boolean {
+    if (activityForeground) return true
+    if (lastActivityPausedRealtimeMs <= 0L) return false
+    val elapsedSincePause = nowRealtimeMs - lastActivityPausedRealtimeMs
+    return elapsedSincePause in 0L until SYSTEM_USB_PROMPT_PAUSE_GRACE_MS
 }
 
 // ═══ Device & Volume Manager ═══
 object UsbDacManager {
-    // ═══ Constants ═══
-    private const val ACTION_USB_PERMISSION = "com.quandot.playdepth.music.USB_DAC_PERMISSION"
-    private const val PREFS_NAME = "music_playback_prefs"
-
-    // Persisted preference keys (existing keys must never be renamed)
-    private const val KEY_USB_DIRECT_ENABLED = "usb_dac_direct_enabled"
-    private const val KEY_USB_WARMUP_MS = "usb_dac_warmup_ms"
-    private const val KEY_USB_IDLE_TIMEOUT_SEC = "usb_dac_idle_timeout_sec"
-    private const val KEY_USB_KEEP_ALIVE_AUDIO = "usb_dac_keep_alive_audio"
-    private const val KEY_USB_KEEP_ALIVE_USER_SET = "usb_dac_keep_alive_user_set"
-    private const val KEY_USB_VOLUME_STEP = "usb_dac_volume_step_val"
-    private const val KEY_USB_MAX_VOLUME_STEPS = "usb_dac_max_volume_steps"
-    private const val KEY_USB_SAFE_INIT_APPLIED = "usb_dac_first_safe_volume_applied"
-    private const val KEY_USB_SAFE_CHECKED_DEVICES = "usb_dac_safe_checked_devices"
-    private const val KEY_USB_DSD_MODE = "usb_dac_dsd_mode"
-    private const val KEY_USB_DSD_GAIN_DB = "usb_dac_dsd_gain_db"
-    private const val KEY_USB_DITHER_ENABLED = "usb_dac_dither_enabled"
-    private const val KEY_USB_RESAMPLER_QUALITY = "usb_dac_resampler_quality"
-
-    private const val USB_SUBCLASS_AUDIOCONTROL = 0x01
-    private const val USB_SUBCLASS_AUDIOSTREAMING = 0x02
-
     const val DRIVER_NAME = "PlayDepth USB DAC Driver"
-    const val DRIVER_VERSION = "1.1.5-20261209"
+    const val DRIVER_VERSION = "1.2.0-20261222"
     const val DEFAULT_VOLUME_STEPS = 100
     const val DEFAULT_WARMUP_MS = 500
-    private const val MAX_WARMUP_MS = 3000
     const val DEFAULT_IDLE_TIMEOUT_SEC = 15
-    private const val MAX_IDLE_TIMEOUT_SEC = 300
-    private const val IDLE_TIMEOUT_OFF_GRACE_MS = 300L
-    private const val EXPIRE_STANDBY_DEBOUNCE_MS = 50L
-private const val DEFERRED_STREAM_CLOSE_MS = 450L
-    private const val DEFAULT_DSD_GAIN_DB = 6.0f
-    private const val MIN_DSD_GAIN_DB = -6.0f
-    private const val MAX_DSD_GAIN_DB = 12.0f
-    private const val SAFE_MAX_VOLUME_FRACTION = 0.30f
-    private const val VOLUME_DISPATCH_THROTTLE_MS = 25L
-    private const val VOLUME_LOG_COALESCE_MS = 600L
-    private const val POST_STREAM_VOLUME_SYNC_DELAY_MS = 120L
-    private const val POST_STREAM_VOLUME_SYNC_MIN_DELAY_MS = 80L
-    private const val STREAM_TID_POLL_STEP_MS = 10L
-    private const val STREAM_TID_POLL_ATTEMPTS = 8
-    private const val TELEMETRY_POLL_INTERVAL_MS = 1_500L
-
-    // Target URB cycle duration for ADPF PerformanceHintSession; reported every 50 ms from real
-    // native RT CPU measurements so PowerHAL tracks genuine load without poll-wait inflation.
-    private const val PERF_HINT_DEFAULT_TARGET_NS = 4_000_000L
-    private const val PERF_HINT_MIN_TARGET_NS = 2_000_000L
-    private const val PERF_HINT_MAX_TARGET_NS = 10_000_000L
-    private const val PERF_HINT_REPORT_INTERVAL_MS = 50L
-    private const val PERF_HINT_MAX_IDLE_TICKS = 20
-    private val SUPPORTED_VOLUME_STEP_SCALES = listOf(20, 40, 50, 100)
 
     // ═══ State & Executors ═══
     private val _state = MutableStateFlow(UsbDacState())
@@ -203,123 +364,126 @@ private const val DEFERRED_STREAM_CLOSE_MS = 450L
 
     private val routingListeners = CopyOnWriteArrayList<() -> Unit>()
     private val permissionGrantedListeners = CopyOnWriteArrayList<() -> Unit>()
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private val controlExecutor = Executors.newSingleThreadScheduledExecutor { r ->
-        Thread(
-            {
-                runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
-                r.run()
-            },
-            "UsbDacControl",
-        ).apply { isDaemon = true }
+    private val mainHandler: Handler by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        Handler(Looper.getMainLooper())
     }
-    private val adpfExecutor = Executors.newSingleThreadScheduledExecutor { r ->
-        Thread(
-            {
-                runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
-                r.run()
-            },
-            "UsbDacAdpf",
-        ).apply { isDaemon = true }
-    }
-    private val volumeScope = CoroutineScope(SupervisorJob() + controlExecutor.asCoroutineDispatcher())
-    private val volumeDispatchChannel = Channel<Float>(Channel.CONFLATED)
-    private val volumePipelineStarted = AtomicBoolean(false)
-    private val pendingUnmuteBeforeVolume = AtomicBoolean(false)
 
+    private val controlExecutor: ScheduledExecutorService by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(
+                {
+                    runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
+                    r.run()
+                },
+                "UsbDacControl",
+            ).apply { isDaemon = true }
+        }
+    }
+
+    private val adpfExecutor: ScheduledExecutorService by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(
+                {
+                    runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+                    r.run()
+                },
+                "UsbDacAdpf",
+            ).apply { isDaemon = true }
+        }
+    }
+
+    private val initStarted = AtomicBoolean(false)
+    private val initCompleted = AtomicBoolean(false)
+    private val initCompletedLatch = CountDownLatch(1)
+    private val dirtyPreInitMask = AtomicInteger(0)
+    private val attachGeneration = AtomicLong(0L)
+    private val pauseStandbyToken = AtomicLong(0L)
+    private val deferredCloseToken = AtomicLong(0L)
+
+    @Volatile
     private var appContext: Context? = null
+
+    @Volatile
+    private var cachedPrefs: SharedPreferences? = null
+
     private var usbManager: UsbManager? = null
     private var audioManager: AudioManager? = null
     private var powerManager: PowerManager? = null
+    private var receiverRegistered = false
+
     private var currentDevice: UsbDevice? = null
+
     @Volatile
     private var currentConnection: UsbDeviceConnection? = null
-    private val claimedUsbInterfaces = mutableListOf<UsbInterface>()
-    private var connectedDeviceId: Int = -1
-    private var receiverRegistered = false
+
+    private val claimedUsbInterfaces = ArrayList<UsbInterface>(4)
+    private var connectedDeviceId = -1
+    private var lastPromptedDeviceId = -1
+    private var lastPromptWasForeground = false
+    private var userDeniedDeviceId = -1
+
     @Volatile
-    private var perfHintSession: Any? = null
-    private var perfHintHeartbeat: ScheduledFuture<*>? = null
+    private var activityForeground = false
+
     @Volatile
-    private var perfHintRetryFuture: ScheduledFuture<*>? = null
+    private var lastActivityPausedRealtimeMs = 0L
+
+    @Volatile
+    private var expireStandbyOnNextPause = false
+
+    @Volatile
+    private var lastOpenedInputSampleRate = 0
+
+    @Volatile
+    private var lastOpenedInputBitDepth = 0
+
+    @Volatile
+    private var lastOpenedPreferredBitDepth = 0
+
+    @Volatile
+    private var lastOpenedInputChannels = 0
+
+    @Volatile
+    private var lastOpenedInputEncoding = 0
+
     private var telemetryHeartbeat: ScheduledFuture<*>? = null
     private var postStartVolumeSyncFuture: ScheduledFuture<*>? = null
     private var pauseIdleCloseFuture: ScheduledFuture<*>? = null
     private var deferredStreamCloseFuture: ScheduledFuture<*>? = null
-    @Volatile
-    private var expireStandbyOnNextPause: Boolean = false
-    @Volatile
-    private var adpfUnsupportedLogged = false
-    @Volatile
-    private var lastOpenedInputSampleRate: Int = 0
-    @Volatile
-    private var lastOpenedInputBitDepth: Int = 0
-    @Volatile
-    private var lastOpenedPreferredBitDepth: Int = 0
-    @Volatile
-    private var lastOpenedInputChannels: Int = 0
-    @Volatile
-    private var lastOpenedInputEncoding: Int = 0
 
-    @Volatile
-    private var activityForeground = false
-    private var lastPromptedDeviceId: Int = -1
-    private var lastPromptWasForeground: Boolean = false
-    private var userDeniedDeviceId: Int = -1
+    private val volumeDispatchLock = Any()
+    private var volumeDispatchFuture: ScheduledFuture<*>? = null
+    private var lastVolumeDispatchRealtimeMs = 0L
+    private var volumePrefsPersistFuture: ScheduledFuture<*>? = null
 
     private val volumeLogLock = Any()
     private var pendingVolLogStart: Int? = null
-    private var pendingVolLogEnd: Int = 0
-    private var pendingVolLogMax: Int = DEFAULT_VOLUME_STEPS
-    private var pendingVolLogSource: String = "ui"
+    private var pendingVolLogEnd = 0
+    private var pendingVolLogMax = DEFAULT_VOLUME_STEPS
+    private var pendingVolLogSource = "ui"
     private val flushVolumeLogRunnable = Runnable { flushCoalescedVolumeLog() }
 
-    // ═══ Broadcast Receiver ═══
+    @Volatile
+    private var perfHintSession: Any? = null
+
+    @Volatile
+    private var perfHintRetryFuture: ScheduledFuture<*>? = null
+
+    private var perfHintHeartbeat: ScheduledFuture<*>? = null
+
+    @Volatile
+    private var adpfUnsupportedLogged = false
+
     private val usbReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            when (intent.action) {
-                UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
-                    val device = getParcelableDevice(intent)
-                    controlExecutor.execute {
-                        if ((device != null) && isUsbAudioDevice(device)) {
-                            PDLog.i(
-                                PDLog.USB_DAC,
-                                "USB_ATTACH_BCAST",
-                                "dev=${device.productName} vidPid=${formatVidPid(device)} id=${device.deviceId}",
-                            )
-                            if (userDeniedDeviceId == device.deviceId) {
-                                userDeniedDeviceId = -1
-                            }
-                            onAudioDeviceFound(device, retryBackgroundPermission = false)
-                        } else {
-                            PDLog.d(PDLog.USB_DAC, "USB_ATTACH_RESCAN") { "dev=${device?.productName}" }
-                            scanConnectedDevices()
-                        }
-                    }
+            val action = intent.action ?: return
+            val device = getParcelableDevice(intent)
+            when (action) {
+                UsbManager.ACTION_USB_DEVICE_ATTACHED -> controlExecutor.execute {
+                    handleUsbAttachedBroadcast(device)
                 }
-                UsbManager.ACTION_USB_DEVICE_DETACHED -> {
-                    val device = getParcelableDevice(intent)
-                    controlExecutor.execute {
-                        val matchesActive = (device != null) &&
-                            ((currentDevice?.deviceId == device.deviceId) || (connectedDeviceId == device.deviceId))
-                        if ((device != null) && (matchesActive || isUsbAudioDevice(device))) {
-                            PDLog.i(
-                                PDLog.USB_DAC,
-                                "USB_DETACH_BCAST",
-                                "dev=${device.productName} vidPid=${formatVidPid(device)} id=${device.deviceId}",
-                            )
-                            if (userDeniedDeviceId == device.deviceId) userDeniedDeviceId = -1
-                            if (lastPromptedDeviceId == device.deviceId) {
-                                lastPromptedDeviceId = -1
-                                lastPromptWasForeground = false
-                            }
-                            if (matchesActive || (findFirstAudioDevice() == null)) {
-                                detachCurrentDevice()
-                            } else {
-                                scanConnectedDevices()
-                            }
-                        }
-                    }
+                UsbManager.ACTION_USB_DEVICE_DETACHED -> controlExecutor.execute {
+                    handleUsbDetachedBroadcast(device)
                 }
             }
         }
@@ -331,145 +495,97 @@ private const val DEFERRED_STREAM_CLOSE_MS = 450L
             val device = getParcelableDevice(intent)
             val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
             controlExecutor.execute {
-                synchronized(this@UsbDacManager) {
-                    PDLog.i(
-                        PDLog.USB_DAC,
-                        "USB_PERM_RESULT",
-                        "granted=$granted dev=${device?.productName} id=${device?.deviceId}",
-                    )
-                    if (granted && (device != null) && isUsbAudioDevice(device)) {
-                        userDeniedDeviceId = -1
-                        lastPromptedDeviceId = -1
-                        lastPromptWasForeground = false
-                        if (_state.value.directEnabled) {
-                            attachDeviceConnection(device, notifyRouting = false)
-                            if (isDirectReady()) {
-                                notifyPermissionGrantedThenRouting()
-                            } else {
-                                notifyRoutingChanged()
-                            }
-                        }
-                    } else if (device != null) {
-                        userDeniedDeviceId = device.deviceId
-                        lastPromptedDeviceId = device.deviceId
-                        lastPromptWasForeground = true
-                        _state.update {
-                            it.copy(
-                                status = UsbDacStatus.PERMISSION_REQUIRED,
-                                deviceName = formatDeviceName(device),
-                                devicePath = device.deviceName,
-                                vendorId = device.vendorId,
-                                productId = device.productId,
-                                errorMessage = "USB permission denied",
-                            )
-                        }
+                handleUsbPermissionResult(device, granted)
+            }
+        }
+    }
+
+    // ═══ Initialization & Lifecycle ═══
+    fun init(context: Context) {
+        val ctx = context.applicationContext
+        if (appContext == null) {
+            synchronized(this) {
+                if (appContext == null) appContext = ctx
+            }
+        }
+        if (initCompleted.get() || !initStarted.compareAndSet(false, true)) return
+        controlExecutor.execute { hydrateOnControlWorker(ctx) }
+    }
+
+    fun awaitInitialized(timeoutMs: Long = 2_000L): Boolean {
+        if (initCompleted.get()) return true
+        if (Looper.myLooper() == Looper.getMainLooper()) return false
+        return runCatching { initCompletedLatch.await(timeoutMs, TimeUnit.MILLISECONDS) }.getOrDefault(false)
+    }
+
+    fun getWarmUpMs(): Int = _state.value.warmUpMs
+
+    fun isKeepAliveEligible(): Boolean = isDirectReady() && _state.value.keepAliveAudioEnabled
+
+    fun isAwaitingPermission(): Boolean = with(_state.value) {
+        directEnabled && (status == UsbDacStatus.PERMISSION_REQUIRED)
+    }
+
+    fun onActivityResumed() {
+        activityForeground = true
+        controlExecutor.execute { scanConnectedDevices(retryBackgroundPermission = true) }
+    }
+
+    fun onActivityPaused() {
+        activityForeground = false
+        lastActivityPausedRealtimeMs = SystemClock.elapsedRealtime()
+    }
+
+    fun addRoutingListener(listener: () -> Unit) {
+        routingListeners.addIfAbsent(listener)
+    }
+
+    fun removeRoutingListener(listener: () -> Unit) {
+        routingListeners.remove(listener)
+    }
+
+    fun addPermissionGrantedListener(listener: () -> Unit) {
+        permissionGrantedListeners.addIfAbsent(listener)
+    }
+
+    fun removePermissionGrantedListener(listener: () -> Unit) {
+        permissionGrantedListeners.remove(listener)
+    }
+
+    fun releaseToHostOnServiceDestroyAsync() {
+        controlExecutor.execute {
+            runCatching {
+                synchronized(this) {
+                    if (!activityForeground && (_state.value.status != UsbDacStatus.STREAMING)) {
+                        detachCurrentDevice()
                     }
                 }
             }
         }
     }
 
-    // ═══ Lifecycle & Discovery ═══
-    @Synchronized
-    fun init(context: Context) {
-        if (appContext != null) return
-        PerfTrace.section("PD:Audio:UsbDacInit") {
-            val ctx = context.applicationContext
-            appContext = ctx
-            usbManager = ctx.getSystemService(Context.USB_SERVICE) as? UsbManager
-            audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-            powerManager = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
-            syncScreenInteractiveToNative()
-
-            val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val enabled = prefs.getBoolean(KEY_USB_DIRECT_ENABLED, true)
-            val warmUp = prefs.getInt(KEY_USB_WARMUP_MS, DEFAULT_WARMUP_MS).coerceIn(0, MAX_WARMUP_MS)
-            val idleTimeoutSec = prefs.getInt(KEY_USB_IDLE_TIMEOUT_SEC, DEFAULT_IDLE_TIMEOUT_SEC)
-                .coerceIn(0, MAX_IDLE_TIMEOUT_SEC)
-            val keepAlive = prefs.getBoolean(KEY_USB_KEEP_ALIVE_USER_SET, false) &&
-                prefs.getBoolean(KEY_USB_KEEP_ALIVE_AUDIO, false)
-            val maxSteps = sanitizeVolumeStepScale(prefs.getInt(KEY_USB_MAX_VOLUME_STEPS, DEFAULT_VOLUME_STEPS))
-            val safeCap = safeCapStepForScale(maxSteps)
-            val savedStep = if (prefs.contains(KEY_USB_VOLUME_STEP)) {
-                val stored = prefs.getInt(KEY_USB_VOLUME_STEP, safeCap).coerceIn(0, maxSteps)
-                if ((!prefs.getBoolean(KEY_USB_SAFE_INIT_APPLIED, false)) && (stored > safeCap)) {
-                    safeCap
-                } else {
-                    stored
-                }
-            } else {
-                readSystemStreamVolumeStep(maxSteps).coerceAtMost(safeCap)
-            }
-            val dsdMode = sanitizeDsdMode(prefs.getInt(KEY_USB_DSD_MODE, UsbDacNative.DSD_MODE_AUTO))
-            val dsdGainDb = prefs.getFloat(KEY_USB_DSD_GAIN_DB, DEFAULT_DSD_GAIN_DB)
-                .coerceIn(MIN_DSD_GAIN_DB, MAX_DSD_GAIN_DB)
-            val ditherEnabled = prefs.getBoolean(KEY_USB_DITHER_ENABLED, true)
-            val resamplerQuality = sanitizeResamplerQuality(
-                prefs.getInt(KEY_USB_RESAMPLER_QUALITY, UsbDacNative.RESAMPLER_QUALITY_HIGH),
-            )
-
-            _state.update {
-                it.copy(
-                    directEnabled = enabled,
-                    warmUpMs = warmUp,
-                    idleTimeoutSec = idleTimeoutSec,
-                    volumeStep = savedStep,
-                    maxVolumeSteps = maxSteps,
-                    dsdMode = dsdMode,
-                    dsdGainCompensationDb = dsdGainDb,
-                    ditherEnabled = ditherEnabled,
-                    resamplerQuality = resamplerQuality,
-                    keepAliveAudioEnabled = keepAlive,
-                )
-            }
-
-            ensureVolumeDispatchPipeline()
-            syncDspPreferencesToNative()
-
-            if (!receiverRegistered) {
-                val usbFilter = IntentFilter().apply {
-                    addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
-                    addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
-                }
-                val permFilter = IntentFilter(ACTION_USB_PERMISSION)
-                ContextCompat.registerReceiver(ctx, usbReceiver, usbFilter, ContextCompat.RECEIVER_EXPORTED)
-                ContextCompat.registerReceiver(ctx, usbPermissionReceiver, permFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
-                receiverRegistered = true
-            }
-
-            controlExecutor.execute {
-                scanConnectedDevices()
-            }
-        }
-    }
-
-    fun getWarmUpMs(): Int = _state.value.warmUpMs
-
+    // ═══ Configuration Setters ═══
     fun setWarmUpMs(ms: Int) {
         val clamped = ms.coerceIn(0, MAX_WARMUP_MS)
-        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.edit {
-            putInt(KEY_USB_WARMUP_MS, clamped)
-        }
+        markDirtyPreInit(DIRTY_WARMUP_MS)
         _state.update { it.copy(warmUpMs = clamped) }
         controlExecutor.execute {
-            if (UsbDacNative.isLibraryLoaded) {
-                UsbDacNative.nativeSetWarmUpMs(clamped)
-            }
+            persistPrefsLocked { putInt(KEY_USB_WARMUP_MS, clamped) }
+            if (UsbDacNative.isLibraryLoaded) UsbDacNative.nativeSetWarmUpMs(clamped)
         }
         PDLog.d(PDLog.USB_DAC, "CFG_WARMUP") { "ms=$clamped" }
     }
 
     fun setIdleTimeoutSec(sec: Int) {
         val clamped = sec.coerceIn(0, MAX_IDLE_TIMEOUT_SEC)
-        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.edit {
-            putInt(KEY_USB_IDLE_TIMEOUT_SEC, clamped)
-        }
+        markDirtyPreInit(DIRTY_IDLE_TIMEOUT)
         _state.update { it.copy(idleTimeoutSec = clamped) }
         PDLog.d(PDLog.USB_DAC, "CFG_IDLE_TIMEOUT") { "sec=$clamped" }
         controlExecutor.execute {
-            synchronized(this@UsbDacManager) {
+            persistPrefsLocked { putInt(KEY_USB_IDLE_TIMEOUT_SEC, clamped) }
+            synchronized(this) {
                 if ((_state.value.status == UsbDacStatus.PAUSED) && isDirectReady()) {
-                    schedulePauseIdleClose()
+                    schedulePauseIdleCloseLocked()
                 }
             }
         }
@@ -477,12 +593,11 @@ private const val DEFERRED_STREAM_CLOSE_MS = 450L
 
     fun setDsdMode(mode: Int) {
         val sanitized = sanitizeDsdMode(mode)
-        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.edit {
-            putInt(KEY_USB_DSD_MODE, sanitized)
-        }
+        markDirtyPreInit(DIRTY_DSD_MODE)
         _state.update { it.copy(dsdMode = sanitized) }
         controlExecutor.execute {
-            synchronized(this@UsbDacManager) {
+            persistPrefsLocked { putInt(KEY_USB_DSD_MODE, sanitized) }
+            synchronized(this) {
                 if (UsbDacNative.isLibraryLoaded) {
                     UsbDacNative.nativeSetDsdMode(sanitized)
                     reapplyActiveStreamDspOptionsLocked()
@@ -493,13 +608,12 @@ private const val DEFERRED_STREAM_CLOSE_MS = 450L
     }
 
     fun setDsdGainCompensationDb(gainDb: Float) {
-        val clamped = gainDb.coerceIn(MIN_DSD_GAIN_DB, MAX_DSD_GAIN_DB)
-        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.edit {
-            putFloat(KEY_USB_DSD_GAIN_DB, clamped)
-        }
+        val clamped = sanitizeDsdGainDb(gainDb)
+        markDirtyPreInit(DIRTY_DSD_GAIN)
         _state.update { it.copy(dsdGainCompensationDb = clamped) }
         controlExecutor.execute {
-            synchronized(this@UsbDacManager) {
+            persistPrefsLocked { putFloat(KEY_USB_DSD_GAIN_DB, clamped) }
+            synchronized(this) {
                 if (UsbDacNative.isLibraryLoaded) {
                     UsbDacNative.nativeSetDsdGainCompensationDb(clamped)
                     reapplyActiveStreamDspOptionsLocked()
@@ -510,12 +624,11 @@ private const val DEFERRED_STREAM_CLOSE_MS = 450L
     }
 
     fun setDitherEnabled(enabled: Boolean) {
-        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.edit {
-            putBoolean(KEY_USB_DITHER_ENABLED, enabled)
-        }
+        markDirtyPreInit(DIRTY_DITHER)
         _state.update { it.copy(ditherEnabled = enabled) }
         controlExecutor.execute {
-            synchronized(this@UsbDacManager) {
+            persistPrefsLocked { putBoolean(KEY_USB_DITHER_ENABLED, enabled) }
+            synchronized(this) {
                 if (UsbDacNative.isLibraryLoaded) {
                     UsbDacNative.nativeSetDitherEnabled(enabled)
                     reapplyActiveStreamDspOptionsLocked()
@@ -527,12 +640,11 @@ private const val DEFERRED_STREAM_CLOSE_MS = 450L
 
     fun setResamplerQuality(quality: Int) {
         val sanitized = sanitizeResamplerQuality(quality)
-        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.edit {
-            putInt(KEY_USB_RESAMPLER_QUALITY, sanitized)
-        }
+        markDirtyPreInit(DIRTY_RESAMPLER)
         _state.update { it.copy(resamplerQuality = sanitized) }
         controlExecutor.execute {
-            synchronized(this@UsbDacManager) {
+            persistPrefsLocked { putInt(KEY_USB_RESAMPLER_QUALITY, sanitized) }
+            synchronized(this) {
                 if (UsbDacNative.isLibraryLoaded) {
                     UsbDacNative.nativeSetResamplerQuality(sanitized)
                     reapplyActiveStreamDspOptionsLocked()
@@ -543,63 +655,888 @@ private const val DEFERRED_STREAM_CLOSE_MS = 450L
     }
 
     fun setKeepAliveAudioEnabled(enabled: Boolean) {
-        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.edit {
-            putBoolean(KEY_USB_KEEP_ALIVE_AUDIO, enabled)
-            putBoolean(KEY_USB_KEEP_ALIVE_USER_SET, true)
-        }
+        markDirtyPreInit(DIRTY_KEEP_ALIVE)
         _state.update { it.copy(keepAliveAudioEnabled = enabled) }
+        controlExecutor.execute {
+            persistPrefsLocked {
+                putBoolean(KEY_USB_KEEP_ALIVE_AUDIO, enabled)
+                putBoolean(KEY_USB_KEEP_ALIVE_USER_SET, true)
+            }
+        }
         PDLog.d(PDLog.USB_DAC, "CFG_KEEPALIVE") { "enabled=$enabled" }
     }
 
-    fun isKeepAliveEligible(): Boolean = isDirectReady() && _state.value.keepAliveAudioEnabled
-
-    fun onActivityResumed() {
-        activityForeground = true
-        controlExecutor.execute {
-            scanConnectedDevices(retryBackgroundPermission = true)
-        }
-    }
-
-    fun onActivityPaused() {
-        activityForeground = false
-    }
-
     fun setDirectEnabled(enabled: Boolean) {
-        val ctx = appContext ?: return
-        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
-            putBoolean(KEY_USB_DIRECT_ENABLED, enabled)
-        }
-
+        if (appContext == null) return
+        markDirtyPreInit(DIRTY_DIRECT_ENABLED)
         _state.update { it.copy(directEnabled = enabled) }
         controlExecutor.execute {
-            if (!enabled) {
-                // Release USB interfaces so Android Audio HAL / AudioTrack can reclaim the DAC
-                PDLog.i(PDLog.USB_DAC, "USB_DIRECT_MODE", "enabled=false action=release_to_hal")
-                detachCurrentDevice(keepDisconnectedState = true)
+            persistPrefsLocked { putBoolean(KEY_USB_DIRECT_ENABLED, enabled) }
+            synchronized(this) {
                 if (!_state.value.directEnabled) {
+                    PDLog.i(PDLog.USB_DAC, "USB_DIRECT_MODE", "enabled=false action=release_to_hal")
+                    detachCurrentDevice(keepDisconnectedState = true)
                     scanConnectedDevices()
                     notifyRoutingChanged()
-                }
-            } else {
-                PDLog.i(PDLog.USB_DAC, "USB_DIRECT_MODE", "enabled=true action=scan")
-                if (_state.value.directEnabled) {
+                } else {
+                    PDLog.i(PDLog.USB_DAC, "USB_DIRECT_MODE", "enabled=true action=scan")
                     scanConnectedDevices()
                 }
             }
         }
     }
 
+    // ═══ Discovery, Permission & Device Attachment ═══
     fun requestPermissionForCurrentDevice() {
         controlExecutor.execute {
-            synchronized(this@UsbDacManager) {
-                val device = currentDevice ?: findFirstAudioDevice() ?: return@execute
+            synchronized(this) {
+                val device = currentDevice?.takeIf { isDeviceStillConnected(it) }
+                    ?: findPreferredAudioDevice()
+                    ?: return@execute
                 userDeniedDeviceId = -1
-                requestPermissionForDevice(device)
+                requestPermissionLocked(device)
             }
         }
     }
 
-    private fun requestPermissionForDevice(device: UsbDevice) {
+    fun onUsbDeviceAttachedIntent(device: UsbDevice?) {
+        controlExecutor.execute {
+            synchronized(this) {
+                val mgr = usbManager ?: return@execute
+                if ((device != null) && isUsbAudioDevice(device) && isDeviceStillConnected(device)) {
+                    PDLog.i(
+                        PDLog.USB_DAC,
+                        "USB_ATTACH_INTENT",
+                        "dev=${device.productName} vidPid=${formatUsbVidPid(device.vendorId, device.productId)} id=${device.deviceId}",
+                    )
+                    if (mgr.hasPermission(device)) {
+                        userDeniedDeviceId = -1
+                        lastPromptedDeviceId = -1
+                        lastPromptWasForeground = false
+                    }
+                    onAudioDeviceFoundLocked(
+                        device,
+                        retryBackgroundPermission = false,
+                        requestPermissionIfMissing = false,
+                    )
+                } else {
+                    scanConnectedDevices(requestPermissionIfMissing = false)
+                }
+            }
+        }
+    }
+
+    fun scanConnectedDevicesAsync(retryBackgroundPermission: Boolean = false) {
+        controlExecutor.execute {
+            runCatching { scanConnectedDevices(retryBackgroundPermission) }
+        }
+    }
+
+    @Synchronized
+    fun scanConnectedDevices(
+        retryBackgroundPermission: Boolean = false,
+        requestPermissionIfMissing: Boolean = true,
+    ) {
+        usbManager ?: return
+        val device = findPreferredAudioDevice()
+        if (device == null) {
+            detachCurrentDevice()
+            return
+        }
+        onAudioDeviceFoundLocked(device, retryBackgroundPermission, requestPermissionIfMissing)
+    }
+
+    @Synchronized
+    fun detachCurrentDevice(keepDisconnectedState: Boolean = false) {
+        clearLastOpenedFormat()
+        expireStandbyOnNextPause = false
+        cancelAllTimersLocked()
+        flushPendingVolumePrefsLocked()
+        closePerformanceHintSession()
+
+        val wasConnected = currentConnection != null
+        if (UsbDacNative.isLibraryLoaded) {
+            UsbDacNative.nativeDetach()
+            AppLogManager.drainNativeLogs()
+        }
+
+        currentConnection?.let { conn ->
+            releaseClaimedInterfacesLocked(conn)
+            runCatching { conn.close() }
+        }
+        claimedUsbInterfaces.clear()
+        currentConnection = null
+        connectedDeviceId = -1
+        attachGeneration.incrementAndGet()
+
+        if (!keepDisconnectedState) {
+            currentDevice = null
+            lastPromptedDeviceId = -1
+            lastPromptWasForeground = false
+            userDeniedDeviceId = -1
+            _state.update(UsbDacState::toDisconnected)
+            if (wasConnected) notifyRoutingChanged()
+        } else {
+            val fallbackStatus = if (currentDevice != null && !_state.value.directEnabled) {
+                UsbDacStatus.READY
+            } else {
+                UsbDacStatus.DISCONNECTED
+            }
+            _state.update { it.withClearedStream(newStatus = fallbackStatus, clearCapabilities = true) }
+        }
+    }
+
+    // ═══ Volume & Mute Control ═══
+    fun setMaxVolumeSteps(steps: Int) {
+        val validSteps = sanitizeVolumeStepScale(steps)
+        markDirtyPreInit(DIRTY_VOLUME)
+        var oldMax = DEFAULT_VOLUME_STEPS
+        var oldStep = 0
+        var scaledStep = 0
+        _state.update { cur ->
+            oldMax = cur.maxVolumeSteps.coerceAtLeast(1)
+            oldStep = cur.volumeStep.coerceIn(0, oldMax)
+            scaledStep = scaleVolumeStep(oldStep, oldMax, validSteps)
+            cur.copy(maxVolumeSteps = validSteps, volumeStep = scaledStep)
+        }
+        controlExecutor.execute {
+            persistPrefsLocked {
+                putInt(KEY_USB_MAX_VOLUME_STEPS, validSteps)
+                putInt(KEY_USB_VOLUME_STEP, scaledStep)
+            }
+        }
+        PDLog.d(PDLog.USB_DAC, "VOL_SCALE") { "oldMax=$oldMax newMax=$validSteps step=$oldStep->$scaledStep" }
+        applyStoredVolumeToDac()
+    }
+
+    fun stepVolume(delta: Int, showHud: Boolean = true, source: String = "in_app") {
+        setVolumeStep(_state.value.volumeStep + delta, showHud = showHud, source = source)
+    }
+
+    fun setVolumeStep(step: Int, showHud: Boolean = false, source: String = "ui") {
+        markDirtyPreInit(DIRTY_VOLUME)
+        var maxSteps = DEFAULT_VOLUME_STEPS
+        var prev = 0
+        var clamped = 0
+        val newHudTick = if (showHud) System.nanoTime() else 0L
+        _state.update { cur ->
+            maxSteps = cur.maxVolumeSteps.coerceAtLeast(1)
+            prev = cur.volumeStep
+            clamped = step.coerceIn(0, maxSteps)
+            val unmutedByStep = (clamped > 0) && cur.isMuted
+            cur.copy(
+                volumeStep = clamped,
+                maxVolumeSteps = maxSteps,
+                isMuted = !unmutedByStep && cur.isMuted,
+                volumeHudTick = if (showHud) newHudTick else cur.volumeHudTick,
+            )
+        }
+        scheduleVolumePrefsPersist()
+        if (clamped != prev) {
+            scheduleCoalescedVolumeLog(prev, clamped, maxSteps, source)
+        }
+        applyStoredVolumeToDac()
+    }
+
+    fun setMuted(muted: Boolean) {
+        var changed = false
+        _state.update { cur ->
+            if (cur.isMuted == muted) {
+                changed = false
+                cur
+            } else {
+                changed = true
+                cur.copy(isMuted = muted)
+            }
+        }
+        if (!changed) return
+        controlExecutor.execute {
+            if (isDirectReady()) {
+                val snap = _state.value
+                UsbDacNative.nativeSetMuted(snap.isMuted)
+                if (!snap.isMuted) {
+                    UsbDacNative.nativeSetVolume(normalizedVolumeFromState(snap))
+                }
+                refreshVolumeAndDspTelemetry()
+            }
+        }
+        PDLog.d(PDLog.USB_DAC, "VOL_MUTE") { "muted=$muted" }
+    }
+
+    fun applyStoredVolumeToDac() {
+        if (!isDirectReady()) return
+        synchronized(volumeDispatchLock) {
+            if (volumeDispatchFuture != null) return
+            val elapsed = SystemClock.elapsedRealtime() - lastVolumeDispatchRealtimeMs
+            val delayMs = (VOLUME_DISPATCH_THROTTLE_MS - elapsed).coerceAtLeast(0L)
+            volumeDispatchFuture = controlExecutor.schedule(
+                { executeCoalescedVolumeDispatch() },
+                delayMs,
+                TimeUnit.MILLISECONDS,
+            )
+        }
+    }
+
+    // ═══ Stream Lifecycle & Hot Standby ═══
+    fun isDirectReady(checkNativeDisconnect: Boolean = true): Boolean = with(_state.value) {
+        directEnabled &&
+            UsbDacNative.isLibraryLoaded &&
+            (currentConnection != null) &&
+            (!checkNativeDisconnect || !UsbDacNative.nativeIsDeviceDisconnected()) &&
+            isConnectedStatus()
+    }
+
+    @Synchronized
+    fun handleNativeDeviceDisconnected() {
+        if (!UsbDacNative.isLibraryLoaded || !UsbDacNative.nativeIsDeviceDisconnected()) return
+        val disconnectedGen = attachGeneration.get()
+        markDisconnectedStateLocked("native_iso_disconnect")
+        closeStreamInternal(scheduleDetachOnDisconnect = false)
+        controlExecutor.execute {
+            synchronized(this) {
+                if ((attachGeneration.get() == disconnectedGen) &&
+                    (!UsbDacNative.isLibraryLoaded ||
+                        UsbDacNative.nativeIsDeviceDisconnected() ||
+                        (currentConnection == null))
+                ) {
+                    detachCurrentDevice()
+                }
+            }
+        }
+    }
+
+    fun expireHotStandbyNow(reason: String) {
+        controlExecutor.execute {
+            synchronized(this) {
+                if (!isDirectReady()) return@execute
+                PerfTrace.section("PD:Audio:ExpireHotStandby") {
+                    val status = _state.value.status
+                    if ((status != UsbDacStatus.PAUSED) && (status != UsbDacStatus.STREAMING)) return@section
+                    expireStandbyOnNextPause = (status == UsbDacStatus.STREAMING)
+                    scheduleStandbyExpireDebounceLocked(reason)
+                }
+            }
+        }
+    }
+
+    fun scheduleDeferredStreamClose(delayMs: Long = DEFERRED_STREAM_CLOSE_MS) {
+        synchronized(this) {
+            cancelDeferredStreamCloseLocked()
+            val token = deferredCloseToken.get()
+            deferredStreamCloseFuture = controlExecutor.schedule(
+                {
+                    synchronized(this) {
+                        if (deferredCloseToken.get() != token) return@synchronized
+                        deferredStreamCloseFuture = null
+                        val status = _state.value.status
+                        if (isDirectReady() &&
+                            ((status == UsbDacStatus.STREAMING) || (status == UsbDacStatus.PAUSED))
+                        ) {
+                            closeStream()
+                        }
+                    }
+                },
+                delayMs.coerceAtLeast(0L),
+                TimeUnit.MILLISECONDS,
+            )
+        }
+    }
+
+    fun openStream(
+        sampleRate: Int,
+        channels: Int,
+        preferredBitDepth: Int,
+        inputEncoding: Int = UsbDacNative.ENCODING_PCM_16BIT,
+    ): Boolean = PerfTrace.section("PD:Audio:OpenStream") {
+        var shouldSyncVolume = false
+        val ok = synchronized(this) {
+            if (!isDirectReady()) return@section false
+            cancelPauseIdleCloseLocked()
+            cancelDeferredStreamCloseLocked()
+
+            val prev = _state.value
+            val prevGen = UsbDacNative.nativeGetStreamGeneration()
+            syncScreenInteractiveToNative()
+
+            val opened = UsbDacNative.nativeOpenStream(
+                sampleRate,
+                channels,
+                preferredBitDepth,
+                inputEncoding,
+                prev.warmUpMs,
+            )
+            AppLogManager.drainNativeLogs()
+
+            if (opened) {
+                expireStandbyOnNextPause = false
+                val activeGen = UsbDacNative.nativeGetStreamGeneration()
+                val reusedNativeStream = (prevGen > 0L) && (activeGen == prevGen)
+                val telemetry = readNativeStreamTelemetry()
+                val effInputBits = effectiveInputBitDepth(inputEncoding, preferredBitDepth)
+
+                lastOpenedInputSampleRate = sampleRate
+                lastOpenedInputBitDepth = effInputBits
+                lastOpenedPreferredBitDepth = preferredBitDepth
+                lastOpenedInputChannels = channels
+                lastOpenedInputEncoding = inputEncoding
+
+                _state.update {
+                    it.copy(
+                        inputSampleRate = sampleRate,
+                        inputBitDepth = effInputBits,
+                        inputChannels = channels,
+                        inputEncoding = inputEncoding,
+                        activeSampleRate = telemetry.activeSampleRate,
+                        activeBitDepth = telemetry.activeBitDepth,
+                        activeChannels = telemetry.activeChannels,
+                        activeOutputMode = telemetry.activeOutputMode,
+                        activeDspFlags = telemetry.activeDspFlags,
+                        clockSyncMode = telemetry.clockSyncMode,
+                        feedbackLocked = telemetry.feedbackLocked,
+                        clockDriftPpmX10 = telemetry.clockDriftPpmX10,
+                        underrunCount = telemetry.underrunCount,
+                        stallCount = telemetry.stallCount,
+                        maxStallMs = telemetry.maxStallMs,
+                        softwareVolumeBypassed = telemetry.softwareVolumeBypassed,
+                    )
+                }
+
+                val sameActiveFormat =
+                    (prev.status == UsbDacStatus.STREAMING) &&
+                        (telemetry.activeSampleRate == prev.activeSampleRate) &&
+                        (telemetry.activeBitDepth == prev.activeBitDepth) &&
+                        (telemetry.activeOutputMode == prev.activeOutputMode)
+                shouldSyncVolume = prev.status != UsbDacStatus.STREAMING
+                PDLog.i(
+                    PDLog.USB_DAC,
+                    if (reusedNativeStream) "STREAM_REUSE" else "STREAM_OPEN",
+                    "req=${sampleRate}Hz/${preferredBitDepth}b/${channels}ch/enc=$inputEncoding " +
+                        "wire=${telemetry.activeSampleRate}Hz/${telemetry.activeBitDepth}b/${telemetry.activeChannels}ch " +
+                        "mode=${usbOutputModeLabel(telemetry.activeOutputMode)} " +
+                        "dsp=0x${telemetry.activeDspFlags.toString(16)} " +
+                        "warmMs=${if (reusedNativeStream) 0 else prev.warmUpMs}",
+                )
+
+                if (prev.status == UsbDacStatus.STREAMING) {
+                    if (!sameActiveFormat) {
+                        PDLog.d(PDLog.USB_DAC, "STREAM_STATE") {
+                            "state=STREAMING rate=${telemetry.activeSampleRate} " +
+                                "bits=${telemetry.activeBitDepth} mode=${usbOutputModeLabel(telemetry.activeOutputMode)}"
+                        }
+                        schedulePostStreamVolumeSyncLocked()
+                    }
+                    startTelemetryHeartbeatLocked()
+                    if (!sameActiveFormat || (perfHintSession == null)) {
+                        updatePerformanceHintSession(Process.myTid())
+                    }
+                } else if (prev.status == UsbDacStatus.PAUSED) {
+                    schedulePauseIdleCloseLocked()
+                }
+            } else {
+                handleOpenStreamFailureLocked(sampleRate, channels, preferredBitDepth, inputEncoding)
+            }
+            opened
+        }
+        if (ok && shouldSyncVolume) {
+            dispatchVolumeAndMuteAsync()
+        }
+        ok
+    }
+
+    @Synchronized
+    fun setStreaming(streaming: Boolean) {
+        if (!streaming) {
+            pauseStreamingLocked(_state.value)
+            return
+        }
+        if (!isDirectReady()) return
+        val telemetry = readNativeStreamTelemetry()
+        if (telemetry.activeSampleRate <= 0) return
+
+        expireStandbyOnNextPause = false
+        cancelPauseIdleCloseLocked()
+        cancelDeferredStreamCloseLocked()
+
+        val inRate = lastOpenedInputSampleRate
+        val inBits = lastOpenedInputBitDepth
+        val inCh = lastOpenedInputChannels
+        val inEnc = lastOpenedInputEncoding
+
+        var stateChanged = false
+        _state.update { cur ->
+            val changed = (cur.status != UsbDacStatus.STREAMING) ||
+                (cur.inputSampleRate != inRate) ||
+                (cur.activeSampleRate != telemetry.activeSampleRate) ||
+                (cur.activeBitDepth != telemetry.activeBitDepth) ||
+                (cur.activeOutputMode != telemetry.activeOutputMode) ||
+                (cur.activeDspFlags != telemetry.activeDspFlags)
+            stateChanged = changed
+            if (!changed) return@update cur
+            cur.copy(
+                status = UsbDacStatus.STREAMING,
+                inputSampleRate = inRate,
+                inputBitDepth = inBits,
+                inputChannels = inCh,
+                inputEncoding = inEnc,
+                activeSampleRate = telemetry.activeSampleRate,
+                activeBitDepth = telemetry.activeBitDepth,
+                activeChannels = telemetry.activeChannels,
+                activeOutputMode = telemetry.activeOutputMode,
+                activeDspFlags = telemetry.activeDspFlags,
+                clockSyncMode = telemetry.clockSyncMode,
+                feedbackLocked = telemetry.feedbackLocked,
+                clockDriftPpmX10 = telemetry.clockDriftPpmX10,
+                underrunCount = telemetry.underrunCount,
+                stallCount = telemetry.stallCount,
+                maxStallMs = telemetry.maxStallMs,
+                softwareVolumeBypassed = telemetry.softwareVolumeBypassed,
+            )
+        }
+        if (stateChanged) {
+            PDLog.i(
+                PDLog.USB_DAC,
+                "STREAM_STATE",
+                "state=STREAMING rate=${telemetry.activeSampleRate} " +
+                    "bits=${telemetry.activeBitDepth} mode=${usbOutputModeLabel(telemetry.activeOutputMode)}",
+            )
+            AppLogManager.drainNativeLogs()
+            schedulePostStreamVolumeSyncLocked()
+        }
+        startTelemetryHeartbeatLocked()
+        updatePerformanceHintSession(Process.myTid())
+    }
+
+    @Synchronized
+    fun closeStream() {
+        closeStreamInternal(scheduleDetachOnDisconnect = true)
+    }
+
+    // ═══ Telemetry, Power & ADPF Hints ═══
+    fun refreshStreamTelemetry() {
+        if (!isDirectReady()) return
+        val gen = attachGeneration.get()
+        if (UsbDacNative.nativeHasPendingLogs()) {
+            AppLogManager.drainNativeLogs()
+        }
+        val t = readNativeStreamTelemetry()
+        _state.update { cur ->
+            if ((attachGeneration.get() != gen) || !cur.isConnectedStatus()) return@update cur
+            val hasOpenStream = (cur.status == UsbDacStatus.STREAMING) || (cur.status == UsbDacStatus.PAUSED)
+            val nextRate = if (hasOpenStream) t.activeSampleRate else cur.activeSampleRate
+            val nextBits = if (hasOpenStream) t.activeBitDepth else cur.activeBitDepth
+            val nextCh = if (hasOpenStream) t.activeChannels else cur.activeChannels
+            val nextMode = if (hasOpenStream) t.activeOutputMode else cur.activeOutputMode
+            val nextSync = if (hasOpenStream) t.clockSyncMode else cur.clockSyncMode
+            val nextLocked = if (hasOpenStream) t.feedbackLocked else cur.feedbackLocked
+            val nextDrift = if (hasOpenStream) t.clockDriftPpmX10 else cur.clockDriftPpmX10
+            val nextUnderrun = if (hasOpenStream) t.underrunCount else cur.underrunCount
+            val nextStall = if (hasOpenStream) t.stallCount else cur.stallCount
+            val nextMaxStall = if (hasOpenStream) t.maxStallMs else cur.maxStallMs
+            if ((cur.activeSampleRate == nextRate) &&
+                (cur.activeBitDepth == nextBits) &&
+                (cur.activeChannels == nextCh) &&
+                (cur.activeOutputMode == nextMode) &&
+                (cur.activeDspFlags == t.activeDspFlags) &&
+                (cur.clockSyncMode == nextSync) &&
+                (cur.feedbackLocked == nextLocked) &&
+                (cur.clockDriftPpmX10 == nextDrift) &&
+                (cur.underrunCount == nextUnderrun) &&
+                (cur.stallCount == nextStall) &&
+                (cur.maxStallMs == nextMaxStall) &&
+                (cur.softwareVolumeBypassed == t.softwareVolumeBypassed)
+            ) {
+                return@update cur
+            }
+            cur.copy(
+                activeSampleRate = nextRate,
+                activeBitDepth = nextBits,
+                activeChannels = nextCh,
+                activeOutputMode = nextMode,
+                activeDspFlags = t.activeDspFlags,
+                clockSyncMode = nextSync,
+                feedbackLocked = nextLocked,
+                clockDriftPpmX10 = nextDrift,
+                underrunCount = nextUnderrun,
+                stallCount = nextStall,
+                maxStallMs = nextMaxStall,
+                softwareVolumeBypassed = t.softwareVolumeBypassed,
+            )
+        }
+    }
+
+    fun reportWakeLockHeld(held: Boolean) {
+        _state.update { cur -> if (cur.wakeLockHeld == held) cur else cur.copy(wakeLockHeld = held) }
+    }
+
+    fun setScreenInteractive(interactive: Boolean) {
+        if (UsbDacNative.isLibraryLoaded) {
+            UsbDacNative.nativeSetScreenInteractive(interactive)
+        }
+    }
+
+    fun notifyUiInteractionBurst(urbHoldMs: Int = 0, adpfBoostMs: Int = 400) {
+        if (!UsbDacNative.isLibraryLoaded) return
+        val st = _state.value.status
+        if ((st == UsbDacStatus.STREAMING) || (st == UsbDacStatus.PAUSED)) {
+            UsbDacNative.nativeNotifyUiInteractionBurst(urbHoldMs, adpfBoostMs)
+        }
+    }
+
+    fun drainNativeLogsAsync() {
+        controlExecutor.execute { runCatching { AppLogManager.drainNativeLogs() } }
+    }
+
+    fun setHalHiResPerfHint(active: Boolean) {
+        if ((Build.VERSION.SDK_INT < Build.VERSION_CODES.S) || active) return
+        if ((perfHintSession == null) && (perfHintRetryFuture == null)) return
+        adpfExecutor.execute {
+            runCatching {
+                if (_state.value.status != UsbDacStatus.STREAMING) {
+                    closePerformanceHintSessionLocked()
+                }
+            }
+        }
+    }
+
+    fun refreshPerformanceHintSession(callerTid: Int = Process.myTid()) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        if (_state.value.status == UsbDacStatus.STREAMING) {
+            updatePerformanceHintSession(callerTid)
+        }
+    }
+
+    // ═══ Private Helpers — Hydration & Preferences ═══
+    private fun hydrateOnControlWorker(ctx: Context) {
+        synchronized(this) {
+            if (initCompleted.get()) return
+            try {
+                PerfTrace.section("PD:Audio:UsbDacInit") {
+                    UsbDacNative.ensureLoaded()
+                    usbManager = ctx.getSystemService(Context.USB_SERVICE) as? UsbManager
+                    audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                    powerManager = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                    syncScreenInteractiveToNative()
+
+                    val prefs = ctx.getSharedPreferences(USB_DAC_PREFS_NAME, Context.MODE_PRIVATE).also {
+                        cachedPrefs = it
+                    }
+                    val enabled = prefs.getBoolean(KEY_USB_DIRECT_ENABLED, true)
+                    val warmUp = prefs.getInt(KEY_USB_WARMUP_MS, DEFAULT_WARMUP_MS).coerceIn(0, MAX_WARMUP_MS)
+                    val idleTimeoutSec = prefs.getInt(KEY_USB_IDLE_TIMEOUT_SEC, DEFAULT_IDLE_TIMEOUT_SEC)
+                        .coerceIn(0, MAX_IDLE_TIMEOUT_SEC)
+                    val keepAlive = prefs.getBoolean(KEY_USB_KEEP_ALIVE_USER_SET, false) &&
+                        prefs.getBoolean(KEY_USB_KEEP_ALIVE_AUDIO, false)
+                    val maxSteps = sanitizeVolumeStepScale(prefs.getInt(KEY_USB_MAX_VOLUME_STEPS, DEFAULT_VOLUME_STEPS))
+                    val safeCap = safeCapStepForScale(maxSteps)
+                    val savedStep = if (prefs.contains(KEY_USB_VOLUME_STEP)) {
+                        val stored = prefs.getInt(KEY_USB_VOLUME_STEP, safeCap).coerceIn(0, maxSteps)
+                        if (!prefs.getBoolean(KEY_USB_SAFE_INIT_APPLIED, false) && (stored > safeCap)) {
+                            safeCap
+                        } else {
+                            stored
+                        }
+                    } else {
+                        readSystemStreamVolumeStep(maxSteps).coerceAtMost(safeCap)
+                    }
+                    val dsdMode = sanitizeDsdMode(prefs.getInt(KEY_USB_DSD_MODE, UsbDacNative.DSD_MODE_AUTO))
+                    val dsdGainDb = sanitizeDsdGainDb(prefs.getFloat(KEY_USB_DSD_GAIN_DB, DEFAULT_DSD_GAIN_DB))
+                    val ditherEnabled = prefs.getBoolean(KEY_USB_DITHER_ENABLED, true)
+                    val resamplerQuality = sanitizeResamplerQuality(
+                        prefs.getInt(KEY_USB_RESAMPLER_QUALITY, UsbDacNative.RESAMPLER_QUALITY_HIGH),
+                    )
+                    val dirty = dirtyPreInitMask.get()
+
+                    _state.update { cur ->
+                        cur.copy(
+                            directEnabled = if ((dirty and DIRTY_DIRECT_ENABLED) != 0) cur.directEnabled else enabled,
+                            warmUpMs = if ((dirty and DIRTY_WARMUP_MS) != 0) cur.warmUpMs else warmUp,
+                            idleTimeoutSec = if ((dirty and DIRTY_IDLE_TIMEOUT) != 0) cur.idleTimeoutSec else idleTimeoutSec,
+                            volumeStep = if ((dirty and DIRTY_VOLUME) != 0) cur.volumeStep else savedStep,
+                            maxVolumeSteps = if ((dirty and DIRTY_VOLUME) != 0) cur.maxVolumeSteps else maxSteps,
+                            dsdMode = if ((dirty and DIRTY_DSD_MODE) != 0) cur.dsdMode else dsdMode,
+                            dsdGainCompensationDb = if ((dirty and DIRTY_DSD_GAIN) != 0) cur.dsdGainCompensationDb else dsdGainDb,
+                            ditherEnabled = if ((dirty and DIRTY_DITHER) != 0) cur.ditherEnabled else ditherEnabled,
+                            resamplerQuality = if ((dirty and DIRTY_RESAMPLER) != 0) cur.resamplerQuality else resamplerQuality,
+                            keepAliveAudioEnabled = if ((dirty and DIRTY_KEEP_ALIVE) != 0) cur.keepAliveAudioEnabled else keepAlive,
+                        )
+                    }
+
+                    AudiophileDspManager.initSync(ctx)
+                    syncUsbNativeOptionsOnly()
+                    registerReceiversLocked(ctx)
+                }
+            } finally {
+                initCompleted.set(true)
+                initCompletedLatch.countDown()
+            }
+            scanConnectedDevices()
+        }
+    }
+
+    private fun registerReceiversLocked(ctx: Context) {
+        if (receiverRegistered) return
+        val usbFilter = IntentFilter().apply {
+            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+        }
+        val permFilter = IntentFilter(ACTION_USB_PERMISSION)
+        ContextCompat.registerReceiver(ctx, usbReceiver, usbFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(ctx, usbPermissionReceiver, permFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        receiverRegistered = true
+    }
+
+    private fun markDirtyPreInit(flag: Int) {
+        if (!initCompleted.get()) {
+            dirtyPreInitMask.updateAndGet { it or flag }
+        }
+    }
+
+    private fun getOrOpenPrefs(): SharedPreferences? =
+        cachedPrefs ?: appContext?.getSharedPreferences(USB_DAC_PREFS_NAME, Context.MODE_PRIVATE)?.also {
+            cachedPrefs = it
+        }
+
+    private fun persistPrefsLocked(block: SharedPreferences.Editor.() -> Unit) {
+        getOrOpenPrefs()?.edit(action = block)
+    }
+
+    private fun scheduleVolumePrefsPersist() {
+        synchronized(volumeDispatchLock) {
+            runCatching { volumePrefsPersistFuture?.cancel(false) }
+            volumePrefsPersistFuture = controlExecutor.schedule(
+                { flushPendingVolumePrefsLocked() },
+                VOLUME_PREFS_PERSIST_DELAY_MS,
+                TimeUnit.MILLISECONDS,
+            )
+        }
+    }
+
+    private fun flushPendingVolumePrefsLocked() {
+        synchronized(volumeDispatchLock) {
+            runCatching { volumePrefsPersistFuture?.cancel(false) }
+            volumePrefsPersistFuture = null
+        }
+        val step = _state.value.volumeStep
+        persistPrefsLocked { putInt(KEY_USB_VOLUME_STEP, step) }
+    }
+
+    // ═══ Private Helpers — USB Discovery & Broadcast Handling ═══
+    private fun handleUsbAttachedBroadcast(device: UsbDevice?) {
+        synchronized(this) {
+            if ((device != null) && isUsbAudioDevice(device)) {
+                PDLog.i(
+                    PDLog.USB_DAC,
+                    "USB_ATTACH_BCAST",
+                    "dev=${device.productName} vidPid=${formatUsbVidPid(device.vendorId, device.productId)} id=${device.deviceId}",
+                )
+                if (userDeniedDeviceId == device.deviceId) userDeniedDeviceId = -1
+                if (hasIsoOutAudioEndpoint(device) || (findPreferredAudioDevice()?.deviceId == device.deviceId)) {
+                    onAudioDeviceFoundLocked(
+                        device,
+                        retryBackgroundPermission = false,
+                        requestPermissionIfMissing = false,
+                    )
+                } else {
+                    scanConnectedDevices(requestPermissionIfMissing = false)
+                }
+            } else {
+                PDLog.d(PDLog.USB_DAC, "USB_ATTACH_RESCAN") { "dev=${device?.productName}" }
+                scanConnectedDevices(requestPermissionIfMissing = false)
+            }
+        }
+    }
+
+    private fun handleUsbDetachedBroadcast(device: UsbDevice?) {
+        synchronized(this) {
+            val matchesActive = (device != null) &&
+                ((currentDevice?.deviceId == device.deviceId) || (connectedDeviceId == device.deviceId))
+            if ((device == null) || (!matchesActive && !isUsbAudioDevice(device))) return
+            PDLog.i(
+                PDLog.USB_DAC,
+                "USB_DETACH_BCAST",
+                "dev=${device.productName} vidPid=${formatUsbVidPid(device.vendorId, device.productId)} id=${device.deviceId}",
+            )
+            if (userDeniedDeviceId == device.deviceId) userDeniedDeviceId = -1
+            if (lastPromptedDeviceId == device.deviceId) {
+                lastPromptedDeviceId = -1
+                lastPromptWasForeground = false
+            }
+            if (matchesActive || (findPreferredAudioDevice() == null)) {
+                detachCurrentDevice()
+                if (findPreferredAudioDevice() != null) {
+                    scanConnectedDevices()
+                }
+            } else {
+                scanConnectedDevices()
+            }
+        }
+    }
+
+    private fun handleUsbPermissionResult(device: UsbDevice?, granted: Boolean) {
+        synchronized(this) {
+            PDLog.i(
+                PDLog.USB_DAC,
+                "USB_PERM_RESULT",
+                "granted=$granted dev=${device?.productName} id=${device?.deviceId}",
+            )
+            if (device == null) return
+            if (granted && isUsbAudioDevice(device)) {
+                userDeniedDeviceId = -1
+                lastPromptedDeviceId = -1
+                lastPromptWasForeground = false
+                if (!isDeviceStillConnected(device)) {
+                    scanConnectedDevices()
+                    return
+                }
+                if (_state.value.directEnabled) {
+                    attachDeviceConnectionLocked(device, notifyRouting = false)
+                    if (isDirectReady()) {
+                        notifyPermissionGrantedThenRouting()
+                    } else {
+                        notifyRoutingChanged()
+                    }
+                }
+                return
+            }
+
+            if (!isUsbAudioDevice(device)) return
+            val matchesTracked = (currentDevice?.deviceId == device.deviceId) ||
+                (lastPromptedDeviceId == device.deviceId)
+            if (!matchesTracked || !isDeviceStillConnected(device)) return
+
+            userDeniedDeviceId = device.deviceId
+            lastPromptedDeviceId = device.deviceId
+            lastPromptWasForeground = true
+            _state.update {
+                it.copy(
+                    status = UsbDacStatus.PERMISSION_REQUIRED,
+                    deviceName = formatDeviceName(device),
+                    devicePath = device.deviceName,
+                    vendorId = device.vendorId,
+                    productId = device.productId,
+                    errorMessage = "USB permission denied",
+                )
+            }
+        }
+    }
+
+    private fun findPreferredAudioDevice(): UsbDevice? {
+        val mgr = usbManager ?: return null
+        var bestPlayback: UsbDevice? = null
+        var bestFallback: UsbDevice? = null
+        for (device in mgr.deviceList.values) {
+            if (!isUsbAudioDevice(device)) continue
+            if (hasIsoOutAudioEndpoint(device)) {
+                if ((bestPlayback == null) || (device.deviceId < bestPlayback.deviceId)) {
+                    bestPlayback = device
+                }
+            } else if ((bestFallback == null) || (device.deviceId < bestFallback.deviceId)) {
+                bestFallback = device
+            }
+        }
+        return bestPlayback ?: bestFallback
+    }
+
+    private fun isDeviceStillConnected(device: UsbDevice): Boolean {
+        val mgr = usbManager ?: return false
+        return mgr.deviceList.values.any { it.deviceId == device.deviceId }
+    }
+
+    private fun isUsbAudioDevice(device: UsbDevice): Boolean {
+        if (device.deviceClass == UsbConstants.USB_CLASS_AUDIO) return true
+        for (i in 0 until device.interfaceCount) {
+            if (device.getInterface(i).interfaceClass == UsbConstants.USB_CLASS_AUDIO) return true
+        }
+        return false
+    }
+
+    private fun hasIsoOutAudioEndpoint(device: UsbDevice): Boolean {
+        for (i in 0 until device.interfaceCount) {
+            val iface = device.getInterface(i)
+            if (iface.interfaceClass != UsbConstants.USB_CLASS_AUDIO) continue
+            for (j in 0 until iface.endpointCount) {
+                val ep = iface.getEndpoint(j)
+                if ((ep.direction == UsbConstants.USB_DIR_OUT) &&
+                    (ep.type == UsbConstants.USB_ENDPOINT_XFER_ISOC)
+                ) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private fun onAudioDeviceFoundLocked(
+        device: UsbDevice,
+        retryBackgroundPermission: Boolean,
+        requestPermissionIfMissing: Boolean = true,
+    ) {
+        val mgr = usbManager ?: return
+        val alreadyAttached = isSameDeviceAttachedLocked(device)
+        currentDevice = device
+
+        if (!_state.value.directEnabled) {
+            _state.update {
+                it.withClearedStream(newStatus = UsbDacStatus.READY, clearCapabilities = true).copy(
+                    deviceName = formatDeviceName(device),
+                    devicePath = device.deviceName,
+                    vendorId = device.vendorId,
+                    productId = device.productId,
+                )
+            }
+            return
+        }
+
+        if (mgr.hasPermission(device)) {
+            if (userDeniedDeviceId == device.deviceId) userDeniedDeviceId = -1
+            if (!alreadyAttached) {
+                attachDeviceConnectionLocked(device, notifyRouting = true)
+            }
+            return
+        }
+
+        if (currentConnection != null) {
+            detachCurrentDevice(keepDisconnectedState = true)
+        }
+        _state.update {
+            it.withClearedStream(newStatus = UsbDacStatus.PERMISSION_REQUIRED, clearCapabilities = true).copy(
+                deviceName = formatDeviceName(device),
+                devicePath = device.deviceName,
+                vendorId = device.vendorId,
+                productId = device.productId,
+                errorMessage = if (device.deviceId == userDeniedDeviceId) "USB permission denied" else null,
+            )
+        }
+        val isNewDeviceInstance = device.deviceId != lastPromptedDeviceId
+        val shouldRetryInForeground = retryBackgroundPermission &&
+            activityForeground &&
+            !lastPromptWasForeground &&
+            (device.deviceId != userDeniedDeviceId)
+        if (!requestPermissionIfMissing) {
+            if (isNewDeviceInstance) {
+                lastPromptedDeviceId = device.deviceId
+                lastPromptWasForeground = shouldTreatSystemUsbPromptAsForeground(
+                    activityForeground = activityForeground,
+                    lastActivityPausedRealtimeMs = lastActivityPausedRealtimeMs,
+                    nowRealtimeMs = SystemClock.elapsedRealtime(),
+                )
+            }
+            return
+        }
+        if (isNewDeviceInstance || shouldRetryInForeground) {
+            requestPermissionLocked(device)
+        }
+    }
+
+    private fun isSameDeviceAttachedLocked(device: UsbDevice): Boolean = with(_state.value) {
+        (currentConnection != null) &&
+            (connectedDeviceId == device.deviceId) &&
+            (vendorId == device.vendorId) &&
+            (productId == device.productId) &&
+            isConnectedStatus()
+    }
+
+    private fun requestPermissionLocked(device: UsbDevice) {
         val mgr = usbManager ?: return
         val ctx = appContext ?: return
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -623,101 +1560,15 @@ private const val DEFERRED_STREAM_CLOSE_MS = 450L
         mgr.requestPermission(device, pi)
     }
 
-    fun scanConnectedDevicesAsync(retryBackgroundPermission: Boolean = false) {
-        controlExecutor.execute {
-            runCatching { scanConnectedDevices(retryBackgroundPermission) }
-        }
-    }
+    private fun attachDeviceConnectionLocked(device: UsbDevice, notifyRouting: Boolean) {
+        UsbDacNative.ensureLoaded()
+        appContext?.let { AudiophileDspManager.initSync(it) }
+        val devLabel = formatDeviceName(device)
+        val devicePath = device.deviceName
 
-    @Synchronized
-    fun scanConnectedDevices(retryBackgroundPermission: Boolean = false) {
-        usbManager ?: return
-        val device = findFirstAudioDevice()
-        if (device == null) {
-            detachCurrentDevice()
-            return
-        }
-        onAudioDeviceFound(device, retryBackgroundPermission)
-    }
-
-    private fun findFirstAudioDevice(): UsbDevice? {
-        val mgr = usbManager ?: return null
-        return mgr.deviceList.values.firstOrNull { isUsbAudioDevice(it) }
-    }
-
-    @Synchronized
-    private fun onAudioDeviceFound(device: UsbDevice, retryBackgroundPermission: Boolean = false) {
-        val mgr = usbManager ?: return
-        val alreadyAttached = isSameDeviceAttached(device)
-        currentDevice = device
-
-        if (!_state.value.directEnabled) {
-            _state.update {
-                it.copy(
-                    status = UsbDacStatus.READY,
-                    deviceName = formatDeviceName(device),
-                    devicePath = device.deviceName,
-                    vendorId = device.vendorId,
-                    productId = device.productId,
-                    errorMessage = null,
-                )
-            }
-            return
-        }
-
-        if (mgr.hasPermission(device)) {
-            if (userDeniedDeviceId == device.deviceId) userDeniedDeviceId = -1
-            if (!alreadyAttached) {
-                attachDeviceConnection(device)
-            }
-        } else {
-            if (currentConnection != null) {
-                // Previous device instance disconnected without detach broadcast; tear down stale handle cleanly
-                detachCurrentDevice(keepDisconnectedState = true)
-            }
-            _state.update {
-                it.copy(
-                    status = UsbDacStatus.PERMISSION_REQUIRED,
-                    deviceName = formatDeviceName(device),
-                    devicePath = device.deviceName,
-                    vendorId = device.vendorId,
-                    productId = device.productId,
-                    errorMessage = if (device.deviceId == userDeniedDeviceId) "USB permission denied" else null,
-                )
-            }
-            val isNewDeviceInstance = device.deviceId != lastPromptedDeviceId
-            val shouldRetryInForeground = retryBackgroundPermission &&
-                activityForeground &&
-                !lastPromptWasForeground &&
-                (device.deviceId != userDeniedDeviceId)
-            if (isNewDeviceInstance || shouldRetryInForeground) {
-                requestPermissionForDevice(device)
-            }
-        }
-    }
-
-    private fun isSameDeviceAttached(device: UsbDevice): Boolean = with(_state.value) {
-        (currentConnection != null) &&
-            (connectedDeviceId == device.deviceId) &&
-            (vendorId == device.vendorId) &&
-            (productId == device.productId) &&
-            ((status == UsbDacStatus.READY) ||
-                (status == UsbDacStatus.PAUSED) ||
-                (status == UsbDacStatus.STREAMING))
-    }
-
-    @Synchronized
-    private fun attachDeviceConnection(device: UsbDevice, notifyRouting: Boolean = true) {
         if (!UsbDacNative.isLibraryLoaded) {
-            PDLog.e(PDLog.USB_DAC, "DAC_ATTACH_ERR", "reason=native_lib_not_loaded dev=${formatDeviceName(device)}")
-            _state.update {
-                it.copy(
-                    status = UsbDacStatus.ERROR,
-                    deviceName = formatDeviceName(device),
-                    devicePath = device.deviceName,
-                    errorMessage = "Native USB DAC library not loaded",
-                )
-            }
+            PDLog.e(PDLog.USB_DAC, "DAC_ATTACH_ERR", "reason=native_lib_not_loaded dev=$devLabel")
+            publishAttachErrorLocked(device, devLabel, "Native USB DAC library not loaded")
             return
         }
 
@@ -726,541 +1577,330 @@ private const val DEFERRED_STREAM_CLOSE_MS = 450L
 
         val conn = mgr.openDevice(device)
         if (conn == null) {
-            PDLog.e(PDLog.USB_DAC, "DAC_ATTACH_ERR", "reason=open_device_null dev=${formatDeviceName(device)}")
-            _state.update {
-                it.copy(
-                    status = UsbDacStatus.ERROR,
-                    deviceName = formatDeviceName(device),
-                    devicePath = device.deviceName,
-                    errorMessage = "Failed to open USB device connection",
-                )
-            }
+            PDLog.e(PDLog.USB_DAC, "DAC_ATTACH_ERR", "reason=open_device_null dev=$devLabel")
+            publishAttachErrorLocked(device, devLabel, "Failed to open USB device connection")
             return
         }
 
-        val rawDescriptors = conn.rawDescriptors
-        if ((rawDescriptors == null) || rawDescriptors.isEmpty()) {
-            conn.close()
-            PDLog.e(PDLog.USB_DAC, "DAC_ATTACH_ERR", "reason=empty_descriptors dev=${formatDeviceName(device)}")
-            _state.update {
-                it.copy(
-                    status = UsbDacStatus.ERROR,
-                    deviceName = formatDeviceName(device),
-                    devicePath = device.deviceName,
-                    errorMessage = "Empty USB descriptors",
-                )
+        var committed = false
+        var nativeAttached = false
+        try {
+            val rawDescriptors = conn.rawDescriptors
+            if ((rawDescriptors == null) || rawDescriptors.isEmpty()) {
+                PDLog.e(PDLog.USB_DAC, "DAC_ATTACH_ERR", "reason=empty_descriptors dev=$devLabel")
+                publishAttachErrorLocked(device, devLabel, "Empty USB descriptors")
+                return
             }
-            return
-        }
 
-        // Force-claim AudioControl & AudioStreaming interfaces at the Android USB Host layer
-        // to detach kernel snd-usb-audio before handing the file descriptor to native usbdevfs.
-        claimAudioInterfacesForce(device, conn)
+            claimAudioInterfacesForceLocked(device, conn)
+            val attached = UsbDacNative.nativeAttach(conn.fileDescriptor, devicePath, rawDescriptors)
+            AppLogManager.drainNativeLogs()
+            if (!attached) {
+                PDLog.e(PDLog.USB_DAC, "DAC_ATTACH_ERR", "reason=unsupported_uac descLen=${rawDescriptors.size}")
+                publishAttachErrorLocked(device, devLabel, "Unsupported UAC audio descriptors")
+                return
+            }
 
-        val devicePath = device.deviceName
-        val attached = UsbDacNative.nativeAttach(conn.fileDescriptor, devicePath, rawDescriptors)
-        AppLogManager.drainNativeLogs()
-        if (!attached) {
-            releaseClaimedUsbInterfaces(conn)
-            conn.close()
-            PDLog.e(PDLog.USB_DAC, "DAC_ATTACH_ERR", "reason=unsupported_uac descLen=${rawDescriptors.size}")
-            _state.update {
-                it.copy(
-                    status = UsbDacStatus.ERROR,
-                    deviceName = formatDeviceName(device),
+            nativeAttached = true
+            currentDevice = device
+            currentConnection = conn
+            connectedDeviceId = device.deviceId
+            attachGeneration.incrementAndGet()
+
+            syncUsbNativeOptionsOnly()
+
+            val uacVer = UsbDacNative.nativeGetUacVersion()
+            val rates = UsbDacNative.nativeGetSupportedSampleRates().toList()
+            val depths = UsbDacNative.nativeGetSupportedBitDepths().toList()
+            val maxChannels = UsbDacNative.nativeGetMaxSupportedChannels().coerceAtLeast(1)
+            val supportsNativeDsd = UsbDacNative.nativeSupportsNativeDsd()
+            val supportsDop = UsbDacNative.nativeSupportsDop()
+            val maxDsdRate = UsbDacNative.nativeGetMaxDsdRate()
+            val hasHwVol = UsbDacNative.nativeHasHardwareVolume()
+            val volRange = UsbDacNative.nativeGetHardwareVolumeRangeDb256()
+            val volMin = volRange.getOrElse(0) { 0 }
+            val volMax = volRange.getOrElse(1) { 0 }
+            val volRes = volRange.getOrElse(2) { 256 }
+            val swVolBypass = UsbDacNative.nativeIsSoftwareVolumeBypassed()
+
+            PDLog.i(
+                PDLog.USB_DAC,
+                "DAC_READY",
+                "dev=$devLabel vidPid=${formatUsbVidPid(device.vendorId, device.productId)} path=$devicePath " +
+                    "uac=0x${uacVer.toString(16)} hwVol=$hasHwVol[$volMin..$volMax/$volRes] " +
+                    "maxCh=$maxChannels nativeDsd=$supportsNativeDsd dop=$supportsDop maxDsd=$maxDsdRate " +
+                    "rates=$rates depths=$depths fd=${conn.fileDescriptor}",
+            )
+
+            val (safeVolumeStep, wasSafeAdjusted) = applyFirstPermissionSafeVolumeIfNeededLocked(device)
+            val adjustedTick = if (wasSafeAdjusted) System.nanoTime() else 0L
+            clearLastOpenedFormat()
+
+            val snap = _state.value
+            val maxSteps = snap.maxVolumeSteps.coerceAtLeast(1)
+            val safeNormalized = safeVolumeStep.toFloat() / maxSteps.toFloat()
+            UsbDacNative.nativeSetVolume(safeNormalized)
+            UsbDacNative.nativeSetMuted(snap.isMuted)
+
+            _state.update { prev ->
+                prev.withClearedStream(newStatus = UsbDacStatus.READY).copy(
+                    deviceName = devLabel,
                     devicePath = devicePath,
-                    errorMessage = "Unsupported UAC audio descriptors",
+                    vendorId = device.vendorId,
+                    productId = device.productId,
+                    uacVersion = uacVer,
+                    supportedSampleRates = rates,
+                    supportedBitDepths = depths,
+                    maxSupportedChannels = maxChannels,
+                    supportsNativeDsd = supportsNativeDsd,
+                    supportsDop = supportsDop,
+                    maxDsdRate = maxDsdRate,
+                    hasHardwareVolume = hasHwVol,
+                    hardwareVolumeMinDb256 = volMin,
+                    hardwareVolumeMaxDb256 = volMax,
+                    hardwareVolumeResDb256 = volRes,
+                    softwareVolumeBypassed = swVolBypass,
+                    volumeStep = safeVolumeStep,
+                    volumeHudTick = if (wasSafeAdjusted) adjustedTick else prev.volumeHudTick,
+                    errorMessage = null,
                 )
             }
+            committed = true
+        } catch (t: Throwable) {
+            PDLog.e(PDLog.USB_DAC, "DAC_ATTACH_ERR", "reason=exception dev=$devLabel err=${t.message}", t)
+            publishAttachErrorLocked(device, devLabel, t.message ?: "USB DAC attach failed")
             return
+        } finally {
+            if (!committed) {
+                if (nativeAttached && UsbDacNative.isLibraryLoaded) {
+                    runCatching { UsbDacNative.nativeDetach() }
+                }
+                releaseClaimedInterfacesLocked(conn)
+                runCatching { conn.close() }
+                if (currentConnection === conn) {
+                    currentDevice = null
+                    currentConnection = null
+                    connectedDeviceId = -1
+                }
+            }
         }
 
-        currentDevice = device
-        currentConnection = conn
-        connectedDeviceId = device.deviceId
+        AudiophileDspManager.refreshConnectedOutputDevice(syncNativeImmediately = true)
+        refreshVolumeAndDspTelemetry()
+        if (notifyRouting) notifyRoutingChanged()
+    }
 
-        syncDspPreferencesToNative()
-
-        val uacVer = UsbDacNative.nativeGetUacVersion()
-        val rates = UsbDacNative.nativeGetSupportedSampleRates().toList()
-        val depths = UsbDacNative.nativeGetSupportedBitDepths().toList()
-        val maxChannels = UsbDacNative.nativeGetMaxSupportedChannels().coerceAtLeast(1)
-        val supportsNativeDsd = UsbDacNative.nativeSupportsNativeDsd()
-        val supportsDop = UsbDacNative.nativeSupportsDop()
-        val maxDsdRate = UsbDacNative.nativeGetMaxDsdRate()
-        val hasHwVol = UsbDacNative.nativeHasHardwareVolume()
-        val volRange = UsbDacNative.nativeGetHardwareVolumeRangeDb256()
-        val volMin = volRange.getOrElse(0) { 0 }
-        val volMax = volRange.getOrElse(1) { 0 }
-        val volRes = volRange.getOrElse(2) { 256 }
-        val swVolBypass = UsbDacNative.nativeIsSoftwareVolumeBypassed()
-
-        PDLog.i(
-            PDLog.USB_DAC,
-            "DAC_READY",
-            "dev=${formatDeviceName(device)} vidPid=${formatVidPid(device)} path=$devicePath " +
-                "uac=0x${uacVer.toString(16)} hwVol=$hasHwVol[$volMin..$volMax/$volRes] " +
-                "maxCh=$maxChannels nativeDsd=$supportsNativeDsd dop=$supportsDop maxDsd=$maxDsdRate " +
-                "rates=$rates depths=$depths fd=${conn.fileDescriptor}",
-        )
-
-        val (safeVolumeStep, wasSafeAdjusted) = applyFirstPermissionSafeVolumeIfNeeded(device)
-        val adjustedTick = if (wasSafeAdjusted) System.nanoTime() else 0L
-
-        lastOpenedInputSampleRate = 0
-        lastOpenedInputBitDepth = 0
-        lastOpenedPreferredBitDepth = 0
-        lastOpenedInputChannels = 0
-        lastOpenedInputEncoding = 0
-
-        // Program MUTE + target volume synchronously BEFORE publishing READY state so the DAC
-        // never flashes 0 dB between USB permission grant and the first stream open.
-        val snapshotState = _state.value
-        val maxSteps = snapshotState.maxVolumeSteps.coerceAtLeast(1)
-        val safeNormalized = safeVolumeStep.toFloat() / maxSteps.toFloat()
-        if (snapshotState.isMuted) {
-            UsbDacNative.nativeSetMuted(muted = true)
-        }
-        UsbDacNative.nativeSetVolume(safeNormalized)
-
-        _state.update { prev ->
-            prev.copy(
-                status = UsbDacStatus.READY,
-                deviceName = formatDeviceName(device),
-                devicePath = devicePath,
+    private fun publishAttachErrorLocked(device: UsbDevice, label: String, message: String) {
+        _state.update {
+            it.withClearedStream(newStatus = UsbDacStatus.ERROR, clearCapabilities = true).copy(
+                deviceName = label,
+                devicePath = device.deviceName,
                 vendorId = device.vendorId,
                 productId = device.productId,
-                uacVersion = uacVer,
-                supportedSampleRates = rates,
-                supportedBitDepths = depths,
-                maxSupportedChannels = maxChannels,
-                supportsNativeDsd = supportsNativeDsd,
-                supportsDop = supportsDop,
-                maxDsdRate = maxDsdRate,
-                hasHardwareVolume = hasHwVol,
-                hardwareVolumeMinDb256 = volMin,
-                hardwareVolumeMaxDb256 = volMax,
-                hardwareVolumeResDb256 = volRes,
-                softwareVolumeBypassed = swVolBypass,
-                inputSampleRate = 0,
-                inputBitDepth = 0,
-                inputChannels = 0,
-                inputEncoding = 0,
-                activeSampleRate = 0,
-                activeBitDepth = 0,
-                activeChannels = 0,
-                activeOutputMode = UsbDacNative.OUTPUT_MODE_INACTIVE,
-                activeDspFlags = UsbDacNative.DSP_FLAG_NONE,
-                clockSyncMode = UsbDacNative.SYNC_MODE_NONE,
-                feedbackLocked = false,
-                clockDriftPpmX10 = 0,
-                underrunCount = 0L,
-                stallCount = 0L,
-                maxStallMs = 0L,
-                volumeStep = safeVolumeStep,
-                volumeHudTick = if (wasSafeAdjusted) adjustedTick else prev.volumeHudTick,
-                errorMessage = null,
+                errorMessage = message,
             )
-        }
-        refreshVolumeAndDspTelemetry()
-        if (notifyRouting) {
-            notifyRoutingChanged()
         }
     }
 
-    @Synchronized
-    fun detachCurrentDevice(keepDisconnectedState: Boolean = false) {
-        lastOpenedInputSampleRate = 0
-        lastOpenedInputBitDepth = 0
-        lastOpenedPreferredBitDepth = 0
-        lastOpenedInputChannels = 0
-        lastOpenedInputEncoding = 0
-        cancelPauseIdleClose()
-        cancelPostStreamVolumeSync()
-        stopTelemetryHeartbeat()
-        closePerformanceHintSession()
-        volumeDispatchChannel.tryReceive()
+    private fun claimAudioInterfacesForceLocked(device: UsbDevice, conn: UsbDeviceConnection) {
+        claimedUsbInterfaces.clear()
+        val seenIds = HashSet<Int>(4)
+        for (i in 0 until device.interfaceCount) {
+            val iface = device.getInterface(i)
+            if (iface.interfaceClass != UsbConstants.USB_CLASS_AUDIO) continue
+            if ((iface.interfaceSubclass != USB_SUBCLASS_AUDIOCONTROL) &&
+                (iface.interfaceSubclass != USB_SUBCLASS_AUDIOSTREAMING)
+            ) {
+                continue
+            }
+            if (!seenIds.add(iface.id)) continue
 
-        val wasConnected = currentConnection != null
-        if (UsbDacNative.isLibraryLoaded) {
-            UsbDacNative.nativeDetach()
-            AppLogManager.drainNativeLogs()
+            val claimed = runCatching { conn.claimInterface(iface, true) }.getOrElse { false }
+            if (claimed) {
+                claimedUsbInterfaces.add(iface)
+                PDLog.d(PDLog.USB_DAC, "USB_IFACE_CLAIM") { "id=${iface.id} sub=${iface.interfaceSubclass} force=true" }
+            } else {
+                PDLog.w(PDLog.USB_DAC, "USB_IFACE_CLAIM_FAIL", "id=${iface.id} sub=${iface.interfaceSubclass} force=true")
+            }
         }
+    }
 
-        currentConnection?.let { conn ->
-            releaseClaimedUsbInterfaces(conn)
-            runCatching { conn.close() }
+    private fun releaseClaimedInterfacesLocked(conn: UsbDeviceConnection) {
+        for (i in claimedUsbInterfaces.lastIndex downTo 0) {
+            runCatching { conn.releaseInterface(claimedUsbInterfaces[i]) }
         }
         claimedUsbInterfaces.clear()
-        currentConnection = null
-        connectedDeviceId = -1
+    }
 
-        if (!keepDisconnectedState) {
-            currentDevice = null
-            lastPromptedDeviceId = -1
-            lastPromptWasForeground = false
-            userDeniedDeviceId = -1
-            _state.update(UsbDacState::toDisconnected)
-            if (wasConnected) {
-                notifyRoutingChanged()
+    // ═══ Private Helpers — Stream & Standby Lifecycle ═══
+    private fun handleOpenStreamFailureLocked(
+        sampleRate: Int,
+        channels: Int,
+        preferredBitDepth: Int,
+        inputEncoding: Int,
+    ) {
+        PDLog.w(
+            PDLog.USB_DAC,
+            "STREAM_OPEN_FAIL",
+            "req=${sampleRate}Hz/${preferredBitDepth}b/${channels}ch/enc=$inputEncoding",
+        )
+        val curStatus = _state.value.status
+        if ((curStatus != UsbDacStatus.PAUSED) && (curStatus != UsbDacStatus.STREAMING)) return
+
+        val nativeDisconnected = UsbDacNative.isLibraryLoaded && UsbDacNative.nativeIsDeviceDisconnected()
+        val streamStillOpen = UsbDacNative.isLibraryLoaded && (UsbDacNative.nativeGetActiveSampleRate() > 0)
+        when {
+            nativeDisconnected -> {
+                cancelAllTimersLocked()
+                closePerformanceHintSession()
+                clearLastOpenedFormat()
+                markDisconnectedStateLocked("open_stream_disconnected")
             }
+            streamStillOpen && isDirectReady() -> {
+                if (curStatus == UsbDacStatus.PAUSED) schedulePauseIdleCloseLocked()
+            }
+            else -> resetToReadyAfterStreamClosedLocked()
+        }
+    }
+
+    private fun pauseStreamingLocked(cur: UsbDacState) {
+        cancelPostStreamVolumeSyncLocked()
+        stopTelemetryHeartbeatLocked()
+        closePerformanceHintSession()
+        flushPendingVolumePrefsLocked()
+
+        val nativeDisconnected = UsbDacNative.isLibraryLoaded && UsbDacNative.nativeIsDeviceDisconnected()
+        if (nativeDisconnected) {
+            markDisconnectedStateLocked("pause_on_disconnected")
+            return
+        }
+        if ((currentConnection == null) || !cur.directEnabled) return
+
+        val swVolBypass = if (UsbDacNative.isLibraryLoaded) {
+            UsbDacNative.nativeIsSoftwareVolumeBypassed()
         } else {
-            _state.update { prev ->
-                prev.copy(
-                    supportedSampleRates = emptyList(),
-                    supportedBitDepths = emptyList(),
-                    hasHardwareVolume = false,
-                    hardwareVolumeMinDb256 = 0,
-                    hardwareVolumeMaxDb256 = 0,
-                    hardwareVolumeResDb256 = 256,
-                    softwareVolumeBypassed = true,
-                    inputSampleRate = 0,
-                    inputBitDepth = 0,
-                    inputChannels = 0,
-                    inputEncoding = 0,
-                    activeSampleRate = 0,
-                    activeBitDepth = 0,
-                    activeChannels = 0,
-                    activeOutputMode = UsbDacNative.OUTPUT_MODE_INACTIVE,
-                    activeDspFlags = UsbDacNative.DSP_FLAG_NONE,
-                    clockSyncMode = UsbDacNative.SYNC_MODE_NONE,
-                    feedbackLocked = false,
-                    clockDriftPpmX10 = 0,
-                    underrunCount = 0L,
-                    stallCount = 0L,
-                    maxStallMs = 0L,
-                    wakeLockHeld = false,
+            cur.softwareVolumeBypassed
+        }
+        val streamStillOpen = UsbDacNative.isLibraryLoaded && (UsbDacNative.nativeGetActiveSampleRate() > 0)
+        if ((cur.status == UsbDacStatus.STREAMING) && streamStillOpen) {
+            _state.update { it.copy(status = UsbDacStatus.PAUSED, softwareVolumeBypassed = swVolBypass) }
+            PDLog.i(
+                PDLog.USB_DAC,
+                "STREAM_STATE",
+                "state=PAUSED_STANDBY rate=${cur.activeSampleRate} bits=${cur.activeBitDepth} " +
+                    "mode=${usbOutputModeLabel(cur.activeOutputMode)} idleSec=${cur.idleTimeoutSec}",
+            )
+            AppLogManager.drainNativeLogs()
+            if (expireStandbyOnNextPause) {
+                expireStandbyOnNextPause = false
+                scheduleStandbyExpireDebounceLocked("deferred_expire")
+            } else {
+                schedulePauseIdleCloseLocked()
+            }
+        } else if (cur.status == UsbDacStatus.STREAMING) {
+            resetToReadyAfterStreamClosedLocked(swVolBypassOverride = swVolBypass)
+            PDLog.i(PDLog.USB_DAC, "STREAM_STATE", "state=READY")
+            AppLogManager.drainNativeLogs()
+        }
+    }
+
+    private fun closeStreamInternal(scheduleDetachOnDisconnect: Boolean) {
+        PerfTrace.section("PD:Audio:CloseStream") {
+            clearLastOpenedFormat()
+            expireStandbyOnNextPause = false
+            cancelAllTimersLocked()
+            flushPendingVolumePrefsLocked()
+            closePerformanceHintSession()
+
+            val nativeDisconnected = UsbDacNative.isLibraryLoaded && UsbDacNative.nativeIsDeviceDisconnected()
+            if (UsbDacNative.isLibraryLoaded) {
+                UsbDacNative.nativeCloseStream()
+                AppLogManager.drainNativeLogs()
+            }
+            if (nativeDisconnected) {
+                val disconnectedGen = attachGeneration.get()
+                markDisconnectedStateLocked("close_stream_disconnected")
+                if (scheduleDetachOnDisconnect && (currentConnection != null)) {
+                    controlExecutor.execute {
+                        synchronized(this) {
+                            if ((attachGeneration.get() == disconnectedGen) &&
+                                (!UsbDacNative.isLibraryLoaded ||
+                                    UsbDacNative.nativeIsDeviceDisconnected() ||
+                                    (currentConnection == null))
+                            ) {
+                                detachCurrentDevice()
+                            }
+                        }
+                    }
+                }
+            } else if ((currentConnection != null) &&
+                ((_state.value.status == UsbDacStatus.STREAMING) || (_state.value.status == UsbDacStatus.PAUSED))
+            ) {
+                _state.update { it.withClearedStream(newStatus = UsbDacStatus.READY) }
+                PDLog.i(PDLog.USB_DAC, "STREAM_CLOSE", "status=READY")
+            }
+        }
+    }
+
+    private fun resetToReadyAfterStreamClosedLocked(
+        swVolBypassOverride: Boolean = _state.value.softwareVolumeBypassed,
+    ) {
+        clearLastOpenedFormat()
+        expireStandbyOnNextPause = false
+        cancelAllTimersLocked()
+        closePerformanceHintSession()
+        if (currentConnection != null) {
+            _state.update {
+                it.withClearedStream(
+                    newStatus = UsbDacStatus.READY,
+                    softwareVolumeBypassedOverride = swVolBypassOverride,
                 )
             }
         }
     }
 
-    /**
-     * Releases exclusive USB host ownership back to Android Audio HAL once PlaybackService
-     * destroys in the background so other apps can reclaim the DAC without physical replug.
-     */
-    fun releaseToHostOnServiceDestroyAsync() {
-        controlExecutor.execute {
-            runCatching {
-                if (!activityForeground && (_state.value.status != UsbDacStatus.STREAMING)) {
-                    detachCurrentDevice()
-                }
-            }
-        }
-    }
-
-    // ═══ Listeners ═══
-    fun addRoutingListener(listener: () -> Unit) {
-        routingListeners.addIfAbsent(listener)
-    }
-
-    fun removeRoutingListener(listener: () -> Unit) {
-        routingListeners.remove(listener)
-    }
-
-    fun addPermissionGrantedListener(listener: () -> Unit) {
-        permissionGrantedListeners.addIfAbsent(listener)
-    }
-
-    fun removePermissionGrantedListener(listener: () -> Unit) {
-        permissionGrantedListeners.remove(listener)
-    }
-
-    fun isAwaitingPermission(): Boolean = with(_state.value) {
-        directEnabled && (status == UsbDacStatus.PERMISSION_REQUIRED)
-    }
-
-    private fun notifyRoutingChanged() {
-        mainHandler.post {
-            routingListeners.forEach { it.invoke() }
-        }
-    }
-
-    private fun notifyPermissionGrantedThenRouting() {
-        val task = Runnable {
-            // Notify pause/reset listeners BEFORE routingListeners so ExoPlayer pauses cleanly
-            // before onAudioCapabilitiesChanged triggers a sink reconfiguration.
-            permissionGrantedListeners.forEach { it.invoke() }
-            routingListeners.forEach { it.invoke() }
-        }
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            task.run()
-        } else {
-            mainHandler.post(task)
-        }
-    }
-
-    // ═══ Hardware & 64-Bit Software Volume Control ═══
-    fun setMaxVolumeSteps(steps: Int) {
-        val validSteps = sanitizeVolumeStepScale(steps)
-        var oldMax = DEFAULT_VOLUME_STEPS
-        var oldStep = 0
-        var scaledStep = 0
-        _state.update { cur ->
-            oldMax = cur.maxVolumeSteps.coerceAtLeast(1)
-            oldStep = cur.volumeStep.coerceIn(0, oldMax)
-            scaledStep = ((oldStep.toFloat() / oldMax.toFloat()) * validSteps)
-                .let { kotlin.math.round(it).toInt() }
-                .coerceIn(0, validSteps)
-            cur.copy(
-                maxVolumeSteps = validSteps,
-                volumeStep = scaledStep,
-            )
-        }
-
-        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.edit {
-            putInt(KEY_USB_MAX_VOLUME_STEPS, validSteps)
-            putInt(KEY_USB_VOLUME_STEP, scaledStep)
-        }
-
-        PDLog.d(PDLog.USB_DAC, "VOL_SCALE") { "oldMax=$oldMax newMax=$validSteps step=$oldStep->$scaledStep" }
-        applyStoredVolumeToDac()
-    }
-
-    fun stepVolume(delta: Int, showHud: Boolean = true, source: String = "in_app") {
-        setVolumeStep(_state.value.volumeStep + delta, showHud = showHud, source = source)
-    }
-
-    fun setVolumeStep(step: Int, showHud: Boolean = false, source: String = "ui") {
-        var maxSteps = DEFAULT_VOLUME_STEPS
-        var prev = 0
-        var clamped = 0
-        var unmutedByStep = false
-        val newHudTick = if (showHud) System.nanoTime() else 0L
-        // Update UI StateFlow atomically for responsive slider feedback before throttled USB dispatch
-        _state.update { cur ->
-            maxSteps = cur.maxVolumeSteps.coerceAtLeast(1)
-            prev = cur.volumeStep
-            clamped = step.coerceIn(0, maxSteps)
-            unmutedByStep = (clamped > 0) && cur.isMuted
-            cur.copy(
-                volumeStep = clamped,
-                maxVolumeSteps = maxSteps,
-                isMuted = !unmutedByStep && cur.isMuted,
-                volumeHudTick = if (showHud) newHudTick else cur.volumeHudTick,
-            )
-        }
-        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)?.edit {
-            putInt(KEY_USB_VOLUME_STEP, clamped)
-        }
-        if (clamped != prev) {
-            scheduleCoalescedVolumeLog(prev, clamped, maxSteps, source)
-        }
-
-        if (unmutedByStep) {
-            pendingUnmuteBeforeVolume.set(true)
-        }
-        applyStoredVolumeToDac()
-    }
-
-    fun setMuted(muted: Boolean) {
-        var changed = false
-        _state.update { cur ->
-            if (cur.isMuted == muted) {
-                changed = false
-                cur
-            } else {
-                changed = true
-                cur.copy(isMuted = muted)
-            }
-        }
-        if (!changed) return
-        if (muted) {
-            pendingUnmuteBeforeVolume.set(false)
-        }
-        controlExecutor.execute {
-            if (isDirectReady()) {
-                UsbDacNative.nativeSetMuted(muted)
-                refreshVolumeAndDspTelemetry()
-            }
-        }
-        PDLog.d(PDLog.USB_DAC, "VOL_MUTE") { "muted=$muted" }
-    }
-
-    fun applyStoredVolumeToDac() {
-        val normalized = normalizedVolumeFraction() ?: return
-        ensureVolumeDispatchPipeline()
-        volumeDispatchChannel.trySend(normalized)
-    }
-
-    private fun ensureVolumeDispatchPipeline() {
-        if (!volumePipelineStarted.compareAndSet(false, true)) return
-        volumeScope.launch {
-            for (target in volumeDispatchChannel) {
-                try {
-                    if (isDirectReady()) {
-                        // Program target volume BEFORE unmuting so stepping up from mute never
-                        // briefly unmutes at the previous attenuation level.
-                        UsbDacNative.nativeSetVolume(target)
-                        if (pendingUnmuteBeforeVolume.getAndSet(false)) {
-                            UsbDacNative.nativeSetMuted(muted = false)
-                        }
-                        refreshVolumeAndDspTelemetry()
-                    } else {
-                        pendingUnmuteBeforeVolume.set(false)
-                    }
-                    // Conflate intermediate slider ticks during this 25 ms pacing window so Full-Speed
-                    // UAC 1.0 L/R Feature Unit transfers never back up and ping-pong audibly.
-                    delay(VOLUME_DISPATCH_THROTTLE_MS.milliseconds)
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (t: Throwable) {
-                    PDLog.w(PDLog.USB_DAC, "VOL_DISPATCH_ERR", "err=${t.message}")
-                }
-            }
-        }
-    }
-
-    private fun applyStoredVolumeToDacAsync() {
+    private fun reapplyActiveStreamDspOptionsLocked() {
         if (!isDirectReady()) return
-        controlExecutor.execute {
-            volumeDispatchChannel.tryReceive()
-            val normalized = normalizedVolumeFraction() ?: return@execute
-            if (isDirectReady()) {
-                UsbDacNative.nativeSetVolume(normalized)
-                refreshVolumeAndDspTelemetry()
-            }
-        }
-    }
+        val cur = _state.value
+        if ((cur.status != UsbDacStatus.STREAMING) && (cur.status != UsbDacStatus.PAUSED)) return
+        val rate = lastOpenedInputSampleRate
+        val ch = lastOpenedInputChannels
+        val prefBits = lastOpenedPreferredBitDepth
+        val enc = lastOpenedInputEncoding
+        if ((rate <= 0) || (ch <= 0) || (enc == 0) || (UsbDacNative.nativeGetActiveSampleRate() <= 0)) return
 
-    private fun schedulePostStreamVolumeSync() {
-        cancelPostStreamVolumeSync()
-        val warmUp = _state.value.warmUpMs
-        // Re-apply UAC volume/unmute after DAC PLL/I2S clock locks (still inside warm-up silence when enabled)
-        val delayMs = if (warmUp > 0) {
-            minOf(POST_STREAM_VOLUME_SYNC_DELAY_MS, (warmUp / 2).toLong().coerceAtLeast(POST_STREAM_VOLUME_SYNC_MIN_DELAY_MS))
+        if (UsbDacNative.nativeOpenStream(rate, ch, prefBits, enc, cur.warmUpMs)) {
+            AppLogManager.drainNativeLogs()
+            refreshStreamTelemetry()
+            if (_state.value.status == UsbDacStatus.STREAMING) {
+                dispatchVolumeAndMuteAsync()
+            }
+        } else if (UsbDacNative.nativeIsDeviceDisconnected()) {
+            handleNativeDeviceDisconnected()
         } else {
-            POST_STREAM_VOLUME_SYNC_DELAY_MS
-        }
-        postStartVolumeSyncFuture = controlExecutor.schedule(
-            {
-                val normalized = normalizedVolumeFraction() ?: return@schedule
-                if ((_state.value.status == UsbDacStatus.STREAMING) && isDirectReady()) {
-                    UsbDacNative.nativeSetVolume(normalized)
-                    refreshVolumeAndDspTelemetry()
-                    AppLogManager.drainNativeLogs()
-                }
-            },
-            delayMs,
-            TimeUnit.MILLISECONDS,
-        )
-    }
-
-    private fun cancelPostStreamVolumeSync() {
-        runCatching { postStartVolumeSyncFuture?.cancel(false) }
-        postStartVolumeSyncFuture = null
-    }
-
-    private fun schedulePauseIdleClose() {
-        cancelPauseIdleClose()
-        val timeoutSec = _state.value.idleTimeoutSec
-        val delayMs = if (timeoutSec <= 0) IDLE_TIMEOUT_OFF_GRACE_MS else timeoutSec * 1000L
-        pauseIdleCloseFuture = controlExecutor.schedule(
-            {
-                synchronized(this) {
-                    if ((_state.value.status == UsbDacStatus.PAUSED) && isDirectReady()) {
-                        PDLog.i(
-                            PDLog.USB_DAC,
-                            "HOT_STANDBY_TIMEOUT",
-                            "timeoutSec=$timeoutSec delayMs=$delayMs action=close_alt0",
-                        )
-                        closeStream()
-                    }
-                }
-            },
-            delayMs,
-            TimeUnit.MILLISECONDS,
-        )
-    }
-
-    /**
-     * Immediately expires Hot-Standby on long/permanent interruptions (such as permanent Audio Focus
-     * loss or player stop) so the DAC drops to `alt=0` and releases `PARTIAL_WAKE_LOCK` right away.
-     */
-    fun expireHotStandbyNow(reason: String) {
-        controlExecutor.execute {
-            synchronized(this@UsbDacManager) {
-                if (!isDirectReady()) return@execute
-                PerfTrace.section("PD:Audio:ExpireHotStandby") {
-                    val status = _state.value.status
-                    if ((status != UsbDacStatus.PAUSED) && (status != UsbDacStatus.STREAMING)) return@section
-                    expireStandbyOnNextPause = (status == UsbDacStatus.STREAMING)
-                    cancelPauseIdleClose()
-                    pauseIdleCloseFuture = controlExecutor.schedule(
-                        {
-                            synchronized(this@UsbDacManager) {
-                                if ((_state.value.status == UsbDacStatus.PAUSED) && isDirectReady()) {
-                                    expireStandbyOnNextPause = false
-                                    PDLog.i(PDLog.USB_DAC, "HOT_STANDBY_EXPIRE", "reason=$reason action=close_alt0")
-                                    closeStream()
-                                }
-                            }
-                        },
-                        EXPIRE_STANDBY_DEBOUNCE_MS,
-                        TimeUnit.MILLISECONDS,
-                    )
-                }
+            AppLogManager.drainNativeLogs()
+            if (UsbDacNative.nativeGetActiveSampleRate() <= 0) {
+                resetToReadyAfterStreamClosedLocked()
             }
         }
     }
 
-    private fun cancelPauseIdleClose() {
-        runCatching { pauseIdleCloseFuture?.cancel(false) }
-        pauseIdleCloseFuture = null
-    }
-
-    /**
-     * Defers closing the native USB stream across transient renderer resets (e.g. ExoPlayer
-     * `seekToPeriodPosition(forceDisableRenderers = true)` on repeat-mode changes near EOS), so an
-     * immediate `openStream()` hits `STREAM_REUSE` without tearing down the USB alt-setting.
-     */
-    fun scheduleDeferredStreamClose(delayMs: Long = DEFERRED_STREAM_CLOSE_MS) {
-        cancelDeferredStreamClose()
-        deferredStreamCloseFuture = controlExecutor.schedule(
-            {
-                synchronized(this@UsbDacManager) {
-                    deferredStreamCloseFuture = null
-                    val status = _state.value.status
-                    if (isDirectReady() &&
-                        ((status == UsbDacStatus.STREAMING) || (status == UsbDacStatus.PAUSED))
-                    ) {
-                        closeStream()
-                    }
-                }
-            },
-            delayMs,
-            TimeUnit.MILLISECONDS,
-        )
-    }
-
-    private fun cancelDeferredStreamClose() {
-        runCatching { deferredStreamCloseFuture?.cancel(false) }
-        deferredStreamCloseFuture = null
-    }
-
-    // ═══ Stream Control, Telemetry & WakeLock ═══
-    fun isDirectReady(checkNativeDisconnect: Boolean = true): Boolean = with(_state.value) {
-        directEnabled &&
-            UsbDacNative.isLibraryLoaded &&
-            (currentConnection != null) &&
-            (!checkNativeDisconnect || !UsbDacNative.nativeIsDeviceDisconnected()) &&
-            ((status == UsbDacStatus.READY) ||
-                (status == UsbDacStatus.PAUSED) ||
-                (status == UsbDacStatus.STREAMING))
-    }
-
-    /**
-     * Immediately transitions state to `DISCONNECTED`, stops the dead USB stream, and schedules
-     * full device detachment off the playback thread when the native RT ISO loop detects
-     * `ENODEV`/`POLLHUP` ahead of Android's delayed `ACTION_USB_DEVICE_DETACHED` broadcast.
-     */
-    @Synchronized
-    fun handleNativeDeviceDisconnected() {
-        markDisconnectedStateLocked("native_iso_disconnect")
-        closeStream()
-        controlExecutor.execute {
-            detachCurrentDevice()
+    private fun syncUsbNativeOptionsOnly() {
+        if (!UsbDacNative.isLibraryLoaded) return
+        with(_state.value) {
+            UsbDacNative.nativeSetDsdMode(dsdMode)
+            UsbDacNative.nativeSetDsdGainCompensationDb(dsdGainCompensationDb)
+            UsbDacNative.nativeSetDitherEnabled(ditherEnabled)
+            UsbDacNative.nativeSetResamplerQuality(resamplerQuality)
         }
+    }
+
+    private fun clearLastOpenedFormat() {
+        lastOpenedInputSampleRate = 0
+        lastOpenedInputBitDepth = 0
+        lastOpenedPreferredBitDepth = 0
+        lastOpenedInputChannels = 0
+        lastOpenedInputEncoding = 0
     }
 
     private fun markDisconnectedStateLocked(reason: String) {
@@ -1279,429 +1919,221 @@ private const val DEFERRED_STREAM_CLOSE_MS = 450L
         }
     }
 
-    fun openStream(
-        sampleRate: Int,
-        channels: Int,
-        preferredBitDepth: Int,
-        inputEncoding: Int = UsbDacNative.ENCODING_PCM_16BIT,
-    ): Boolean = PerfTrace.section("PD:Audio:OpenStream") {
-        var shouldSyncVolume = false
-        val ok = synchronized(this) {
-            if (!isDirectReady()) return@section false
-            cancelPauseIdleClose()
-            cancelDeferredStreamClose()
-            val prevStatus = _state.value.status
-            val prevRate = _state.value.activeSampleRate
-            val prevBits = _state.value.activeBitDepth
-            val prevMode = _state.value.activeOutputMode
-
-            syncScreenInteractiveToNative()
-            val opened = UsbDacNative.nativeOpenStream(
-                sampleRate,
-                channels,
-                preferredBitDepth,
-                inputEncoding,
-                _state.value.warmUpMs,
-            )
-            AppLogManager.drainNativeLogs()
-            if (opened) {
-                val activeRate = UsbDacNative.nativeGetActiveSampleRate()
-                val activeBits = UsbDacNative.nativeGetActiveBitDepth()
-                val activeCh = UsbDacNative.nativeGetActiveChannels()
-                val activeMode = UsbDacNative.nativeGetActiveOutputMode()
-                val activeDsp = UsbDacNative.nativeGetActiveDspFlags()
-                val syncMode = UsbDacNative.nativeGetClockSyncMode()
-                val fbLocked = UsbDacNative.nativeIsFeedbackLocked()
-                val driftPpmX10 = UsbDacNative.nativeGetClockDriftPpmX10()
-                val underruns = UsbDacNative.nativeGetUnderrunCount()
-                val stalls = UsbDacNative.nativeGetStallCount()
-                val maxStallMs = UsbDacNative.nativeGetMaxStallMs()
-                val swVolBypass = UsbDacNative.nativeIsSoftwareVolumeBypassed()
-                val effInputBits = effectiveInputBitDepth(inputEncoding, preferredBitDepth)
-
-                lastOpenedInputSampleRate = sampleRate
-                lastOpenedInputBitDepth = effInputBits
-                lastOpenedPreferredBitDepth = preferredBitDepth
-                lastOpenedInputChannels = channels
-                lastOpenedInputEncoding = inputEncoding
-
-                _state.update {
-                    it.copy(
-                        inputSampleRate = sampleRate,
-                        inputBitDepth = effInputBits,
-                        inputChannels = channels,
-                        inputEncoding = inputEncoding,
-                        activeSampleRate = activeRate,
-                        activeBitDepth = activeBits,
-                        activeChannels = activeCh,
-                        activeOutputMode = activeMode,
-                        activeDspFlags = activeDsp,
-                        clockSyncMode = syncMode,
-                        feedbackLocked = fbLocked,
-                        clockDriftPpmX10 = driftPpmX10,
-                        underrunCount = underruns,
-                        stallCount = stalls,
-                        maxStallMs = maxStallMs,
-                        softwareVolumeBypassed = swVolBypass,
-                    )
-                }
-                val sameActiveFormat =
-                    (prevStatus == UsbDacStatus.STREAMING) &&
-                        (activeRate == prevRate) &&
-                        (activeBits == prevBits) &&
-                        (activeMode == prevMode)
-                // When already STREAMING on a format switch, nativeOpenStream() synchronously writes,
-                // verifies, and unmutes volume before returning, and schedulePostStreamVolumeSync()
-                // handles post-clock-lock verification; pre-sync async only from READY/PAUSED cold open.
-                shouldSyncVolume = prevStatus != UsbDacStatus.STREAMING
-                PDLog.i(
-                    PDLog.USB_DAC,
-                    "STREAM_OPEN",
-                    "req=${sampleRate}Hz/${preferredBitDepth}b/${channels}ch/enc=$inputEncoding " +
-                        "wire=${activeRate}Hz/${activeBits}b/${activeCh}ch mode=${outputModeLabel(activeMode)} " +
-                        "dsp=0x${activeDsp.toString(16)} warmMs=${_state.value.warmUpMs}",
-                )
-                if (prevStatus == UsbDacStatus.STREAMING) {
-                    expireStandbyOnNextPause = false
-                    if (!sameActiveFormat) {
-                        PDLog.d(PDLog.USB_DAC, "STREAM_STATE") {
-                            "state=STREAMING rate=$activeRate bits=$activeBits mode=${outputModeLabel(activeMode)}"
-                        }
-                    }
-                    if (!sameActiveFormat) {
-                        schedulePostStreamVolumeSync()
-                    }
-                    startTelemetryHeartbeat()
-                    if (!sameActiveFormat || (perfHintSession == null)) {
-                        updatePerformanceHintSession(Process.myTid())
-                    }
-                } else if (prevStatus == UsbDacStatus.PAUSED) {
-                    schedulePauseIdleClose()
-                }
-            } else {
-                PDLog.w(
-                    PDLog.USB_DAC,
-                    "STREAM_OPEN_FAIL",
-                    "req=${sampleRate}Hz/${preferredBitDepth}b/${channels}ch/enc=$inputEncoding",
-                )
-                // Never leave PARTIAL_WAKE_LOCK leaked after cancelPauseIdleClose() when openStream fails.
-                val curStatus = _state.value.status
-                if ((curStatus == UsbDacStatus.PAUSED) || (curStatus == UsbDacStatus.STREAMING)) {
-                    val nativeDisconnected = UsbDacNative.isLibraryLoaded && UsbDacNative.nativeIsDeviceDisconnected()
-                    val streamStillOpen = UsbDacNative.isLibraryLoaded && (UsbDacNative.nativeGetActiveSampleRate() > 0)
-                    if (nativeDisconnected) {
-                        cancelPostStreamVolumeSync()
-                        stopTelemetryHeartbeat()
-                        closePerformanceHintSession()
-                        markDisconnectedStateLocked("open_stream_disconnected")
-                    } else if (streamStillOpen && isDirectReady()) {
-                        if (curStatus == UsbDacStatus.PAUSED) {
-                            schedulePauseIdleClose()
-                        }
-                    } else {
-                        cancelPostStreamVolumeSync()
-                        stopTelemetryHeartbeat()
-                        closePerformanceHintSession()
-                        if (currentConnection != null) {
-                            _state.update {
-                                it.copy(
-                                    status = UsbDacStatus.READY,
-                                    inputSampleRate = 0,
-                                    inputBitDepth = 0,
-                                    inputChannels = 0,
-                                    inputEncoding = 0,
-                                    activeSampleRate = 0,
-                                    activeBitDepth = 0,
-                                    activeChannels = 0,
-                                    activeOutputMode = UsbDacNative.OUTPUT_MODE_INACTIVE,
-                                    activeDspFlags = UsbDacNative.DSP_FLAG_NONE,
-                                    clockSyncMode = UsbDacNative.SYNC_MODE_NONE,
-                                    feedbackLocked = false,
-                                    clockDriftPpmX10 = 0,
-                                    underrunCount = 0L,
-                                    stallCount = 0L,
-                                    maxStallMs = 0L,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            opened
+    // ═══ Private Helpers — Timers & Volume Sync ═══
+    private fun cancelAllTimersLocked() {
+        cancelPauseIdleCloseLocked()
+        cancelDeferredStreamCloseLocked()
+        cancelPostStreamVolumeSyncLocked()
+        stopTelemetryHeartbeatLocked()
+        synchronized(volumeDispatchLock) {
+            runCatching { volumeDispatchFuture?.cancel(false) }
+            volumeDispatchFuture = null
         }
-        if (ok && shouldSyncVolume) {
-            // Dispatch Feature Unit volume asynchronously on fresh open or format switch so
-            // gapless same-format reuse avoids redundant I2C control transfers.
-            applyStoredVolumeToDacAsync()
-        }
-        ok
     }
 
-    @Synchronized
-    fun setStreaming(streaming: Boolean) {
-        if (!streaming) {
-            pauseStreamingLocked(_state.value)
-            return
-        }
+    private fun schedulePauseIdleCloseLocked() {
+        cancelPauseIdleCloseLocked()
+        val token = pauseStandbyToken.get()
+        val timeoutSec = _state.value.idleTimeoutSec
+        val delayMs = if (timeoutSec <= 0) IDLE_TIMEOUT_OFF_GRACE_MS else timeoutSec * 1_000L
+        pauseIdleCloseFuture = controlExecutor.schedule(
+            {
+                synchronized(this) {
+                    if (pauseStandbyToken.get() != token) return@synchronized
+                    if ((_state.value.status == UsbDacStatus.PAUSED) && isDirectReady()) {
+                        PDLog.i(
+                            PDLog.USB_DAC,
+                            "HOT_STANDBY_TIMEOUT",
+                            "timeoutSec=$timeoutSec delayMs=$delayMs action=close_alt0",
+                        )
+                        closeStream()
+                    }
+                }
+            },
+            delayMs,
+            TimeUnit.MILLISECONDS,
+        )
+    }
 
-        // Guard under the same monitor as attach/detach so an unplug racing with play() can never
-        // overwrite DISCONNECTED back to STREAMING or leak PARTIAL_WAKE_LOCK.
+    private fun scheduleStandbyExpireDebounceLocked(reason: String) {
+        cancelPauseIdleCloseLocked()
+        val token = pauseStandbyToken.get()
+        pauseIdleCloseFuture = controlExecutor.schedule(
+            {
+                synchronized(this) {
+                    if (pauseStandbyToken.get() != token) return@synchronized
+                    if ((_state.value.status == UsbDacStatus.PAUSED) && isDirectReady()) {
+                        expireStandbyOnNextPause = false
+                        PDLog.i(PDLog.USB_DAC, "HOT_STANDBY_EXPIRE", "reason=$reason action=close_alt0")
+                        closeStream()
+                    }
+                }
+            },
+            EXPIRE_STANDBY_DEBOUNCE_MS,
+            TimeUnit.MILLISECONDS,
+        )
+    }
+
+    private fun cancelPauseIdleCloseLocked() {
+        pauseStandbyToken.incrementAndGet()
+        runCatching { pauseIdleCloseFuture?.cancel(false) }
+        pauseIdleCloseFuture = null
+    }
+
+    private fun cancelDeferredStreamCloseLocked() {
+        deferredCloseToken.incrementAndGet()
+        runCatching { deferredStreamCloseFuture?.cancel(false) }
+        deferredStreamCloseFuture = null
+    }
+
+    private fun schedulePostStreamVolumeSyncLocked() {
+        cancelPostStreamVolumeSyncLocked()
+        val delayMs = computePostStreamVolumeSyncDelayMs(_state.value.warmUpMs)
+        postStartVolumeSyncFuture = controlExecutor.schedule(
+            {
+                val snap = _state.value
+                if ((snap.status == UsbDacStatus.STREAMING) && isDirectReady()) {
+                    UsbDacNative.nativeSetVolume(normalizedVolumeFromState(snap))
+                    UsbDacNative.nativeSetMuted(snap.isMuted)
+                    refreshVolumeAndDspTelemetry()
+                    AppLogManager.drainNativeLogs()
+                }
+            },
+            delayMs,
+            TimeUnit.MILLISECONDS,
+        )
+    }
+
+    private fun cancelPostStreamVolumeSyncLocked() {
+        runCatching { postStartVolumeSyncFuture?.cancel(false) }
+        postStartVolumeSyncFuture = null
+    }
+
+    private fun executeCoalescedVolumeDispatch() {
+        synchronized(volumeDispatchLock) {
+            volumeDispatchFuture = null
+            lastVolumeDispatchRealtimeMs = SystemClock.elapsedRealtime()
+        }
         if (!isDirectReady()) return
-        expireStandbyOnNextPause = false
-        cancelPauseIdleClose()
-        val inRate = lastOpenedInputSampleRate
-        val inBits = lastOpenedInputBitDepth
-        val inCh = lastOpenedInputChannels
-        val inEnc = lastOpenedInputEncoding
-        val activeRate = UsbDacNative.nativeGetActiveSampleRate()
-        val activeBits = UsbDacNative.nativeGetActiveBitDepth()
-        val activeCh = UsbDacNative.nativeGetActiveChannels()
-        val activeMode = UsbDacNative.nativeGetActiveOutputMode()
-        val activeDsp = UsbDacNative.nativeGetActiveDspFlags()
-        val syncMode = UsbDacNative.nativeGetClockSyncMode()
-        val fbLocked = UsbDacNative.nativeIsFeedbackLocked()
-        val driftPpmX10 = UsbDacNative.nativeGetClockDriftPpmX10()
-        val underruns = UsbDacNative.nativeGetUnderrunCount()
-        val stalls = UsbDacNative.nativeGetStallCount()
-        val maxStall = UsbDacNative.nativeGetMaxStallMs()
-        val swVolBypass = UsbDacNative.nativeIsSoftwareVolumeBypassed()
-
-        var stateChanged = false
-        _state.update { cur ->
-            val changed = (cur.status != UsbDacStatus.STREAMING) ||
-                (cur.inputSampleRate != inRate) ||
-                (cur.activeSampleRate != activeRate) ||
-                (cur.activeBitDepth != activeBits) ||
-                (cur.activeOutputMode != activeMode) ||
-                (cur.activeDspFlags != activeDsp)
-            stateChanged = changed
-            if (changed) {
-                cur.copy(
-                    status = UsbDacStatus.STREAMING,
-                    inputSampleRate = inRate,
-                    inputBitDepth = inBits,
-                    inputChannels = inCh,
-                    inputEncoding = inEnc,
-                    activeSampleRate = activeRate,
-                    activeBitDepth = activeBits,
-                    activeChannels = activeCh,
-                    activeOutputMode = activeMode,
-                    activeDspFlags = activeDsp,
-                    clockSyncMode = syncMode,
-                    feedbackLocked = fbLocked,
-                    clockDriftPpmX10 = driftPpmX10,
-                    underrunCount = underruns,
-                    stallCount = stalls,
-                    maxStallMs = maxStall,
-                    softwareVolumeBypassed = swVolBypass,
-                )
-            } else {
-                cur
-            }
+        val snap = _state.value
+        runCatching {
+            UsbDacNative.nativeSetVolume(normalizedVolumeFromState(snap))
+            UsbDacNative.nativeSetMuted(snap.isMuted)
+            refreshVolumeAndDspTelemetry()
+        }.onFailure { t ->
+            PDLog.w(PDLog.USB_DAC, "VOL_DISPATCH_ERR", "err=${t.message}")
         }
-        if (stateChanged) {
-            PDLog.i(
-                PDLog.USB_DAC,
-                "STREAM_STATE",
-                "state=STREAMING rate=$activeRate bits=$activeBits mode=${outputModeLabel(activeMode)}",
-            )
-            AppLogManager.drainNativeLogs()
-            schedulePostStreamVolumeSync()
-        }
-        startTelemetryHeartbeat()
-        updatePerformanceHintSession(Process.myTid())
     }
 
-    private fun pauseStreamingLocked(cur: UsbDacState) {
-        cancelPostStreamVolumeSync()
-        stopTelemetryHeartbeat()
-        closePerformanceHintSession()
-        val nativeDisconnected = UsbDacNative.isLibraryLoaded && UsbDacNative.nativeIsDeviceDisconnected()
-        if (nativeDisconnected) {
-            markDisconnectedStateLocked("pause_on_disconnected")
-            return
+    private fun dispatchVolumeAndMuteAsync() {
+        if (!isDirectReady()) return
+        synchronized(volumeDispatchLock) {
+            runCatching { volumeDispatchFuture?.cancel(false) }
+            volumeDispatchFuture = null
         }
-        if ((currentConnection == null) || !cur.directEnabled) return
+        controlExecutor.execute {
+            if (!isDirectReady()) return@execute
+            val snap = _state.value
+            UsbDacNative.nativeSetVolume(normalizedVolumeFromState(snap))
+            UsbDacNative.nativeSetMuted(snap.isMuted)
+            refreshVolumeAndDspTelemetry()
+        }
+    }
 
-        val swVolBypass = if (UsbDacNative.isLibraryLoaded) {
-            UsbDacNative.nativeIsSoftwareVolumeBypassed()
+    private fun scheduleCoalescedVolumeLog(prev: Int, next: Int, maxSteps: Int, source: String) {
+        synchronized(volumeLogLock) {
+            if (pendingVolLogStart == null) pendingVolLogStart = prev
+            pendingVolLogEnd = next
+            pendingVolLogMax = maxSteps
+            pendingVolLogSource = source
+        }
+        mainHandler.removeCallbacks(flushVolumeLogRunnable)
+        mainHandler.postDelayed(flushVolumeLogRunnable, VOLUME_LOG_COALESCE_MS)
+    }
+
+    private fun flushCoalescedVolumeLog() {
+        val start: Int
+        val end: Int
+        val maxSteps: Int
+        val source: String
+        synchronized(volumeLogLock) {
+            start = pendingVolLogStart ?: return
+            end = pendingVolLogEnd
+            maxSteps = pendingVolLogMax
+            source = pendingVolLogSource
+            pendingVolLogStart = null
+        }
+        if (start != end) {
+            val modeLabel = if (_state.value.hasHardwareVolume) "HW" else "SW64"
+            PDLog.d(PDLog.USB_DAC, "VOL_CHANGE") { "mode=$modeLabel step=$start->$end/$maxSteps src=$source" }
+        }
+    }
+
+    private fun readSystemStreamVolumeStep(maxSteps: Int): Int {
+        val am = audioManager ?: return safeCapStepForScale(maxSteps)
+        val maxSys = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val curSys = am.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, maxSys)
+        return ((curSys.toFloat() / maxSys.toFloat()) * maxSteps).toInt().coerceIn(0, maxSteps)
+    }
+
+    private fun applyFirstPermissionSafeVolumeIfNeededLocked(device: UsbDevice): Pair<Int, Boolean> {
+        val cur = _state.value
+        val maxSteps = cur.maxVolumeSteps.coerceAtLeast(1)
+        val safeCap = safeCapStepForScale(maxSteps)
+        val currentStep = cur.volumeStep.coerceIn(0, maxSteps)
+        val prefs = getOrOpenPrefs() ?: return currentStep to false
+        val deviceKey = formatUsbVidPid(device.vendorId, device.productId)
+        val checkedSet = prefs.getStringSet(KEY_USB_SAFE_CHECKED_DEVICES, null) ?: emptySet()
+        if (prefs.getBoolean(KEY_USB_SAFE_INIT_APPLIED, false) && checkedSet.contains(deviceKey)) {
+            return currentStep to false
+        }
+
+        val candidateStep = if (prefs.contains(KEY_USB_VOLUME_STEP)) {
+            prefs.getInt(KEY_USB_VOLUME_STEP, currentStep).coerceIn(0, maxSteps)
         } else {
-            cur.softwareVolumeBypassed
+            readSystemStreamVolumeStep(maxSteps)
         }
-        val streamStillOpen = UsbDacNative.isLibraryLoaded && (UsbDacNative.nativeGetActiveSampleRate() > 0)
-        if ((cur.status == UsbDacStatus.STREAMING) && streamStillOpen) {
-            // True Hot-Standby: keep ISO thread, PLL lock, active format badge, and
-            // PlaybackService WakeLock alive across seeks and short pauses until Idle Timeout
-            // closes the stream back to alt=0 (or permanent Audio Focus loss expires it).
-            _state.update {
-                it.copy(
-                    status = UsbDacStatus.PAUSED,
-                    softwareVolumeBypassed = swVolBypass,
-                )
-            }
-            PDLog.i(
-                PDLog.USB_DAC,
-                "STREAM_STATE",
-                "state=PAUSED_STANDBY rate=${cur.activeSampleRate} bits=${cur.activeBitDepth} " +
-                    "mode=${outputModeLabel(cur.activeOutputMode)} idleSec=${cur.idleTimeoutSec}",
-            )
-            AppLogManager.drainNativeLogs()
-            if (expireStandbyOnNextPause) {
-                expireStandbyOnNextPause = false
-                cancelPauseIdleClose()
-                pauseIdleCloseFuture = controlExecutor.schedule(
-                    {
-                        synchronized(this@UsbDacManager) {
-                            if ((_state.value.status == UsbDacStatus.PAUSED) && isDirectReady()) {
-                                PDLog.i(PDLog.USB_DAC, "HOT_STANDBY_EXPIRE", "reason=deferred_expire action=close_alt0")
-                                closeStream()
-                            }
-                        }
-                    },
-                    EXPIRE_STANDBY_DEBOUNCE_MS,
-                    TimeUnit.MILLISECONDS,
-                )
-            } else {
-                schedulePauseIdleClose()
-            }
-        } else if (cur.status == UsbDacStatus.STREAMING) {
-            cancelPauseIdleClose()
-            _state.update {
-                it.copy(
-                    status = UsbDacStatus.READY,
-                    inputSampleRate = 0,
-                    inputBitDepth = 0,
-                    inputChannels = 0,
-                    inputEncoding = 0,
-                    activeSampleRate = 0,
-                    activeBitDepth = 0,
-                    activeChannels = 0,
-                    activeOutputMode = UsbDacNative.OUTPUT_MODE_INACTIVE,
-                    activeDspFlags = UsbDacNative.DSP_FLAG_NONE,
-                    clockSyncMode = UsbDacNative.SYNC_MODE_NONE,
-                    feedbackLocked = false,
-                    clockDriftPpmX10 = 0,
-                    underrunCount = 0L,
-                    stallCount = 0L,
-                    maxStallMs = 0L,
-                    softwareVolumeBypassed = swVolBypass,
-                )
-            }
-            PDLog.i(PDLog.USB_DAC, "STREAM_STATE", "state=READY")
-            AppLogManager.drainNativeLogs()
+        val safeStep = candidateStep.coerceAtMost(safeCap)
+        val wasAdjusted = safeStep < candidateStep
+        val updatedChecked = HashSet(checkedSet).apply { add(deviceKey) }
+        prefs.edit {
+            putInt(KEY_USB_VOLUME_STEP, safeStep)
+            putBoolean(KEY_USB_SAFE_INIT_APPLIED, true)
+            putStringSet(KEY_USB_SAFE_CHECKED_DEVICES, updatedChecked)
         }
+
+        if (wasAdjusted) {
+            PDLog.i(PDLog.USB_DAC, "SAFE_VOL_CLAMP", "dev=$deviceKey from=$candidateStep/$maxSteps to=$safeStep/$maxSteps")
+        } else {
+            PDLog.d(PDLog.USB_DAC, "SAFE_VOL_OK") { "dev=$deviceKey step=$safeStep/$maxSteps cap=$safeCap" }
+        }
+        return safeStep to wasAdjusted
     }
 
-    @Synchronized
-    fun closeStream() {
-        PerfTrace.section("PD:Audio:CloseStream") {
-            lastOpenedInputSampleRate = 0
-        lastOpenedInputBitDepth = 0
-        lastOpenedPreferredBitDepth = 0
-        lastOpenedInputChannels = 0
-        lastOpenedInputEncoding = 0
-        expireStandbyOnNextPause = false
-        cancelPauseIdleClose()
-        cancelDeferredStreamClose()
-        cancelPostStreamVolumeSync()
-        stopTelemetryHeartbeat()
-        closePerformanceHintSession()
-
-        val nativeDisconnected = UsbDacNative.isLibraryLoaded && UsbDacNative.nativeIsDeviceDisconnected()
-        if (UsbDacNative.isLibraryLoaded) {
-            UsbDacNative.nativeCloseStream()
-            AppLogManager.drainNativeLogs()
-        }
-        if (nativeDisconnected) {
-            // Never report READY after ENODEV/ESHUTDOWN; force DISCONNECTED and schedule full detach.
-            markDisconnectedStateLocked("close_stream_disconnected")
-            if (currentConnection != null) {
-                controlExecutor.execute {
-                    detachCurrentDevice()
-                }
-            }
-        } else if ((currentConnection != null) &&
-            ((_state.value.status == UsbDacStatus.STREAMING) || (_state.value.status == UsbDacStatus.PAUSED))
-        ) {
-            _state.update {
-                it.copy(
-                    status = UsbDacStatus.READY,
-                    inputSampleRate = 0,
-                    inputBitDepth = 0,
-                    inputChannels = 0,
-                    inputEncoding = 0,
-                    activeSampleRate = 0,
-                    activeBitDepth = 0,
-                    activeChannels = 0,
-                    activeOutputMode = UsbDacNative.OUTPUT_MODE_INACTIVE,
-                    activeDspFlags = UsbDacNative.DSP_FLAG_NONE,
-                    clockSyncMode = UsbDacNative.SYNC_MODE_NONE,
-                    feedbackLocked = false,
-                    clockDriftPpmX10 = 0,
-                    underrunCount = 0L,
-                    stallCount = 0L,
-                    maxStallMs = 0L,
-                )
-            }
-            PDLog.i(PDLog.USB_DAC, "STREAM_CLOSE", "status=READY")
-        }
-        }
+    private fun normalizedVolumeFromState(snap: UsbDacState): Float {
+        val maxSteps = snap.maxVolumeSteps.coerceAtLeast(1)
+        return snap.volumeStep.coerceIn(0, maxSteps).toFloat() / maxSteps.toFloat()
     }
 
-    fun refreshStreamTelemetry() {
-        if (!isDirectReady()) return
-        if (UsbDacNative.nativeHasPendingLogs()) {
-            AppLogManager.drainNativeLogs()
-        }
-        val activeRate = UsbDacNative.nativeGetActiveSampleRate()
-        val activeBits = UsbDacNative.nativeGetActiveBitDepth()
-        val activeCh = UsbDacNative.nativeGetActiveChannels()
-        val activeMode = UsbDacNative.nativeGetActiveOutputMode()
-        val activeDsp = UsbDacNative.nativeGetActiveDspFlags()
-        val syncMode = UsbDacNative.nativeGetClockSyncMode()
-        val fbLocked = UsbDacNative.nativeIsFeedbackLocked()
-        val driftPpmX10 = UsbDacNative.nativeGetClockDriftPpmX10()
-        val underruns = UsbDacNative.nativeGetUnderrunCount()
-        val stalls = UsbDacNative.nativeGetStallCount()
-        val maxStall = UsbDacNative.nativeGetMaxStallMs()
-        val swVolBypass = UsbDacNative.nativeIsSoftwareVolumeBypassed()
-
-        _state.update { cur ->
-            if ((cur.activeSampleRate != activeRate) ||
-                (cur.activeBitDepth != activeBits) ||
-                (cur.activeChannels != activeCh) ||
-                (cur.activeOutputMode != activeMode) ||
-                (cur.activeDspFlags != activeDsp) ||
-                (cur.clockSyncMode != syncMode) ||
-                (cur.feedbackLocked != fbLocked) ||
-                (cur.clockDriftPpmX10 != driftPpmX10) ||
-                (cur.underrunCount != underruns) ||
-                (cur.stallCount != stalls) ||
-                (cur.maxStallMs != maxStall) ||
-                (cur.softwareVolumeBypassed != swVolBypass)
-            ) {
-                cur.copy(
-                    activeSampleRate = activeRate,
-                    activeBitDepth = activeBits,
-                    activeChannels = activeCh,
-                    activeOutputMode = activeMode,
-                    activeDspFlags = activeDsp,
-                    clockSyncMode = syncMode,
-                    feedbackLocked = fbLocked,
-                    clockDriftPpmX10 = driftPpmX10,
-                    underrunCount = underruns,
-                    stallCount = stalls,
-                    maxStallMs = maxStall,
-                    softwareVolumeBypassed = swVolBypass,
-                )
-            } else {
-                cur
-            }
-        }
-    }
+    // ═══ Private Helpers — Telemetry, Listeners & ADPF ═══
+    private fun readNativeStreamTelemetry(): NativeStreamTelemetry = NativeStreamTelemetry(
+        activeSampleRate = UsbDacNative.nativeGetActiveSampleRate(),
+        activeBitDepth = UsbDacNative.nativeGetActiveBitDepth(),
+        activeChannels = UsbDacNative.nativeGetActiveChannels(),
+        activeOutputMode = UsbDacNative.nativeGetActiveOutputMode(),
+        activeDspFlags = UsbDacNative.nativeGetActiveDspFlags(),
+        clockSyncMode = UsbDacNative.nativeGetClockSyncMode(),
+        feedbackLocked = UsbDacNative.nativeIsFeedbackLocked(),
+        clockDriftPpmX10 = UsbDacNative.nativeGetClockDriftPpmX10(),
+        underrunCount = UsbDacNative.nativeGetUnderrunCount(),
+        stallCount = UsbDacNative.nativeGetStallCount(),
+        maxStallMs = UsbDacNative.nativeGetMaxStallMs(),
+        softwareVolumeBypassed = UsbDacNative.nativeIsSoftwareVolumeBypassed(),
+    )
 
     private fun refreshVolumeAndDspTelemetry() {
         if (!isDirectReady()) return
+        val gen = attachGeneration.get()
         val swVolBypass = UsbDacNative.nativeIsSoftwareVolumeBypassed()
         val activeDsp = UsbDacNative.nativeGetActiveDspFlags()
         val activeRate = UsbDacNative.nativeGetActiveSampleRate()
@@ -1709,33 +2141,34 @@ private const val DEFERRED_STREAM_CLOSE_MS = 450L
         val activeCh = UsbDacNative.nativeGetActiveChannels()
         val activeMode = UsbDacNative.nativeGetActiveOutputMode()
         _state.update { cur ->
-            val hasOpenStreamState =
-                (cur.status == UsbDacStatus.STREAMING) || (cur.status == UsbDacStatus.PAUSED)
-            if ((cur.softwareVolumeBypassed != swVolBypass) ||
-                (cur.activeDspFlags != activeDsp) ||
-                (hasOpenStreamState && (
-                    (cur.activeSampleRate != activeRate) ||
-                        (cur.activeBitDepth != activeBits) ||
-                        (cur.activeChannels != activeCh) ||
-                        (cur.activeOutputMode != activeMode)
-                    ))
+            if ((attachGeneration.get() != gen) || !cur.isConnectedStatus()) return@update cur
+            val hasOpenStream = (cur.status == UsbDacStatus.STREAMING) || (cur.status == UsbDacStatus.PAUSED)
+            val nextRate = if (hasOpenStream) activeRate else cur.activeSampleRate
+            val nextBits = if (hasOpenStream) activeBits else cur.activeBitDepth
+            val nextCh = if (hasOpenStream) activeCh else cur.activeChannels
+            val nextMode = if (hasOpenStream) activeMode else cur.activeOutputMode
+            if ((cur.softwareVolumeBypassed == swVolBypass) &&
+                (cur.activeDspFlags == activeDsp) &&
+                (cur.activeSampleRate == nextRate) &&
+                (cur.activeBitDepth == nextBits) &&
+                (cur.activeChannels == nextCh) &&
+                (cur.activeOutputMode == nextMode)
             ) {
-                cur.copy(
-                    softwareVolumeBypassed = swVolBypass,
-                    activeDspFlags = activeDsp,
-                    activeSampleRate = if (hasOpenStreamState) activeRate else cur.activeSampleRate,
-                    activeBitDepth = if (hasOpenStreamState) activeBits else cur.activeBitDepth,
-                    activeChannels = if (hasOpenStreamState) activeCh else cur.activeChannels,
-                    activeOutputMode = if (hasOpenStreamState) activeMode else cur.activeOutputMode,
-                )
-            } else {
-                cur
+                return@update cur
             }
+            cur.copy(
+                softwareVolumeBypassed = swVolBypass,
+                activeDspFlags = activeDsp,
+                activeSampleRate = nextRate,
+                activeBitDepth = nextBits,
+                activeChannels = nextCh,
+                activeOutputMode = nextMode,
+            )
         }
     }
 
-    private fun startTelemetryHeartbeat() {
-        if ((telemetryHeartbeat != null) && (telemetryHeartbeat?.isCancelled == false)) return
+    private fun startTelemetryHeartbeatLocked() {
+        if (telemetryHeartbeat?.isCancelled == false) return
         telemetryHeartbeat = controlExecutor.scheduleWithFixedDelay(
             {
                 runCatching {
@@ -1750,70 +2183,25 @@ private const val DEFERRED_STREAM_CLOSE_MS = 450L
         )
     }
 
-    private fun stopTelemetryHeartbeat() {
+    private fun stopTelemetryHeartbeatLocked() {
         runCatching { telemetryHeartbeat?.cancel(false) }
         telemetryHeartbeat = null
     }
 
-    fun reportWakeLockHeld(held: Boolean) {
-        _state.update { cur ->
-            if (cur.wakeLockHeld == held) cur else cur.copy(wakeLockHeld = held)
-        }
-    }
-
-    fun setScreenInteractive(interactive: Boolean) {
-        if (UsbDacNative.isLibraryLoaded) {
-            UsbDacNative.nativeSetScreenInteractive(interactive)
-        }
-    }
-
-    fun notifyUiInteractionBurst(urbHoldMs: Int = 0, adpfBoostMs: Int = 400) {
-        if (!UsbDacNative.isLibraryLoaded) return
-        val st = _state.value.status
-        if ((st == UsbDacStatus.STREAMING) || (st == UsbDacStatus.PAUSED)) {
-            UsbDacNative.nativeNotifyUiInteractionBurst(urbHoldMs, adpfBoostMs)
-        }
-    }
-
     private fun syncScreenInteractiveToNative() {
-        val interactive = powerManager?.isInteractive ?: true
-        setScreenInteractive(interactive)
+        setScreenInteractive(powerManager?.isInteractive ?: true)
     }
 
-    // ═══ Performance Hints & Async Log Drain ═══
-    /**
-     * Offloads native log ring draining onto `controlExecutor` so hot audio producer paths
-     * (such as `UsbDacAudioSink.maybeReportUnderrun()`) never stall on JNI allocations or log locks.
-     */
-    fun drainNativeLogsAsync() {
-        controlExecutor.execute {
-            runCatching { AppLogManager.drainNativeLogs() }
-        }
+    private fun notifyRoutingChanged() {
+        mainHandler.post { routingListeners.forEach { it.invoke() } }
     }
 
-    /**
-     * Releases any stale ADPF session when falling back to Android Audio HAL, because user-space
-     * cannot measure real AudioFlinger thread work durations and reporting fake constants degrades
-     * PowerHAL scheduling.
-     */
-    fun setHalHiResPerfHint(active: Boolean) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        if (active) return
-        if ((perfHintSession == null) && (perfHintRetryFuture == null)) return
-        adpfExecutor.execute {
-            runCatching {
-                if (_state.value.status != UsbDacStatus.STREAMING) {
-                    closePerformanceHintSessionLocked()
-                }
-            }
+    private fun notifyPermissionGrantedThenRouting() {
+        val task = Runnable {
+            permissionGrantedListeners.forEach { it.invoke() }
+            routingListeners.forEach { it.invoke() }
         }
-    }
-
-    fun refreshPerformanceHintSession(callerTid: Int = Process.myTid()) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        if (_state.value.status == UsbDacStatus.STREAMING) {
-            updatePerformanceHintSession(callerTid)
-        }
+        if (Looper.myLooper() == Looper.getMainLooper()) task.run() else mainHandler.post(task)
     }
 
     private fun updatePerformanceHintSession(callerTid: Int) {
@@ -1841,11 +2229,7 @@ private const val DEFERRED_STREAM_CLOSE_MS = 450L
             if ((attempt + 1) < STREAM_TID_POLL_ATTEMPTS) {
                 runCatching { perfHintRetryFuture?.cancel(false) }
                 perfHintRetryFuture = adpfExecutor.schedule(
-                    {
-                        runCatching {
-                            schedulePerformanceHintCreationLocked(ctx, callerTid, attempt + 1)
-                        }
-                    },
+                    { runCatching { schedulePerformanceHintCreationLocked(ctx, callerTid, attempt + 1) } },
                     STREAM_TID_POLL_STEP_MS,
                     TimeUnit.MILLISECONDS,
                 )
@@ -1857,33 +2241,23 @@ private const val DEFERRED_STREAM_CLOSE_MS = 450L
             closePerformanceHintSessionLocked()
             return
         }
-        val tids = if (usbTid != callerTid) {
-            intArrayOf(callerTid, usbTid)
-        } else {
-            intArrayOf(usbTid)
-        }
+        val tids = if (usbTid != callerTid) intArrayOf(callerTid, usbTid) else intArrayOf(usbTid)
         closePerformanceHintSessionLocked()
-        val isHighRateOrDsd =
-            (UsbDacNative.nativeGetActiveSampleRate() > 48_000) ||
-                (UsbDacNative.nativeGetActiveBitDepth() >= 24) ||
-                (UsbDacNative.nativeGetActiveOutputMode() == UsbDacNative.OUTPUT_MODE_NATIVE_DSD) ||
-                (UsbDacNative.nativeGetActiveOutputMode() == UsbDacNative.OUTPUT_MODE_DOP) ||
-                (UsbDacNative.nativeGetActiveOutputMode() == UsbDacNative.OUTPUT_MODE_DSD_TO_PCM)
-        val targetNs = when {
-            !UsbDacNative.nativeIsHighSpeed() -> PERF_HINT_MAX_TARGET_NS
-            isHighRateOrDsd -> PERF_HINT_MIN_TARGET_NS
-            else -> PERF_HINT_DEFAULT_TARGET_NS
-        }.coerceIn(PERF_HINT_MIN_TARGET_NS, PERF_HINT_MAX_TARGET_NS)
+
+        val targetNs = computeAdpfTargetDurationNs(
+            isHighSpeed = UsbDacNative.nativeIsHighSpeed(),
+            sampleRate = UsbDacNative.nativeGetActiveSampleRate(),
+            bitDepth = UsbDacNative.nativeGetActiveBitDepth(),
+            outputMode = UsbDacNative.nativeGetActiveOutputMode(),
+        )
         val phm = ctx.getSystemService(PerformanceHintManager::class.java)
         val session = phm?.createHintSession(tids, targetNs)
         if ((session != null) && (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM)) {
-            // Explicitly prefer big-core performance over power efficiency while streaming
             runCatching { session.setPreferPowerEfficiency(false) }
         }
         perfHintSession = session
         if (session != null) {
             var idleTicks = 0
-            // Report real measured RT work duration every 30 ms on a dedicated executor so USB I/O never stalls PowerHAL
             perfHintHeartbeat = adpfExecutor.scheduleWithFixedDelay(
                 {
                     runCatching {
@@ -1896,11 +2270,8 @@ private const val DEFERRED_STREAM_CLOSE_MS = 450L
                             idleTicks = 0
                             (perfHintSession as? PerformanceHintManager.Session)
                                 ?.reportActualWorkDuration(measuredNs)
-                        } else {
-                            idleTicks++
-                            if (idleTicks >= PERF_HINT_MAX_IDLE_TICKS) {
-                                closePerformanceHintSessionLocked()
-                            }
+                        } else if (++idleTicks >= PERF_HINT_MAX_IDLE_TICKS) {
+                            closePerformanceHintSessionLocked()
                         }
                     }
                 },
@@ -1916,9 +2287,8 @@ private const val DEFERRED_STREAM_CLOSE_MS = 450L
 
     private fun closePerformanceHintSession() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        adpfExecutor.execute {
-            closePerformanceHintSessionLocked()
-        }
+        if ((perfHintSession == null) && (perfHintRetryFuture == null) && (perfHintHeartbeat == null)) return
+        adpfExecutor.execute { closePerformanceHintSessionLocked() }
     }
 
     private fun closePerformanceHintSessionLocked() {
@@ -1931,235 +2301,14 @@ private const val DEFERRED_STREAM_CLOSE_MS = 450L
         perfHintSession = null
     }
 
-    // ═══ Private Helpers ═══
-    private fun claimAudioInterfacesForce(device: UsbDevice, conn: UsbDeviceConnection) {
-        claimedUsbInterfaces.clear()
-        val seenInterfaceIds = HashSet<Int>()
-        for (i in 0 until device.interfaceCount) {
-            val iface = device.getInterface(i)
-            if (iface.interfaceClass != UsbConstants.USB_CLASS_AUDIO) continue
-            if ((iface.interfaceSubclass != USB_SUBCLASS_AUDIOCONTROL) &&
-                (iface.interfaceSubclass != USB_SUBCLASS_AUDIOSTREAMING)
-            ) {
-                continue
-            }
-            if (!seenInterfaceIds.add(iface.id)) continue
+    private fun formatDeviceName(device: UsbDevice): String =
+        formatUsbDeviceLabel(device.manufacturerName, device.productName, device.vendorId, device.productId)
 
-            val claimed = runCatching { conn.claimInterface(iface, true) }.getOrElse { false }
-            if (claimed) {
-                claimedUsbInterfaces.add(iface)
-                PDLog.d(PDLog.USB_DAC, "USB_IFACE_CLAIM") { "id=${iface.id} sub=${iface.interfaceSubclass} force=true" }
-            } else {
-                PDLog.w(PDLog.USB_DAC, "USB_IFACE_CLAIM_FAIL", "id=${iface.id} sub=${iface.interfaceSubclass} force=true")
-            }
-        }
-    }
-
-    private fun releaseClaimedUsbInterfaces(conn: UsbDeviceConnection) {
-        for (iface in claimedUsbInterfaces.asReversed()) {
-            runCatching { conn.releaseInterface(iface) }
-        }
-        claimedUsbInterfaces.clear()
-    }
-
-    private fun reapplyActiveStreamDspOptionsLocked() {
-        if (!isDirectReady()) return
-        with(_state.value) {
-            if ((status != UsbDacStatus.STREAMING) && (status != UsbDacStatus.PAUSED)) return
-            val rate = lastOpenedInputSampleRate
-            val ch = lastOpenedInputChannels
-            val prefBits = lastOpenedPreferredBitDepth
-            val enc = lastOpenedInputEncoding
-            if ((rate <= 0) || (ch <= 0) || (enc == 0) || (UsbDacNative.nativeGetActiveSampleRate() <= 0)) return
-
-            if (UsbDacNative.nativeOpenStream(rate, ch, prefBits, enc, warmUpMs)) {
-                AppLogManager.drainNativeLogs()
-                refreshStreamTelemetry()
-                if (_state.value.status == UsbDacStatus.STREAMING) {
-                    applyStoredVolumeToDacAsync()
-                }
-            }
-        }
-    }
-
-    private fun syncDspPreferencesToNative() {
-        if (!UsbDacNative.isLibraryLoaded) return
-        with(_state.value) {
-            UsbDacNative.nativeSetDsdMode(dsdMode)
-            UsbDacNative.nativeSetDsdGainCompensationDb(dsdGainCompensationDb)
-            UsbDacNative.nativeSetDitherEnabled(ditherEnabled)
-            UsbDacNative.nativeSetResamplerQuality(resamplerQuality)
-        }
-    }
-
-    private fun scheduleCoalescedVolumeLog(prev: Int, next: Int, maxSteps: Int, source: String) {
-        synchronized(volumeLogLock) {
-            if (pendingVolLogStart == null) {
-                pendingVolLogStart = prev
-            }
-            pendingVolLogEnd = next
-            pendingVolLogMax = maxSteps
-            pendingVolLogSource = source
-        }
-        mainHandler.removeCallbacks(flushVolumeLogRunnable)
-        mainHandler.postDelayed(flushVolumeLogRunnable, VOLUME_LOG_COALESCE_MS)
-    }
-
-    private fun flushCoalescedVolumeLog() {
-        val start: Int
-        val end: Int
-        val maxSteps: Int
-        val source: String
-        synchronized(volumeLogLock) {
-            start = pendingVolLogStart ?: return
-            end = pendingVolLogEnd
-            maxSteps = pendingVolLogMax
-            source = pendingVolLogSource
-            pendingVolLogStart = null
-        }
-        if (start != end) {
-            val modeLabel = if (_state.value.hasHardwareVolume) "HW" else "SW64"
-            PDLog.d(PDLog.USB_DAC, "VOL_CHANGE") { "mode=$modeLabel step=$start->$end/$maxSteps src=$source" }
-        }
-    }
-
-    private fun sanitizeVolumeStepScale(steps: Int): Int {
-        return steps.takeIf { it in SUPPORTED_VOLUME_STEP_SCALES } ?: DEFAULT_VOLUME_STEPS
-    }
-
-    private fun sanitizeDsdMode(mode: Int): Int = when (mode) {
-        UsbDacNative.DSD_MODE_AUTO,
-        UsbDacNative.DSD_MODE_NATIVE,
-        UsbDacNative.DSD_MODE_DOP,
-        UsbDacNative.DSD_MODE_PCM_DECIMATE,
-        -> mode
-        else -> UsbDacNative.DSD_MODE_AUTO
-    }
-
-    private fun sanitizeResamplerQuality(quality: Int): Int = when (quality) {
-        UsbDacNative.RESAMPLER_QUALITY_MEDIUM,
-        UsbDacNative.RESAMPLER_QUALITY_HIGH,
-        UsbDacNative.RESAMPLER_QUALITY_ULTRA,
-        -> quality
-        else -> UsbDacNative.RESAMPLER_QUALITY_HIGH
-    }
-
-    private fun safeCapStepForScale(maxSteps: Int): Int {
-        val safeMax = maxSteps.coerceAtLeast(1)
-        return kotlin.math.round(safeMax * SAFE_MAX_VOLUME_FRACTION).toInt().coerceIn(1, safeMax)
-    }
-
-    private fun readSystemStreamVolumeStep(maxSteps: Int): Int {
-        val am = audioManager ?: return safeCapStepForScale(maxSteps)
-        val maxSys = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        val curSys = am.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, maxSys)
-        return ((curSys.toFloat() / maxSys.toFloat()) * maxSteps).toInt().coerceIn(0, maxSteps)
-    }
-
-    /**
-     * Ensures the first Bit-Perfect session for this USB DAC (VID:PID) starts at or below 30%.
-     * Leaves lower volumes unchanged; clamps higher levels down once per DAC and persists its key.
-     */
-    private fun applyFirstPermissionSafeVolumeIfNeeded(device: UsbDevice): Pair<Int, Boolean> {
-        val maxSteps = _state.value.maxVolumeSteps.coerceAtLeast(1)
-        val safeCap = safeCapStepForScale(maxSteps)
-        val prefs = appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val currentStep = _state.value.volumeStep.coerceIn(0, maxSteps)
-        val deviceKey = formatVidPid(device)
-        if (prefs == null) {
-            return currentStep to false
-        }
-        val checkedSet = prefs.getStringSet(KEY_USB_SAFE_CHECKED_DEVICES, null) ?: emptySet()
-        if (prefs.getBoolean(KEY_USB_SAFE_INIT_APPLIED, false) && checkedSet.contains(deviceKey)) {
-            return currentStep to false
-        }
-
-        val candidateStep = if (prefs.contains(KEY_USB_VOLUME_STEP)) {
-            prefs.getInt(KEY_USB_VOLUME_STEP, currentStep).coerceIn(0, maxSteps)
-        } else {
-            readSystemStreamVolumeStep(maxSteps)
-        }
-        val safeStep = candidateStep.coerceAtMost(safeCap)
-        val wasAdjusted = safeStep < candidateStep
-        val updatedCheckedSet = HashSet(checkedSet).apply { add(deviceKey) }
-
-        prefs.edit {
-            putInt(KEY_USB_VOLUME_STEP, safeStep)
-            putBoolean(KEY_USB_SAFE_INIT_APPLIED, true)
-            putStringSet(KEY_USB_SAFE_CHECKED_DEVICES, updatedCheckedSet)
-        }
-
-        if (wasAdjusted) {
-            PDLog.i(
-                PDLog.USB_DAC,
-                "SAFE_VOL_CLAMP",
-                "dev=$deviceKey from=$candidateStep/$maxSteps to=$safeStep/$maxSteps",
-            )
-        } else {
-            PDLog.d(PDLog.USB_DAC, "SAFE_VOL_OK") { "dev=$deviceKey step=$safeStep/$maxSteps cap=$safeCap" }
-        }
-        return safeStep to wasAdjusted
-    }
-
-    private fun normalizedVolumeFraction(): Float? {
-        if (!isDirectReady()) return null
-        val maxSteps = _state.value.maxVolumeSteps.coerceAtLeast(1)
-        return _state.value.volumeStep.toFloat() / maxSteps.toFloat()
-    }
-
-    private fun isUsbAudioDevice(device: UsbDevice): Boolean {
-        if (device.deviceClass == UsbConstants.USB_CLASS_AUDIO) return true
-        for (i in 0 until device.interfaceCount) {
-            if (device.getInterface(i).interfaceClass == UsbConstants.USB_CLASS_AUDIO) {
-                return true
-            }
-        }
-        return false
-    }
-
-    private fun formatVidPid(device: UsbDevice): String {
-        return String.format(Locale.US, "%04x:%04x", device.vendorId, device.productId)
-    }
-
-    private fun formatDeviceName(device: UsbDevice): String {
-        val mfg = device.manufacturerName?.trim().orEmpty()
-        val prod = device.productName?.trim().orEmpty()
-        return when {
-            mfg.isNotEmpty() && prod.isNotEmpty() && !prod.startsWith(mfg, ignoreCase = true) -> "$mfg $prod"
-            prod.isNotEmpty() -> prod
-            mfg.isNotEmpty() -> mfg
-            else -> "USB Audio DAC (${String.format(Locale.US, "%04X:%04X", device.vendorId, device.productId)})"
-        }
-    }
-
-    private fun effectiveInputBitDepth(inputEncoding: Int, preferredBitDepth: Int): Int = when (inputEncoding) {
-        UsbDacNative.ENCODING_PCM_16BIT -> 16
-        UsbDacNative.ENCODING_PCM_24BIT -> 24
-        UsbDacNative.ENCODING_PCM_32BIT,
-        UsbDacNative.ENCODING_PCM_FLOAT,
-        -> 32
-        UsbDacNative.ENCODING_DSD_U8,
-        UsbDacNative.ENCODING_DSD_U32_BE,
-        UsbDacNative.ENCODING_DSD_U32_LE,
-        -> 1
-        else -> preferredBitDepth.coerceAtLeast(16)
-    }
-
-    private fun outputModeLabel(mode: Int): String = when (mode) {
-        UsbDacNative.OUTPUT_MODE_PCM_BIT_PERFECT -> "PCM_BIT_PERFECT"
-        UsbDacNative.OUTPUT_MODE_PCM_DSP -> "PCM_DSP"
-        UsbDacNative.OUTPUT_MODE_DOP -> "DOP"
-        UsbDacNative.OUTPUT_MODE_NATIVE_DSD -> "NATIVE_DSD"
-        UsbDacNative.OUTPUT_MODE_DSD_TO_PCM -> "DSD_TO_PCM"
-        else -> "INACTIVE"
-    }
-
-    @Suppress("DEPRECATION")
-    private fun getParcelableDevice(intent: Intent): UsbDevice? {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    private fun getParcelableDevice(intent: Intent): UsbDevice? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
         } else {
+            @Suppress("DEPRECATION")
             intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
         }
-    }
 }

@@ -1,33 +1,23 @@
-/**
- * WebDavClient — WebDAV PROPFIND, connection testing, directory caching, and Range helpers.
- *
- * @remarks
- * Attaches `Authorization: Basic` directly on each `Request` (never via `networkInterceptor`)
- * so cross-origin `302` redirects (e.g., OpenList/Alist pre-signed URLs) do not leak credentials.
- * Maintains a bounded 60-second in-memory directory cache to keep folder navigation snappy.
- *
- * @see WebDavXmlParser
- * @see WebDavHttpClientFactory
- */
+/** WebDavClient — WebDAV PROPFIND, connection testing, directory caching, and Range helpers. */
 package com.quandot.musicplayer.core.network.webdav
 
-// External SDK / Jetpack / third-party libraries
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
 import java.security.cert.CertPathValidatorException
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
-// Internal modules
 import com.quandot.musicplayer.core.artwork.isGenericAlbumOrFolderName
+import com.quandot.musicplayer.core.network.awaitCancellable
+import com.quandot.musicplayer.core.network.readUtf8Bounded
 
-// Domain models & theme tokens (last)
 import com.quandot.musicplayer.core.model.WebDavAccount
 import com.quandot.musicplayer.core.model.WebDavConnectionResult
 import com.quandot.musicplayer.core.model.WebDavEntry
@@ -38,6 +28,7 @@ private const val DIR_CACHE_MAX_ENTRIES = 64
 private const val FOLDER_COVER_CACHE_MAX_ENTRIES = 4096
 private const val DIR_CACHE_TTL_MS = 60_000L
 private const val MAX_COVER_IMAGE_BYTES = 8 * 1024 * 1024
+private const val MAX_PROPFIND_XML_BYTES = 8 * 1024 * 1024
 
 private val XML_MEDIA_TYPE = "application/xml; charset=utf-8".toMediaType()
 private val PROPFIND_TEST_BODY = """
@@ -101,11 +92,7 @@ class WebDavClient(
                 detail = "Invalid server URL"
             )
         }
-        val client = if (account.id.isBlank()) {
-            clientFactory.buildTransientClient(account.allowSelfSignedSsl, account.timeoutSeconds)
-        } else {
-            clientFactory.getClient(account)
-        }
+        val client = clientFactory.buildTransientClient(account)
         val authHeader = clientFactory.buildBasicAuthHeader(account.username, password)
         val request = Request.Builder()
             .url(url)
@@ -118,7 +105,7 @@ class WebDavClient(
 
         val startMs = monotonicElapsedMs()
         try {
-            client.newCall(request).execute().use { response ->
+            client.newCall(request).awaitCancellable().use { response ->
                 val latency = (monotonicElapsedMs() - startMs).coerceAtLeast(1L)
                 val code = response.code
                 if (code == 207 || code == 200) {
@@ -131,10 +118,33 @@ class WebDavClient(
                     )
                 }
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
+            val kind = mapThrowableToErrorKind(t)
+            val detail = t.message ?: t.javaClass.simpleName
+            if (kind == WebDavErrorKind.SSL_ERROR &&
+                account.allowSelfSignedSsl &&
+                account.serverUrl.startsWith("https://", ignoreCase = true)
+            ) {
+                val certInfo = WebDavTlsPinning.probeUntrustedCertificate(
+                    serverUrl = account.serverUrl,
+                    timeoutSeconds = account.timeoutSeconds,
+                )
+                val alreadyMatchesPin = certInfo != null &&
+                    account.hasValidSslPinForHost(certInfo.host) &&
+                    WebDavTlsPinning.normalizeSha256Hex(account.pinnedCertSha256.orEmpty()) ==
+                    WebDavTlsPinning.normalizeSha256Hex(certInfo.sha256Fingerprint)
+                if (certInfo != null && !alreadyMatchesPin) {
+                    return@withContext WebDavConnectionResult.UntrustedCertificate(
+                        certificate = certInfo,
+                        detail = detail,
+                    )
+                }
+            }
             WebDavConnectionResult.Failure(
-                kind = mapThrowableToErrorKind(t),
-                detail = t.message ?: t.javaClass.simpleName
+                kind = kind,
+                detail = detail,
             )
         }
     }
@@ -173,7 +183,7 @@ class WebDavClient(
             .build()
 
         try {
-            client.newCall(request).execute().use { response ->
+            client.newCall(request).awaitCancellable().use { response ->
                 val code = response.code
                 if (code != 207 && code != 200) {
                     return@withContext Result.failure(
@@ -184,7 +194,7 @@ class WebDavClient(
                         )
                     )
                 }
-                val xml = response.body?.string().orEmpty()
+                val xml = response.body?.readUtf8Bounded(MAX_PROPFIND_XML_BYTES).orEmpty()
                 val basePrefix = WebDavUrlUtils.extractServerUrlPathPrefix(account.serverUrl)
                 val entries = WebDavXmlParser.parseMultiStatus(
                     xml = xml,
@@ -197,6 +207,8 @@ class WebDavClient(
                 recordDirectoryCover(account.id, normPath, entries)
                 Result.success(entries to false)
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
             Result.failure(
                 WebDavHttpException(

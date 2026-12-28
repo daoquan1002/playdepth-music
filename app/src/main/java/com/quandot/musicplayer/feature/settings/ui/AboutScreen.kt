@@ -1,19 +1,6 @@
-/**
- * AboutScreen — Application identity, open-source credits directory, and full license viewer.
- *
- * @remarks
- * Layered over [SettingsScreen] via [ParallaxSlideOverSlot] so hardware Back pops cleanly through
- * `LicenseDetailScreen -> OpenSourceLicensesScreen -> AboutScreen -> SettingsScreen`.
- * Raster PNG drawables (`ic_splash_logo`, `avatar_maintainer_quandot`) are decoded off the Main
- * thread via [AsyncResourceImage] on [AppDispatchers.backgroundWorker], and cards avoid nested
- * `Surface` stencil wrappers.
- *
- * @see SettingsScreen
- * @see OpenSourceLicenses
- */
+/** AboutScreen — Application identity, open-source credits directory, and full license viewer. */
 package com.quandot.musicplayer.feature.settings.ui
 
-// External SDK / Jetpack / third-party libraries
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,6 +15,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,15 +35,13 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material.icons.outlined.VerifiedUser
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -64,11 +50,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
@@ -78,49 +64,47 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.quandot.musicplayer.core.designsystem.components.AsyncResourceImage
 import java.util.Calendar
-
-// Internal modules
 import com.quandot.musicplayer.BuildConfig
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.audio.UsbDacManager
-import com.quandot.musicplayer.feature.settings.data.OpenSourceLicenses
-
-
-import com.quandot.musicplayer.core.designsystem.components.CircleBackButton
+import com.quandot.musicplayer.core.common.ManualUpdateStatus
+import com.quandot.musicplayer.core.common.UpdateUiState
+import com.quandot.musicplayer.core.common.UpdateViewModel
+import com.quandot.musicplayer.core.designsystem.components.AsyncResourceImage
 import com.quandot.musicplayer.core.designsystem.components.ExpressiveLoadingIndicator
-import com.quandot.musicplayer.core.common.AppDispatchers
-
-// Domain models & theme tokens (last)
 import com.quandot.musicplayer.core.designsystem.theme.ParallaxSlideOverSlot
 import com.quandot.musicplayer.core.designsystem.theme.parallaxUnderlay
 import com.quandot.musicplayer.core.designsystem.theme.rememberAdaptiveLayoutInfo
 import com.quandot.musicplayer.core.designsystem.theme.rememberParallaxSlideOverState
 import com.quandot.musicplayer.core.designsystem.theme.systemSafeInsets
+import com.quandot.musicplayer.feature.settings.data.OpenSourceLicenses
 import com.quandot.musicplayer.feature.settings.ui.components.ABOUT_CONTENT_MAX_WIDTH_DP
 import com.quandot.musicplayer.feature.settings.ui.components.LicenseDetailScreen
 import com.quandot.musicplayer.feature.settings.ui.components.OpenSourceLicensesScreen
-import com.quandot.musicplayer.core.common.ManualUpdateStatus
-import com.quandot.musicplayer.core.common.UpdateUiState
-import com.quandot.musicplayer.core.common.UpdateViewModel
+import com.quandot.musicplayer.feature.settings.ui.components.SettingsBackTopBar
 
 // ═══ Constants & Shapes ═══
-private const val MAINTAINER_GITHUB_URL = "https://github.com/daoquan1002"
-private const val PROJECT_GITHUB_URL = "https://github.com/daoquan1002/playdepth-music"
-private const val PROJECT_TELEGRAM_URL = "https://t.me/playdepth"
+internal const val MAINTAINER_GITHUB_URL = "https://github.com/daoquan1002"
 
-private val ABOUT_CARD_SHAPE = RoundedCornerShape(28.dp)
-private val ABOUT_VERSION_PILL_SHAPE = RoundedCornerShape(50)
-private val ABOUT_ICON_BOX_SHAPE = RoundedCornerShape(12.dp)
-private val ABOUT_LICENSE_BADGE_SHAPE = RoundedCornerShape(8.dp)
+internal const val PROJECT_GITHUB_URL = "https://github.com/daoquan1002/playdepth-music"
+
+internal const val PROJECT_TELEGRAM_URL = "https://t.me/playdepth"
+
+internal val ABOUT_CARD_SHAPE = RoundedCornerShape(28.dp)
+
+internal val ABOUT_VERSION_PILL_SHAPE = RoundedCornerShape(50)
+
+internal val ABOUT_ICON_BOX_SHAPE = RoundedCornerShape(12.dp)
+
+internal val ABOUT_LICENSE_BADGE_SHAPE = RoundedCornerShape(8.dp)
 
 // ═══ About Screen ═══
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AboutScreen(
     onBackClick: () -> Unit,
@@ -146,8 +130,9 @@ fun AboutScreen(
     val licenseSlideState = rememberParallaxSlideOverState(initialOpen = selectedLicense != null)
 
     val colorScheme = MaterialTheme.colorScheme
-    val typography = MaterialTheme.typography
     val dividerColor = colorScheme.outlineVariant.copy(alpha = 0.25f)
+    val uriHandler = LocalUriHandler.current
+    val openExternalUrl: (String) -> Unit = { url -> runCatching { uriHandler.openUri(url) } }
 
     Box(
         modifier = modifier
@@ -165,24 +150,9 @@ fun AboutScreen(
                     )
                 },
         ) {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.settings_about_title),
-                        fontWeight = FontWeight.Bold,
-                        style = typography.titleLarge,
-                    )
-                },
-                navigationIcon = {
-                    CircleBackButton(
-                        onClick = onBackClick,
-                        modifier = Modifier.padding(start = 12.dp, end = 8.dp),
-                    )
-                },
-                windowInsets = safeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = colorScheme.surface,
-                ),
+            SettingsBackTopBar(
+                safeInsets = safeInsets,
+                onBackClick = onBackClick,
             )
 
             val layoutDir = LocalLayoutDirection.current
@@ -190,171 +160,81 @@ fun AboutScreen(
             val safeStart = horizontalSafePad.calculateStartPadding(layoutDir) + layout.horizontalPadding
             val safeEnd = horizontalSafePad.calculateEndPadding(layoutDir) + layout.horizontalPadding
 
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Bottom))
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = safeStart, end = safeEnd, top = 12.dp, bottom = 28.dp),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                Column(
+            if (layout.useDetailSplitPane) {
+                Row(
                     modifier = Modifier
-                        .widthIn(max = ABOUT_CONTENT_MAX_WIDTH_DP.dp)
-                        .fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Bottom)),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    AsyncResourceImage(
-                        resId = R.drawable.ic_splash_logo,
-                        contentDescription = stringResource(R.string.app_name),
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(88.dp),
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = colorScheme.onSurface,
-                        textAlign = TextAlign.Center,
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Text(
-                        text = stringResource(
-                            R.string.settings_version_text,
-                            BuildConfig.VERSION_NAME,
-                            BuildConfig.VERSION_CODE,
-                        ),
-                        style = typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colorScheme.onSecondaryContainer,
+                    Column(
                         modifier = Modifier
-                            .background(colorScheme.secondaryContainer, ABOUT_VERSION_PILL_SHAPE)
-                            .padding(horizontal = 14.dp, vertical = 5.dp),
-                    )
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Text(
-                        text = stringResource(R.string.about_app_tagline),
-                        style = typography.bodyMedium,
-                        color = colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        lineHeight = 22.sp,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
-
-                    Spacer(modifier = Modifier.height(28.dp))
-
-                    val uriHandler = LocalUriHandler.current
-                    val openExternalUrl: (String) -> Unit = { url ->
-                        runCatching { uriHandler.openUri(url) }
+                            .weight(0.42f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = safeStart, top = 8.dp, bottom = 20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        AboutIdentityHero(logoSize = if (layout.isShortLandscape) 72.dp else 88.dp)
+                        Spacer(modifier = Modifier.height(if (layout.isShortLandscape) 18.dp else 28.dp))
+                        AboutBrandFooter(currentYear = currentYear)
                     }
 
-                    // Maintainer card
-                    AboutSectionCard(title = stringResource(R.string.about_maintainer_title)) {
-                        AboutMaintainerRow(
-                            name = stringResource(R.string.about_maintainer_name),
-                            handle = stringResource(R.string.about_maintainer_handle),
-                        ) { openExternalUrl(MAINTAINER_GITHUB_URL) }
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Project links card
-                    AboutSectionCard(title = stringResource(R.string.about_links_section_title)) {
-                        AboutLinkRow(
-                            painter = painterResource(R.drawable.ic_github),
-                            title = stringResource(R.string.about_link_github_title),
-                            subtitle = stringResource(R.string.about_link_github_subtitle),
-                            onClick = { openExternalUrl(PROJECT_GITHUB_URL) },
-                        )
-
-                        HorizontalDivider(
-                            color = dividerColor,
-                            modifier = Modifier.padding(horizontal = 18.dp),
-                        )
-
-                        AboutLinkRow(
-                            painter = painterResource(R.drawable.ic_telegram),
-                            title = stringResource(R.string.about_link_telegram_title),
-                            subtitle = stringResource(R.string.about_link_telegram_subtitle),
-                            onClick = { openExternalUrl(PROJECT_TELEGRAM_URL) },
+                    Column(
+                        modifier = Modifier
+                            .weight(0.58f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(end = safeEnd, top = 8.dp, bottom = 28.dp),
+                    ) {
+                        AboutCardsStack(
+                            creditsCount = credits.size,
+                            updateUiState = updateUiState,
+                            dividerColor = dividerColor,
+                            onOpenMaintainer = { openExternalUrl(MAINTAINER_GITHUB_URL) },
+                            onOpenGithub = { openExternalUrl(PROJECT_GITHUB_URL) },
+                            onOpenTelegram = { openExternalUrl(PROJECT_TELEGRAM_URL) },
+                            onCheckUpdate = { updateViewModel.checkManuallyFromAbout() },
+                            onOpenLicenses = { showOpenSourceList = true },
+                            onOpenAppLicense = { selectedLicenseId = OpenSourceLicenses.playDepthAppLicense.id },
                         )
                     }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Driver card
-                    AboutSectionCard(title = stringResource(R.string.about_driver_section_title)) {
-                        AboutDriverInfoRow(icon = Icons.Outlined.Usb)
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Bottom))
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = safeStart, end = safeEnd, top = 12.dp, bottom = 28.dp),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = ABOUT_CONTENT_MAX_WIDTH_DP.dp)
+                            .fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        AboutIdentityHero(logoSize = 88.dp)
+                        Spacer(modifier = Modifier.height(28.dp))
+                        AboutCardsStack(
+                            creditsCount = credits.size,
+                            updateUiState = updateUiState,
+                            dividerColor = dividerColor,
+                            onOpenMaintainer = { openExternalUrl(MAINTAINER_GITHUB_URL) },
+                            onOpenGithub = { openExternalUrl(PROJECT_GITHUB_URL) },
+                            onOpenTelegram = { openExternalUrl(PROJECT_TELEGRAM_URL) },
+                            onCheckUpdate = { updateViewModel.checkManuallyFromAbout() },
+                            onOpenLicenses = { showOpenSourceList = true },
+                            onOpenAppLicense = { selectedLicenseId = OpenSourceLicenses.playDepthAppLicense.id },
+                        )
+                        Spacer(modifier = Modifier.height(28.dp))
+                        AboutBrandFooter(currentYear = currentYear)
                     }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Updates card
-                    AboutSectionCard(title = stringResource(R.string.about_update_section_title)) {
-                        AboutUpdateCheckRow(
-                            isChecking = updateUiState.isCheckingManual,
-                            status = updateUiState.manualStatus,
-                            onClick = { updateViewModel.checkManuallyFromAbout() },
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Licenses card
-                    AboutSectionCard(title = stringResource(R.string.about_licenses_section_title)) {
-                        AboutActionRow(
-                            icon = Icons.Outlined.Code,
-                            title = stringResource(R.string.about_open_source_title),
-                            subtitle = pluralStringResource(
-                                R.plurals.about_open_source_subtitle,
-                                credits.size,
-                                credits.size,
-                            ),
-                            onClick = { showOpenSourceList = true },
-                        )
-
-                        HorizontalDivider(
-                            color = dividerColor,
-                            modifier = Modifier.padding(horizontal = 18.dp),
-                        )
-
-                        AboutActionRow(
-                            icon = Icons.Outlined.VerifiedUser,
-                            title = stringResource(R.string.about_app_license_title),
-                            subtitle = stringResource(R.string.about_app_license_value),
-                            trailingBadge = stringResource(R.string.about_app_license_value),
-                            onClick = { selectedLicenseId = OpenSourceLicenses.playDepthAppLicense.id },
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(28.dp))
-
-                    Image(
-                        painter = painterResource(R.drawable.ic_quan_works_logo),
-                        contentDescription = stringResource(R.string.about_brand_logo_cd),
-                        colorFilter = ColorFilter.tint(colorScheme.onSurfaceVariant),
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.height(20.dp),
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Text(
-                        text = stringResource(R.string.about_copyright_format, currentYear),
-                        style = typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
                 }
             }
         }
@@ -383,17 +263,179 @@ fun AboutScreen(
             state = licenseSlideState,
             onBack = { selectedLicenseId = null },
         ) { credit ->
-            LicenseDetailScreen(
-                credit = credit,
-                onBackClick = { selectedLicenseId = null },
-            )
+            key(credit.id) {
+                LicenseDetailScreen(
+                    credit = credit,
+                    onBackClick = { selectedLicenseId = null },
+                )
+            }
         }
     }
 }
 
 // ═══ Shared Card & Row Components ═══
 @Composable
-private fun AboutSectionCard(
+internal fun AboutIdentityHero(logoSize: Dp) {
+    val colorScheme = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+
+    AsyncResourceImage(
+        resId = R.drawable.ic_splash_logo,
+        contentDescription = stringResource(R.string.app_name),
+        contentScale = ContentScale.Fit,
+        maxSizeDp = logoSize,
+        modifier = Modifier.size(logoSize),
+    )
+
+    Spacer(modifier = Modifier.height(14.dp))
+
+    Text(
+        text = stringResource(R.string.app_name),
+        style = typography.headlineMedium,
+        fontWeight = FontWeight.Bold,
+        color = colorScheme.onSurface,
+        textAlign = TextAlign.Center,
+    )
+
+    Spacer(modifier = Modifier.height(8.dp))
+
+    Text(
+        text = stringResource(
+            R.string.settings_version_text,
+            BuildConfig.VERSION_NAME,
+            BuildConfig.VERSION_CODE,
+        ),
+        style = typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+        color = colorScheme.onSecondaryContainer,
+        modifier = Modifier
+            .background(colorScheme.secondaryContainer, ABOUT_VERSION_PILL_SHAPE)
+            .padding(horizontal = 14.dp, vertical = 5.dp),
+    )
+
+    Spacer(modifier = Modifier.height(12.dp))
+
+    Text(
+        text = stringResource(R.string.about_app_tagline),
+        style = typography.bodyMedium,
+        color = colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        lineHeight = 22.sp,
+        modifier = Modifier.padding(horizontal = 12.dp),
+    )
+}
+
+@Composable
+internal fun AboutCardsStack(
+    creditsCount: Int,
+    updateUiState: UpdateUiState,
+    dividerColor: Color,
+    onOpenMaintainer: () -> Unit,
+    onOpenGithub: () -> Unit,
+    onOpenTelegram: () -> Unit,
+    onCheckUpdate: () -> Unit,
+    onOpenLicenses: () -> Unit,
+    onOpenAppLicense: () -> Unit,
+) {
+    AboutSectionCard(title = stringResource(R.string.about_maintainer_title)) {
+        AboutMaintainerRow(
+            name = stringResource(R.string.about_maintainer_name),
+            handle = stringResource(R.string.about_maintainer_handle),
+            onClick = onOpenMaintainer,
+        )
+    }
+
+    Spacer(modifier = Modifier.height(14.dp))
+
+    AboutSectionCard(title = stringResource(R.string.about_links_section_title)) {
+        AboutLinkRow(
+            painter = painterResource(R.drawable.ic_github),
+            title = stringResource(R.string.about_link_github_title),
+            subtitle = stringResource(R.string.about_link_github_subtitle),
+            onClick = onOpenGithub,
+        )
+
+        HorizontalDivider(
+            color = dividerColor,
+            modifier = Modifier.padding(horizontal = 18.dp),
+        )
+
+        AboutLinkRow(
+            painter = painterResource(R.drawable.ic_telegram),
+            title = stringResource(R.string.about_link_telegram_title),
+            subtitle = stringResource(R.string.about_link_telegram_subtitle),
+            onClick = onOpenTelegram,
+        )
+    }
+
+    Spacer(modifier = Modifier.height(14.dp))
+
+    AboutSectionCard(title = stringResource(R.string.about_driver_section_title)) {
+        AboutDriverInfoRow(icon = Icons.Outlined.Usb)
+    }
+
+    Spacer(modifier = Modifier.height(14.dp))
+
+    AboutSectionCard(title = stringResource(R.string.about_update_section_title)) {
+        AboutUpdateCheckRow(
+            isChecking = updateUiState.isCheckingManual,
+            status = updateUiState.manualStatus,
+            onClick = onCheckUpdate,
+        )
+    }
+
+    Spacer(modifier = Modifier.height(14.dp))
+
+    AboutSectionCard(title = stringResource(R.string.about_licenses_section_title)) {
+        AboutActionRow(
+            icon = Icons.Outlined.Code,
+            title = stringResource(R.string.about_open_source_title),
+            subtitle = pluralStringResource(
+                R.plurals.about_open_source_subtitle,
+                creditsCount,
+                creditsCount,
+            ),
+            onClick = onOpenLicenses,
+        )
+
+        HorizontalDivider(
+            color = dividerColor,
+            modifier = Modifier.padding(horizontal = 18.dp),
+        )
+
+        AboutActionRow(
+            icon = Icons.Outlined.VerifiedUser,
+            title = stringResource(R.string.about_app_license_title),
+            subtitle = stringResource(R.string.about_app_license_value),
+            trailingBadge = stringResource(R.string.about_app_license_value),
+            onClick = onOpenAppLicense,
+        )
+    }
+}
+
+@Composable
+internal fun AboutBrandFooter(currentYear: Int) {
+    val colorScheme = MaterialTheme.colorScheme
+    Image(
+        painter = painterResource(R.drawable.ic_quan_works_logo),
+        contentDescription = stringResource(R.string.about_brand_logo_cd),
+        colorFilter = ColorFilter.tint(colorScheme.onSurfaceVariant),
+        contentScale = ContentScale.Fit,
+        modifier = Modifier.height(20.dp),
+    )
+
+    Spacer(modifier = Modifier.height(8.dp))
+
+    Text(
+        text = stringResource(R.string.about_copyright_format, currentYear),
+        style = MaterialTheme.typography.bodySmall,
+        color = colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+    )
+}
+
+@Composable
+internal fun AboutSectionCard(
     title: String,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -421,7 +463,7 @@ private fun AboutSectionCard(
 }
 
 @Composable
-private fun AboutMaintainerRow(
+internal fun AboutMaintainerRow(
     name: String,
     handle: String,
     onClick: () -> Unit,
@@ -441,6 +483,7 @@ private fun AboutMaintainerRow(
             resId = R.drawable.avatar_maintainer_quandot,
             contentDescription = name,
             contentScale = ContentScale.Crop,
+            maxSizeDp = 48.dp,
             modifier = Modifier
                 .size(48.dp)
                 .clip(CircleShape)
@@ -478,7 +521,7 @@ private fun AboutMaintainerRow(
 }
 
 @Composable
-private fun AboutLinkRow(
+internal fun AboutLinkRow(
     painter: Painter,
     title: String,
     subtitle: String,
@@ -538,7 +581,7 @@ private fun AboutLinkRow(
 }
 
 @Composable
-private fun AboutDriverInfoRow(
+internal fun AboutDriverInfoRow(
     icon: ImageVector,
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -586,7 +629,7 @@ private fun AboutDriverInfoRow(
 }
 
 @Composable
-private fun AboutActionRow(
+internal fun AboutActionRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
@@ -659,7 +702,7 @@ private fun AboutActionRow(
 }
 
 @Composable
-private fun AboutUpdateCheckRow(
+internal fun AboutUpdateCheckRow(
     isChecking: Boolean,
     status: ManualUpdateStatus?,
     onClick: () -> Unit,
@@ -731,9 +774,7 @@ private fun AboutUpdateCheckRow(
         }
 
         if (isChecking) {
-            ExpressiveLoadingIndicator(
-                modifier = Modifier.size(22.dp),
-            )
+            ExpressiveLoadingIndicator(modifier = Modifier.size(22.dp))
         } else {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,

@@ -1,17 +1,9 @@
 /**
  * RapidSkipAndQueueFingerprintTest — Unit tests for optimistic rapid-skip index progression and
  * O(1) queue content fingerprinting.
- *
- * @remarks
- * Verifies that spamming next/previous during the skip debounce window never snaps back to a stale
- * `MediaController.currentMediaItemIndex`, and that identical queue copies produce matching
- * fingerprints so `playSong` seeks in-place instead of rebuilding/reshuffling large queues.
- *
- * @see MusicViewModel
  */
 package com.quandot.musicplayer.core.audio
 
-// External SDK / Jetpack / third-party libraries
 import androidx.media3.common.Player
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -26,7 +18,6 @@ class RapidSkipAndQueueFingerprintTest {
         val songIds = LongArray(queueSize) { (it + 100).toLong() }
         val instanceIds = LongArray(queueSize) { (it + 1).toLong() }
 
-        // Controller stays stuck at index 10 throughout the 10-tap rapid skip burst
         val staleControllerIdx = 10
         var optimisticIdx = 10
         var currentSongId = songIds[10]
@@ -100,6 +91,10 @@ class RapidSkipAndQueueFingerprintTest {
         assertEquals(fpLargeA, fpLargeB)
         assertNotEquals(fpLargeA, fpLargeSize)
         assertNotEquals(fpLargeA, fpLargeMid)
+
+        val largeDifferentOffSample = largeA.copyOf().also { it[17] = 555_555L }
+        val fpLargeOffSample = computeQueueIdsFingerprint(largeDifferentOffSample.size) { largeDifferentOffSample[it] }
+        assertNotEquals(fpLargeA, fpLargeOffSample)
     }
 
     @Test
@@ -162,46 +157,6 @@ class RapidSkipAndQueueFingerprintTest {
                 playbackState = Player.STATE_BUFFERING,
                 currentMediaId = "track_42",
                 bufferingTimeoutElapsed = true,
-            ),
-        )
-    }
-
-    @Test
-    fun resolveSongColorSettleDelayRemainingMs_skipsArtificialDelayWhenNowPlayingCollapsed() {
-        assertEquals(
-            0L,
-            resolveSongColorSettleDelayRemainingMs(
-                shouldDeferForTrackSwitch = true,
-                isNowPlayingExpanded = false,
-                elapsedSinceSwitchMs = 15L,
-                settleDelayMs = 500L,
-            ),
-        )
-        assertEquals(
-            350L,
-            resolveSongColorSettleDelayRemainingMs(
-                shouldDeferForTrackSwitch = true,
-                isNowPlayingExpanded = true,
-                elapsedSinceSwitchMs = 150L,
-                settleDelayMs = 500L,
-            ),
-        )
-        assertEquals(
-            0L,
-            resolveSongColorSettleDelayRemainingMs(
-                shouldDeferForTrackSwitch = true,
-                isNowPlayingExpanded = true,
-                elapsedSinceSwitchMs = 540L,
-                settleDelayMs = 500L,
-            ),
-        )
-        assertEquals(
-            0L,
-            resolveSongColorSettleDelayRemainingMs(
-                shouldDeferForTrackSwitch = false,
-                isNowPlayingExpanded = true,
-                elapsedSinceSwitchMs = 0L,
-                settleDelayMs = 500L,
             ),
         )
     }

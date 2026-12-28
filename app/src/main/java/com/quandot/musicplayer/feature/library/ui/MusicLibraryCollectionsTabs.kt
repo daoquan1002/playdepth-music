@@ -1,16 +1,6 @@
-/**
- * MusicLibraryCollectionsTabs — Albums, Artists, Genres, and Years library tab layouts.
- *
- * @remarks
- * Renders collection grids and lists with hoisted shapes, lightweight `Box` badges, and remembered
- * item click callbacks to keep lazy flings allocation-free.
- *
- * @see MusicLibraryScreen
- * @see CompactCategoryCard
- */
+/** MusicLibraryCollectionsTabs — Albums, Artists, Genres, and Years library tab layouts. */
 package com.quandot.musicplayer.feature.library.ui
 
-// External SDK / Jetpack / third-party libraries
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,12 +41,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Internal modules
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.artwork.ArtResolutionBucket
+import com.quandot.musicplayer.core.artwork.toAlbumArtRequest
 import com.quandot.musicplayer.core.audio.SongQualityBadge
 import com.quandot.musicplayer.core.designsystem.components.AlbumArtImage
 import com.quandot.musicplayer.core.designsystem.components.ArtistAvatarImage
+import com.quandot.musicplayer.core.designsystem.components.LazyGridArtPrefetchEffect
 import com.quandot.musicplayer.core.designsystem.components.LibraryFastScroller
 import com.quandot.musicplayer.core.designsystem.components.LocalFastScrollingState
 import com.quandot.musicplayer.core.designsystem.components.rememberIsFastScrolling
@@ -64,7 +55,6 @@ import com.quandot.musicplayer.core.common.localizedAlbumName
 import com.quandot.musicplayer.core.common.localizedArtistName
 import com.quandot.musicplayer.core.common.localizedGenreName
 
-// Domain models & theme tokens (last)
 import com.quandot.musicplayer.core.model.Album
 import com.quandot.musicplayer.core.model.Artist
 import com.quandot.musicplayer.core.model.Genre
@@ -75,10 +65,8 @@ import com.quandot.musicplayer.core.designsystem.theme.rememberAdaptiveLayoutInf
 import com.quandot.musicplayer.core.designsystem.theme.themedDrawableRes
 import com.quandot.musicplayer.feature.library.ui.components.CompactCategoryCard
 import com.quandot.musicplayer.feature.library.ui.components.EmptyLibraryMessage
-import com.quandot.musicplayer.feature.library.ui.components.LibraryListTopFade
 import com.quandot.musicplayer.core.designsystem.components.noRippleClickable
 import com.quandot.musicplayer.feature.library.ui.components.SongQualityBadgePill
-
 
 // ═══ Albums Grid View ═══
 
@@ -103,6 +91,12 @@ fun AlbumsGridView(
 
     Box(modifier = Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalFastScrollingState provides isFastScrolling) {
+            LazyGridArtPrefetchEffect(
+                gridState = gridState,
+                itemCount = albums.size,
+                bucket = ArtResolutionBucket.CARD,
+                requestAtIndex = { idx -> albums.getOrNull(idx)?.toAlbumArtRequest() },
+            )
             LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Fixed(layout.coverGridColumns),
@@ -129,7 +123,6 @@ fun AlbumsGridView(
             }
         }
 
-        LibraryListTopFade(gridState = gridState)
 
         LibraryFastScroller(
             gridState = gridState,
@@ -160,7 +153,6 @@ private fun AlbumGridCard(
         ) {
             AlbumArtImage(
                 album = album,
-                icon = Icons.Default.Album,
                 bucket = ArtResolutionBucket.CARD,
                 shape = coverShape,
                 modifier = Modifier.fillMaxSize(),
@@ -245,7 +237,6 @@ fun ArtistsListView(
             }
         }
 
-        LibraryListTopFade(listState = listState)
 
         LibraryFastScroller(
             listState = listState,
@@ -321,7 +312,7 @@ fun GenresGridView(
 
     val layout = rememberAdaptiveLayoutInfo()
     val bottomPadding = LocalBottomContentPadding.current
-    val genreIconRes = themedDrawableRes(R.drawable.ic_genre, R.drawable.ic_genre_light)
+    val genreIconRes = themedDrawableRes(R.drawable.ic_genre, R.drawable.ic_genre_light, R.drawable.ic_genre_mono)
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyVerticalGrid(
@@ -346,7 +337,6 @@ fun GenresGridView(
             }
         }
 
-        LibraryListTopFade(gridState = gridState)
 
         LibraryFastScroller(
             gridState = gridState,
@@ -375,7 +365,7 @@ fun YearsGridView(
 
     val layout = rememberAdaptiveLayoutInfo()
     val bottomPadding = LocalBottomContentPadding.current
-    val yearIconRes = themedDrawableRes(R.drawable.ic_year, R.drawable.ic_year_light)
+    val yearIconRes = themedDrawableRes(R.drawable.ic_year, R.drawable.ic_year_light, R.drawable.ic_year_mono)
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyVerticalGrid(
@@ -401,7 +391,6 @@ fun YearsGridView(
             }
         }
 
-        LibraryListTopFade(gridState = gridState)
 
         LibraryFastScroller(
             gridState = gridState,
@@ -410,6 +399,4 @@ fun YearsGridView(
         )
     }
 }
-
-
 

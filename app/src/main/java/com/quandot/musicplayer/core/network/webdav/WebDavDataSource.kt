@@ -1,21 +1,6 @@
-/**
- * WebDavDataSource — Media3 `DataSource` streaming Hi-Res WebDAV audio with Range 206 & read-ahead.
- *
- * @remarks
- * Translates internal `webdav://<accountId>/<encodedPath>` URIs into authenticated HTTP(S) `Range`
- * requests using the account's scoped [OkHttpClient] (with Basic Auth attached directly on each
- * `Request` so cross-origin `302` redirects strip credentials automatically). Parses exact total
- * length from `Content-Range: bytes start-end/totalSize`, wraps network streams in a 256 KB
- * read-ahead buffer for smooth >5000 kbps Hi-Res / DSD playback, and drains small forward seeks
- * (`<= 64 KB`) on the active stream without reconnecting. Local byte caching is layered upstream
- * via Media3 `CacheDataSource` in [WebDavOfflineCacheManager].
- *
- * @see WebDavHttpClientFactory
- * @see WebDavOfflineCacheManager
- */
+/** WebDavDataSource — Media3 `DataSource` streaming Hi-Res WebDAV audio with Range 206 & read-ahead. */
 package com.quandot.musicplayer.core.network.webdav
 
-// External SDK / Jetpack / third-party libraries
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.C
@@ -30,6 +15,7 @@ import java.io.BufferedInputStream
 import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -37,6 +23,7 @@ import okhttp3.Response
 // ═══ Constants ═══
 private const val READ_AHEAD_BUFFER_BYTES = 256 * 1024
 private const val SMALL_FORWARD_SEEK_MAX_BYTES = 64 * 1024L
+private const val MAX_NON_RANGE_SKIP_BYTES = 256 * 1024L
 private const val DRAIN_SCRATCH_BYTES = 8 * 1024
 
 // ═══ Pure-JVM Range Stream Session ═══
@@ -46,6 +33,10 @@ private const val DRAIN_SCRATCH_BYTES = 8 * 1024
  */
 @OptIn(UnstableApi::class)
 internal class WebDavRangeStreamSession {
+    @Volatile
+    private var activeCall: Call? = null
+    @Volatile
+    private var closed: Boolean = false
     private var activeResponse: Response? = null
     private var activeStream: InputStream? = null
     private var activeUrl: String? = null
@@ -65,8 +56,8 @@ internal class WebDavRangeStreamSession {
         if (position < 0L) {
             throw DataSourceException(PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
         }
+        closed = false
 
-        // Drain small forward seeks (<= 64 KB) on the active stream without reconnecting
         val currentStream = activeStream
         if (currentStream != null &&
             activeUrl == url &&
@@ -75,7 +66,12 @@ internal class WebDavRangeStreamSession {
             (position - streamPosition) <= SMALL_FORWARD_SEEK_MAX_BYTES
         ) {
             val delta = position - streamPosition
-            drainStreamBytes(currentStream, delta)
+            try {
+                drainStreamBytes(currentStream, delta)
+            } catch (io: IOException) {
+                close()
+                throw io
+            }
             streamPosition = position
             bytesRemaining = if (knownTotalSize != C.LENGTH_UNSET.toLong() && knownTotalSize >= streamPosition) {
                 knownTotalSize - streamPosition
@@ -86,6 +82,7 @@ internal class WebDavRangeStreamSession {
         }
 
         close()
+        closed = false
 
         val requestBuilder = Request.Builder()
             .url(url)
@@ -106,8 +103,10 @@ internal class WebDavRangeStreamSession {
         }
         requestBuilder.header("Range", rangeHeader)
 
+        val call = client.newCall(requestBuilder.build())
+        activeCall = call
         val response = try {
-            client.newCall(requestBuilder.build()).execute()
+            call.execute()
         } catch (io: IOException) {
             if (dataSpecForErrors != null) {
                 throw HttpDataSource.HttpDataSourceException.createForIOException(
@@ -117,6 +116,13 @@ internal class WebDavRangeStreamSession {
                 )
             }
             throw io
+        } finally {
+            if (activeCall === call) activeCall = null
+        }
+
+        if (closed) {
+            response.close()
+            throw IOException("Stream closed")
         }
 
         val code = response.code
@@ -141,12 +147,10 @@ internal class WebDavRangeStreamSession {
             throw IOException("HTTP $code $statusMessage")
         }
 
-        val body = response.body
-        if (body == null) {
+        val body = response.body ?: run {
             response.close()
-            throw IOException("Empty response body")
+            throw IOException("Empty WebDAV response body")
         }
-
         val rawStream = BufferedInputStream(body.byteStream(), READ_AHEAD_BUFFER_BYTES)
         val contentLength = body.contentLength()
 
@@ -156,8 +160,14 @@ internal class WebDavRangeStreamSession {
             if (totalFromRange > 0L) {
                 knownTotalSize = totalFromRange
             }
+            val rangeRemaining = if (totalFromRange > 0L && totalFromRange >= position) {
+                totalFromRange - position
+            } else {
+                C.LENGTH_UNSET.toLong()
+            }
             val serverAvailable = when {
-                totalFromRange > 0L && totalFromRange >= position -> totalFromRange - position
+                rangeRemaining != C.LENGTH_UNSET.toLong() && contentLength >= 0L -> minOf(rangeRemaining, contentLength)
+                rangeRemaining != C.LENGTH_UNSET.toLong() -> rangeRemaining
                 contentLength >= 0L -> contentLength
                 else -> C.LENGTH_UNSET.toLong()
             }
@@ -173,6 +183,10 @@ internal class WebDavRangeStreamSession {
                 knownTotalSize = contentLength
             }
             if (position > 0L) {
+                if (position > MAX_NON_RANGE_SKIP_BYTES) {
+                    response.close()
+                    throw DataSourceException(PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
+                }
                 try {
                     drainStreamBytes(rawStream, position)
                 } catch (io: IOException) {
@@ -225,6 +239,9 @@ internal class WebDavRangeStreamSession {
     }
 
     fun close() {
+        closed = true
+        activeCall?.cancel()
+        activeCall = null
         runCatching { activeStream?.close() }
         runCatching { activeResponse?.close() }
         activeStream = null
@@ -238,6 +255,9 @@ internal class WebDavRangeStreamSession {
     private fun drainStreamBytes(stream: InputStream, bytesToSkip: Long) {
         var remaining = bytesToSkip
         while (remaining > 0L) {
+            if (closed) {
+                throw IOException("Stream closed")
+            }
             val chunk = minOf(drainScratch.size.toLong(), remaining).toInt()
             val n = stream.read(drainScratch, 0, chunk)
             if (n <= 0) {

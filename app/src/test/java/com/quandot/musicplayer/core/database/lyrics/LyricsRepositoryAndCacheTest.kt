@@ -98,7 +98,6 @@ class LyricsRepositoryAndCacheTest {
         assertEquals(LyricSource.LRCLIB_REMOTE, repo.loadLyrics(q1, lrcLibOnlyOptions)?.source)
         assertEquals(1, server.requestCount)
 
-        // Now offline: must resolve from LOCAL_CACHE without hitting network
         networkState = NetworkStatus.NONE
         repo.clearMemoryCache()
         val cachedDoc = repo.loadLyrics(q1, lrcLibOnlyOptions)
@@ -121,7 +120,6 @@ class LyricsRepositoryAndCacheTest {
             networkStatusProvider = { NetworkStatus.WIFI_OR_UNMETERED }
         )
 
-        // /api/get 404 + /api/search empty -> NotFound (negative cached)
         server.enqueue(MockResponse().setResponseCode(404))
         server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
 
@@ -129,12 +127,10 @@ class LyricsRepositoryAndCacheTest {
         assertNull(repo.loadLyrics(query, lrcLibOnlyOptions))
         assertEquals(2, server.requestCount)
 
-        // Subsequent call within 14 days must hit negative cache -> 0 new requests
         repo.clearMemoryCache()
         assertNull(repo.loadLyrics(query, lrcLibOnlyOptions))
         assertEquals(2, server.requestCount)
 
-        // Manual forceRefresh bypasses negative cache and succeeds when lyrics become available
         server.enqueue(
             MockResponse()
                 .setResponseCode(200)
@@ -145,7 +141,6 @@ class LyricsRepositoryAndCacheTest {
         assertEquals("Newly uploaded", refreshed!!.lines.first().text)
         assertEquals(3, server.requestCount)
 
-        // Test TTL expiry after 15 days on a second track
         val query2 = LyricsTrackQuery(100L, "Missing", "Artist", durationMs = 150_000L)
         server.enqueue(MockResponse().setResponseCode(404))
         server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
@@ -186,11 +181,9 @@ class LyricsRepositoryAndCacheTest {
             saveSidecar = true,
             providers = listOf(LyricsProviderConfig.defaultLrcLib())
         )
-        // Cellular + wifiOnly=true -> must NOT call LRCLIB
         assertNull(repo.loadLyrics(query, wifiOptions))
         assertEquals(0, server.requestCount)
 
-        // Switch to Wi-Fi -> downloads, caches, and exports sidecar
         networkState = NetworkStatus.WIFI_OR_UNMETERED
         server.enqueue(
             MockResponse()
@@ -211,7 +204,6 @@ class LyricsRepositoryAndCacheTest {
         val customServer = MockWebServer()
         customServer.start()
         try {
-            // Custom HTTP provider returns TTML XML and checks Authorization header
             val ttmlBody = """
                 <tt xmlns="http://www.w3.org/ns/ttml">
                   <body><div><p begin="2.0s" end="5.0s"><span begin="2.0s" end="3.5s">Custom </span><span begin="3.5s" end="5.0s">TTML</span></p></div></body>
@@ -253,7 +245,6 @@ class LyricsRepositoryAndCacheTest {
             assertTrue(doc.isWordSynced)
             assertEquals("Custom TTML", doc.lines.first().text)
 
-            // Default LRCLIB was disabled -> 0 requests to default server
             assertEquals(0, server.requestCount)
             val req = customServer.takeRequest()
             assertEquals("Bearer test-token", req.getHeader("Authorization"))
@@ -261,7 +252,6 @@ class LyricsRepositoryAndCacheTest {
             assertEquals("Some Artist", req.requestUrl?.queryParameter("artist"))
             assertEquals("180", req.requestUrl?.queryParameter("duration"))
 
-            // Subsequent offline load resolves cached TTML from LOCAL_CACHE
             repo.clearMemoryCache()
             val offlineRepo = LyricsRepository(
                 cacheStore = LyricsCacheStore(cacheDir),
@@ -362,11 +352,9 @@ class LyricsRepositoryAndCacheTest {
         assertEquals("LyricsPlus", firstHit.document.metadata?.providerName)
         assertEquals("https://github.com/ibratabian17/LyricsPlus", firstHit.document.metadata?.providerUrl)
 
-        // Legacy .yaml file should be migrated on disk to .txt
         assertTrue(File(cacheDir, "$key.txt").exists())
         assertTrue(!File(cacheDir, "$key.yaml").exists())
 
-        // Re-opening fresh store after migration must still expose LyricsPlus credit
         val reopenedStore = LyricsCacheStore(cacheDir)
         val secondHit = reopenedStore.lookup(query) as? CachedLookupResult.Hit
         assertNotNull(secondHit)
@@ -447,7 +435,6 @@ class LyricsRepositoryAndCacheTest {
         assertEquals(0, sidecarReadCount)
         assertEquals(0, embeddedReadCount)
 
-        // When autoDownloadOnline is false, preferOnline must not bypass local lyrics
         repo.clearMemoryCache()
         val offlineFallbackDoc = repo.loadLyrics(
             query,
@@ -456,5 +443,170 @@ class LyricsRepositoryAndCacheTest {
         assertNotNull(offlineFallbackDoc)
         assertEquals(LyricSource.SIDECAR_LRC, offlineFallbackDoc?.source)
         assertTrue(sidecarReadCount > 0)
+    }
+
+    @Test
+    fun loadLyrics_forceRefreshNotFound_fallsBackToSidecarAndEmbeddedEvenWhenPreferOnline() = runBlocking {
+        var hasSidecar = true
+        val repo = LyricsRepository(
+            cacheStore = LyricsCacheStore(cacheDir),
+            lrcLibDataSource = LrcLibDataSource(baseUrl = server.url("/")),
+            sidecarReader = { _, ext ->
+                if (hasSidecar && ext == "lrc") "track.lrc" to "[00:01.00]From Sidecar" else null
+            },
+            embeddedReader = {
+                LrcLyricsParser.parseLrcOrPlain("[00:01.00]From Embedded", LyricSource.EMBEDDED, 100_000L)
+            },
+            sidecarWriter = { _, _, _ -> false },
+            networkStatusProvider = { NetworkStatus.WIFI_OR_UNMETERED }
+        )
+
+        val query = LyricsTrackQuery(101L, "Local Song", "Artist", "Album", 100_000L)
+
+        server.enqueue(MockResponse().setResponseCode(404))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
+        val sidecarFallback = repo.loadLyrics(query, lrcLibOnlyOptions, forceRefresh = true)
+        assertNotNull(sidecarFallback)
+        assertEquals(LyricSource.SIDECAR_LRC, sidecarFallback?.source)
+        assertEquals("From Sidecar", sidecarFallback?.lines?.first()?.text)
+
+        server.enqueue(MockResponse().setResponseCode(404))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
+        val preferOnlineOptions = lrcLibOnlyOptions.copy(autoDownloadOnline = true, preferOnline = true)
+        val sidecarFallbackPreferOnline = repo.loadLyrics(query, preferOnlineOptions, forceRefresh = true)
+        assertNotNull(sidecarFallbackPreferOnline)
+        assertEquals(LyricSource.SIDECAR_LRC, sidecarFallbackPreferOnline?.source)
+
+        hasSidecar = false
+        server.enqueue(MockResponse().setResponseCode(404))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
+        val embeddedFallback = repo.loadLyrics(query, preferOnlineOptions, forceRefresh = true)
+        assertNotNull(embeddedFallback)
+        assertEquals(LyricSource.EMBEDDED, embeddedFallback?.source)
+        assertEquals("From Embedded", embeddedFallback?.lines?.first()?.text)
+    }
+
+    @Test
+    fun loadLyrics_forceRefreshOffline_fallsBackToLocalLyrics() = runBlocking {
+        val repo = LyricsRepository(
+            cacheStore = LyricsCacheStore(cacheDir),
+            lrcLibDataSource = LrcLibDataSource(baseUrl = server.url("/")),
+            sidecarReader = { _, _ -> null },
+            embeddedReader = {
+                LrcLyricsParser.parseLrcOrPlain("[00:01.00]From Embedded", LyricSource.EMBEDDED, 100_000L)
+            },
+            sidecarWriter = { _, _, _ -> false },
+            networkStatusProvider = { NetworkStatus.NONE }
+        )
+
+        val query = LyricsTrackQuery(102L, "Offline Song", "Artist", "Album", 100_000L)
+        val preferOnlineOptions = lrcLibOnlyOptions.copy(autoDownloadOnline = true, preferOnline = true)
+        val doc = repo.loadLyrics(query, preferOnlineOptions, forceRefresh = true)
+        assertNotNull(doc)
+        assertEquals(LyricSource.EMBEDDED, doc?.source)
+        assertEquals("From Embedded", doc?.lines?.first()?.text)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun loadLyrics_forceRefreshTransientError_fallsBackToLocalLyrics() = runBlocking {
+        val repo = LyricsRepository(
+            cacheStore = LyricsCacheStore(cacheDir),
+            lrcLibDataSource = LrcLibDataSource(baseUrl = server.url("/")),
+            sidecarReader = { _, _ -> null },
+            embeddedReader = {
+                LrcLyricsParser.parseLrcOrPlain("[00:01.00]From Embedded", LyricSource.EMBEDDED, 100_000L)
+            },
+            sidecarWriter = { _, _, _ -> false },
+            networkStatusProvider = { NetworkStatus.WIFI_OR_UNMETERED }
+        )
+
+        server.enqueue(MockResponse().setResponseCode(500))
+        server.enqueue(MockResponse().setResponseCode(500))
+
+        val query = LyricsTrackQuery(103L, "Server Error Song", "Artist", "Album", 100_000L)
+        val preferOnlineOptions = lrcLibOnlyOptions.copy(autoDownloadOnline = true, preferOnline = true)
+        val doc = repo.loadLyrics(query, preferOnlineOptions, forceRefresh = true)
+        assertNotNull(doc)
+        assertEquals(LyricSource.EMBEDDED, doc?.source)
+        assertEquals("From Embedded", doc?.lines?.first()?.text)
+    }
+
+    @Test
+    fun loadLyrics_preferOnlineNotFoundAndNegativeCache_fallsBackToLocalLyrics() = runBlocking {
+        val repo = LyricsRepository(
+            cacheStore = LyricsCacheStore(cacheDir),
+            lrcLibDataSource = LrcLibDataSource(baseUrl = server.url("/")),
+            sidecarReader = { _, _ -> null },
+            embeddedReader = {
+                LrcLyricsParser.parseLrcOrPlain("[00:01.00]From Embedded", LyricSource.EMBEDDED, 100_000L)
+            },
+            sidecarWriter = { _, _, _ -> false },
+            networkStatusProvider = { NetworkStatus.WIFI_OR_UNMETERED }
+        )
+
+        server.enqueue(MockResponse().setResponseCode(404))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
+
+        val query = LyricsTrackQuery(104L, "Prefer Online Miss", "Artist", "Album", 100_000L)
+        val preferOnlineOptions = lrcLibOnlyOptions.copy(autoDownloadOnline = true, preferOnline = true)
+
+        val firstLoad = repo.loadLyrics(query, preferOnlineOptions)
+        assertNotNull(firstLoad)
+        assertEquals(LyricSource.EMBEDDED, firstLoad?.source)
+        val requestsAfterFirst = server.requestCount
+        assertTrue(requestsAfterFirst > 0)
+
+        repo.clearMemoryCache()
+        val secondLoad = repo.loadLyrics(query, preferOnlineOptions)
+        assertNotNull(secondLoad)
+        assertEquals(LyricSource.EMBEDDED, secondLoad?.source)
+        assertEquals(requestsAfterFirst, server.requestCount)
+    }
+
+    @Test
+    fun lyricsPlus_customBaseUrl_queriesConfiguredMirrorOnly() = runBlocking {
+        val customLpServer = MockWebServer()
+        customLpServer.start()
+        try {
+            customLpServer.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setBody(
+                        """
+                        {
+                          "type": "Line",
+                          "lyrics": [
+                            {"time": 1000, "duration": 2000, "text": "From Custom LyricsPlus"}
+                          ]
+                        }
+                        """.trimIndent(),
+                    ),
+            )
+            val customLpProvider = LyricsProviderConfig(
+                id = "custom_lp",
+                name = "Custom LyricsPlus",
+                type = LyricsProviderType.LYRICSPLUS,
+                baseUrl = customLpServer.url("/").toString().trimEnd('/'),
+                enabled = true,
+                isDefault = false,
+            )
+            val repo = LyricsRepository(
+                cacheStore = LyricsCacheStore(cacheDir),
+                lrcLibDataSource = LrcLibDataSource(baseUrl = server.url("/")),
+                sidecarReader = { _, _ -> null },
+                embeddedReader = { null },
+                sidecarWriter = { _, _, _ -> false },
+                networkStatusProvider = { NetworkStatus.WIFI_OR_UNMETERED },
+            )
+            val query = LyricsTrackQuery(105L, "Mirror Song", "Artist", durationMs = 120_000L)
+            val doc = repo.loadLyrics(query, LyricsFetchOptions(providers = listOf(customLpProvider)))
+            assertNotNull(doc)
+            assertEquals("From Custom LyricsPlus", doc?.lines?.first()?.text)
+            assertEquals(1, customLpServer.requestCount)
+            assertEquals(0, server.requestCount)
+        } finally {
+            customLpServer.shutdown()
+        }
     }
 }

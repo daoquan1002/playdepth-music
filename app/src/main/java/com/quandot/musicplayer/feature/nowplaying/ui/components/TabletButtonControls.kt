@@ -1,21 +1,9 @@
-/**
- * TabletButtonControls — Morphing play/pause buttons and pill toggle buttons for tablet landscape layouts.
- *
- * @remarks
- * Renders smooth corner-morphing Play/Pause button shapes ([TabletPlayMorphButton]) and mode pill buttons ([TabletModePillButton])
- * tailored for tablet landscape player control bars.
- *
- * @see TabletFloatingControlsRow
- * @see com.quandot.musicplayer.feature.nowplaying.ui.TabletLandscapeNowPlaying
- */
+/** TabletButtonControls — Morphing play/pause buttons and pill toggle buttons for tablet landscape layouts. */
 package com.quandot.musicplayer.feature.nowplaying.ui.components
 
-// External SDK / Jetpack / third-party libraries
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -58,7 +46,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.quandot.musicplayer.R
 
-// Internal modules
 import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
 import com.quandot.musicplayer.core.designsystem.theme.M3Motion
 import com.quandot.musicplayer.core.designsystem.components.NowPlayingPalette
@@ -71,7 +58,6 @@ internal val TABLET_PILL_SHAPE: RoundedCornerShape = RoundedCornerShape(50)
 /**
  * Morphing Play/Pause button with dynamic corner radius smoothing.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun TabletPlayMorphButton(
     isPlaying: Boolean,
@@ -83,7 +69,6 @@ internal fun TabletPlayMorphButton(
     onStopAndReset: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    val playInteraction = remember { MutableInteractionSource() }
     val density = LocalDensity.current
     val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
     val targetRadiusDp = if (isPlaying) 18.dp else 28.dp
@@ -110,8 +95,8 @@ internal fun TabletPlayMorphButton(
     }
     Surface(
         shape = morphShape,
-        color = palette.accentColor,
-        contentColor = palette.onAccentColor,
+        color = palette.playButtonContainerColor,
+        contentColor = palette.playButtonContentColor,
         modifier = Modifier
             .width(width)
             .height(height),
@@ -121,8 +106,6 @@ internal fun TabletPlayMorphButton(
             modifier = Modifier
                 .fillMaxSize()
                 .combinedClickable(
-                    interactionSource = playInteraction,
-                    indication = null,
                     onClick = onTogglePlay,
                     onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)

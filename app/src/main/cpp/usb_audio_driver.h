@@ -1,24 +1,4 @@
-/**
- * usb_audio_driver — Orchestrator for direct UAC 1.0/2.0/3.0 USB DAC playback and RT streaming.
- *
- * @remarks
- * Combines raw UAC descriptor parsing, Linux `usbdevfs` Isochronous URB transport, async
- * clock synchronization, pure C++17 Hi-Fi fallback DSP, and a lock-free SPSC ring buffer.
- * Locking is strictly partitioned so the real-time `UsbDacIsoThread` never acquires any
- * mutex and never allocates heap memory:
- *   - `controlMutex_` guards device attach/detach, stream open/close, and Feature Unit USB
- *     control transfers (`setVolume`/`setMuted`).
- *   - `producerMutex_` guards `writeAudio()` and `dspPipeline_` reconfiguration so slow I2C
- *     Feature Unit volume writes never block decoder PCM/DSD feeding.
- *   - `streamingLoop()` communicates exclusively through `SpscRingBuffer` and `std::atomic`.
- *
- * @see uac_descriptor.h
- * @see usb_transport.h
- * @see clock_sync.h
- * @see audio_dsp_pipeline.h
- * @see spsc_ring_buffer.h
- * @see UsbDacNative
- */
+/** usb_audio_driver — Orchestrator for direct UAC 1.0/2.0/3.0 USB DAC playback and RT streaming. */
 #pragma once
 
 // ═══ Includes ═══
@@ -80,12 +60,8 @@ public:
     );
     void closeStream();
 
-    // Processes input PCM/DSD bytes through Smart-Bypass DSP into the SPSC ring buffer.
-    // Returns exact number of bytes consumed from `inputData`.
     int writeAudio(const uint8_t* inputData, int inputBytes, AudioInputEncoding encoding);
 
-    // Fused Float32 -> MSB-aligned 32-bit wire fast path (returns input float bytes consumed,
-    // or -1 if stream is not eligible so caller falls back to standard restore + writeAudio).
     int writeFloatRestoredToWire32(const uint8_t* floatData, int inputBytes, AudioInputEncoding targetEncoding);
 
     void flush(int warmUpMs = 0);
@@ -98,6 +74,7 @@ public:
     void setDsdGainCompensationDb(float gainDb);
     void setDitherEnabled(bool enabled);
     void setResamplerQuality(ResamplerQuality quality);
+    void setUserDspConfig(const UserDspConfig& config);
 
     // ─── Hardware & 64-bit Software Volume Control ───
     void setVolume(float normalized01);
@@ -194,9 +171,22 @@ private:
         int targetDb256,
         bool verifyChannels
     );
+    enum class VolumeApplyResult {
+        APPLIED,
+        VOLUME_FAILED,
+        MUTE_FAILED,
+    };
+
     void armPcmFadeInLocked();
-    void finalizeStreamVolumeAndFadeInLocked(bool isDsd);
-    void applyHardwareVolumeLocked(float normalized01, bool forceMuteOverride, bool muteOverrideValue);
+    void finalizeStreamVolumeAndFadeInLocked(bool isDsd, bool holdsProducerLock);
+    VolumeApplyResult applyHardwareVolumeLocked(
+        float normalized01,
+        bool forceMuteOverride,
+        bool muteOverrideValue,
+        bool holdsProducerLock = false
+    );
+    bool applyVolumeAndUnmuteWithRetryLocked(bool isDsd, bool holdsProducerLock);
+    bool fallbackToSoftwareVolumeAfterHwFailureLocked(bool isDsd, bool holdsProducerLock);
     void armDeferredHardwareUnmuteLocked();
     void disarmDeferredHardwareUnmuteLocked();
     void unmuteThreadLoop();
@@ -233,6 +223,8 @@ private:
     NegotiatedStreamPlan activePlan_{};
     StreamNegotiationRequest lastStreamRequest_{};
     int lastStreamWarmUpMs_ = 0;
+    bool pendingColdStartWarmUp_ = false;
+    int64_t lastEncMismatchGen_ = -1;
     bool hasLastStreamRequest_ = false;
     int lastOpenedSampleRate_ = 0;
     int lastOpenedBitDepth_ = 0;
@@ -271,7 +263,6 @@ private:
     std::atomic<bool> isDacVolumeInitialized_{false};
     std::atomic<bool> endOfStream_{false};
     std::atomic<int> warmUpMsPending_{0};
-    std::atomic<int> configuredWarmUpMs_{0};
     std::atomic<int> warmUpPacketsRemaining_{0};
     std::atomic<int> fadeInFramesTotal_{0};
     std::atomic<int> fadeInFramesRemaining_{0};

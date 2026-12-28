@@ -1,22 +1,9 @@
 /**
  * MusicRepository — Unified library repository coordinating SQLite persistence, two-tier
  * incremental scanning, reactive MediaStore observation, playlists, history, and file deletion.
- *
- * @remarks
- * Delegates two-tier audio discovery, RAM fingerprint diffing, bounded-concurrency byte-level
- * metadata extraction, and transactional batch writes to [HybridLibraryScanner], while exposing a
- * debounced `ContentObserver` stream via [MediaStoreChangeObserver] so background file changes
- * synchronize without full rescans or artwork cache wipes. Device deletion handles Android 11+
- * Scoped Storage `createDeleteRequest` and API 29 `RecoverableSecurityException` flows seamlessly.
- *
- * @see HybridLibraryScanner
- * @see MediaStoreChangeObserver
- * @see MusicDbHelper
- * @see AlbumArtManager
  */
 package com.quandot.musicplayer.core.database
 
-// External SDK / Jetpack / third-party libraries
 import android.app.RecoverableSecurityException
 import android.content.Context
 import android.content.IntentSender
@@ -33,7 +20,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-// Internal modules
 import com.quandot.musicplayer.core.database.scanner.HybridLibraryScanner
 import com.quandot.musicplayer.core.database.scanner.LibraryScanConfig
 import com.quandot.musicplayer.core.database.scanner.MediaStoreChangeObserver
@@ -47,7 +33,6 @@ import com.quandot.musicplayer.core.common.AppDispatchers
 import com.quandot.musicplayer.core.common.isUnknownArtistName
 import com.quandot.musicplayer.core.common.isUnknownGenreName
 
-// Domain models & theme tokens (last)
 import com.quandot.musicplayer.core.model.Album
 import com.quandot.musicplayer.core.model.Artist
 import com.quandot.musicplayer.core.model.Folder
@@ -65,7 +50,7 @@ import com.quandot.musicplayer.core.artwork.AlbumArtManager
 class MusicRepository(private val context: Context) {
 
     // ═══ Dependencies ═══
-    private val db = MusicDbHelper(context)
+    private val db = MusicDbHelper.getInstance(context)
     private val scanner = HybridLibraryScanner(context, db)
     private val changeObserver = MediaStoreChangeObserver(context)
     private val webDavAccountRepo = WebDavAccountRepository.getInstance(context)
@@ -234,7 +219,7 @@ class MusicRepository(private val context: Context) {
             )
 
             LibraryProjections(
-                albums = preloadedAlbums ?: albumsDeferred!!.await(),
+                albums = preloadedAlbums ?: albumsDeferred?.await() ?: extractAlbums(songs),
                 artists = artists,
                 folders = folders,
                 genres = genres,
@@ -246,7 +231,7 @@ class MusicRepository(private val context: Context) {
     fun extractAlbums(songs: List<Song>): List<Album> = scanner.extractAlbums(songs)
 
     private fun computeStableArtistId(artistName: String): Long {
-        var hash = -3750763034362895579L // FNV-1a 64-bit offset basis
+        var hash = -3750763034362895579L
         for (ch in artistName) {
             hash = hash xor ch.code.toLong()
             hash *= 1099511628211L
@@ -283,6 +268,10 @@ class MusicRepository(private val context: Context) {
 
     suspend fun getHistorySongCount(): Int = withContext(Dispatchers.IO) {
         db.getHistorySongCount()
+    }
+
+    suspend fun getHistoryPlayCounts(): Map<Long, Int> = withContext(Dispatchers.IO) {
+        db.getHistoryPlayCounts()
     }
 
     suspend fun clearPlaybackHistory(): Boolean = withContext(Dispatchers.IO) {
@@ -380,7 +369,6 @@ class MusicRepository(private val context: Context) {
             uri.authority == MediaStore.AUTHORITY
         val isFileOnly = uri == Uri.EMPTY || uri.scheme.equals("file", ignoreCase = true)
 
-        // 1. Direct file:// or path-only tracks (never route to MediaStore/ContentResolver)
         if (isFileOnly) {
             if (file != null && (!file.exists() || file.delete())) {
                 db.deleteSongById(song.id)
@@ -389,7 +377,6 @@ class MusicRepository(private val context: Context) {
             throw IllegalStateException("Cannot delete file from device storage")
         }
 
-        // 2. Storage Access Framework (SAF) document URIs
         if (isSafUri) {
             val deleted = runCatching { DocumentsContract.deleteDocument(resolver, uri) }.getOrDefault(false) ||
                 (file != null && file.exists() && runCatching { file.delete() }.getOrDefault(false))
@@ -400,7 +387,6 @@ class MusicRepository(private val context: Context) {
             throw IllegalStateException("Cannot delete SAF document from storage")
         }
 
-        // 3. MediaStore content:// URIs
         if (isMediaStoreUri) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 try {
@@ -415,7 +401,6 @@ class MusicRepository(private val context: Context) {
                         db.deleteSongById(song.id)
                         return@withContext null
                     }
-                    // Verify whether the MediaStore row is genuinely gone before pruning local DB
                     val stillExists = runCatching {
                         resolver.openFileDescriptor(uri, "r")?.use { true } ?: false
                     }.getOrDefault(false)
@@ -423,8 +408,7 @@ class MusicRepository(private val context: Context) {
                         db.deleteSongById(song.id)
                         return@withContext null
                     }
-                } catch (_: SecurityException) {
-                    // Scoped Storage requires explicit user confirmation via createDeleteRequest
+                } catch (ignored: SecurityException) {
                 }
                 val pendingIntent = MediaStore.createDeleteRequest(resolver, listOf(uri))
                 return@withContext pendingIntent.intentSender
@@ -456,7 +440,6 @@ class MusicRepository(private val context: Context) {
             }
         }
 
-        // 4. Other content:// providers (best-effort delete without calling MediaStore.createDeleteRequest)
         val deleted = runCatching { resolver.delete(uri, null, null) > 0 }.getOrDefault(false) ||
             (file != null && file.exists() && runCatching { file.delete() }.getOrDefault(false))
         if (deleted) {
