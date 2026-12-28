@@ -4,8 +4,6 @@
 
 # PlayDepth
 
-**A modern, audiophile-grade music player for Android with direct USB DAC output, 64-bit DSP, and synced lyrics.**
-
 [![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdaoquan1002%2Fplaydepth-music%2Fmain%2Fversion.json&query=%24.version&label=version&prefix=v&style=flat-square&labelColor=13151A&color=2D6294)](https://github.com/daoquan1002/playdepth-music/releases/latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&labelColor=13151A&logo=android&logoColor=white)](https://developer.android.com/about/versions/oreo)
 [![Languages](https://img.shields.io/badge/Locales-21-5E4595?style=flat-square&labelColor=13151A)](#requirements)
@@ -20,16 +18,12 @@
 
 ## Features
 
-- **Bit-Perfect USB DAC Output** — Direct userspace UAC 1.0 / 2.0 / 3.0 playback bypassing Android resampling, with async clock sync, hardware volume control, and Native DSD / DoP / DSD-to-PCM.
-- **64-bit Audiophile DSP** — Shared across USB DAC, headphones, speakers, and Bluetooth with per-device presets:
-  - 10-band Graphic EQ & 10-band Parametric EQ (with AutoEq import/export)
-  - BS2B Crossfeed, Compressor, Stereo Tools, and Surround Virtualizer
-  - Built-in soft-limiter and TPDF dither
-- **Wide Format Support** — FLAC, WAV (up to 32-bit float), AIFF/AIFC, ALAC, APE, DSF/DFF (DSD), MP3, AAC, Opus, and WMA.
-- **Offline Library & WebDAV** — Fast hybrid local scanning, folders, favorites, drag-and-drop playlists, artwork caching, and direct WebDAV streaming with offline caching and encrypted credentials.
-- **Synced Lyrics & Translation** — Supports embedded lyrics, LRC, TTML, and YAML (line & word-synced). Includes translation and romanization via free providers, BYOK, and offline ICU transliteration.
-- **Modern Material 3 UI** — 100% Jetpack Compose for phones and tablets. Includes **Modern** and **Classic** Now Playing themes, **Wavy** and **Slider** seekbars, an audio-reactive fluid background, Material You colors, and custom wallpapers.
-- **Backups & Diagnostics** — Encrypted portable backups, real-time USB DAC telemetry, and shareable debug logs.
+- **Bit-Perfect USB DAC Output**
+- **64-bit Audiophile DSP**
+- **Wide Format Support**
+- **Offline Library & WebDAV**
+- **Synced Lyrics & Translation**
+- **Modern Material 3 UI**
 
 ## Screenshots
 
@@ -69,5 +63,4 @@ cd playdepth-music
 
 - **Updates:** Follow the [Telegram Channel](https://t.me/playdepth) for releases and news.
 - **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) for bug reports and DAC feedback.
-- **Credits:** Built with [AndroidX Media3](https://github.com/androidx/media), [FFmpeg](https://ffmpeg.org/), [LRCLIB](https://lrclib.net/), and [LyricsPlus](https://github.com/ibratabian17/LyricsPlus)
 - **License:** Distributed under the **GNU General Public License v3.0 (GPL-3.0)**. See [LICENSE](LICENSE) for details.
