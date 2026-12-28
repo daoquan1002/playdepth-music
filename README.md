@@ -69,5 +69,5 @@ cd playdepth-music
 
 - **Updates:** Follow the [Telegram Channel](https://t.me/playdepth) for releases and news.
 - **Contributing:** See [CONTRIBUTING.md](CONTRIBUTING.md) for bug reports and DAC feedback.
-- **Credits:** Built with [AndroidX Media3](https://github.com/androidx/media), [FFmpeg](https://ffmpeg.org/) (via [Jellyfin Media3](https://github.com/jellyfin/jellyfin-androidtv)), [LRCLIB](https://lrclib.net/), and [LyricsPlus](https://github.com/ibratabian17/LyricsPlus)
+- **Credits:** Built with [AndroidX Media3](https://github.com/androidx/media), [FFmpeg](https://ffmpeg.org/), [LRCLIB](https://lrclib.net/), and [LyricsPlus](https://github.com/ibratabian17/LyricsPlus)
 - **License:** Distributed under the **GNU General Public License v3.0 (GPL-3.0)**. See [LICENSE](LICENSE) for details.
