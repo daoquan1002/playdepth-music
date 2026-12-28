@@ -34,8 +34,8 @@
     <td width="50%"><img src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/2.jpg" width="100%" alt="Now Playing"/></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/3.jpg" width="100%" alt="Equalizer"/></td>
-    <td colspan="2"><img src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/4.jpg" width="100%" alt="Settings"/></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/3.jpg" width="100%" alt="Equalizer"/></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/4.jpg" width="100%" alt="Settings"/></td>
   </tr>
   <tr>
     <td colspan="2"><img src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/5.jpg" width="100%" alt="Tablet and Landscape"/></td>
