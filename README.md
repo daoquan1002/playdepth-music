@@ -19,6 +19,7 @@
 ## Features
 
 - **Bit-Perfect USB DAC Output**
+- **Bluetooth Auto-Match**
 - **64-bit Audiophile DSP**
 - **Wide Format Support**
 - **Offline Library & WebDAV**
