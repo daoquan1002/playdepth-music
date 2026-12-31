@@ -693,4 +693,32 @@ class YamlLyricsParserTest {
             assertTrue(burstLine.words[i].startMs >= burstLine.words[i - 1].endMs)
         }
     }
+
+    @Test
+    fun parse_handlesNullListsAndFloatingPointOrClockTimestamps() {
+        val yaml = """
+            version: "1.0"
+            metadata:
+              title: "Flexible"
+              song_parts: null
+            lines:
+              - text: "Float timing line"
+                start_ms: 12000.0
+                end_ms: 15500.6
+                words: null
+                is_background_vocal: null
+              - text: "Clock timing line"
+                start_ms: "00:16.50"
+                end_ms: "00:20.00"
+        """.trimIndent()
+
+        val doc = YamlLyricsParser.parse(yaml, LyricSource.SIDECAR_YAML)
+        assertNotNull(doc)
+        doc!!
+        assertEquals(2, doc.lines.size)
+        assertEquals(12_000L, doc.lines[0].startMs)
+        assertEquals(15_501L, doc.lines[0].endMs)
+        assertEquals(16_500L, doc.lines[1].startMs)
+        assertEquals(20_000L, doc.lines[1].endMs)
+    }
 }

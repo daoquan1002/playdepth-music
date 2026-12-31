@@ -112,6 +112,8 @@ object TtmlLyricsParser {
             val artists = mutableListOf<String>()
             var album: String? = null
             val songParts = mutableListOf<String>()
+            val headTranslations = HeadKeyedEnhancements()
+            val headTransliterations = HeadKeyedEnhancements()
             val lines = mutableListOf<LyricLine>()
             val rawBlankTimestamps = mutableListOf<Long>()
             var inHead = false
@@ -123,7 +125,7 @@ object TtmlLyricsParser {
                     when {
                         tag.equals("head", ignoreCase = true) -> inHead = true
                         inHead && tag.equals("title", ignoreCase = true) -> {
-                            val text = readElementText(parser).trim()
+                            val text = readElementTextPreservingBreaks(parser).trim()
                             if (text.isNotEmpty() && (title == null)) title = text
                         }
                         inHead && tag.equals("meta", ignoreCase = true) -> {
@@ -137,12 +139,18 @@ object TtmlLyricsParser {
                                 }
                             }
                         }
+                        inHead && tag.equals("translation", ignoreCase = true) -> {
+                            parseHeadEnhancementSection(parser, "translation", headTranslations)
+                        }
+                        inHead && tag.equals("transliteration", ignoreCase = true) -> {
+                            parseHeadEnhancementSection(parser, "transliteration", headTransliterations)
+                        }
                         tag.equals("div", ignoreCase = true) -> {
                             attrValue(parser, "song-part")?.trim()?.takeIf { it.isNotEmpty() && (it !in songParts) }?.let(songParts::add)
                         }
                         tag.equals("p", ignoreCase = true) -> {
                             val pStart = parseSmilTimeToMs(attrValue(parser, "begin"))
-                            val parsedParagraph = parseParagraph(parser)
+                            val parsedParagraph = parseParagraph(parser, headTranslations, headTransliterations)
                             if (parsedParagraph.isNotEmpty()) lines.addAll(parsedParagraph) else if (pStart != null) rawBlankTimestamps.add(pStart)
                         }
                     }
@@ -186,6 +194,14 @@ object TtmlLyricsParser {
             else -> {
                 val parts = s.split(':')
                 when (parts.size) {
+                    4 -> {
+                        val h = parts[0].toLongOrNull() ?: return null
+                        val m = parts[1].toLongOrNull() ?: return null
+                        val sec = parts[2].toLongOrNull() ?: return null
+                        val frames = parts[3].toLongOrNull() ?: return null
+                        val frameMs = ((frames.coerceAtLeast(0L) * 1_000.0) / 30.0).roundToLong()
+                        ((h * 3_600_000L) + (m * 60_000L) + (sec * 1_000L) + frameMs).coerceAtLeast(0L)
+                    }
                     3 -> {
                         val h = parts[0].toLongOrNull() ?: return null
                         val m = parts[1].toLongOrNull() ?: return null
@@ -205,25 +221,127 @@ object TtmlLyricsParser {
     }
 
     // ═══ Paragraph & Span Tree Parsing ═══
-    private fun parseParagraph(parser: XmlPullParser): List<LyricLine> {
+    private class HeadKeyedEnhancements {
+        val mainByKey = HashMap<String, String>()
+        val bgByKey = HashMap<String, String>()
+    }
+
+    private fun parseHeadEnhancementSection(
+        parser: XmlPullParser,
+        sectionTag: String,
+        target: HeadKeyedEnhancements,
+    ) {
+        var eventType = parser.next()
+        while (eventType != XmlPullParser.END_DOCUMENT) {
+            when (eventType) {
+                XmlPullParser.START_TAG -> {
+                    val tag = localTagName(parser.name)
+                    if (tag.equals("text", ignoreCase = true)) {
+                        val forKey = attrValue(parser, "for")?.trim()?.takeIf { it.isNotEmpty() }
+                        val (mainText, bgText) = readHeadTextEntry(parser)
+                        if (forKey != null) {
+                            if (!mainText.isNullOrBlank() && !target.mainByKey.containsKey(forKey)) {
+                                target.mainByKey[forKey] = mainText
+                            }
+                            if (!bgText.isNullOrBlank() && !target.bgByKey.containsKey(forKey)) {
+                                target.bgByKey[forKey] = bgText
+                            }
+                        }
+                    } else {
+                        skipToElementEnd(parser, tag)
+                    }
+                }
+                XmlPullParser.END_TAG -> if (localTagName(parser.name).equals(sectionTag, ignoreCase = true)) return
+            }
+            eventType = parser.next()
+        }
+    }
+
+    private fun readHeadTextEntry(parser: XmlPullParser): Pair<String?, String?> {
+        val mainSb = StringBuilder()
+        val bgSb = StringBuilder()
+        var eventType = parser.next()
+        while (eventType != XmlPullParser.END_DOCUMENT) {
+            when (eventType) {
+                XmlPullParser.TEXT, XmlPullParser.CDSECT -> mainSb.append(parser.text.orEmpty())
+                XmlPullParser.START_TAG -> {
+                    val tag = localTagName(parser.name)
+                    when {
+                        tag.equals("br", ignoreCase = true) -> {
+                            skipToElementEnd(parser, tag)
+                            mainSb.append(' ')
+                        }
+                        tag.equals("span", ignoreCase = true) -> {
+                            val role = attrValue(parser, "role")?.trim()?.lowercase()
+                            val spanText = readElementTextPreservingBreaks(parser)
+                            if (role == ROLE_BACKGROUND) {
+                                if (spanText.isNotBlank()) {
+                                    if (bgSb.isNotEmpty()) bgSb.append(' ')
+                                    bgSb.append(spanText.trim())
+                                }
+                            } else {
+                                mainSb.append(spanText)
+                            }
+                        }
+                        else -> mainSb.append(readElementTextPreservingBreaks(parser))
+                    }
+                }
+                XmlPullParser.END_TAG -> if (localTagName(parser.name).equals("text", ignoreCase = true)) break
+            }
+            eventType = parser.next()
+        }
+        val main = mainSb.toString().replace(NEWLINE_INDENT_REGEX, " ").replace(HORIZONTAL_WHITESPACE_REGEX, " ").trim().ifEmpty { null }
+        val bg = bgSb.toString().replace(NEWLINE_INDENT_REGEX, " ").replace(HORIZONTAL_WHITESPACE_REGEX, " ").trim().ifEmpty { null }
+        return main to bg
+    }
+
+    private fun parseParagraph(
+        parser: XmlPullParser,
+        headTranslations: HeadKeyedEnhancements,
+        headTransliterations: HeadKeyedEnhancements,
+    ): List<LyricLine> {
         val pStart = parseSmilTimeToMs(attrValue(parser, "begin"))
         val pDur = parseSmilTimeToMs(attrValue(parser, "dur"))
         val pEnd = parseSmilTimeToMs(attrValue(parser, "end")) ?: if ((pStart != null) && (pDur != null)) pStart + pDur else null
         val pAgent = attrValue(parser, "agent")?.trim()?.takeIf { it.isNotEmpty() }
         val pIsBg = attrValue(parser, "role")?.equals(ROLE_BACKGROUND, ignoreCase = true) == true
+        val pKey = attrValue(parser, "key")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: attrValue(parser, "id")?.trim()?.takeIf { it.isNotEmpty() }
         val collector = SpanCollector(pStart, pEnd, pAgent, pIsBg)
         collectElementBody(parser, "p", collector)
 
         val fallbackStart = pStart ?: 0L
-        val mainLine = collector.buildLine(fallbackStart, pEnd ?: fallbackStart)
-        val bgLines = collector.nestedBgLines
+        val headMainTl = pKey?.let(headTranslations.mainByKey::get)
+        val headMainTr = pKey?.let(headTransliterations.mainByKey::get)
+        val headBgTl = pKey?.let(headTranslations.bgByKey::get)
+        val headBgTr = pKey?.let(headTransliterations.bgByKey::get)
+
+        val rawMainLine = collector.buildLine(fallbackStart, pEnd ?: fallbackStart)
+        val mainLine = rawMainLine?.let { line ->
+            val resolvedTl = line.translation ?: if (pIsBg) headBgTl ?: headMainTl else headMainTl
+            val resolvedTr = line.romanization ?: if (pIsBg) headBgTr ?: headMainTr else headMainTr
+            if ((resolvedTl != line.translation) || (resolvedTr != line.romanization)) {
+                line.copy(translation = resolvedTl, romanization = resolvedTr)
+            } else {
+                line
+            }
+        }
+        val bgLines = collector.nestedBgLines.map { bg ->
+            val resolvedTl = bg.translation ?: headBgTl
+            val resolvedTr = bg.romanization ?: headBgTr
+            if ((resolvedTl != bg.translation) || (resolvedTr != bg.romanization)) {
+                bg.copy(translation = resolvedTl, romanization = resolvedTr)
+            } else {
+                bg
+            }
+        }
         if ((mainLine == null) && bgLines.isEmpty()) return emptyList()
         if ((mainLine == null) && (bgLines.size == 1)) {
             val bg = bgLines.first()
             return listOf(
                 bg.copy(
-                    translation = bg.translation ?: collector.translations.takeIf { it.isNotEmpty() }?.joinToString("\n"),
-                    romanization = bg.romanization ?: collector.romanizations.takeIf { it.isNotEmpty() }?.joinToString("\n"),
+                    translation = bg.translation ?: collector.translations.takeIf { it.isNotEmpty() }?.joinToString("\n") ?: headBgTl ?: headMainTl,
+                    romanization = bg.romanization ?: collector.romanizations.takeIf { it.isNotEmpty() }?.joinToString("\n") ?: headBgTr ?: headMainTr,
                 ),
             )
         }
@@ -254,8 +372,8 @@ object TtmlLyricsParser {
 
     private fun handleSpan(parser: XmlPullParser, parentCollector: SpanCollector) {
         when (attrValue(parser, "role")?.trim()?.lowercase()) {
-            ROLE_TRANSLATION -> readElementText(parser).trim().takeIf { it.isNotEmpty() }?.let(parentCollector.translations::add)
-            ROLE_ROMANIZATION -> readElementText(parser).trim().takeIf { it.isNotEmpty() }?.let(parentCollector.romanizations::add)
+            ROLE_TRANSLATION -> readElementTextPreservingBreaks(parser).trim().takeIf { it.isNotEmpty() }?.let(parentCollector.translations::add)
+            ROLE_ROMANIZATION -> readElementTextPreservingBreaks(parser).trim().takeIf { it.isNotEmpty() }?.let(parentCollector.romanizations::add)
             ROLE_BACKGROUND -> {
                 val bgStart = parseSmilTimeToMs(attrValue(parser, "begin"))
                 val bgDur = parseSmilTimeToMs(attrValue(parser, "dur"))
@@ -327,16 +445,26 @@ object TtmlLyricsParser {
         }
     }
 
-    private fun readElementText(parser: XmlPullParser): String = buildString {
+    private fun readElementTextPreservingBreaks(parser: XmlPullParser): String {
+        val sb = StringBuilder()
         var depth = 1
         while (depth > 0) {
             when (parser.next()) {
-                XmlPullParser.TEXT, XmlPullParser.CDSECT -> append(parser.text.orEmpty())
-                XmlPullParser.START_TAG -> depth++
+                XmlPullParser.TEXT, XmlPullParser.CDSECT -> sb.append(parser.text.orEmpty())
+                XmlPullParser.START_TAG -> {
+                    val tag = localTagName(parser.name)
+                    if (tag.equals("br", ignoreCase = true)) {
+                        skipToElementEnd(parser, tag)
+                        sb.append(' ')
+                    } else {
+                        depth++
+                    }
+                }
                 XmlPullParser.END_TAG -> depth--
                 XmlPullParser.END_DOCUMENT -> break
             }
         }
+        return sb.toString().replace(NEWLINE_INDENT_REGEX, " ").replace(HORIZONTAL_WHITESPACE_REGEX, " ")
     }
 
     private fun skipToElementEnd(parser: XmlPullParser, tagName: String) {

@@ -343,6 +343,7 @@
     <string name="lyrics_instrumental_subtitle">この録音にはボーカルトラックが含まれていません。</string>
     <string name="lyrics_sync_action">同期</string>
     <string name="lyrics_reload_action">歌詞を再読み込み</string>
+    <string name="lyrics_import_action">歌詞ファイルをインポート</string>
     <string name="lyrics_delay_action">同期オフセットを調整</string>
     <string name="settings_lyrics_online_section_title">オンライン歌詞</string>
     <string name="settings_lyrics_auto_download_title">オンライン歌詞を自動ダウンロード</string>
@@ -591,6 +592,8 @@
     <string name="settings_lyrics_target_lang_code_hint">ISO 2文字コード。空欄で端末の言語に従います。</string>
     <string name="toast_lyrics_translate_failed">歌詞を翻訳できませんでした</string>
     <string name="toast_lyrics_online_not_found">オンライン歌詞が見つかりません</string>
+    <string name="toast_lyrics_import_success">歌詞ファイルをインポートしました</string>
+    <string name="toast_lyrics_import_invalid">非対応または無効な歌詞ファイルです</string>
     <string name="translation_free_powered_by_google">Google 翻訳による提供</string>
 
     <!-- Audiophile DSP & Equalizer -->

@@ -765,13 +765,18 @@ internal class MusicLyricsController(
         }
     }
 
-    private fun invalidateLyricsMemoryCache() {
+    internal fun invalidateLyricsMemoryCache() {
         scope.launch(exceptionHandler) {
             withContext(AppDispatchers.backgroundWorker) {
                 LyricsRepository.getInstance(app).clearMemoryCache()
             }
             _lyricsCacheVersion.update { it + 1 }
         }
+    }
+
+    fun notifyLyricsCacheUpdated() {
+        _lyricsCacheVersion.update { it + 1 }
+        refreshLyricsCacheSize()
     }
 
     private fun saveLyricsProviders(updated: List<LyricsProviderConfig>) {

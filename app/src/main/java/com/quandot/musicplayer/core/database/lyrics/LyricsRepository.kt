@@ -39,7 +39,14 @@ internal const val NEGATIVE_MEMORY_TTL_MS = 10L * 60L * 1000L
 internal const val MAX_LYRICS_FILE_BYTES = 512 * 1024
 internal const val LYRICS_CACHE_DIR_NAME = "lyrics_cache"
 
-internal val SIDECAR_PRIORITY_EXTENSIONS = listOf("ttml", "lyricsfile.yaml", "yaml", "lrc")
+internal val SIDECAR_PRIORITY_EXTENSIONS = listOf(
+    "ttml",
+    "lyricsfile.yaml",
+    "lyricsfile.yml",
+    "yaml",
+    "yml",
+    "lrc",
+)
 internal val SIDECAR_ALL_EXTENSIONS = SIDECAR_PRIORITY_EXTENSIONS + "txt"
 
 data class LyricsFetchOptions(
@@ -77,7 +84,7 @@ class LyricsRepository(
     private val sidecarWriter: SidecarLyricsWriter,
     private val networkStatusProvider: () -> NetworkStatus,
     private val sharedHttpClient: OkHttpClient = LrcLibDataSource.defaultOkHttpClient(),
-    private val batchSidecarReader: ((LyricsTrackQuery, List<String>) -> Pair<String, Pair<String, String>>?)? = null,
+    private val batchSidecarReader: (suspend (LyricsTrackQuery, List<String>) -> Pair<String, Pair<String, String>>?)? = null,
     private val appContext: Context? = null,
 ) {
     private sealed interface MemoryCacheEntry {
@@ -144,6 +151,46 @@ class LyricsRepository(
         if (document.isEmpty || (song.path.isBlank() && contentUriStr.isBlank())) return@withContext false
         val encoded = YamlLyricsParser.encode(document, includeTimings = document.isSynced)
         writeAndroidSidecar(appContext, song.path, contentUriStr, encoded, CachedLyricFormat.YAML, overwrite = true)
+    }
+
+    suspend fun importLocalLyrics(
+        song: Song,
+        rawText: String,
+        fileNameHint: String? = null,
+    ): LyricDocument? = importLocalLyrics(song.toLyricsQuery(), rawText, fileNameHint)
+
+    suspend fun importLocalLyrics(
+        query: LyricsTrackQuery,
+        rawText: String,
+        fileNameHint: String? = null,
+    ): LyricDocument? = withContext(Dispatchers.IO) {
+        val detectedExt = LyricsSidecarMatcher.detectExtensionFromContentOrName(rawText, fileNameHint)
+            ?: return@withContext null
+        val (doc, parsedFormat) = when (detectedExt) {
+            "ttml" -> TtmlLyricsParser.parse(rawText, LyricSource.SIDECAR_TTML, query.durationMs) to CachedLyricFormat.TTML
+            "lyricsfile.yaml", "lyricsfile.yml", "yaml", "yml" ->
+                YamlLyricsParser.parse(rawText, LyricSource.SIDECAR_YAML, query.durationMs) to CachedLyricFormat.YAML
+            "lrc" -> LrcLyricsParser.parseLrcOrPlain(rawText, LyricSource.SIDECAR_LRC, query.durationMs) to CachedLyricFormat.LRC
+            else -> LrcLyricsParser.parseLrcOrPlain(rawText, LyricSource.SIDECAR_LRC, query.durationMs) to CachedLyricFormat.PLAIN
+        }
+        val validDoc = doc?.takeIf { !it.isEmpty } ?: return@withContext null
+        val effectiveFormat = if ((parsedFormat == CachedLyricFormat.PLAIN) && validDoc.isSynced) {
+            CachedLyricFormat.LRC
+        } else {
+            parsedFormat
+        }
+        cacheStore.putFound(
+            query = query,
+            rawContent = rawText,
+            format = effectiveFormat,
+            metadata = validDoc.metadata,
+            userSelected = true,
+            flushImmediately = true,
+        )
+        synchronized(memoryLock) {
+            memoryCache[query.songId] = MemoryCacheEntry.Found(validDoc)
+        }
+        validDoc
     }
 
     suspend fun loadLyrics(
@@ -364,7 +411,7 @@ class LyricsRepository(
 
     private fun parseSidecar(extension: String, rawText: String, trackDurationMs: Long): LyricDocument? = when (extension) {
         "ttml" -> TtmlLyricsParser.parse(rawText, LyricSource.SIDECAR_TTML, trackDurationMs)
-        "lyricsfile.yaml", "yaml" -> YamlLyricsParser.parse(rawText, LyricSource.SIDECAR_YAML, trackDurationMs)
+        "lyricsfile.yaml", "lyricsfile.yml", "yaml", "yml" -> YamlLyricsParser.parse(rawText, LyricSource.SIDECAR_YAML, trackDurationMs)
         "lrc" -> LrcLyricsParser.parseLrcOrPlain(rawText, LyricSource.SIDECAR_LRC, trackDurationMs)
         else -> null
     }

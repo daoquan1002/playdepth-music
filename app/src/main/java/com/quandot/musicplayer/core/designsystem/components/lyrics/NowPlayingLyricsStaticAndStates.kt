@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -105,6 +106,7 @@ internal fun StaticLyricsList(
     onCycleDisplayMode: () -> Unit = {},
     onUpgradeWithByok: () -> Unit = {},
     onReloadLyrics: () -> Unit,
+    onImportLyrics: () -> Unit = {},
 ) {
     val isCentered = alignmentMode == "center"
     val baseSizeSp = when (fontSizeMode) {
@@ -301,14 +303,28 @@ internal fun StaticLyricsList(
                     )
                 }
 
-                FloatingLyricsIconButton(
-                    icon = Icons.Default.Refresh,
-                    contentDescription = stringResource(R.string.lyrics_reload_action),
-                    onClick = onReloadLyrics,
-                    primaryContentColor = primaryContentColor,
-                    chipContainerColor = chipContainerColor,
-                    chipContentColor = chipContentColor,
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FloatingLyricsIconButton(
+                        icon = Icons.Outlined.FileOpen,
+                        contentDescription = stringResource(R.string.lyrics_import_action),
+                        onClick = onImportLyrics,
+                        primaryContentColor = primaryContentColor,
+                        chipContainerColor = chipContainerColor,
+                        chipContentColor = chipContentColor,
+                    )
+
+                    FloatingLyricsIconButton(
+                        icon = Icons.Default.Refresh,
+                        contentDescription = stringResource(R.string.lyrics_reload_action),
+                        onClick = onReloadLyrics,
+                        primaryContentColor = primaryContentColor,
+                        chipContainerColor = chipContainerColor,
+                        chipContentColor = chipContentColor,
+                    )
+                }
             }
         }
     }
@@ -396,6 +412,7 @@ internal fun InstrumentalLyricsState(
     chipContainerColor: Color,
     chipContentColor: Color,
     onReloadLyrics: () -> Unit,
+    onImportLyrics: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -434,24 +451,49 @@ internal fun InstrumentalLyricsState(
             textAlign = TextAlign.Center,
         )
 
-        OutlinedButton(
-            onClick = onReloadLyrics,
-            shape = LYRICS_ACTION_BUTTON_SHAPE,
-            border = BorderStroke(1.dp, primaryContentColor.copy(alpha = 0.22f)),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = primaryContentColor),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Icon(
-                imageVector = Icons.Default.Refresh,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = stringResource(R.string.lyrics_reload_action),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
+            OutlinedButton(
+                onClick = onReloadLyrics,
+                shape = LYRICS_ACTION_BUTTON_SHAPE,
+                border = BorderStroke(1.dp, primaryContentColor.copy(alpha = 0.22f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = primaryContentColor),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.lyrics_reload_action),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+
+            OutlinedButton(
+                onClick = onImportLyrics,
+                shape = LYRICS_ACTION_BUTTON_SHAPE,
+                border = BorderStroke(1.dp, primaryContentColor.copy(alpha = 0.22f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = primaryContentColor),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.FileOpen,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.lyrics_import_action),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
     }
 }
@@ -463,6 +505,7 @@ internal fun EmptyLyricsState(
     chipContainerColor: Color,
     chipContentColor: Color,
     onReloadLyrics: () -> Unit,
+    onImportLyrics: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -494,25 +537,49 @@ internal fun EmptyLyricsState(
             textAlign = TextAlign.Center,
         )
 
-        FilledTonalButton(
-            onClick = onReloadLyrics,
-            shape = LYRICS_ACTION_BUTTON_SHAPE,
-            colors = ButtonDefaults.filledTonalButtonColors(
-                containerColor = chipContainerColor,
-                contentColor = chipContentColor,
-            ),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Icon(
-                imageVector = Icons.Default.Refresh,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = stringResource(R.string.lyrics_reload_action),
-                fontWeight = FontWeight.SemiBold,
-            )
+            FilledTonalButton(
+                onClick = onReloadLyrics,
+                shape = LYRICS_ACTION_BUTTON_SHAPE,
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = chipContainerColor,
+                    contentColor = chipContentColor,
+                ),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.lyrics_reload_action),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+
+            OutlinedButton(
+                onClick = onImportLyrics,
+                shape = LYRICS_ACTION_BUTTON_SHAPE,
+                border = BorderStroke(1.dp, primaryContentColor.copy(alpha = 0.22f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = primaryContentColor),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.FileOpen,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.lyrics_import_action),
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
     }
 }

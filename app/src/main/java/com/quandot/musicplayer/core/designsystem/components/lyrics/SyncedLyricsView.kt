@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -39,7 +40,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
@@ -65,6 +70,7 @@ private const val LYRICS_SCROLL_SETTLE_PX = 0.75f
 private const val LYRICS_SCROLL_SETTLE_VEL_PX_PER_SEC = 4f
 private const val LYRICS_SCROLL_MAX_DT_SEC = 0.05f
 private const val NANOS_PER_SEC_FLOAT = 1_000_000_000f
+private const val STALLED_EDGE_FRAME_THRESHOLD = 2
 
 internal data class ScrollSpringStep(
     val displacementPx: Float,
@@ -163,6 +169,138 @@ internal fun shouldShowOffscreenSyncButton(
     return !isTargetVisible
 }
 
+internal fun isScrollStepStalledAtEdge(
+    displacementPx: Float,
+    consumedPx: Float,
+): Boolean = (abs(displacementPx) > 0.05f) && (abs(consumedPx) < 0.01f)
+
+private suspend fun snapLyricToCenter(
+    listState: LazyListState,
+    targetIdx: Int,
+    desiredScrollOffset: Int,
+    desiredVisualCenterPx: Float,
+): Boolean = try {
+    listState.scrollToItem(index = targetIdx, scrollOffset = desiredScrollOffset)
+    val landedDelta = computeLyricScrollDeltaPx(
+        targetIdx = targetIdx,
+        layoutInfo = listState.layoutInfo,
+        desiredVisualCenterPx = desiredVisualCenterPx,
+    )
+    if ((landedDelta != null) && (abs(landedDelta) > 2f)) {
+        listState.scrollBy(landedDelta)
+    }
+    true
+} catch (_: CancellationException) {
+    currentCoroutineContext().ensureActive()
+    false
+}
+
+private suspend fun CoroutineScope.stepLyricsSmoothScrollFrameLoop(
+    listState: LazyListState,
+    getTargetIdx: () -> Int,
+    getViewportHeightPx: () -> Int,
+    isAutoScrollActive: () -> Boolean,
+    getVelocity: () -> Float,
+    setVelocity: (Float) -> Unit,
+): Long {
+    var settledTargetIdx = -1
+    var missedTargetIdx = -1
+    var stalledEdgeFrames = 0
+    listState.scroll {
+        var lastFrameNanos = withFrameNanos { it }
+        while (isActive) {
+            val frameNanos = withFrameNanos { it }
+            val dtSec = (frameNanos - lastFrameNanos).coerceAtLeast(1_000_000L) / NANOS_PER_SEC_FLOAT
+            lastFrameNanos = frameNanos
+            val currentTarget = getTargetIdx()
+            val currentVh = getViewportHeightPx()
+            if ((currentTarget < 0) || (currentVh <= 0) || !isAutoScrollActive()) {
+                setVelocity(0f)
+                settledTargetIdx = currentTarget
+                break
+            }
+            val targetDelta = computeLyricScrollDeltaPx(
+                targetIdx = currentTarget,
+                layoutInfo = listState.layoutInfo,
+                desiredVisualCenterPx = currentVh * ACTIVE_LINE_CENTER_FRACTION,
+            )
+            if (targetDelta == null) {
+                setVelocity(0f)
+                missedTargetIdx = currentTarget
+                break
+            }
+            val step = stepLyricsScrollSpring(
+                remainingPx = targetDelta,
+                velocityPxPerSec = getVelocity(),
+                dtSec = dtSec,
+            )
+            setVelocity(step.velocityPxPerSec)
+            val consumed = scrollBy(step.displacementPx)
+            val hitEdge = (abs(step.displacementPx) > 0.5f) && (abs(consumed) < 0.1f)
+            stalledEdgeFrames = if (isScrollStepStalledAtEdge(step.displacementPx, consumed)) {
+                stalledEdgeFrames + 1
+            } else {
+                0
+            }
+            if (step.settled || hitEdge || (stalledEdgeFrames >= STALLED_EDGE_FRAME_THRESHOLD)) {
+                setVelocity(0f)
+                settledTargetIdx = currentTarget
+                break
+            }
+        }
+    }
+    return androidx.compose.ui.util.packInts(settledTargetIdx, missedTargetIdx)
+}
+
+private suspend fun CoroutineScope.runLyricsSmoothScrollLoop(
+    listState: LazyListState,
+    getTargetIdx: () -> Int,
+    getViewportHeightPx: () -> Int,
+    isAutoScrollActive: () -> Boolean,
+    getVelocity: () -> Float,
+    setVelocity: (Float) -> Unit,
+    onFinished: (Job?) -> Unit = {},
+) {
+    val currentJob = coroutineContext[Job]
+    var offscreenSnapTarget = -1
+    try {
+        while (isActive) {
+            val packed = stepLyricsSmoothScrollFrameLoop(
+                listState = listState,
+                getTargetIdx = getTargetIdx,
+                getViewportHeightPx = getViewportHeightPx,
+                isAutoScrollActive = isAutoScrollActive,
+                getVelocity = getVelocity,
+                setVelocity = setVelocity,
+            )
+            val settledTargetIdx = androidx.compose.ui.util.unpackInt1(packed)
+            val missedTargetIdx = androidx.compose.ui.util.unpackInt2(packed)
+            val vh = getViewportHeightPx()
+            if ((missedTargetIdx >= 0) && (missedTargetIdx != offscreenSnapTarget) && isAutoScrollActive() && (vh > 0)) {
+                offscreenSnapTarget = missedTargetIdx
+                listState.scrollToItem(index = missedTargetIdx)
+                listState.scroll {
+                    val snapDelta = computeLyricScrollDeltaPx(
+                        targetIdx = missedTargetIdx,
+                        layoutInfo = listState.layoutInfo,
+                        desiredVisualCenterPx = vh * ACTIVE_LINE_CENTER_FRACTION,
+                    )
+                    if ((snapDelta != null) && (abs(snapDelta) > 2f)) {
+                        scrollBy(snapDelta)
+                    }
+                }
+                continue
+            }
+            val nextTarget = getTargetIdx()
+            if ((nextTarget < 0) || !isAutoScrollActive() || (nextTarget == settledTargetIdx) || (missedTargetIdx >= 0)) {
+                break
+            }
+        }
+    } finally {
+        onFinished(currentJob)
+    }
+}
+
 // ═══ Synced Lyrics Container & Content Engine ═══
 @Composable
 internal fun SyncedLyricsList(
@@ -196,6 +334,7 @@ internal fun SyncedLyricsList(
     onSeekToMs: (Long) -> Unit,
     onOpenSyncDelayDialog: () -> Unit,
     onReloadLyrics: () -> Unit,
+    onImportLyrics: () -> Unit = {},
 ) {
     var viewportHeightPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
@@ -251,6 +390,7 @@ internal fun SyncedLyricsList(
             onSeekToMs = onSeekToMs,
             onOpenSyncDelayDialog = onOpenSyncDelayDialog,
             onReloadLyrics = onReloadLyrics,
+            onImportLyrics = onImportLyrics,
         )
     }
 }
@@ -291,6 +431,7 @@ internal fun SyncedLyricsContent(
     onSeekToMs: (Long) -> Unit,
     onOpenSyncDelayDialog: () -> Unit,
     onReloadLyrics: () -> Unit,
+    onImportLyrics: () -> Unit = {},
 ) {
     val isUiForeground = LocalIsUiForeground.current.value
     val isPanelActive = isActive && isUiForeground
@@ -486,7 +627,7 @@ internal fun SyncedLyricsContent(
     val latestAutoScrollEnabled by rememberUpdatedState(autoScrollEnabled)
     val latestManualBrowsing by rememberUpdatedState(isManualBrowsing)
 
-    val focusTargetIdx by remember(lyrics, activeStateHolder) {
+    val focusTargetIdxState = remember(lyrics, activeStateHolder) {
         derivedStateOf {
             if (lyrics.lines.isEmpty()) return@derivedStateOf -1
             val (highlightIndex, anchorIndex, activeIndices) = activeStateHolder.value
@@ -506,6 +647,7 @@ internal fun SyncedLyricsContent(
             raw.coerceIn(0, lyrics.lines.lastIndex)
         }
     }
+    val latestFocusTargetIdxState by rememberUpdatedState(focusTargetIdxState)
 
     LaunchedEffect(
         isPanelActive,
@@ -513,6 +655,9 @@ internal fun SyncedLyricsContent(
         displayMode,
         songId,
         lyrics,
+        activeStateHolder,
+        wordSyncOffsetMs,
+        lifecycleOwner,
     ) {
         if (!isPanelActive || lyrics.lines.isEmpty()) return@LaunchedEffect
         var scrollVelocityPxPerSec = 0f
@@ -524,94 +669,73 @@ internal fun SyncedLyricsContent(
             scrollJob = null
         }
 
-        try {
-            snapshotFlow {
-                val hasViewport = latestViewportHeightPx > 0
-                Triple(focusTargetIdx, syncRequestNonce, (isManualBrowsing || !latestAutoScrollEnabled) to hasViewport)
-            }
-                .distinctUntilChanged()
-                .collect { (targetIdx, nonce, flags) ->
-                    val (pausedByUserOrSetting, hasViewport) = flags
-                    val isExplicitSync = nonce != handledSyncNonce
-                    if (isExplicitSync) {
-                        handledSyncNonce = nonce
-                    } else if (pausedByUserOrSetting) {
-                        cancelScrollJob()
-                        scrollVelocityPxPerSec = 0f
-                        return@collect
-                    }
-                    if (!hasViewport || (targetIdx < 0)) return@collect
-                    val vh = latestViewportHeightPx
-                    if (vh <= 0) return@collect
-
-                    activeTargetIdx = targetIdx
-                    val desiredVisualCenterPx = vh * ACTIVE_LINE_CENTER_FRACTION
-                    val layoutInfo = listState.layoutInfo
-                    val beforePadPx = layoutInfo.beforeContentPadding
-                    val estimatedHalfRowPx = with(density) { (if (isCompact) 18.dp else 24.dp).toPx() }
-                    val desiredScrollOffset = (beforePadPx - (desiredVisualCenterPx - estimatedHalfRowPx)).toInt()
-                    val allowSmoothScroll = motionConfigState.value.animationsEnabled
-                    val firstVisibleIdx = layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: listState.firstVisibleItemIndex
-                    val isVisible = layoutInfo.visibleItemsInfo.any { it.index == targetIdx }
-                    val isFarJump = !isVisible && (abs(targetIdx - firstVisibleIdx) > FAR_JUMP_LINE_THRESHOLD)
-
-                    if (!hasInitialSnapped || !allowSmoothScroll || isFarJump) {
-                        cancelScrollJob()
-                        scrollVelocityPxPerSec = 0f
-                        listState.scrollToItem(index = targetIdx, scrollOffset = desiredScrollOffset)
-                        val landedDelta = computeLyricScrollDeltaPx(
-                            targetIdx = targetIdx,
-                            layoutInfo = listState.layoutInfo,
-                            desiredVisualCenterPx = desiredVisualCenterPx,
-                        )
-                        if ((landedDelta != null) && (abs(landedDelta) > 2f)) {
-                            listState.scrollBy(landedDelta)
-                        }
-                        hasInitialSnapped = true
-                        return@collect
-                    }
-
-                    if (scrollJob?.isActive == true) {
-                        return@collect
-                    }
-
-                    scrollVelocityPxPerSec = 0f
-                    scrollJob = launch {
-                        listState.scroll {
-                            var lastFrameNanos = withFrameNanos { it }
-                            while (isActive) {
-                                val frameNanos = withFrameNanos { it }
-                                val dtSec = (frameNanos - lastFrameNanos).coerceAtLeast(1_000_000L) / NANOS_PER_SEC_FLOAT
-                                lastFrameNanos = frameNanos
-                                val currentTarget = activeTargetIdx
-                                val currentVh = latestViewportHeightPx
-                                if ((currentTarget < 0) || (currentVh <= 0) || !latestAutoScrollEnabled || latestManualBrowsing) {
-                                    scrollVelocityPxPerSec = 0f
-                                    break
-                                }
-                                val targetDelta = computeLyricScrollDeltaPx(
-                                    targetIdx = currentTarget,
-                                    layoutInfo = listState.layoutInfo,
-                                    desiredVisualCenterPx = currentVh * ACTIVE_LINE_CENTER_FRACTION,
-                                ) ?: break
-                                val step = stepLyricsScrollSpring(
-                                    remainingPx = targetDelta,
-                                    velocityPxPerSec = scrollVelocityPxPerSec,
-                                    dtSec = dtSec,
-                                )
-                                scrollVelocityPxPerSec = step.velocityPxPerSec
-                                val consumed = scrollBy(step.displacementPx)
-                                val hitEdge = (abs(step.displacementPx) > 0.5f) && (abs(consumed) < 0.1f)
-                                if (step.settled || hitEdge) {
-                                    scrollVelocityPxPerSec = 0f
-                                    break
-                                }
-                            }
-                        }
-                    }
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                snapshotFlow {
+                    val hasViewport = latestViewportHeightPx > 0
+                    val target = latestFocusTargetIdxState.value
+                    Triple(target, syncRequestNonce, (isManualBrowsing || !latestAutoScrollEnabled) to hasViewport)
                 }
-        } finally {
-            cancelScrollJob()
+                    .distinctUntilChanged()
+                    .collect { (targetIdx, nonce, flags) ->
+                        val (pausedByUserOrSetting, hasViewport) = flags
+                        val isExplicitSync = nonce != handledSyncNonce
+                        if (isExplicitSync) {
+                            handledSyncNonce = nonce
+                        } else if (pausedByUserOrSetting) {
+                            cancelScrollJob()
+                            scrollVelocityPxPerSec = 0f
+                            return@collect
+                        }
+                        if (!hasViewport || (targetIdx < 0)) return@collect
+                        val vh = latestViewportHeightPx
+                        if (vh <= 0) return@collect
+
+                        activeTargetIdx = targetIdx
+                        val desiredVisualCenterPx = vh * ACTIVE_LINE_CENTER_FRACTION
+                        val layoutInfo = listState.layoutInfo
+                        val beforePadPx = layoutInfo.beforeContentPadding
+                        val estimatedHalfRowPx = with(density) { (if (isCompact) 18.dp else 24.dp).toPx() }
+                        val desiredScrollOffset = (beforePadPx - (desiredVisualCenterPx - estimatedHalfRowPx)).toInt()
+                        val allowSmoothScroll = motionConfigState.value.animationsEnabled
+                        val firstVisibleIdx = layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: listState.firstVisibleItemIndex
+                        val isVisible = layoutInfo.visibleItemsInfo.any { it.index == targetIdx }
+                        val isFarJump = !isVisible && (abs(targetIdx - firstVisibleIdx) > FAR_JUMP_LINE_THRESHOLD)
+
+                        if (!hasInitialSnapped || !allowSmoothScroll || isFarJump) {
+                            cancelScrollJob()
+                            scrollVelocityPxPerSec = 0f
+                            val snapped = snapLyricToCenter(
+                                listState = listState,
+                                targetIdx = targetIdx,
+                                desiredScrollOffset = desiredScrollOffset,
+                                desiredVisualCenterPx = desiredVisualCenterPx,
+                            )
+                            if (snapped) hasInitialSnapped = true
+                            return@collect
+                        }
+
+                        if (scrollJob?.isActive == true) {
+                            return@collect
+                        }
+
+                        scrollVelocityPxPerSec = 0f
+                        scrollJob = launch {
+                            runLyricsSmoothScrollLoop(
+                                listState = listState,
+                                getTargetIdx = { activeTargetIdx },
+                                getViewportHeightPx = { latestViewportHeightPx },
+                                isAutoScrollActive = { latestAutoScrollEnabled && !latestManualBrowsing },
+                                getVelocity = { scrollVelocityPxPerSec },
+                                setVelocity = { scrollVelocityPxPerSec = it },
+                                onFinished = { finishedJob -> if (scrollJob === finishedJob) scrollJob = null },
+                            )
+                        }
+                    }
+            } finally {
+                cancelScrollJob()
+                scrollVelocityPxPerSec = 0f
+            }
         }
     }
 
@@ -702,6 +826,7 @@ internal fun SyncedLyricsContent(
             onUpgradeWithByok = onUpgradeWithByok,
             onOpenSyncDelayDialog = onOpenSyncDelayDialog,
             onReloadLyrics = onReloadLyrics,
+            onImportLyrics = onImportLyrics,
             onSyncNow = {
                 isManualBrowsing = false
                 syncRequestNonce++

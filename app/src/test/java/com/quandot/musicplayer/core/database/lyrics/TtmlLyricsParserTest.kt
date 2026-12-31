@@ -201,4 +201,50 @@ class TtmlLyricsParserTest {
         assertEquals(9_500L, bg.startMs)
         assertEquals(11_000L, bg.endMs)
     }
+
+    @Test
+    fun parse_supportsItunesMetadataHeadTranslationsTransliterationsAndLineBreaks() {
+        val xml = """
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:ttm="http://www.w3.org/ns/ttml#metadata"
+                xmlns:itunes="http://music.apple.com/lyric-ttml-internal">
+              <head>
+                <metadata>
+                  <iTunesMetadata xmlns="http://music.apple.com/lyric-ttml-internal">
+                    <translations>
+                      <translation xml:lang="vi">
+                        <text for="L1">Xin chào<br/>thế giới <span ttm:role="x-bg">(nền)</span></text>
+                      </translation>
+                    </translations>
+                    <transliterations>
+                      <transliteration xml:lang="ja-Latn">
+                        <text for="L1"><span begin="00:01.000" end="00:02.000">Kon </span><span begin="00:02.000" end="00:03.000">nichiwa</span></text>
+                      </transliteration>
+                    </transliterations>
+                  </iTunesMetadata>
+                </metadata>
+              </head>
+              <body>
+                <div>
+                  <p begin="00:01.000" end="00:04.000" itunes:key="L1">
+                    <span begin="00:01.000" end="00:02.000">こん</span><span begin="00:02.000" end="00:03.000">にちは</span>
+                    <span ttm:role="x-bg" begin="00:03.000" end="00:04.000">(hey)</span>
+                  </p>
+                </div>
+              </body>
+            </tt>
+        """.trimIndent()
+
+        val doc = TtmlLyricsParser.parse(xml, LyricSource.SIDECAR_TTML)
+        assertNotNull(doc)
+        doc!!
+        assertEquals(2, doc.lines.size)
+        val main = doc.lines[0]
+        assertEquals("こんにちは", main.text)
+        assertEquals("Xin chào thế giới", main.translation)
+        assertEquals("Kon nichiwa", main.romanization)
+        val bg = doc.lines[1]
+        assertTrue(bg.isBackgroundVocal)
+        assertEquals("(nền)", bg.translation)
+    }
 }

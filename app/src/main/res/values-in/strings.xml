@@ -342,6 +342,7 @@
     <string name="lyrics_instrumental_subtitle">Tidak ada trek vokal dalam rekaman ini.</string>
     <string name="lyrics_sync_action">Sinkronkan</string>
     <string name="lyrics_reload_action">Muat ulang lirik</string>
+    <string name="lyrics_import_action">Impor file lirik</string>
     <string name="lyrics_delay_action">Sesuaikan jeda sinkronisasi</string>
     <string name="settings_lyrics_online_section_title">Lirik online</string>
     <string name="settings_lyrics_auto_download_title">Unduh otomatis lirik online</string>
@@ -590,6 +591,8 @@
     <string name="settings_lyrics_target_lang_code_hint">Kode ISO 2 huruf. Kosongkan untuk bahasa perangkat.</string>
     <string name="toast_lyrics_translate_failed">Tidak dapat menerjemahkan lirik</string>
     <string name="toast_lyrics_online_not_found">Lirik online tidak ditemukan</string>
+    <string name="toast_lyrics_import_success">File lirik berhasil diimpor</string>
+    <string name="toast_lyrics_import_invalid">File lirik tidak valid atau tidak didukung</string>
     <string name="translation_free_powered_by_google">Didukung oleh Google Terjemahan</string>
 
     <!-- Audiophile DSP & Equalizer -->

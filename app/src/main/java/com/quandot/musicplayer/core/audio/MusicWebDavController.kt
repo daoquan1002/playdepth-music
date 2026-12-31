@@ -98,6 +98,7 @@ internal class MusicWebDavController(
     private val onAddSongsToQueue: (List<Song>, String?) -> Int,
     private val onSongEnriched: (Song) -> Unit,
     private val onPurgeDeletedAccountFromQueue: (String) -> Unit,
+    private val onLocalLyricsUpdated: () -> Unit = {},
 ) {
 
     // ═══ State Flows ═══
@@ -260,6 +261,7 @@ internal class MusicWebDavController(
                         val artManager = AlbumArtManager.getInstance(app)
                         withContext(Dispatchers.IO) { artManager.invalidateAlbumArts(keysToInvalidate) }
                     }
+                    if (result.lyricsChanged) onLocalLyricsUpdated()
                     onRefreshLibraryFromDbCache(true, true, true)
                 } finally {
                     syncRefCounter.markEnded(accountId)

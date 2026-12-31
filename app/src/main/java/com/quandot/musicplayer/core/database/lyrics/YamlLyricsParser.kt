@@ -3,8 +3,16 @@ package com.quandot.musicplayer.core.database.lyrics
 
 import com.charleskorn.kaml.Yaml
 import com.charleskorn.kaml.YamlConfiguration
+import kotlin.math.roundToLong
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 
 import com.quandot.musicplayer.core.model.EnhancementSource
 import com.quandot.musicplayer.core.model.LyricDocument
@@ -18,11 +26,36 @@ private const val DEFAULT_TRAILING_LINE_DURATION_MS = 5_000L
 
 // ═══ Serialization DTOs ═══
 
+@OptIn(ExperimentalSerializationApi::class)
+internal object FlexibleNullableMillisSerializer : KSerializer<Long?> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("FlexibleNullableMillis", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: Long?) {
+        if (value == null) encoder.encodeNull() else encoder.encodeLong(value)
+    }
+
+    override fun deserialize(decoder: Decoder): Long? {
+        if (!decoder.decodeNotNullMark()) {
+            decoder.decodeNull()
+            return null
+        }
+        val raw = decoder.decodeString().trim()
+        return parseFlexibleMillis(raw)
+    }
+}
+
+private fun parseFlexibleMillis(raw: String): Long? {
+    if (raw.isEmpty() || raw.equals("null", ignoreCase = true) || (raw == "~")) return null
+    raw.toLongOrNull()?.let { return it.coerceAtLeast(0L) }
+    raw.toDoubleOrNull()?.let { if (it.isFinite()) return it.roundToLong().coerceAtLeast(0L) }
+    return TtmlLyricsParser.parseSmilTimeToMs(raw)
+}
+
 @Serializable
 internal data class YamlLyricsFileDto(
     val version: String? = null,
     val metadata: YamlLyricsMetadataDto? = null,
-    val lines: List<YamlLyricLineDto> = emptyList()
+    val lines: List<YamlLyricLineDto>? = null,
 )
 
 @Serializable
@@ -31,7 +64,7 @@ internal data class YamlLyricsMetadataDto(
     val artist: String? = null,
     val album: String? = null,
     @SerialName("song_parts")
-    val songParts: List<String> = emptyList(),
+    val songParts: List<String?>? = null,
     @SerialName("provider_name")
     val providerName: String? = null,
     @SerialName("provider_url")
@@ -39,32 +72,36 @@ internal data class YamlLyricsMetadataDto(
     @SerialName("submitter_name")
     val submitterName: String? = null,
     @SerialName("submitter_url")
-    val submitterUrl: String? = null
+    val submitterUrl: String? = null,
 )
 
 @Serializable
 internal data class YamlLyricLineDto(
     val text: String? = null,
     @SerialName("start_ms")
-    val startMs: Long = 0L,
+    @Serializable(with = FlexibleNullableMillisSerializer::class)
+    val startMs: Long? = null,
     @SerialName("end_ms")
+    @Serializable(with = FlexibleNullableMillisSerializer::class)
     val endMs: Long? = null,
     val agent: String? = null,
     @SerialName("is_background_vocal")
-    val isBackgroundVocal: Boolean = false,
+    val isBackgroundVocal: Boolean? = null,
     val translation: String? = null,
     val transliteration: String? = null,
     val romanization: String? = null,
-    val words: List<YamlLyricWordDto> = emptyList()
+    val words: List<YamlLyricWordDto>? = null,
 )
 
 @Serializable
 internal data class YamlLyricWordDto(
-    val text: String = "",
+    val text: String? = null,
     @SerialName("start_ms")
-    val startMs: Long = 0L,
+    @Serializable(with = FlexibleNullableMillisSerializer::class)
+    val startMs: Long? = null,
     @SerialName("end_ms")
-    val endMs: Long? = null
+    @Serializable(with = FlexibleNullableMillisSerializer::class)
+    val endMs: Long? = null,
 )
 
 // ═══ YAML Parser ═══
@@ -91,21 +128,22 @@ object YamlLyricsParser {
             yaml.decodeFromString(YamlLyricsFileDto.serializer(), cleaned)
         }.getOrNull() ?: return null
 
-        if (dto.lines.isEmpty()) return null
+        val rawLineEntries = dto.lines.orEmpty()
+        if (rawLineEntries.isEmpty()) return null
 
-        val rawLines = dto.lines.sortedBy { it.startMs }
+        val rawLines = rawLineEntries.sortedBy { it.startMs ?: 0L }
         val isAllStaticUnset = rawLines.all { line ->
-            line.startMs <= 0L && (line.endMs == null || line.endMs <= 0L) && line.words.isEmpty()
+            (line.startMs ?: 0L) <= 0L && (line.endMs == null || line.endMs <= 0L) && line.words.orEmpty().isEmpty()
         }
         val resolvedLines = ArrayList<LyricLine>(rawLines.size)
         val rawBlankTimestamps = ArrayList<Long>()
 
         for (i in rawLines.indices) {
             val item = rawLines[i]
-            val startMs = if (isAllStaticUnset) 0L else item.startMs.coerceAtLeast(0L)
-            val wordDtos = item.words
+            val startMs = if (isAllStaticUnset) 0L else (item.startMs ?: 0L).coerceAtLeast(0L)
+            val wordDtos = item.words.orEmpty()
             val rawText = item.text
-                ?: wordDtos.joinToString("") { it.text }.takeIf { it.isNotEmpty() }
+                ?: wordDtos.joinToString("") { it.text.orEmpty() }.takeIf { it.isNotEmpty() }
                 ?: ""
             val trimmedText = rawText.trim()
             if (trimmedText.isEmpty() && wordDtos.isEmpty()) {
@@ -118,7 +156,7 @@ object YamlLyricsParser {
             } else {
                 (i + 1 until rawLines.size)
                     .asSequence()
-                    .map { rawLines[it].startMs }
+                    .map { rawLines[it].startMs ?: 0L }
                     .firstOrNull { it > startMs }
             }
             val rawLineEndMs = if (isAllStaticUnset) {
@@ -134,29 +172,30 @@ object YamlLyricsParser {
                 }
             }
 
-            val sortedWordDtos = if (wordDtos.size > 1) wordDtos.sortedBy { it.startMs } else wordDtos
-            val nonEmptyWords = sortedWordDtos.filter { it.text.isNotEmpty() }
+            val sortedWordDtos = if (wordDtos.size > 1) wordDtos.sortedBy { it.startMs ?: 0L } else wordDtos
+            val nonEmptyWords = sortedWordDtos.filter { !it.text.isNullOrEmpty() }
             val needsSpaceInsertion = nonEmptyWords.size > 1 &&
-                nonEmptyWords.none { it.text.any(Char::isWhitespace) } &&
+                nonEmptyWords.none { it.text.orEmpty().any(Char::isWhitespace) } &&
                 trimmedText.isNotEmpty() &&
-                nonEmptyWords.joinToString(" ") { it.text } == trimmedText
+                nonEmptyWords.joinToString(" ") { it.text.orEmpty() } == trimmedText
 
             val rawParsedWords = if (nonEmptyWords.isEmpty()) {
                 emptyList()
             } else {
                 nonEmptyWords.mapIndexed { wIdx, w ->
-                    val wStart = w.startMs.coerceAtLeast(0L)
+                    val wText = w.text.orEmpty()
+                    val wStart = (w.startMs ?: 0L).coerceAtLeast(0L)
                     val nextWordStart = (wIdx + 1 until nonEmptyWords.size)
                         .asSequence()
-                        .map { nonEmptyWords[it].startMs.coerceAtLeast(0L) }
+                        .map { (nonEmptyWords[it].startMs ?: 0L).coerceAtLeast(0L) }
                         .firstOrNull { it > wStart }
                     val wEnd = w.endMs?.takeIf { it > wStart }
                         ?: nextWordStart
                         ?: rawLineEndMs.coerceAtLeast(wStart)
                     val wordText = if (needsSpaceInsertion && wIdx < nonEmptyWords.lastIndex) {
-                        "${w.text} "
+                        "$wText "
                     } else {
-                        w.text
+                        wText
                     }
                     LyricWord(
                         startMs = wStart,
@@ -173,7 +212,7 @@ object YamlLyricsParser {
                     text = trimmedText,
                     words = rawParsedWords,
                     agent = item.agent?.trim()?.takeIf { it.isNotEmpty() },
-                    isBackgroundVocal = item.isBackgroundVocal,
+                    isBackgroundVocal = item.isBackgroundVocal == true,
                     translation = item.translation?.trim()?.takeIf { it.isNotEmpty() },
                     romanization = item.transliteration?.trim()?.takeIf { it.isNotEmpty() }
                         ?: item.romanization?.trim()?.takeIf { it.isNotEmpty() }
@@ -187,7 +226,7 @@ object YamlLyricsParser {
             val title = meta.title?.trim()?.takeIf { it.isNotEmpty() }
             val artist = meta.artist?.trim()?.takeIf { it.isNotEmpty() }
             val album = meta.album?.trim()?.takeIf { it.isNotEmpty() }
-            val parts = meta.songParts.map { it.trim() }.filter { it.isNotEmpty() }
+            val parts = meta.songParts.orEmpty().mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
             val providerName = meta.providerName?.trim()?.takeIf { it.isNotEmpty() }
             val providerUrl = meta.providerUrl?.trim()?.takeIf { it.isNotEmpty() }
             val submitterName = meta.submitterName?.trim()?.takeIf { it.isNotEmpty() }
@@ -210,16 +249,16 @@ object YamlLyricsParser {
             }
         }
 
-        val allWordDtos = dto.lines.flatMap { it.words }
+        val allWordDtos = rawLineEntries.flatMap { it.words.orEmpty() }
         val hasIdenticalWordTimings = if (allWordDtos.size > 1) {
-            val firstStart = allWordDtos.first().startMs
+            val firstStart = allWordDtos.first().startMs ?: 0L
             val firstEnd = allWordDtos.first().endMs
-            allWordDtos.all { it.startMs == firstStart && it.endMs == firstEnd }
+            allWordDtos.all { ((it.startMs ?: 0L) == firstStart) && (it.endMs == firstEnd) }
         } else {
             false
         }
-        val isWordSynced = !hasIdenticalWordTimings && dto.lines.any { line ->
-            line.words.any { w -> w.startMs > 0L || (w.endMs != null && w.endMs > 0L) }
+        val isWordSynced = !hasIdenticalWordTimings && rawLineEntries.any { line ->
+            line.words.orEmpty().any { w -> (w.startMs ?: 0L) > 0L || (w.endMs != null && w.endMs > 0L) }
         }
 
         val (finalLines, downgradedToLineSync) = if (isAllStaticUnset) {

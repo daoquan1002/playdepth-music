@@ -343,6 +343,7 @@
     <string name="lyrics_instrumental_subtitle">이 녹음에는 보컬 트랙이 없습니다.</string>
     <string name="lyrics_sync_action">싱크</string>
     <string name="lyrics_reload_action">가사 다시 불러오기</string>
+    <string name="lyrics_import_action">가사 파일 가져오기</string>
     <string name="lyrics_delay_action">싱크 오프셋 조정</string>
     <string name="settings_lyrics_online_section_title">온라인 가사</string>
     <string name="settings_lyrics_auto_download_title">온라인 가사 자동 다운로드</string>
@@ -591,6 +592,8 @@
     <string name="settings_lyrics_target_lang_code_hint">2글자 ISO 코드. 비워 두면 기기 언어를 사용합니다.</string>
     <string name="toast_lyrics_translate_failed">가사를 번역할 수 없습니다</string>
     <string name="toast_lyrics_online_not_found">온라인 가사를 찾을 수 없습니다</string>
+    <string name="toast_lyrics_import_success">가사 파일을 가져왔습니다</string>
+    <string name="toast_lyrics_import_invalid">지원되지 않거나 잘못된 가사 파일입니다</string>
     <string name="translation_free_powered_by_google">Google 번역 제공</string>
 
     <!-- Audiophile DSP & Equalizer -->

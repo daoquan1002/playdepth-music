@@ -23,7 +23,7 @@
     <string name="various_artists">Various artists</string>
     <string name="unknown_genre">Unknown genre</string>
     <string name="favorites_playlist_name">Favorite songs</string>
-    <string name="history_playlist_name" tools:ignore="MissingTranslation">Listening history</string>
+    <string name="history_playlist_name">Listening history</string>
     <string name="badge_system">System</string>
     <string name="queue_source_default">Default</string>
 
@@ -117,17 +117,17 @@
     <string name="year_title_format">Year %1$d</string>
     <string name="year_unknown">Unknown year</string>
     <string name="playlist_fav_desc">Auto-generated favorite songs playlist</string>
-    <string name="playlist_history_desc" tools:ignore="MissingTranslation">Auto-generated listening history</string>
+    <string name="playlist_history_desc">Auto-generated listening history</string>
     <string name="playlist_custom_desc">Custom playlist</string>
     <string name="playlist_delete_title">Delete playlist?</string>
     <string name="playlist_delete_msg">Are you sure you want to delete "%1$s"? Songs on your device will not be deleted.</string>
     <string name="playlist_removed_song_toast">Removed song from playlist</string>
     <string name="playlist_edit_done">Done editing</string>
     <string name="playlist_saved_toast">Playlist changes saved</string>
-    <string name="history_clear_title" tools:ignore="MissingTranslation">Clear listening history?</string>
-    <string name="history_clear_msg" tools:ignore="MissingTranslation">Are you sure you want to clear all listening history? Songs on your device will not be deleted.</string>
-    <string name="history_cleared_toast" tools:ignore="MissingTranslation">Listening history cleared</string>
-    <string name="history_removed_song_toast" tools:ignore="MissingTranslation">Removed song from listening history</string>
+    <string name="history_clear_title">Clear listening history?</string>
+    <string name="history_clear_msg">Are you sure you want to clear all listening history? Songs on your device will not be deleted.</string>
+    <string name="history_cleared_toast">Listening history cleared</string>
+    <string name="history_removed_song_toast">Removed song from listening history</string>
 
     <!-- Song Actions & Dialogs -->
     <string name="song_action_play_now">Play now</string>
@@ -138,7 +138,7 @@
     <string name="song_action_fav_remove">Remove from favorites</string>
     <string name="song_action_share">Share song</string>
     <string name="song_action_remove_playlist">Remove from this playlist</string>
-    <string name="song_action_remove_history" tools:ignore="MissingTranslation">Remove from listening history</string>
+    <string name="song_action_remove_history">Remove from listening history</string>
     <string name="song_action_go_album">Go to Album</string>
     <string name="song_action_go_artist">Go to Artist</string>
     <string name="song_action_info">Song details</string>
@@ -349,6 +349,7 @@
     <string name="lyrics_instrumental_subtitle">No vocal track present in this recording.</string>
     <string name="lyrics_sync_action">Sync</string>
     <string name="lyrics_reload_action">Reload lyrics</string>
+    <string name="lyrics_import_action">Import lyrics file</string>
     <string name="lyrics_delay_action">Adjust sync offset</string>
     <string name="settings_lyrics_online_section_title">Online lyrics</string>
     <string name="settings_lyrics_auto_download_title">Auto-download online lyrics</string>
@@ -367,8 +368,8 @@
     <string name="settings_lyrics_clear_cache_title">Clear lyrics cache</string>
     <string name="settings_lyrics_clear_cache_desc">Cached size: %1$s</string>
     <string name="toast_lyrics_cache_cleared">Lyrics cache cleared</string>
-    <string name="lyrics_attribution_provider" tools:ignore="MissingTranslation">Lyrics from %1$s</string>
-    <string name="lyrics_attribution_submitter" tools:ignore="MissingTranslation">Curated by %1$s</string>
+    <string name="lyrics_attribution_provider">Lyrics from %1$s</string>
+    <string name="lyrics_attribution_submitter">Curated by %1$s</string>
 
     <!-- Diagnostics & Debug Logs -->
     <string name="settings_logs_title">Diagnostics &amp; Debug Logs</string>
@@ -434,7 +435,7 @@
     <string name="settings_now_playing_badges_desc">Displays codec, sample rate, and Hi-Res / USB DAC badges on Now Playing.</string>
     <string name="settings_now_playing_audio_reactive_bg_title">Audio-Reactive Background</string>
     <string name="settings_now_playing_audio_reactive_bg_desc">Fluid motion driven by audio energy in landscape mode. Disable if photosensitive.</string>
-    <string name="settings_now_playing_audio_reactive_bg_reduced_motion" tools:ignore="MissingTranslation">Paused automatically by system Reduce Motion setting.</string>
+    <string name="settings_now_playing_audio_reactive_bg_reduced_motion">Paused automatically by system Reduce Motion setting.</string>
     <string name="settings_lyrics_delay_section_title">Lyrics sync offset (ms)</string>
     <string name="settings_lyrics_delay_normal_title">Speaker / Wired</string>
     <string name="settings_lyrics_delay_bt_title">Bluetooth</string>
@@ -617,6 +618,8 @@
     <string name="settings_lyrics_target_lang_code_hint">2-letter ISO code. Leave blank for device language.</string>
     <string name="toast_lyrics_translate_failed">Unable to translate lyrics</string>
     <string name="toast_lyrics_online_not_found">Online lyrics not found</string>
+    <string name="toast_lyrics_import_success">Lyrics file imported</string>
+    <string name="toast_lyrics_import_invalid">Unsupported or invalid lyrics file</string>
     <string name="translation_free_powered_by_google">Powered by Google Translate</string>
 
     <!-- Audiophile DSP & Equalizer -->

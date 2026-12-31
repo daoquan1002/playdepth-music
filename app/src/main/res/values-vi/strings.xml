@@ -349,6 +349,7 @@
     <string name="lyrics_instrumental_subtitle">Bản thu này không có phần giọng hát.</string>
     <string name="lyrics_sync_action">Đồng bộ</string>
     <string name="lyrics_reload_action">Tải lại lời bài hát</string>
+    <string name="lyrics_import_action">Chọn tệp lời bài hát</string>
     <string name="lyrics_delay_action">Chỉnh độ trễ lời</string>
     <string name="settings_lyrics_online_section_title">Lời bài hát trực tuyến</string>
     <string name="settings_lyrics_auto_download_title">Tự động tải lời bài hát trực tuyến</string>
@@ -603,6 +604,8 @@
     <string name="settings_lyrics_target_lang_code_hint">Mã ISO 2 ký tự. Bỏ trống để theo thiết bị.</string>
     <string name="toast_lyrics_translate_failed">Không thể dịch lời bài hát</string>
     <string name="toast_lyrics_online_not_found">Không tìm thấy lời bài hát trực tuyến</string>
+    <string name="toast_lyrics_import_success">Đã nhập tệp lời bài hát</string>
+    <string name="toast_lyrics_import_invalid">Tệp lời bài hát không hợp lệ hoặc chưa được hỗ trợ</string>
     <string name="translation_free_powered_by_google">Cung cấp bởi Google Dịch</string>
 
     <!-- Audiophile DSP & Equalizer -->

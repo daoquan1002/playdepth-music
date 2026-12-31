@@ -343,6 +343,7 @@
     <string name="lyrics_instrumental_subtitle">В этой записи отсутствует вокальная партия.</string>
     <string name="lyrics_sync_action">Синхр.</string>
     <string name="lyrics_reload_action">Обновить текст</string>
+    <string name="lyrics_import_action">Импортировать файл текста</string>
     <string name="lyrics_delay_action">Сдвиг синхронизации</string>
     <string name="settings_lyrics_online_section_title">Онлайн-тексты</string>
     <string name="settings_lyrics_auto_download_title">Автозагрузка текстов из сети</string>
@@ -630,6 +631,8 @@
     <string name="settings_lyrics_target_lang_code_hint">2-буквенный код ISO. Пусто — язык устройства.</string>
     <string name="toast_lyrics_translate_failed">Не удалось перевести текст песни</string>
     <string name="toast_lyrics_online_not_found">Текст песни онлайн не найден</string>
+    <string name="toast_lyrics_import_success">Файл текста песни импортирован</string>
+    <string name="toast_lyrics_import_invalid">Неподдерживаемый или повреждённый файл текста</string>
     <string name="translation_free_powered_by_google">На базе Google Переводчика</string>
 
     <!-- Audiophile DSP & Equalizer -->

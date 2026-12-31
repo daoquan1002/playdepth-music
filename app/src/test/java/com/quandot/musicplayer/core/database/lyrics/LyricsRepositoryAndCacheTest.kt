@@ -3,6 +3,7 @@ package com.quandot.musicplayer.core.database.lyrics
 import com.quandot.musicplayer.core.model.LyricSource
 import com.quandot.musicplayer.core.model.LyricsProviderConfig
 import com.quandot.musicplayer.core.model.LyricsProviderType
+import com.quandot.musicplayer.core.model.WebDavAccount
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
@@ -19,6 +20,7 @@ import org.junit.rules.TemporaryFolder
 import com.quandot.musicplayer.core.network.lyrics.CachedLyricFormat
 import com.quandot.musicplayer.core.network.lyrics.LrcLibDataSource
 import com.quandot.musicplayer.core.network.lyrics.LyricsTrackQuery
+import com.quandot.musicplayer.core.network.webdav.WebDavClient
 
 class LyricsRepositoryAndCacheTest {
 
@@ -607,6 +609,115 @@ class LyricsRepositoryAndCacheTest {
             assertEquals(0, server.requestCount)
         } finally {
             customLpServer.shutdown()
+        }
+    }
+
+    @Test
+    fun importLocalLyrics_pinsTtmlYamlAndYmlAcrossCacheClearAndPreferOnline() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"id":200,"duration":180,"syncedLyrics":"[00:01.00]From Remote"}"""),
+        )
+        val repo = LyricsRepository(
+            cacheStore = LyricsCacheStore(cacheDir),
+            lrcLibDataSource = LrcLibDataSource(baseUrl = server.url("/")),
+            sidecarReader = { _, _ -> null },
+            embeddedReader = { null },
+            sidecarWriter = { _, _, _ -> false },
+            networkStatusProvider = { NetworkStatus.WIFI_OR_UNMETERED },
+        )
+        val query = LyricsTrackQuery(
+            songId = 200L,
+            title = "Imported Song",
+            artist = "Artist",
+            album = "Album",
+            durationMs = 180_000L,
+        )
+        val ttml = """<tt><body><div><p begin="1.0s" end="4.0s">Imported TTML Line</p></div></body></tt>"""
+        val imported = repo.importLocalLyrics(query, ttml, "custom_track.ttml")
+        assertNotNull(imported)
+        assertEquals(LyricSource.SIDECAR_TTML, imported!!.source)
+
+        repo.clearMemoryCache()
+        val preferOnline = lrcLibOnlyOptions.copy(autoDownloadOnline = true, preferOnline = true)
+        val reloaded = repo.loadLyrics(query, preferOnline)
+        assertNotNull(reloaded)
+        assertEquals("Imported TTML Line", reloaded!!.lines.first().text)
+        assertEquals(0, server.requestCount)
+
+        val yml = "version: \"1.0\"\nlines:\n  - text: \"Imported YML Line\"\n    start_ms: 2000\n    end_ms: 5000"
+        val importedYml = repo.importLocalLyrics(query, yml, "track.yml")
+        assertNotNull(importedYml)
+        assertEquals(LyricSource.SIDECAR_YAML, importedYml!!.source)
+        repo.clearMemoryCache()
+        val reloadedYml = repo.loadLyrics(query, preferOnline)
+        assertEquals("Imported YML Line", reloadedYml?.lines?.first()?.text)
+    }
+
+    @Test
+    fun findWebDavSidecar_discoversLyricsInParentAndSubfolderByPriority() = runBlocking {
+        val davServer = MockWebServer()
+        davServer.start()
+        try {
+            val propfindXml = """
+                <?xml version="1.0" encoding="utf-8"?>
+                <D:multistatus xmlns:D="DAV:">
+                  <D:response>
+                    <D:href>/Music/Album/</D:href>
+                    <D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat>
+                  </D:response>
+                  <D:response>
+                    <D:href>/Music/Album/01.%20Track.flac</D:href>
+                    <D:propstat><D:prop><D:resourcetype/><D:getcontentlength>1024</D:getcontentlength></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat>
+                  </D:response>
+                  <D:response>
+                    <D:href>/Music/Album/01.%20Track.lrc</D:href>
+                    <D:propstat><D:prop><D:resourcetype/><D:getcontentlength>100</D:getcontentlength></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat>
+                  </D:response>
+                  <D:response>
+                    <D:href>/Music/Album/01.%20Track.ttml</D:href>
+                    <D:propstat><D:prop><D:resourcetype/><D:getcontentlength>150</D:getcontentlength></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat>
+                  </D:response>
+                </D:multistatus>
+            """.trimIndent()
+            davServer.enqueue(MockResponse().setResponseCode(207).setBody(propfindXml))
+            davServer.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setBody("""<tt><body><div><p begin="1.0s" end="3.0s">WebDAV TTML</p></div></body></tt>"""),
+            )
+
+            val account = WebDavAccount(
+                id = "dav1",
+                alias = "NAS",
+                serverUrl = davServer.url("/").toString().trimEnd('/'),
+                basePath = "/Music",
+                username = "alice",
+            )
+            val client = WebDavClient()
+            val query = LyricsTrackQuery(
+                songId = 301L,
+                title = "Track",
+                artist = "Artist",
+                durationMs = 120_000L,
+                path = "webdav://dav1/Music/Album/01. Track.flac",
+                contentUriString = "webdav://dav1/Music/Album/01.%20Track.flac",
+            )
+            val hit = findWebDavSidecar(
+                account = account,
+                password = "secret",
+                remotePath = "/Music/Album/01. Track.flac",
+                query = query,
+                extensions = SIDECAR_ALL_EXTENSIONS,
+                webDavClient = client,
+            )
+            assertNotNull(hit)
+            assertEquals("ttml", hit!!.first)
+            assertEquals("01. Track.ttml", hit.second.first)
+            assertTrue(hit.second.second.contains("WebDAV TTML"))
+        } finally {
+            davServer.shutdown()
         }
     }
 }

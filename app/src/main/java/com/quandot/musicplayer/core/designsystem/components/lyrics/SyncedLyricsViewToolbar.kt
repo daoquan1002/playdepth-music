@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.AvTimer
+import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -55,6 +56,7 @@ internal fun SyncedLyricsFloatingToolbar(
     onUpgradeWithByok: () -> Unit,
     onOpenSyncDelayDialog: () -> Unit,
     onReloadLyrics: () -> Unit,
+    onImportLyrics: () -> Unit,
     onSyncNow: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -107,6 +109,15 @@ internal fun SyncedLyricsFloatingToolbar(
                         chipContentColor = chipContentColor,
                     )
                 }
+
+                FloatingLyricsIconButton(
+                    icon = Icons.Outlined.FileOpen,
+                    contentDescription = stringResource(R.string.lyrics_import_action),
+                    onClick = onImportLyrics,
+                    primaryContentColor = primaryContentColor,
+                    chipContainerColor = chipContainerColor,
+                    chipContentColor = chipContentColor,
+                )
 
                 FloatingLyricsIconButton(
                     icon = Icons.Default.Refresh,

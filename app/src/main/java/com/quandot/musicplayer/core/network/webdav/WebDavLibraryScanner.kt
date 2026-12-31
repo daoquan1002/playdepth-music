@@ -28,12 +28,17 @@ import com.quandot.musicplayer.core.artwork.isGenericAlbumOrFolderName
 import com.quandot.musicplayer.core.common.PDLog
 import com.quandot.musicplayer.core.common.runSuspendCatching
 import com.quandot.musicplayer.core.database.MusicDbHelper
+import com.quandot.musicplayer.core.database.lyrics.IndexedLyricsRecord
+import com.quandot.musicplayer.core.database.lyrics.LyricsSidecarMatcher
 import com.quandot.musicplayer.core.database.scanner.AudioMetadataParser
 import com.quandot.musicplayer.core.database.scanner.ExtractedAudioMetadata
+import com.quandot.musicplayer.core.database.scanner.MAX_LYRICS_SCAN_FILE_BYTES
+import com.quandot.musicplayer.core.database.scanner.ScanSourceTier
 import com.quandot.musicplayer.core.database.scanner.SongFingerprint
 import com.quandot.musicplayer.core.database.scanner.SongUpsertEntry
 import com.quandot.musicplayer.core.database.scanner.computeSyntheticAlbumId
 import com.quandot.musicplayer.core.database.scanner.extractExtensionLower
+import com.quandot.musicplayer.core.database.scanner.isSupportedLyricsName
 import com.quandot.musicplayer.core.database.scanner.normalizePathKey
 import com.quandot.musicplayer.core.model.Song
 import com.quandot.musicplayer.core.model.WEBDAV_URI_SCHEME
@@ -75,6 +80,7 @@ data class WebDavSyncResult(
     val unchangedCount: Int = 0,
     val affectedAlbumKeys: Set<String> = emptySet(),
     val warmedAlbumKeys: Set<String> = emptySet(),
+    val lyricsChanged: Boolean = false,
     val error: String? = null,
 )
 
@@ -104,7 +110,10 @@ class WebDavLibraryScanner(
     }
 
     suspend fun removeAccountSongs(accountId: String): Int = withContext(Dispatchers.IO) {
-        db.deleteSongsByUriPrefix("$WEBDAV_URI_SCHEME://$accountId/")
+        val accountTreeRoot = "$WEBDAV_URI_SCHEME://$accountId"
+        val lyricKeys = db.getLocalLyricsRecords(uriPrefixFilter = accountTreeRoot).keys.toList()
+        if (lyricKeys.isNotEmpty()) db.applyLocalLyricsSync(emptyList(), lyricKeys)
+        db.deleteSongsByUriPrefix("$accountTreeRoot/")
     }
 
     private suspend fun syncAccountLocked(
@@ -132,12 +141,13 @@ class WebDavLibraryScanner(
         }
 
         val discovered = ConcurrentHashMap<String, WebDavEntry>()
+        val discoveredLyrics = ConcurrentHashMap<String, WebDavEntry>()
         val visitedDirs = ConcurrentHashMap.newKeySet<String>()
         val firstError = AtomicReference<String?>(null)
         val rootResults = coroutineScope {
             scanRoots.map { root ->
                 async(Dispatchers.IO) {
-                    walkDirectoryRecursive(account, password, root, 0, visitedDirs, discovered) { err ->
+                    walkDirectoryRecursive(account, password, root, 0, visitedDirs, discovered, discoveredLyrics) { err ->
                         firstError.compareAndSet(null, err)
                     }
                 }
@@ -253,6 +263,7 @@ class WebDavLibraryScanner(
         }
         if (deletedIds.isNotEmpty()) db.deleteSongsBatch(deletedIds)
 
+        val lyricsChanged = syncWebDavLyricsIndex(account.id, discoveredLyrics, canPruneMissing = !anyFolderFailed)
         val warmedAlbumKeys = warmNewAlbumArtwork(updatedAlbumKeysToInvalidate, warmTargetByAlbumKey)
         accountRepo.updateLastSyncedAt(accountId, System.currentTimeMillis())
         return WebDavSyncResult(
@@ -263,8 +274,58 @@ class WebDavLibraryScanner(
             unchangedCount = unchangedCount,
             affectedAlbumKeys = affectedAlbumKeys,
             warmedAlbumKeys = warmedAlbumKeys,
+            lyricsChanged = lyricsChanged,
             error = if (anyFolderFailed) firstError.get() else null,
         )
+    }
+
+    private fun syncWebDavLyricsIndex(
+        accountId: String,
+        discoveredLyrics: Map<String, WebDavEntry>,
+        canPruneMissing: Boolean,
+    ): Boolean {
+        val treeRootKey = "$WEBDAV_URI_SCHEME://$accountId"
+        val existing = db.getLocalLyricsRecords(uriPrefixFilter = treeRootKey)
+        if (discoveredLyrics.isEmpty() && existing.isEmpty()) return false
+
+        val upserts = ArrayList<IndexedLyricsRecord>()
+        val activeKeys = HashSet<String>(discoveredLyrics.size)
+        for ((displayPath, entry) in discoveredLyrics) {
+            val normLookup = normalizePathKey(displayPath).lowercase(Locale.ROOT)
+            activeKeys.add(normLookup)
+            val split = LyricsSidecarMatcher.stripLyricsExtension(entry.name) ?: continue
+            val parentRemote = WebDavUrlUtils.parentRemotePath(entry.remotePath) ?: "/"
+            val parentDirKey = WebDavUrlUtils.buildWebDavDisplayPath(accountId, parentRemote).lowercase(Locale.ROOT)
+            val prev = existing[normLookup]
+            val unchanged = (prev != null) &&
+                (prev.fileSize == entry.sizeBytes) &&
+                (prev.dateModifiedSec == entry.lastModifiedSec) &&
+                (prev.parentDirKey == parentDirKey)
+            if (unchanged) continue
+
+            val inLyricsFolder = parentRemote.split('/').any { it.equals("lyrics", ignoreCase = true) }
+            val (titleNorm, artistNorm) = LyricsSidecarMatcher.extractLightweightMetadata(split.second, "", entry.name)
+            upserts.add(
+                IndexedLyricsRecord(
+                    lookupKey = normLookup,
+                    parentDirKey = parentDirKey,
+                    treeRootKey = treeRootKey,
+                    path = displayPath,
+                    contentUriStr = WebDavUrlUtils.buildWebDavInternalUri(accountId, entry.remotePath),
+                    displayName = entry.name,
+                    stemLower = split.first.lowercase(Locale.ROOT),
+                    extLower = split.second,
+                    inLyricsFolder = inLyricsFolder,
+                    fileSize = entry.sizeBytes,
+                    dateModifiedSec = entry.lastModifiedSec,
+                    parsedTitleNorm = titleNorm,
+                    parsedArtistNorm = artistNorm,
+                    sourceTier = ScanSourceTier.SAF_DOCUMENT.name,
+                ),
+            )
+        }
+        val deleteKeys = if (canPruneMissing) existing.keys.filter { it !in activeKeys } else emptyList()
+        return db.applyLocalLyricsSync(upserts, deleteKeys)
     }
 
     // ═══ Remote Directory Walk & Art Warming ═══
@@ -300,6 +361,7 @@ class WebDavLibraryScanner(
         depth: Int,
         visitedDirs: MutableSet<String>,
         discovered: MutableMap<String, WebDavEntry>,
+        discoveredLyrics: MutableMap<String, WebDavEntry>,
         onError: (String) -> Unit,
     ): Boolean {
         if (depth > WEBDAV_MAX_SCAN_DEPTH) return true
@@ -321,13 +383,15 @@ class WebDavLibraryScanner(
                 subDirs.add(entry.remotePath)
             } else if (entry.isAudio) {
                 discovered[WebDavUrlUtils.buildWebDavDisplayPath(account.id, entry.remotePath)] = entry
+            } else if (isSupportedLyricsName(entry.name) && (entry.sizeBytes in 1L..MAX_LYRICS_SCAN_FILE_BYTES)) {
+                discoveredLyrics[WebDavUrlUtils.buildWebDavDisplayPath(account.id, entry.remotePath)] = entry
             }
         }
         if (subDirs.isEmpty()) return true
         return coroutineScope {
             subDirs.map { subDir ->
                 async(Dispatchers.IO) {
-                    walkDirectoryRecursive(account, password, subDir, depth + 1, visitedDirs, discovered, onError)
+                    walkDirectoryRecursive(account, password, subDir, depth + 1, visitedDirs, discovered, discoveredLyrics, onError)
                 }
             }.awaitAll().all { it }
         }

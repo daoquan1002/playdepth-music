@@ -343,6 +343,7 @@
     <string name="lyrics_instrumental_subtitle">इस रिकॉर्डिंग में कोई गायन ट्रैक मौजूद नहीं है।</string>
     <string name="lyrics_sync_action">सिंक</string>
     <string name="lyrics_reload_action">बोल पुनः लोड करें</string>
+    <string name="lyrics_import_action">गीत के बोल फ़ाइल आयात करें</string>
     <string name="lyrics_delay_action">सिंक ऑफ़सेट समायोजित करें</string>
     <string name="settings_lyrics_online_section_title">ऑनलाइन बोल</string>
     <string name="settings_lyrics_auto_download_title">ऑनलाइन बोल ऑटो-डाउनलोड करें</string>
@@ -604,6 +605,8 @@
     <string name="settings_lyrics_target_lang_code_hint">2-अक्षर ISO कोड। डिवाइस भाषा के लिए खाली छोड़ें।</string>
     <string name="toast_lyrics_translate_failed">गीत के बोल अनुवाद नहीं किए जा सके</string>
     <string name="toast_lyrics_online_not_found">ऑनलाइन बोल नहीं मिले</string>
+    <string name="toast_lyrics_import_success">गीत के बोल फ़ाइल आयात की गई</string>
+    <string name="toast_lyrics_import_invalid">असमर्थित या अमान्य गीत के बोल फ़ाइल</string>
     <string name="translation_free_powered_by_google">Google अनुवाद द्वारा संचालित</string>
 
     <!-- Audiophile DSP & Equalizer -->

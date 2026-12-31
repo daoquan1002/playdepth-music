@@ -11,6 +11,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
+import com.quandot.musicplayer.core.database.lyrics.LyricsSidecarMatcher
+
 // ═══ Constants ═══
 private const val MAX_VISITED_DIRS_PER_ROOT = 12_000
 private const val TIMESTAMP_SECONDS_CEILING = 10_000_000_000L
@@ -40,6 +42,7 @@ data class SafTraversalResult(
     val allTreesFullyAccessible: Boolean = anyTreeAccessible,
     val failedRoots: Set<String> = emptySet(),
     val playlistCandidates: List<ScannedPlaylistCandidate> = emptyList(),
+    val lyricsCandidates: List<ScannedLyricsCandidate> = emptyList(),
 )
 
 // ═══ SAF Data Source ═══
@@ -60,6 +63,7 @@ class DirectFileAudioDataSource(private val context: Context) {
         }
         val results = ArrayList<ScannedFileCandidate>(256)
         val playlistResults = ArrayList<ScannedPlaylistCandidate>(16)
+        val lyricsResults = ArrayList<ScannedLyricsCandidate>(64)
         val failedRoots = HashSet<String>()
         var anyAccessible = false
         var allFullyAccessible = true
@@ -73,6 +77,7 @@ class DirectFileAudioDataSource(private val context: Context) {
                 treeUri = treeUri,
                 out = results,
                 outPlaylists = playlistResults,
+                outLyrics = lyricsResults,
                 failedRoots = failedRoots,
             )
             if (treeOutcome.rootReadable) anyAccessible = true
@@ -84,6 +89,7 @@ class DirectFileAudioDataSource(private val context: Context) {
             allTreesFullyAccessible = allFullyAccessible,
             failedRoots = failedRoots,
             playlistCandidates = playlistResults,
+            lyricsCandidates = lyricsResults,
         )
     }
 
@@ -94,6 +100,7 @@ class DirectFileAudioDataSource(private val context: Context) {
         treeUri: Uri,
         out: MutableList<ScannedFileCandidate>,
         outPlaylists: MutableList<ScannedPlaylistCandidate>,
+        outLyrics: MutableList<ScannedLyricsCandidate>,
         failedRoots: MutableSet<String>
     ): TreeOutcome {
         val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
@@ -101,10 +108,13 @@ class DirectFileAudioDataSource(private val context: Context) {
                 failedRoots.add("saf://$treeUri")
                 return TreeOutcome(rootReadable = false, fullyAccessible = false)
             }
-        val stack = ArrayDeque<String>()
+        val stack = ArrayDeque<Pair<String, Boolean>>()
         val visitedDocIds = HashSet<String>()
         visitedDocIds.add(rootDocId)
-        stack.addLast(rootDocId)
+        val rootInLyrics = resolveDocumentIdToFilePath(rootDocId)
+            ?.substringAfterLast('/')
+            ?.equals("lyrics", ignoreCase = true) == true
+        stack.addLast(rootDocId to rootInLyrics)
 
         val projection = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -119,7 +129,7 @@ class DirectFileAudioDataSource(private val context: Context) {
         var visitedDirs = 0
         while (stack.isNotEmpty() && visitedDirs < MAX_VISITED_DIRS_PER_ROOT) {
             currentCoroutineContext().ensureActive()
-            val currentDocId = stack.removeFirst()
+            val (currentDocId, inLyricsBranch) = stack.removeFirst()
             visitedDirs++
 
             val childrenUri = runCatching {
@@ -142,6 +152,10 @@ class DirectFileAudioDataSource(private val context: Context) {
                     }
                     continue
                 }
+                val currentParentPath = resolveDocumentIdToFilePath(currentDocId).orEmpty()
+                val parentDirKey = currentParentPath.ifBlank { "saf://$rootDocId|$currentDocId" }.lowercase(Locale.ROOT)
+                val treeRootKey = treeUri.toString()
+
                 cursor.use { c ->
                     if (currentDocId == rootDocId) rootReadable = true
                     val idCol = c.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
@@ -159,7 +173,7 @@ class DirectFileAudioDataSource(private val context: Context) {
                         if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                             val lower = name.lowercase(Locale.ROOT)
                             if (lower !in SYSTEM_SKIP_DIR_NAMES && visitedDocIds.add(docId)) {
-                                stack.addLast(docId)
+                                stack.addLast(docId to (inLyricsBranch || (lower == "lyrics")))
                             }
                             continue
                         }
@@ -167,7 +181,8 @@ class DirectFileAudioDataSource(private val context: Context) {
                         val mimeLower = mime.lowercase(Locale.ROOT)
                         val isAudio = isSupportedAudioName(name) || mimeLower in SUPPORTED_SAF_AUDIO_MIMES
                         val isM3u = !isAudio && (isSupportedM3uName(name) || mimeLower in SUPPORTED_M3U_MIMES)
-                        if (!isAudio && !isM3u) continue
+                        val lyricsSplit = if (!isAudio && !isM3u) LyricsSidecarMatcher.stripLyricsExtension(name) else null
+                        if (!isAudio && !isM3u && (lyricsSplit == null)) continue
 
                         val hasSize = sizeCol >= 0 && !c.isNull(sizeCol)
                         var size = if (hasSize) c.getLong(sizeCol) else 0L
@@ -199,6 +214,26 @@ class DirectFileAudioDataSource(private val context: Context) {
                                     fileSize = size,
                                     dateModifiedSec = modSec,
                                     dateAddedSec = modSec,
+                                    sourceTier = ScanSourceTier.SAF_DOCUMENT,
+                                ),
+                            )
+                            continue
+                        }
+                        if (lyricsSplit != null) {
+                            if (size > MAX_LYRICS_SCAN_FILE_BYTES) continue
+                            outLyrics.add(
+                                ScannedLyricsCandidate(
+                                    lookupKey = lookupKey.lowercase(Locale.ROOT),
+                                    parentDirKey = parentDirKey,
+                                    treeRootKey = treeRootKey,
+                                    path = resolvedFilePath,
+                                    contentUri = docUri,
+                                    displayName = name,
+                                    stemLower = lyricsSplit.first.lowercase(Locale.ROOT),
+                                    extensionLower = lyricsSplit.second,
+                                    inLyricsFolder = inLyricsBranch,
+                                    fileSize = size,
+                                    dateModifiedSec = modSec,
                                     sourceTier = ScanSourceTier.SAF_DOCUMENT,
                                 ),
                             )

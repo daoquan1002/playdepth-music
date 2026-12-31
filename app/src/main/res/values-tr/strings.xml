@@ -342,6 +342,7 @@
     <string name="lyrics_instrumental_subtitle">Bu kayıtta vokal kanalı bulunmuyor.</string>
     <string name="lyrics_sync_action">Eşitle</string>
     <string name="lyrics_reload_action">Sözleri yeniden yükle</string>
+    <string name="lyrics_import_action">Şarkı sözü dosyası içe aktar</string>
     <string name="lyrics_delay_action">Senkronizasyon kaymasını ayarla</string>
     <string name="settings_lyrics_online_section_title">Çevrimiçi sözler</string>
     <string name="settings_lyrics_auto_download_title">Çevrimiçi sözleri otomatik indir</string>
@@ -603,6 +604,8 @@
     <string name="settings_lyrics_target_lang_code_hint">2 harfli ISO kodu. Cihaz dili için boş bırakın.</string>
     <string name="toast_lyrics_translate_failed">Şarkı sözleri çevrilemedi</string>
     <string name="toast_lyrics_online_not_found">Çevrimiçi şarkı sözleri bulunamadı</string>
+    <string name="toast_lyrics_import_success">Şarkı sözü dosyası içe aktarıldı</string>
+    <string name="toast_lyrics_import_invalid">Desteklenmeyen veya geçersiz şarkı sözü dosyası</string>
     <string name="translation_free_powered_by_google">Google Çeviri tarafından desteklenmektedir</string>
 
     <!-- Audiophile DSP & Equalizer -->

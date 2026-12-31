@@ -342,6 +342,7 @@
     <string name="lyrics_instrumental_subtitle">Ingen vokalspor finnes i dette opptaket.</string>
     <string name="lyrics_sync_action">Synkroniser</string>
     <string name="lyrics_reload_action">Last sangtekst på nytt</string>
+    <string name="lyrics_import_action">Importer sangtekstfil</string>
     <string name="lyrics_delay_action">Juster synkroniseringsforskyvning</string>
     <string name="settings_lyrics_online_section_title">Nettbasert sangtekst</string>
     <string name="settings_lyrics_auto_download_title">Last ned sangtekst automatisk</string>
@@ -603,6 +604,8 @@
     <string name="settings_lyrics_target_lang_code_hint">2-bokstavers ISO-kode. Tomt for enhetsspråk.</string>
     <string name="toast_lyrics_translate_failed">Kunne ikke oversette sangteksten</string>
     <string name="toast_lyrics_online_not_found">Fant ikke sangtekst på nett</string>
+    <string name="toast_lyrics_import_success">Sangtekstfil importert</string>
+    <string name="toast_lyrics_import_invalid">Ugyldig eller ikke-støttet sangtekstfil</string>
     <string name="translation_free_powered_by_google">Drevet av Google Oversetter</string>
 
     <!-- Audiophile DSP & Equalizer -->

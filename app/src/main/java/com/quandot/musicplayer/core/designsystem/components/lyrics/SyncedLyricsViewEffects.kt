@@ -224,6 +224,64 @@ internal fun shouldPublishSmoothClockTick(
     return hasLineNearPosition(lyrics, targetPosMs, boundaryMarginMs)
 }
 
+internal fun resolveInitialSyncedClockPosMs(
+    livePosMs: Long?,
+    anchorSongId: Long?,
+    expectedSongId: Long,
+    flowPosMs: Long,
+): Long {
+    if (livePosMs != null) return livePosMs.coerceAtLeast(0L)
+    if ((anchorSongId != null) && (anchorSongId != expectedSongId)) return 0L
+    return flowPosMs.coerceAtLeast(0L)
+}
+
+internal fun shouldSnapLiveClockFromPositionFlow(
+    flowPosMs: Long,
+    previousFlowPosMs: Long,
+    elapsedFlowNs: Long,
+    playbackSpeed: Float,
+    clockAnchorPosMs: Long,
+    isSeekPending: Boolean,
+    snapThresholdMs: Long = WORD_SYNC_SEEK_SNAP_THRESHOLD_MS,
+): Boolean {
+    if (abs(flowPosMs - clockAnchorPosMs) <= snapThresholdMs) return false
+    if (isSeekPending) return true
+    if (previousFlowPosMs == Long.MIN_VALUE) return false
+    val signedStepMs = flowPosMs - previousFlowPosMs
+    if (signedStepMs < -snapThresholdMs) return true
+    val safeSpeed = if ((playbackSpeed > 0f) && playbackSpeed.isFinite()) playbackSpeed else 1f
+    val expectedMaxForwardMs = if (elapsedFlowNs > 0L) {
+        ((elapsedFlowNs * safeSpeed) / NANOS_PER_MS_DOUBLE).toLong() + snapThresholdMs
+    } else {
+        snapThresholdMs
+    }
+    return signedStepMs > expectedMaxForwardMs
+}
+
+internal fun resolveNonVsyncFlowPositionMs(
+    flowPosMs: Long,
+    previousFlowPosMs: Long,
+    livePosMs: Long?,
+    currentSmoothPosMs: Long,
+    isSeekPending: Boolean,
+    isPlaying: Boolean,
+): Long {
+    if (isSeekPending && (abs(flowPosMs - currentSmoothPosMs) > WORD_SYNC_SEEK_SNAP_THRESHOLD_MS)) {
+        return flowPosMs.coerceAtLeast(0L)
+    }
+    val candidate = (livePosMs ?: flowPosMs).coerceAtLeast(0L)
+    if (!isPlaying) return candidate
+    if ((previousFlowPosMs == Long.MIN_VALUE) && (livePosMs == null) && (flowPosMs > WORD_SYNC_SEEK_SNAP_THRESHOLD_MS)) {
+        return candidate
+    }
+    val delta = candidate - currentSmoothPosMs
+    return if ((delta < 0L) && (abs(delta) <= WORD_SYNC_BACKWARD_HOLD_TOLERANCE_MS)) {
+        currentSmoothPosMs
+    } else {
+        candidate
+    }
+}
+
 internal fun hasLineNearPosition(
     lyrics: LyricDocument,
     posMs: Long,
@@ -233,12 +291,12 @@ internal fun hasLineNearPosition(
     for (i in lines.indices) {
         val line = lines[i]
         if (line.words.isEmpty()) continue
-        val effectiveStart = minOf(line.startMs, line.words.first().startMs)
+        val effectiveStart = resolveEffectiveLineStartMs(line, isWordSynced = true)
         val effectiveEnd = maxOf(line.endMs, line.words.maxOf { it.endMs })
         if ((posMs >= (effectiveStart - marginMs)) && (posMs <= (effectiveEnd + marginMs))) {
             return true
         }
-        if (effectiveStart > (posMs + marginMs)) break
+        if (line.startMs > (posMs + marginMs)) break
     }
     return false
 }
@@ -287,8 +345,14 @@ internal fun SyncedLyricsSmoothClockEffect(
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             val clock = LyricsPlaybackClock()
             val startNanos = SystemClock.elapsedRealtimeNanos()
+            val initialAnchor = PlaybackServiceGateway.peekLiveClockAnchor()
             val initialLive = PlaybackServiceGateway.getLivePlayerPositionMsForSong(songId)
-            val initialPos = initialLive ?: currentPositionMsFlow.value
+            val initialPos = resolveInitialSyncedClockPosMs(
+                livePosMs = initialLive,
+                anchorSongId = initialAnchor?.songId,
+                expectedSongId = songId,
+                flowPosMs = currentPositionMsFlow.value,
+            )
             clock.reset(initialPos, startNanos)
             anchorPosRef[0] = initialPos
             anchorPosRef[1] = startNanos
@@ -351,20 +415,46 @@ internal fun SyncedLyricsSmoothClockEffect(
             }
 
             launch {
+                var previousFlowPosMs = Long.MIN_VALUE
+                var previousFlowNanos = SystemClock.elapsedRealtimeNanos()
                 currentPositionMsFlow.collect { pos ->
                     val nowNanos = SystemClock.elapsedRealtimeNanos()
+                    val livePos = PlaybackServiceGateway.getLivePlayerPositionMsForSong(songId)
+                    val isSeekPending = PlaybackServiceGateway.hasPendingUserSeekForSong(songId)
                     if (!useVSyncClock) {
-                        clock.reset(pos, nowNanos)
-                        anchorPosRef[0] = pos
+                        val resolvedPos = resolveNonVsyncFlowPositionMs(
+                            flowPosMs = pos,
+                            previousFlowPosMs = previousFlowPosMs,
+                            livePosMs = livePos,
+                            currentSmoothPosMs = smoothPositionMsState.longValue,
+                            isSeekPending = isSeekPending,
+                            isPlaying = isPlaying,
+                        )
+                        previousFlowPosMs = pos
+                        previousFlowNanos = nowNanos
+                        clock.reset(resolvedPos, nowNanos)
+                        anchorPosRef[0] = resolvedPos
                         anchorPosRef[1] = nowNanos
                         lastClockWriteNanos = nowNanos
-                        hasClockAdvancedRef[0] = pos > 0L
-                        smoothPositionMsState.longValue = pos
-                        scheduleLineSyncWakeup(pos, nowNanos)
+                        hasClockAdvancedRef[0] = resolvedPos > 0L
+                        smoothPositionMsState.longValue = resolvedPos
+                        scheduleLineSyncWakeup(resolvedPos, nowNanos)
                         return@collect
                     }
+                    val speed = PlaybackServiceGateway.getLivePlaybackSpeed()
+                    val elapsedFlowNs = (nowNanos - previousFlowNanos).coerceAtLeast(0L)
                     if (liveReaderActive) {
-                        if (abs(pos - clock.anchorPosMs) > WORD_SYNC_SEEK_SNAP_THRESHOLD_MS) {
+                        val shouldSnap = shouldSnapLiveClockFromPositionFlow(
+                            flowPosMs = pos,
+                            previousFlowPosMs = previousFlowPosMs,
+                            elapsedFlowNs = elapsedFlowNs,
+                            playbackSpeed = speed,
+                            clockAnchorPosMs = clock.anchorPosMs,
+                            isSeekPending = isSeekPending,
+                        )
+                        previousFlowPosMs = pos
+                        previousFlowNanos = nowNanos
+                        if (shouldSnap) {
                             clock.reset(pos, nowNanos)
                             anchorPosRef[0] = pos
                             anchorPosRef[1] = nowNanos
@@ -375,12 +465,13 @@ internal fun SyncedLyricsSmoothClockEffect(
                         }
                         return@collect
                     }
+                    previousFlowPosMs = pos
+                    previousFlowNanos = nowNanos
                     if (pos > 0L) {
                         hasClockAdvancedRef[0] = true
                     } else if (clock.anchorPosMs > WORD_SYNC_SEEK_SNAP_THRESHOLD_MS) {
                         hasClockAdvancedRef[0] = false
                     }
-                    val speed = PlaybackServiceGateway.getLivePlaybackSpeed()
                     val leadMs = scaleDisplayLeadMs(presentationLead.leadMs(), speed)
                     val nextPos = clock.sampleFlow(
                         flowPosMs = pos,

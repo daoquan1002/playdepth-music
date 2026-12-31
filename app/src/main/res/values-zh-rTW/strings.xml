@@ -343,6 +343,7 @@
     <string name="lyrics_instrumental_subtitle">此錄音中不包含人聲軌道。</string>
     <string name="lyrics_sync_action">同步</string>
     <string name="lyrics_reload_action">重新載入歌詞</string>
+    <string name="lyrics_import_action">匯入歌詞檔案</string>
     <string name="lyrics_delay_action">調整同步偏移</string>
     <string name="settings_lyrics_online_section_title">線上歌詞</string>
     <string name="settings_lyrics_auto_download_title">自動下載線上歌詞</string>
@@ -591,6 +592,8 @@
     <string name="settings_lyrics_target_lang_code_hint">2 位 ISO 代碼，留空跟隨裝置語言。</string>
     <string name="toast_lyrics_translate_failed">無法翻譯歌詞</string>
     <string name="toast_lyrics_online_not_found">找不到線上歌詞</string>
+    <string name="toast_lyrics_import_success">已匯入歌詞檔案</string>
+    <string name="toast_lyrics_import_invalid">不支援或無效的歌詞檔案</string>
     <string name="translation_free_powered_by_google">由 Google 翻譯提供支援</string>
 
     <!-- Audiophile DSP & Equalizer -->

@@ -292,6 +292,72 @@ class NowPlayingLyricsStateTest {
         assertTransitionIndexMatchesUncached(lines, isWordSynced = true, maxPosMs = 55_000L)
     }
 
+    @Test
+    fun resolveActiveLyricState_corruptZeroOrEarlyWordOnLaterLine_neverHijacksAnchorIndex() {
+        val lines = listOf(
+            LyricLine(
+                startMs = 5_000L,
+                endMs = 9_000L,
+                text = "First verse line",
+                words = listOf(
+                    com.quandot.musicplayer.core.model.LyricWord(5_000L, 6_500L, "First"),
+                    com.quandot.musicplayer.core.model.LyricWord(6_500L, 9_000L, "line"),
+                ),
+            ),
+            LyricLine(
+                startMs = 10_000L,
+                endMs = 14_000L,
+                text = "Second verse line",
+                words = listOf(
+                    com.quandot.musicplayer.core.model.LyricWord(10_000L, 12_000L, "Second"),
+                    com.quandot.musicplayer.core.model.LyricWord(12_000L, 14_000L, "line"),
+                ),
+            ),
+            LyricLine(
+                startMs = 120_000L,
+                endMs = 124_000L,
+                text = "Late chorus with untimed prefix token",
+                words = listOf(
+                    com.quandot.musicplayer.core.model.LyricWord(0L, 0L, ""),
+                    com.quandot.musicplayer.core.model.LyricWord(120_200L, 124_000L, "Late chorus"),
+                ),
+            ),
+            LyricLine(
+                startMs = 150_000L,
+                endMs = 154_000L,
+                text = "Bridge with corrupt zero-start word",
+                words = listOf(
+                    com.quandot.musicplayer.core.model.LyricWord(0L, 300L, "Bridge"),
+                    com.quandot.musicplayer.core.model.LyricWord(150_500L, 154_000L, "end"),
+                ),
+            ),
+            LyricLine(
+                startMs = 170_000L,
+                endMs = 174_000L,
+                text = "Outro with corrupt early word",
+                words = listOf(
+                    com.quandot.musicplayer.core.model.LyricWord(12_000L, 12_300L, "Outro"),
+                    com.quandot.musicplayer.core.model.LyricWord(170_500L, 174_000L, "end"),
+                ),
+            ),
+        )
+
+        assertEquals(120_200L, resolveEffectiveLineStartMs(lines[2], isWordSynced = true))
+        assertEquals(150_500L, resolveEffectiveLineStartMs(lines[3], isWordSynced = true))
+        assertEquals(170_000L, resolveEffectiveLineStartMs(lines[4], isWordSynced = true))
+
+        val atFirstLine = resolveActiveLyricState(lines, positionMs = 6_000L, isWordSynced = true)
+        assertEquals(setOf(0), atFirstLine.activeIndices)
+
+        val atSecondLine = resolveActiveLyricState(lines, positionMs = 11_000L, isWordSynced = true)
+        assertEquals(setOf(1), atSecondLine.activeIndices)
+
+        val atEarlyCorruptTime = resolveActiveLyricState(lines, positionMs = 13_000L, isWordSynced = true)
+        assertEquals(setOf(1), atEarlyCorruptTime.activeIndices)
+
+        assertTransitionIndexMatchesUncached(lines, isWordSynced = true, maxPosMs = 180_000L)
+    }
+
     private fun assertTransitionIndexMatchesUncached(
         lines: List<LyricLine>,
         isWordSynced: Boolean,

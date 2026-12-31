@@ -357,4 +357,91 @@ class SyncedLyricsClockTest {
             ),
         )
     }
+
+    @Test
+    fun syncFlowGuards_ignoreStaleLaggingPollAndCrossSongInitialPosition() {
+        assertEquals(
+            0L,
+            resolveInitialSyncedClockPosMs(
+                livePosMs = null,
+                anchorSongId = 101L,
+                expectedSongId = 202L,
+                flowPosMs = 185_000L,
+            ),
+        )
+        assertEquals(
+            92_000L,
+            resolveInitialSyncedClockPosMs(
+                livePosMs = null,
+                anchorSongId = null,
+                expectedSongId = 202L,
+                flowPosMs = 92_000L,
+            ),
+        )
+        assertFalse(
+            shouldSnapLiveClockFromPositionFlow(
+                flowPosMs = 185_000L,
+                previousFlowPosMs = Long.MIN_VALUE,
+                elapsedFlowNs = 0L,
+                playbackSpeed = 1f,
+                clockAnchorPosMs = 30L,
+                isSeekPending = false,
+            ),
+        )
+        assertFalse(
+            shouldSnapLiveClockFromPositionFlow(
+                flowPosMs = 11_000L,
+                previousFlowPosMs = 10_000L,
+                elapsedFlowNs = 1_000_000_000L,
+                playbackSpeed = 1f,
+                clockAnchorPosMs = 11_400L,
+                isSeekPending = false,
+            ),
+        )
+        assertTrue(
+            shouldSnapLiveClockFromPositionFlow(
+                flowPosMs = 42_000L,
+                previousFlowPosMs = 10_000L,
+                elapsedFlowNs = 500_000_000L,
+                playbackSpeed = 1f,
+                clockAnchorPosMs = 11_400L,
+                isSeekPending = false,
+            ),
+        )
+        assertTrue(
+            shouldSnapLiveClockFromPositionFlow(
+                flowPosMs = 2_000L,
+                previousFlowPosMs = 45_000L,
+                elapsedFlowNs = 500_000_000L,
+                playbackSpeed = 1f,
+                clockAnchorPosMs = 45_200L,
+                isSeekPending = false,
+            ),
+        )
+        assertEquals(
+            30_050L,
+            resolveNonVsyncFlowPositionMs(
+                flowPosMs = 29_980L,
+                previousFlowPosMs = 29_500L,
+                livePosMs = 30_050L,
+                currentSmoothPosMs = 30_020L,
+                isSeekPending = false,
+                isPlaying = true,
+            ),
+        )
+        assertEquals(
+            12_000L,
+            resolveNonVsyncFlowPositionMs(
+                flowPosMs = 12_000L,
+                previousFlowPosMs = 30_000L,
+                livePosMs = 30_050L,
+                currentSmoothPosMs = 30_020L,
+                isSeekPending = true,
+                isPlaying = true,
+            ),
+        )
+        assertTrue(isScrollStepStalledAtEdge(displacementPx = 0.12f, consumedPx = 0f))
+        assertFalse(isScrollStepStalledAtEdge(displacementPx = 0.12f, consumedPx = 0.12f))
+        assertFalse(isScrollStepStalledAtEdge(displacementPx = 0.02f, consumedPx = 0f))
+    }
 }

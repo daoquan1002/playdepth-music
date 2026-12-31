@@ -2,6 +2,8 @@
 package com.quandot.musicplayer.core.designsystem.components.lyrics
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.foundation.background
@@ -29,6 +31,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,7 +45,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.audio.AudioOutputUiState
 import com.quandot.musicplayer.core.audio.PlaybackServiceGateway
@@ -50,6 +57,7 @@ import com.quandot.musicplayer.core.database.lyrics.LyricsFetchOptions
 import com.quandot.musicplayer.core.database.lyrics.LyricsRepository
 import com.quandot.musicplayer.core.database.lyrics.LyricsScriptDetector
 import com.quandot.musicplayer.core.database.lyrics.ScriptAnalysisResult
+import com.quandot.musicplayer.core.database.lyrics.readBoundedImportLyricsText
 import com.quandot.musicplayer.core.designsystem.components.ExpressiveLoadingIndicator
 import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
 import com.quandot.musicplayer.core.designsystem.theme.LocalScreenVisible
@@ -401,6 +409,51 @@ fun NowPlayingLyricsPanel(
         reloadNonce++
     }
 
+    val coroutineScope = rememberCoroutineScope()
+    val latestSong by rememberUpdatedState(song)
+    val latestOnCacheUpdated by rememberUpdatedState(onLyricsCacheUpdated)
+    val importLyricsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val targetSong = latestSong
+        coroutineScope.launch {
+            val (displayName, rawText) = withContext(Dispatchers.IO) {
+                readBoundedImportLyricsText(context, uri)
+            }
+            val imported = if (!rawText.isNullOrBlank()) {
+                repo.importLocalLyrics(targetSong, rawText, displayName)
+            } else {
+                null
+            }
+            if ((imported != null) && !imported.isEmpty) {
+                enhancementCoordinator.setDisplayMode(null, targetSong.id)
+                if (latestSong.id == targetSong.id) {
+                    baseLyrics = imported
+                    lastKnownBaseLyrics = imported
+                    enhancedLyrics = imported
+                    lastKnownEnhancedLyrics = imported
+                    isLoading = false
+                }
+                latestOnCacheUpdated?.invoke()
+                Toast.makeText(
+                    context,
+                    resources.getString(R.string.toast_lyrics_import_success),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            } else {
+                Toast.makeText(
+                    context,
+                    resources.getString(R.string.toast_lyrics_import_invalid),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+    val triggerImportLyrics: () -> Unit = {
+        runCatching { importLyricsLauncher.launch(arrayOf("*/*")) }
+    }
+
     val panelState = when {
         isLoading -> LyricsPanelState.LOADING
         lyrics?.isInstrumental == true -> LyricsPanelState.INSTRUMENTAL
@@ -459,6 +512,7 @@ fun NowPlayingLyricsPanel(
                     chipContainerColor = chipContainerColor,
                     chipContentColor = chipContentColor,
                     onReloadLyrics = triggerManualReload,
+                    onImportLyrics = triggerImportLyrics,
                 )
                 LyricsPanelState.EMPTY -> EmptyLyricsState(
                     isCompact = isCompact,
@@ -466,6 +520,7 @@ fun NowPlayingLyricsPanel(
                     chipContainerColor = chipContainerColor,
                     chipContentColor = chipContentColor,
                     onReloadLyrics = triggerManualReload,
+                    onImportLyrics = triggerImportLyrics,
                 )
                 LyricsPanelState.SYNCED,
                 LyricsPanelState.STATIC,
@@ -502,6 +557,7 @@ fun NowPlayingLyricsPanel(
                     onSeekToMs = onSeekToMs,
                     onOpenSyncDelayDialog = { showDelayDialog = true },
                     onReloadLyrics = triggerManualReload,
+                    onImportLyrics = triggerImportLyrics,
                 )
             }
         }
@@ -698,6 +754,7 @@ internal fun NowPlayingLyricsStateContent(
     onSeekToMs: (Long) -> Unit,
     onOpenSyncDelayDialog: () -> Unit,
     onReloadLyrics: () -> Unit,
+    onImportLyrics: () -> Unit,
 ) {
     val resolved = snapshotLyrics ?: return
     val rowCanTr = resolved.hasAnyTransliteration || canTransliterate
@@ -751,6 +808,7 @@ internal fun NowPlayingLyricsStateContent(
             onSeekToMs = onSeekToMs,
             onOpenSyncDelayDialog = onOpenSyncDelayDialog,
             onReloadLyrics = onReloadLyrics,
+            onImportLyrics = onImportLyrics,
         )
         LyricsPanelState.STATIC -> StaticLyricsList(
             songId = snapshotSongId,
@@ -774,6 +832,7 @@ internal fun NowPlayingLyricsStateContent(
             onCycleDisplayMode = cycleMode,
             onUpgradeWithByok = onUpgradeWithByok,
             onReloadLyrics = onReloadLyrics,
+            onImportLyrics = onImportLyrics,
         )
         else -> Unit
     }

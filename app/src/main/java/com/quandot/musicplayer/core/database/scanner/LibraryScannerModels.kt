@@ -6,6 +6,7 @@ import java.io.File
 import java.util.Locale
 
 import com.quandot.musicplayer.core.common.LibraryScanMode
+import com.quandot.musicplayer.core.database.lyrics.LyricsSidecarMatcher
 import com.quandot.musicplayer.core.model.Album
 import com.quandot.musicplayer.core.model.Song
 
@@ -19,6 +20,11 @@ val SUPPORTED_AUDIO_EXTENSIONS: Set<String> = setOf(
 
 /** Playlist file extensions supported by the M3U scanner across both scan modes. */
 val SUPPORTED_M3U_EXTENSIONS: Set<String> = setOf("m3u", "m3u8")
+
+/** External lyrics sidecar extensions indexed alongside library scans. */
+val SUPPORTED_LYRICS_EXTENSIONS: Set<String> = setOf("ttml", "yaml", "yml", "lrc", "txt")
+
+const val MAX_LYRICS_SCAN_FILE_BYTES: Long = 512L * 1024L
 
 const val DEFAULT_MIN_DURATION_MS: Long = 10_000L
 const val SYNTHETIC_SONG_ID_FLAG: Long = 0x40000000L
@@ -94,6 +100,21 @@ data class ScannedPlaylistCandidate(
     val sourceTier: ScanSourceTier,
 )
 
+data class ScannedLyricsCandidate(
+    val lookupKey: String,
+    val parentDirKey: String,
+    val treeRootKey: String,
+    val path: String,
+    val contentUri: Uri? = null,
+    val displayName: String,
+    val stemLower: String,
+    val extensionLower: String,
+    val inLyricsFolder: Boolean,
+    val fileSize: Long,
+    val dateModifiedSec: Long,
+    val sourceTier: ScanSourceTier,
+)
+
 /**
  * Combined tag and Hi-Res technical metadata extracted in a single file open by
  * [AudioMetadataParser].
@@ -155,7 +176,8 @@ data class ScanDeltaResult(
     val affectedAlbumKeys: Set<String>,
     val newlyAddedOrUpdatedAlbumKeys: Set<String>,
     val durationMs: Long,
-    val playlistsChanged: Boolean = false
+    val playlistsChanged: Boolean = false,
+    val lyricsChanged: Boolean = false,
 )
 
 // ═══ Path & Extension Helpers ═══
@@ -182,6 +204,11 @@ fun isSupportedM3uName(nameOrPath: String?): Boolean {
     if (nameOrPath.isNullOrBlank()) return false
     val ext = extractExtensionLower(nameOrPath)
     return ext in SUPPORTED_M3U_EXTENSIONS
+}
+
+fun isSupportedLyricsName(nameOrPath: String?): Boolean {
+    if (nameOrPath.isNullOrBlank()) return false
+    return LyricsSidecarMatcher.stripLyricsExtension(nameOrPath) != null
 }
 
 fun extractExtensionLower(nameOrPath: String?): String {

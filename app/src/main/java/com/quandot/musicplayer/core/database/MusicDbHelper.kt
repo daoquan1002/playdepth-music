@@ -17,6 +17,7 @@ import org.json.JSONObject
 
 import com.quandot.musicplayer.core.common.PDLog
 import com.quandot.musicplayer.core.common.PerfTrace
+import com.quandot.musicplayer.core.database.lyrics.IndexedLyricsRecord
 import com.quandot.musicplayer.core.database.scanner.SongFingerprint
 import com.quandot.musicplayer.core.database.scanner.SongUpsertEntry
 import com.quandot.musicplayer.core.database.scanner.normalizePathKey
@@ -63,7 +64,7 @@ class MusicDbHelper private constructor(context: Context) :
             }
 
         const val DATABASE_NAME = "soopidoo_music.db"
-        const val DATABASE_VERSION = 13
+        const val DATABASE_VERSION = 14
         internal const val PLAYBACK_HISTORY_MAX_ROWS = 5_000
         internal const val PLAYBACK_HISTORY_PRUNE_INTERVAL = 50
         const val DB_BATCH_SIZE = 150
@@ -150,6 +151,22 @@ class MusicDbHelper private constructor(context: Context) :
         const val COL_LE_LINES_JSON = "lines_json"
         const val COL_LE_SOURCE_TYPE = "source_type"
         const val COL_LE_UPDATED_AT = "updated_at"
+
+        const val TABLE_LOCAL_LYRICS = "local_lyrics_files"
+        const val COL_LYR_LOOKUP_KEY = "lookup_key"
+        const val COL_LYR_PARENT_DIR_KEY = "parent_dir_key"
+        const val COL_LYR_TREE_ROOT_KEY = "tree_root_key"
+        const val COL_LYR_PATH = "path"
+        const val COL_LYR_CONTENT_URI = "content_uri"
+        const val COL_LYR_DISPLAY_NAME = "display_name"
+        const val COL_LYR_STEM_LOWER = "stem_lower"
+        const val COL_LYR_EXT_LOWER = "ext_lower"
+        const val COL_LYR_IN_LYRICS_FOLDER = "in_lyrics_folder"
+        const val COL_LYR_FILE_SIZE = "file_size"
+        const val COL_LYR_DATE_MODIFIED_SEC = "date_modified_sec"
+        const val COL_LYR_PARSED_TITLE_NORM = "parsed_title_norm"
+        const val COL_LYR_PARSED_ARTIST_NORM = "parsed_artist_norm"
+        const val COL_LYR_SOURCE_TIER = "source_tier"
 
         private val CREATE_HISTORY_SQL = """
             CREATE TABLE IF NOT EXISTS $TABLE_PLAYBACK_HISTORY (
@@ -248,6 +265,7 @@ class MusicDbHelper private constructor(context: Context) :
         db.execSQL(CREATE_QUEUE_SQL)
         createPlaybackQueueBlobTable(db)
         createLyricEnhancementsTable(db)
+        createLocalLyricsTable(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -269,6 +287,7 @@ class MusicDbHelper private constructor(context: Context) :
         if (oldVersion < 11) createLyricEnhancementsTable(db)
         if (oldVersion < 12) createPlaybackQueueBlobTable(db)
         if (oldVersion < 13) upgradePlaylistsToV13(db)
+        if (oldVersion < 14) createLocalLyricsTable(db)
     }
 
     override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -362,6 +381,32 @@ class MusicDbHelper private constructor(context: Context) :
             )
             """.trimIndent(),
         )
+    }
+
+    private fun createLocalLyricsTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS $TABLE_LOCAL_LYRICS (
+                $COL_LYR_LOOKUP_KEY TEXT PRIMARY KEY,
+                $COL_LYR_PARENT_DIR_KEY TEXT NOT NULL,
+                $COL_LYR_TREE_ROOT_KEY TEXT NOT NULL,
+                $COL_LYR_PATH TEXT NOT NULL,
+                $COL_LYR_CONTENT_URI TEXT NOT NULL,
+                $COL_LYR_DISPLAY_NAME TEXT NOT NULL,
+                $COL_LYR_STEM_LOWER TEXT NOT NULL,
+                $COL_LYR_EXT_LOWER TEXT NOT NULL,
+                $COL_LYR_IN_LYRICS_FOLDER INTEGER NOT NULL DEFAULT 0,
+                $COL_LYR_FILE_SIZE INTEGER NOT NULL DEFAULT 0,
+                $COL_LYR_DATE_MODIFIED_SEC INTEGER NOT NULL DEFAULT 0,
+                $COL_LYR_PARSED_TITLE_NORM TEXT NOT NULL DEFAULT '',
+                $COL_LYR_PARSED_ARTIST_NORM TEXT NOT NULL DEFAULT '',
+                $COL_LYR_SOURCE_TIER TEXT NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_lyrics_parent ON $TABLE_LOCAL_LYRICS ($COL_LYR_PARENT_DIR_KEY)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_lyrics_stem ON $TABLE_LOCAL_LYRICS ($COL_LYR_STEM_LOWER)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_lyrics_folder_title ON $TABLE_LOCAL_LYRICS ($COL_LYR_IN_LYRICS_FOLDER, $COL_LYR_PARSED_TITLE_NORM)")
     }
 
     private fun safeAddColumn(db: SQLiteDatabase, colName: String, definition: String) {
@@ -961,6 +1006,20 @@ class MusicDbHelper private constructor(context: Context) :
         missingRecords: List<M3uPlaylistSyncRecord>,
         canPruneMissing: Boolean,
     ): Boolean = dbApplyM3uPlaylistSync(operations, missingRecords, canPruneMissing)
+    internal fun getLocalLyricsRecords(
+        uriPrefixFilter: String? = null,
+        excludeWebDav: Boolean = false,
+    ): Map<String, IndexedLyricsRecord> = dbGetLocalLyricsRecords(uriPrefixFilter, excludeWebDav)
+    internal fun applyLocalLyricsSync(
+        upserts: List<IndexedLyricsRecord>,
+        deleteLookupKeys: List<String>,
+    ): Boolean = dbApplyLocalLyricsSync(upserts, deleteLookupKeys)
+    internal fun queryCandidateLyricsForTrack(
+        parentDirKeys: List<String>,
+        stemLower: String,
+        normTrackTitle: String,
+        webDavTreeRootKey: String? = null,
+    ): List<IndexedLyricsRecord> = dbQueryCandidateLyricsForTrack(parentDirKeys, stemLower, normTrackTitle, webDavTreeRootKey)
     fun getAllFavoriteSongIds(): Set<Long> = dbGetAllFavoriteSongIds()
     fun isSongFavorite(songId: Long): Boolean = dbIsSongFavorite(songId)
     fun toggleFavorite(songId: Long): Boolean = dbToggleFavorite(songId)

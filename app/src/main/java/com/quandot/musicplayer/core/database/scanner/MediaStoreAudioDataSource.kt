@@ -19,6 +19,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 import com.quandot.musicplayer.core.common.PDLog
+import com.quandot.musicplayer.core.database.lyrics.LyricsSidecarMatcher
 
 // ═══ Constants & Result Contract ═══
 private const val TRACK_DISC_MODULO = 1000
@@ -34,6 +35,8 @@ data class MediaStoreQueryResult(
     val failedVolumeRoots: Set<String> = emptySet(),
     val playlistCandidates: List<ScannedPlaylistCandidate> = emptyList(),
     val playlistQuerySucceeded: Boolean = querySucceeded,
+    val lyricsCandidates: List<ScannedLyricsCandidate> = emptyList(),
+    val lyricsQuerySucceeded: Boolean = querySucceeded,
 )
 
 // ═══ Tier 1 Data Source ═══
@@ -118,7 +121,7 @@ class MediaStoreAudioDataSource(private val context: Context) {
             "MEDIASTORE_QUERY_DONE",
             "volumes=${volumeUris.size} ok=$anyQuerySucceeded allOk=$allVolumesSucceeded failedRoots=${failedVolumeRoots.size} rawRows=$rawRowCount candidates=${candidates.size}",
         )
-        val (playlistCandidates, playlistQueryOk) = queryPlaylistFiles(
+        val (playlistCandidates, lyricsCandidates, companionQueryOk) = queryCompanionFiles(
             normalizedCustomScanFolders = normalizedCustomScanFolders,
             nomediaCache = nomediaCache,
             volumePathMap = volumePathMap,
@@ -129,7 +132,9 @@ class MediaStoreAudioDataSource(private val context: Context) {
             allVolumesSucceeded = anyQuerySucceeded && allVolumesSucceeded,
             failedVolumeRoots = failedVolumeRoots,
             playlistCandidates = playlistCandidates,
-            playlistQuerySucceeded = playlistQueryOk && allVolumesSucceeded,
+            playlistQuerySucceeded = companionQueryOk && allVolumesSucceeded,
+            lyricsCandidates = lyricsCandidates,
+            lyricsQuerySucceeded = companionQueryOk && allVolumesSucceeded,
         )
     }
 
@@ -163,12 +168,13 @@ class MediaStoreAudioDataSource(private val context: Context) {
         return map
     }
 
-    private suspend fun queryPlaylistFiles(
+    private suspend fun queryCompanionFiles(
         normalizedCustomScanFolders: List<String>,
         nomediaCache: MutableMap<String, Boolean>,
         volumePathMap: Map<String, String>,
-    ): Pair<List<ScannedPlaylistCandidate>, Boolean> {
-        val out = ArrayList<ScannedPlaylistCandidate>(16)
+    ): Triple<List<ScannedPlaylistCandidate>, List<ScannedLyricsCandidate>, Boolean> {
+        val outPlaylists = ArrayList<ScannedPlaylistCandidate>(16)
+        val outLyrics = ArrayList<ScannedLyricsCandidate>(32)
         val seenIds = HashSet<Long>()
         val seenKeys = HashSet<String>()
         val coreProjection = arrayOf(
@@ -191,12 +197,20 @@ class MediaStoreAudioDataSource(private val context: Context) {
         @Suppress("DEPRECATION")
         val selection = "${MediaStore.Files.FileColumns.MEDIA_TYPE} = ? OR " +
             "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ? OR " +
+            "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ? OR " +
+            "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ? OR " +
+            "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ? OR " +
+            "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ? OR " +
             "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ?"
         @Suppress("DEPRECATION")
         val selectionArgs = arrayOf(
             MediaStore.Files.FileColumns.MEDIA_TYPE_PLAYLIST.toString(),
             "%.m3u",
             "%.m3u8",
+            "%.ttml",
+            "%.yaml",
+            "%.yml",
+            "%.lrc",
         )
 
         var anyQueryOk = false
@@ -208,7 +222,7 @@ class MediaStoreAudioDataSource(private val context: Context) {
             if (cursor != null) {
                 anyQueryOk = true
                 cursor.use { c ->
-                    drainPlaylistCursor(
+                    drainCompanionCursor(
                         cursor = c,
                         volumeUri = filesUri,
                         normalizedCustomScanFolders = normalizedCustomScanFolders,
@@ -216,7 +230,8 @@ class MediaStoreAudioDataSource(private val context: Context) {
                         volumePathMap = volumePathMap,
                         seenIds = seenIds,
                         seenKeys = seenKeys,
-                        out = out,
+                        outPlaylists = outPlaylists,
+                        outLyrics = outLyrics,
                     )
                 }
             } else {
@@ -228,7 +243,7 @@ class MediaStoreAudioDataSource(private val context: Context) {
             currentCoroutineContext().ensureActive()
             queryFilteredWithFallback(externalFilesUri, extendedProjection, coreProjection, selection, selectionArgs)?.use { c ->
                 anyQueryOk = true
-                drainPlaylistCursor(
+                drainCompanionCursor(
                     cursor = c,
                     volumeUri = externalFilesUri,
                     normalizedCustomScanFolders = normalizedCustomScanFolders,
@@ -236,11 +251,12 @@ class MediaStoreAudioDataSource(private val context: Context) {
                     volumePathMap = volumePathMap,
                     seenIds = seenIds,
                     seenKeys = seenKeys,
-                    out = out,
+                    outPlaylists = outPlaylists,
+                    outLyrics = outLyrics,
                 )
             }
         }
-        return out to (anyQueryOk && allVolOk)
+        return Triple(outPlaylists, outLyrics, anyQueryOk && allVolOk)
     }
 
     private fun queryFilteredWithFallback(
@@ -267,7 +283,7 @@ class MediaStoreAudioDataSource(private val context: Context) {
         }
     }
 
-    private suspend fun drainPlaylistCursor(
+    private suspend fun drainCompanionCursor(
         cursor: Cursor,
         volumeUri: Uri,
         normalizedCustomScanFolders: List<String>,
@@ -275,7 +291,8 @@ class MediaStoreAudioDataSource(private val context: Context) {
         volumePathMap: Map<String, String>,
         seenIds: HashSet<Long>,
         seenKeys: HashSet<String>,
-        out: MutableList<ScannedPlaylistCandidate>,
+        outPlaylists: MutableList<ScannedPlaylistCandidate>,
+        outLyrics: MutableList<ScannedLyricsCandidate>,
     ) {
         val idCol = cursor.getColumnIndex(MediaStore.Files.FileColumns._ID)
         if (idCol < 0) return
@@ -287,6 +304,7 @@ class MediaStoreAudioDataSource(private val context: Context) {
         val dateAddedCol = cursor.getColumnIndex(MediaStore.Files.FileColumns.DATE_ADDED)
         val relPathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) cursor.getColumnIndex(MediaStore.Files.FileColumns.RELATIVE_PATH) else -1
         val volNameCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) cursor.getColumnIndex(MediaStore.Files.FileColumns.VOLUME_NAME) else -1
+        val maxCompanionBytes = maxOf(MAX_M3U_FILE_BYTES.toLong(), MAX_LYRICS_SCAN_FILE_BYTES)
 
         var rows = 0
         while (cursor.moveToNext()) {
@@ -297,7 +315,7 @@ class MediaStoreAudioDataSource(private val context: Context) {
 
             val hasSize = (sizeCol >= 0) && !cursor.isNull(sizeCol)
             val fileSize = if (hasSize) cursor.getLong(sizeCol) else 0L
-            if ((hasSize && (fileSize <= 0L)) || (fileSize > MAX_M3U_FILE_BYTES)) continue
+            if ((hasSize && (fileSize <= 0L)) || (fileSize > maxCompanionBytes)) continue
 
             val displayName = if (displayNameCol >= 0) cursor.getString(displayNameCol).orEmpty() else ""
             val resolvedPath = resolveNormalizedPath(
@@ -309,7 +327,10 @@ class MediaStoreAudioDataSource(private val context: Context) {
             )
 
             val nameForExt = resolvedPath.ifBlank { displayName }
-            if (!isSupportedM3uName(nameForExt)) continue
+            val isM3u = isSupportedM3uName(nameForExt)
+            val lyricsSplit = if (!isM3u) LyricsSidecarMatcher.stripLyricsExtension(nameForExt) else null
+            val isLyrics = (lyricsSplit != null) && (lyricsSplit.second != "txt")
+            if (!isM3u && !isLyrics) continue
             if (resolvedPath.isNotBlank() && !isPathWithinFolders(resolvedPath, normalizedCustomScanFolders) && isPathInNomediaDirectory(resolvedPath, nomediaCache)) {
                 continue
             }
@@ -318,18 +339,42 @@ class MediaStoreAudioDataSource(private val context: Context) {
             val lookupKey = resolvedPath.ifBlank { "saf://$contentUri" }
             if (!seenKeys.add(lookupKey.lowercase(Locale.ROOT))) continue
 
-            out.add(
-                ScannedPlaylistCandidate(
-                    lookupKey = lookupKey,
-                    path = resolvedPath,
-                    contentUri = contentUri,
-                    displayName = displayName.ifBlank { File(resolvedPath).name },
-                    fileSize = fileSize,
-                    dateModifiedSec = if ((dateModCol >= 0) && !cursor.isNull(dateModCol)) cursor.getLong(dateModCol) else 0L,
-                    dateAddedSec = if ((dateAddedCol >= 0) && !cursor.isNull(dateAddedCol)) cursor.getLong(dateAddedCol) else 0L,
-                    sourceTier = ScanSourceTier.MEDIA_STORE,
-                ),
-            )
+            val modSec = if ((dateModCol >= 0) && !cursor.isNull(dateModCol)) cursor.getLong(dateModCol) else 0L
+            if (isM3u) {
+                if (fileSize > MAX_M3U_FILE_BYTES) continue
+                outPlaylists.add(
+                    ScannedPlaylistCandidate(
+                        lookupKey = lookupKey,
+                        path = resolvedPath,
+                        contentUri = contentUri,
+                        displayName = displayName.ifBlank { File(resolvedPath).name },
+                        fileSize = fileSize,
+                        dateModifiedSec = modSec,
+                        dateAddedSec = if ((dateAddedCol >= 0) && !cursor.isNull(dateAddedCol)) cursor.getLong(dateAddedCol) else 0L,
+                        sourceTier = ScanSourceTier.MEDIA_STORE,
+                    ),
+                )
+            } else if (lyricsSplit != null) {
+                if (fileSize > MAX_LYRICS_SCAN_FILE_BYTES) continue
+                val resolvedParent = resolvedPath.takeIf { it.isNotBlank() }?.let { File(it).parent?.let(::normalizePathKey) }.orEmpty()
+                val inLyricsFolder = resolvedParent.split('/').any { it.equals("lyrics", ignoreCase = true) }
+                outLyrics.add(
+                    ScannedLyricsCandidate(
+                        lookupKey = lookupKey.lowercase(Locale.ROOT),
+                        parentDirKey = resolvedParent.ifBlank { "mediastore:$volumeUri" }.lowercase(Locale.ROOT),
+                        treeRootKey = "mediastore",
+                        path = resolvedPath,
+                        contentUri = contentUri,
+                        displayName = displayName.ifBlank { File(resolvedPath).name },
+                        stemLower = lyricsSplit.first.lowercase(Locale.ROOT),
+                        extensionLower = lyricsSplit.second,
+                        inLyricsFolder = inLyricsFolder,
+                        fileSize = fileSize,
+                        dateModifiedSec = modSec,
+                        sourceTier = ScanSourceTier.MEDIA_STORE,
+                    ),
+                )
+            }
         }
     }
 

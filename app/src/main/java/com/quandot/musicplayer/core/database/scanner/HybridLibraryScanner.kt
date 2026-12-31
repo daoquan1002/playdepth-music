@@ -37,6 +37,10 @@ import com.quandot.musicplayer.core.common.PerfTrace
 import com.quandot.musicplayer.core.common.isUnknownAlbumName
 import com.quandot.musicplayer.core.database.M3uSyncDbOp
 import com.quandot.musicplayer.core.database.MusicDbHelper
+import com.quandot.musicplayer.core.database.lyrics.EmbeddedLyricsExtractor
+import com.quandot.musicplayer.core.database.lyrics.IndexedLyricsRecord
+import com.quandot.musicplayer.core.database.lyrics.LyricsSidecarMatcher
+import com.quandot.musicplayer.core.database.lyrics.MAX_LYRICS_HEADER_PEEK_BYTES
 import com.quandot.musicplayer.core.model.Album
 import com.quandot.musicplayer.core.model.LibraryScanState
 import com.quandot.musicplayer.core.model.NATURAL_TEXT_COMPARATOR
@@ -155,23 +159,29 @@ class HybridLibraryScanner(
                 val tier1Result: MediaStoreQueryResult
                 val tier2Candidates: List<ScannedFileCandidate>
                 val tier2PlaylistCandidates: List<ScannedPlaylistCandidate>
+                val tier2LyricsCandidates: List<ScannedLyricsCandidate>
                 val discoverySucceeded: Boolean
                 val playlistDiscoverySucceeded: Boolean
+                val lyricsDiscoverySucceeded: Boolean
                 when (config.scanMode) {
                     LibraryScanMode.FOLDER_SAF -> {
                         val safResult = directFileSource.traverseSafTrees(config.safTreeUris)
                         tier1Result = MediaStoreQueryResult(emptyList(), safResult.anyTreeAccessible, safResult.allTreesFullyAccessible, safResult.failedRoots)
                         tier2Candidates = safResult.candidates
                         tier2PlaylistCandidates = safResult.playlistCandidates
+                        tier2LyricsCandidates = safResult.lyricsCandidates
                         discoverySucceeded = safResult.anyTreeAccessible
                         playlistDiscoverySucceeded = safResult.anyTreeAccessible && safResult.allTreesFullyAccessible
+                        lyricsDiscoverySucceeded = safResult.anyTreeAccessible && safResult.allTreesFullyAccessible
                     }
                     LibraryScanMode.DEFAULT_MEDIASTORE -> {
                         tier1Result = mediaStoreSource.queryAllVolumes(config.minDurationMs, normalizedCustomScan)
                         tier2Candidates = emptyList()
                         tier2PlaylistCandidates = emptyList()
+                        tier2LyricsCandidates = emptyList()
                         discoverySucceeded = tier1Result.querySucceeded
                         playlistDiscoverySucceeded = tier1Result.playlistQuerySucceeded
+                        lyricsDiscoverySucceeded = tier1Result.lyricsQuerySucceeded
                     }
                 }
                 currentCoroutineContext().ensureActive()
@@ -267,10 +277,15 @@ class HybridLibraryScanner(
                     audioDelta = audioDelta,
                     canPruneMissing = playlistDiscoverySucceeded,
                 )
+                val lyricsChanged = syncLocalLyricsIndex(
+                    tier1Lyrics = tier1Result.lyricsCandidates,
+                    tier2Lyrics = tier2LyricsCandidates,
+                    canPruneMissing = lyricsDiscoverySucceeded,
+                )
 
                 val elapsedMs = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(0L)
                 if (emitCompleted && (activeScanToken.get() == myToken)) _scanState.value = LibraryScanState.Completed(addedCount, updatedCount, deleteIds.size, elapsedMs)
-                ScanDeltaResult(finalSongs, finalAlbums, addedCount, updatedCount, deleteIds.size, delta.unchangedKeys.size, affectedAlbumKeys, addedOrUpdatedAlbumKeys, elapsedMs, playlistsChanged)
+                ScanDeltaResult(finalSongs, finalAlbums, addedCount, updatedCount, deleteIds.size, delta.unchangedKeys.size, affectedAlbumKeys, addedOrUpdatedAlbumKeys, elapsedMs, playlistsChanged, lyricsChanged)
             } catch (ce: CancellationException) {
                 if (activeScanToken.get() == myToken) _scanState.value = LibraryScanState.Idle
                 throw ce
@@ -510,6 +525,104 @@ class HybridLibraryScanner(
 
         val missingRecords = existingRecords.filter { !mergedByKey.containsKey(it.sourceKey.lowercase(Locale.ROOT)) }
         return db.applyM3uPlaylistSync(operations, missingRecords, canPruneMissing)
+    }
+
+    // ═══ Local Lyrics Sidecar Index Sync ═══
+    private suspend fun syncLocalLyricsIndex(
+        tier1Lyrics: List<ScannedLyricsCandidate>,
+        tier2Lyrics: List<ScannedLyricsCandidate>,
+        canPruneMissing: Boolean,
+    ): Boolean {
+        val mergedByKey = LinkedHashMap<String, ScannedLyricsCandidate>(tier1Lyrics.size + tier2Lyrics.size)
+        for (c in tier1Lyrics) if (c.lookupKey.isNotBlank()) mergedByKey[c.lookupKey.lowercase(Locale.ROOT)] = c
+        for (c in tier2Lyrics) if (c.lookupKey.isNotBlank()) mergedByKey.putIfAbsent(c.lookupKey.lowercase(Locale.ROOT), c)
+
+        val existingRecords = db.getLocalLyricsRecords(excludeWebDav = true)
+        if (mergedByKey.isEmpty() && existingRecords.isEmpty()) return false
+
+        val toInspect = ArrayList<ScannedLyricsCandidate>()
+        for ((normKey, candidate) in mergedByKey) {
+            val existing = existingRecords[normKey]
+            val unchanged = (existing != null) &&
+                (candidate.fileSize > 0L) && (existing.fileSize == candidate.fileSize) &&
+                (candidate.dateModifiedSec > 0L) && (existing.dateModifiedSec == candidate.dateModifiedSec) &&
+                (existing.parentDirKey == candidate.parentDirKey) &&
+                (existing.treeRootKey == candidate.treeRootKey)
+            if (!unchanged) toInspect.add(candidate)
+        }
+
+        val upserts = if (toInspect.isEmpty()) {
+            emptyList()
+        } else {
+            coroutineScope {
+                toInspect.map { candidate ->
+                    async(Dispatchers.IO) {
+                        extractSemaphore.withPermit {
+                            currentCoroutineContext().ensureActive()
+                            val headerText = readLyricsHeaderText(candidate)
+                            val (titleNorm, artistNorm) = LyricsSidecarMatcher.extractLightweightMetadata(
+                                extLower = candidate.extensionLower,
+                                headerText = headerText,
+                                fileName = candidate.displayName,
+                            )
+                            IndexedLyricsRecord(
+                                lookupKey = candidate.lookupKey.lowercase(Locale.ROOT),
+                                parentDirKey = candidate.parentDirKey,
+                                treeRootKey = candidate.treeRootKey,
+                                path = candidate.path,
+                                contentUriStr = candidate.contentUri?.toString().orEmpty(),
+                                displayName = candidate.displayName,
+                                stemLower = candidate.stemLower,
+                                extLower = candidate.extensionLower,
+                                inLyricsFolder = candidate.inLyricsFolder,
+                                fileSize = candidate.fileSize,
+                                dateModifiedSec = candidate.dateModifiedSec,
+                                parsedTitleNorm = titleNorm,
+                                parsedArtistNorm = artistNorm,
+                                sourceTier = candidate.sourceTier.name,
+                            )
+                        }
+                    }
+                }.awaitAll()
+            }
+        }
+
+        val deleteKeys = if (canPruneMissing) {
+            existingRecords.keys.filter { !mergedByKey.containsKey(it) }
+        } else {
+            emptyList()
+        }
+        return db.applyLocalLyricsSync(upserts, deleteKeys)
+    }
+
+    private fun readLyricsHeaderText(candidate: ScannedLyricsCandidate): String {
+        candidate.contentUri?.let { uri ->
+            val text = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    readBoundedTextPrefix(stream)
+                }
+            }.getOrNull()
+            if (!text.isNullOrBlank()) return text
+        }
+        val path = candidate.path.takeIf { it.isNotBlank() } ?: return ""
+        return runCatching {
+            val file = File(path)
+            if (!file.isFile || !file.canRead()) return@runCatching ""
+            file.inputStream().use { stream -> readBoundedTextPrefix(stream) }
+        }.getOrDefault("")
+    }
+
+    private fun readBoundedTextPrefix(stream: java.io.InputStream): String {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(2_048)
+        var total = 0
+        while (total < MAX_LYRICS_HEADER_PEEK_BYTES) {
+            val read = stream.read(buf, 0, minOf(buf.size, MAX_LYRICS_HEADER_PEEK_BYTES - total))
+            if (read <= 0) break
+            out.write(buf, 0, read)
+            total += read
+        }
+        return EmbeddedLyricsExtractor.decodeTextBytes(out.toByteArray())
     }
 
     private fun readM3uCandidateBytes(candidate: ScannedPlaylistCandidate): ByteArray? {

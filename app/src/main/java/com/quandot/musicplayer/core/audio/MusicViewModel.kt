@@ -108,6 +108,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             onCurrentSongLikedChanged = { liked -> playback.setCurrentSongLiked(liked) },
             onCancelWebDavAccountSync = { accountId -> webDav.cancelAndAwaitAccountSync(accountId) },
             onMarkWebDavSync = { accountId, started -> webDav.markSyncState(accountId, started) },
+            onLocalLyricsUpdated = { lyrics.invalidateLyricsMemoryCache() },
         )
         appearance = MusicAppearanceController(
             app = application,
@@ -163,6 +164,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
                         (WebDavUrlUtils.parseWebDavInternalUri(song.path)?.first == accountId)
                 }
             },
+            onLocalLyricsUpdated = { lyrics.invalidateLyricsMemoryCache() },
         )
         backup = MusicBackupController(
             app = application,
@@ -388,6 +390,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun setLyricsProviderEnabled(id: String, enabled: Boolean) = lyrics.setLyricsProviderEnabled(id, enabled)
     fun moveLyricsProvider(id: String, delta: Int) = lyrics.moveLyricsProvider(id, delta)
     fun refreshLyricsCacheSize() = lyrics.refreshLyricsCacheSize()
+    fun notifyLyricsCacheUpdated() = lyrics.notifyLyricsCacheUpdated()
     fun clearLyricsCache() = lyrics.clearLyricsCache()
     fun setLyricsAutoTransliterate(enabled: Boolean) = lyrics.setLyricsAutoTransliterate(enabled)
     fun setLyricsKeepPinyinDiacritics(keep: Boolean) = lyrics.setLyricsKeepPinyinDiacritics(keep)

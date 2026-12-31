@@ -342,6 +342,7 @@
     <string name="lyrics_instrumental_subtitle">Nenhuma faixa vocal presente nesta gravação.</string>
     <string name="lyrics_sync_action">Sincronizar</string>
     <string name="lyrics_reload_action">Recarregar letras</string>
+    <string name="lyrics_import_action">Importar arquivo de letra</string>
     <string name="lyrics_delay_action">Ajustar deslocamento de sincronia</string>
     <string name="settings_lyrics_online_section_title">Letras online</string>
     <string name="settings_lyrics_auto_download_title">Baixar letras online automaticamente</string>
@@ -616,6 +617,8 @@
     <string name="settings_lyrics_target_lang_code_hint">Código ISO de 2 letras. Vazio para o dispositivo.</string>
     <string name="toast_lyrics_translate_failed">Não foi possível traduzir a letra</string>
     <string name="toast_lyrics_online_not_found">Letras online não encontradas</string>
+    <string name="toast_lyrics_import_success">Arquivo de letra importado</string>
+    <string name="toast_lyrics_import_invalid">Arquivo de letra inválido ou sem suporte</string>
     <string name="translation_free_powered_by_google">Desenvolvido pelo Google Tradutor</string>
 
     <!-- Audiophile DSP & Equalizer -->

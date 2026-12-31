@@ -73,6 +73,11 @@ class HybridLibraryScannerTest {
         assertFalse(isSupportedAudioName("cover.jpg"))
         assertFalse(isSupportedAudioName(".nomedia"))
         assertFalse(isSupportedAudioName("notes.txt"))
+        assertTrue(isSupportedLyricsName("track.ttml"))
+        assertTrue(isSupportedLyricsName("track.lyricsfile.yaml"))
+        assertTrue(isSupportedLyricsName("track.yml"))
+        assertTrue(isSupportedLyricsName("track.lrc"))
+        assertFalse(isSupportedLyricsName("track.flac"))
     }
 
     @Test

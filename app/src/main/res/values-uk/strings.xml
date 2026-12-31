@@ -343,6 +343,7 @@
     <string name="lyrics_instrumental_subtitle">У цьому записі відсутня вокальна доріжка.</string>
     <string name="lyrics_sync_action">Синхр.</string>
     <string name="lyrics_reload_action">Оновити текст</string>
+    <string name="lyrics_import_action">Імпортувати файл тексту</string>
     <string name="lyrics_delay_action">Зсув синхронізації</string>
     <string name="settings_lyrics_online_section_title">Онлайн-тексти</string>
     <string name="settings_lyrics_auto_download_title">Автозавантаження текстів із мережі</string>
@@ -630,6 +631,8 @@
     <string name="settings_lyrics_target_lang_code_hint">2-літерний код ISO. Порожньо — мова пристрою.</string>
     <string name="toast_lyrics_translate_failed">Не вдалося перекласти текст пісні</string>
     <string name="toast_lyrics_online_not_found">Текст пісні онлайн не знайдено</string>
+    <string name="toast_lyrics_import_success">Файл тексту пісні імпортовано</string>
+    <string name="toast_lyrics_import_invalid">Непідтримуваний або пошкоджений файл тексту</string>
     <string name="translation_free_powered_by_google">За підтримки Google Перекладача</string>
 
     <!-- Audiophile DSP & Equalizer -->

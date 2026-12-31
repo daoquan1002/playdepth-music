@@ -78,6 +78,7 @@ internal class MusicLibraryController(
     private val onCurrentSongLikedChanged: (Boolean) -> Unit,
     private val onCancelWebDavAccountSync: suspend (String) -> Unit,
     private val onMarkWebDavSync: (String, Boolean) -> Unit,
+    private val onLocalLyricsUpdated: () -> Unit = {},
 ) {
 
     // ═══ State Flows ═══
@@ -415,6 +416,8 @@ internal class MusicLibraryController(
                         myGeneration = myGeneration,
                         scanStartMs = scanStartMs,
                     )
+                } else if (result.lyricsChanged) {
+                    onLocalLyricsUpdated()
                 }
 
                 if (scanGeneration.get() != myGeneration) return@launch
@@ -736,6 +739,7 @@ internal class MusicLibraryController(
         var cloudAdded = 0
         var cloudUpdated = 0
         var cloudRemoved = 0
+        var cloudLyricsChanged = false
         val cloudAffectedAlbumKeys = HashSet<String>()
         val cloudWarmedAlbumKeys = HashSet<String>()
         val localBaseCount = localResult.songs.size
@@ -783,11 +787,15 @@ internal class MusicLibraryController(
             cloudAdded += cloudResult.addedCount
             cloudUpdated += cloudResult.updatedCount
             cloudRemoved += cloudResult.removedCount
+            if (cloudResult.lyricsChanged) cloudLyricsChanged = true
             cloudAffectedAlbumKeys.addAll(cloudResult.affectedAlbumKeys)
             cloudWarmedAlbumKeys.addAll(cloudResult.warmedAlbumKeys)
         }
 
         if (scanGeneration.get() != myGeneration) return
+        if (localResult.lyricsChanged || cloudLyricsChanged) {
+            onLocalLyricsUpdated()
+        }
         if ((cloudAdded > 0) || (cloudUpdated > 0) || (cloudRemoved > 0)) {
             val keysToInvalidate = cloudAffectedAlbumKeys - cloudWarmedAlbumKeys
             if (!shouldInvalidateAllArt && keysToInvalidate.isNotEmpty()) {

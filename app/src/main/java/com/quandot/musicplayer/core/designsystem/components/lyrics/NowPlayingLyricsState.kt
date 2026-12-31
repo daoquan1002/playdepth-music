@@ -32,11 +32,10 @@ internal const val INTERLUDE_EXIT_FADE_MS: Long = 350L
  */
 internal fun resolveEffectiveLineStartMs(line: LyricLine, isWordSynced: Boolean): Long {
     if (!isWordSynced || line.words.isEmpty()) return line.startMs
-    return if (line.words.any { it.endMs > it.startMs }) {
-        line.words.first().startMs
-    } else {
-        line.startMs
-    }
+    val firstTimedWordStart = line.words.firstOrNull { word ->
+        (word.endMs > word.startMs) && ((line.startMs <= 0L) || (word.startMs > 0L))
+    }?.startMs ?: return line.startMs
+    return maxOf(line.startMs, firstTimedWordStart)
 }
 
 /**
@@ -479,8 +478,11 @@ private fun findAnchorIndex(
     }
     var anchor = -1
     for (i in lines.indices) {
-        if (resolveEffectiveLineStartMs(lines[i], isWordSynced = true) <= anchorPosMs) {
+        val line = lines[i]
+        if (resolveEffectiveLineStartMs(line, isWordSynced = true) <= anchorPosMs) {
             anchor = i
+        } else if (line.startMs > anchorPosMs) {
+            break
         }
     }
     return anchor

@@ -342,6 +342,7 @@
     <string name="lyrics_instrumental_subtitle">Această înregistrare nu conține pistă vocală.</string>
     <string name="lyrics_sync_action">Sincronizează</string>
     <string name="lyrics_reload_action">Reîncarcă versurile</string>
+    <string name="lyrics_import_action">Importă fișier cu versuri</string>
     <string name="lyrics_delay_action">Ajustează decalajul de sincronizare</string>
     <string name="settings_lyrics_online_section_title">Versuri online</string>
     <string name="settings_lyrics_auto_download_title">Descarcă automat versurile online</string>
@@ -616,6 +617,8 @@
     <string name="settings_lyrics_target_lang_code_hint">Cod ISO de 2 litere. Gol pentru dispozitiv.</string>
     <string name="toast_lyrics_translate_failed">Nu s-au putut traduce versurile</string>
     <string name="toast_lyrics_online_not_found">Versurile online nu au fost găsite</string>
+    <string name="toast_lyrics_import_success">Fișierul cu versuri a fost importat</string>
+    <string name="toast_lyrics_import_invalid">Fișier cu versuri invalid sau neacceptat</string>
     <string name="translation_free_powered_by_google">Oferit de Google Traducere</string>
 
     <!-- Audiophile DSP & Equalizer -->
