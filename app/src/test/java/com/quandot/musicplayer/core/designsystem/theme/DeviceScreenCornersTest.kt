@@ -80,4 +80,52 @@ class DeviceScreenCornersTest {
         assertEquals(0f, fallback.bottomRight, 0.001f)
         assertEquals(0f, fallback.bottomLeft, 0.001f)
     }
+
+    @Test
+    fun resolveUniformTransitionCornerRadiusPx_unifiesAllFourCornersAcrossDisplays() {
+        assertEquals(
+            96f,
+            resolveUniformTransitionCornerRadiusPx(
+                topLeft = 96,
+                topRight = 96,
+                bottomRight = 96,
+                bottomLeft = 96,
+                fallbackPx = 72f,
+            ),
+            0.001f,
+        )
+        assertEquals(
+            108f,
+            resolveUniformTransitionCornerRadiusPx(
+                topLeft = 108,
+                topRight = 96,
+                bottomRight = 64,
+                bottomLeft = 64,
+                fallbackPx = 72f,
+            ),
+            0.001f,
+        )
+        assertEquals(
+            84f,
+            resolveUniformTransitionCornerRadiusPx(
+                topLeft = 0,
+                topRight = 0,
+                bottomRight = 84,
+                bottomLeft = 72,
+                fallbackPx = 72f,
+            ),
+            0.001f,
+        )
+        assertEquals(
+            72f,
+            resolveUniformTransitionCornerRadiusPx(
+                topLeft = 0,
+                topRight = -4,
+                bottomRight = 0,
+                bottomLeft = 0,
+                fallbackPx = 72f,
+            ),
+            0.001f,
+        )
+    }
 }

@@ -108,6 +108,7 @@ internal const val VOLUME_HUD_STEP_ANIM_MS = 70
 internal const val NOW_PLAYING_SCRIM_MAX_ALPHA = 0.38f
 internal const val ACTIVE_ANIM_THRESHOLD = 0.005f
 internal const val BASE_LAYER_HIDE_EPSILON = 0.001f
+internal const val BASE_LAYER_DRAG_HIDE_EPSILON = 0.0001f
 internal const val OFFSCREEN_TRANSLATION_PX = 100_000f
 internal const val NOW_PLAYING_RESTORE_GRACE_MS = 1_200L
 internal const val NOW_PLAYING_PREWARM_DELAY_MS = 900L
@@ -146,7 +147,7 @@ internal fun shouldHideBaseLayerForNowPlaying(
     nowPlayingCoverage: Float,
 ): Boolean = hasCurrentSong &&
     isSheetFullyCovering &&
-    (dragFraction <= BASE_LAYER_HIDE_EPSILON) &&
+    (dragFraction <= BASE_LAYER_DRAG_HIDE_EPSILON) &&
     (backProgress <= BASE_LAYER_HIDE_EPSILON) &&
     (nowPlayingCoverage >= (1f - BASE_LAYER_HIDE_EPSILON))
 
@@ -163,7 +164,7 @@ internal fun resolveNowPlayingScrimAlpha(
     scrimScale: Float = 1f,
 ): Float {
     if ((animProgress >= (1f - BASE_LAYER_HIDE_EPSILON)) &&
-        (dragFraction <= BASE_LAYER_HIDE_EPSILON) &&
+        (dragFraction <= BASE_LAYER_DRAG_HIDE_EPSILON) &&
         (backProgress <= BASE_LAYER_HIDE_EPSILON)
     ) {
         return 0f
@@ -665,7 +666,7 @@ private fun BaseLibraryLayer(
             .graphicsLayer {
                 if (isBaseLayerHidden) {
                     alpha = 0f
-                    translationX = OFFSCREEN_TRANSLATION_PX
+                    translationX = 0f
                 } else {
                     alpha = 1f
                     val progress = secondarySlideState.underlayProgress
@@ -824,7 +825,7 @@ private fun BoxScope.NowPlayingOverlayLayer(
     }
 
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val screenCornerShape = rememberDeviceCornerShape(includeBottomCorners = false)
+    val screenCornerShape = rememberDeviceCornerShape()
     Box(
         modifier = Modifier
             .fillMaxSize()

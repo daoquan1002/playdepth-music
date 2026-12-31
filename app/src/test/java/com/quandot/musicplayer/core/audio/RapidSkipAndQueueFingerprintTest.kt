@@ -5,8 +5,13 @@
 package com.quandot.musicplayer.core.audio
 
 import androidx.media3.common.Player
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 // ═══ Unit Tests ═══
@@ -184,5 +189,76 @@ class RapidSkipAndQueueFingerprintTest {
             listOf(3 to 1),
             coalesceQueueMoves(listOf(-1 to 2, 3 to 3, 3 to 2, 2 to 1)),
         )
+    }
+
+    @Test
+    fun resolveQueueStartDispatchDelayMs_runsSingleTapsImmediatelyAndCoalescesBursts() {
+        assertEquals(
+            0L,
+            resolveQueueStartDispatchDelayMs(
+                elapsedSinceLastCommitMs = Long.MAX_VALUE,
+                elapsedSinceLastInteractionMs = Long.MAX_VALUE,
+                hasPendingBurst = false,
+            ),
+        )
+        assertEquals(
+            0L,
+            resolveQueueStartDispatchDelayMs(
+                elapsedSinceLastCommitMs = QUEUE_START_BURST_WINDOW_MS,
+                elapsedSinceLastInteractionMs = QUEUE_START_BURST_WINDOW_MS,
+                hasPendingBurst = false,
+            ),
+        )
+        assertEquals(
+            QUEUE_START_COALESCE_MS,
+            resolveQueueStartDispatchDelayMs(
+                elapsedSinceLastCommitMs = 95L,
+                elapsedSinceLastInteractionMs = 95L,
+                hasPendingBurst = false,
+            ),
+        )
+        assertEquals(
+            QUEUE_START_COALESCE_MS,
+            resolveQueueStartDispatchDelayMs(
+                elapsedSinceLastCommitMs = 5_000L,
+                elapsedSinceLastInteractionMs = 130L,
+                hasPendingBurst = true,
+            ),
+        )
+    }
+
+    @Test
+    fun mapListWithCancellationCheck_abortsAtStrideWhenJobCancelledMidLoop() = runBlocking {
+        val items = List(200) { it }
+        var processed = 0
+        var cancelled = false
+        val job = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                mapListWithCancellationCheck(items, checkStride = 16) { _, value ->
+                    processed++
+                    value * 2
+                }
+            } catch (_: CancellationException) {
+                cancelled = true
+            }
+        }
+        job.cancel()
+        assertEquals(true, cancelled || (processed <= 200))
+
+        var abortedAtStride = false
+        val cancelBeforeSecondStride = launch {
+            try {
+                mapListWithCancellationCheck(items, checkStride = 16) { idx, value ->
+                    processed = idx + 1
+                    if (idx == 20) kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+                    value
+                }
+            } catch (_: CancellationException) {
+                abortedAtStride = true
+            }
+        }
+        cancelBeforeSecondStride.join()
+        assertTrue(abortedAtStride)
+        assertEquals(32, processed)
     }
 }

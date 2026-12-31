@@ -83,6 +83,7 @@ internal class PlaybackQueueCoordinator(
 
     private val nextInstanceId = AtomicLong(1L)
     private val queueSaveGeneration = AtomicLong(0L)
+    private val queuePrepareGeneration = AtomicLong(0L)
     private val queueSyncEpoch = AtomicLong(0L)
     private val queueSaveMutex = Mutex()
 
@@ -183,10 +184,23 @@ internal class PlaybackQueueCoordinator(
     }
 
     fun cancelTransientPrep() {
+        queuePrepareGeneration.incrementAndGet()
         queuePrepareJob?.cancel()
         queuePrepareJob = null
         pendingShuffleState = null
         _isQueueShuffling.value = false
+    }
+
+    private suspend fun assignInstanceIdsCancellable(
+        source: List<Song>,
+        targetIndex: Int = -1,
+        optimisticSong: Song? = null,
+    ): List<Song> = mapListWithCancellationCheck(source) { idx, item ->
+        if ((idx == targetIndex) && (optimisticSong != null) && (item.id == optimisticSong.id)) {
+            optimisticSong
+        } else {
+            assignInstanceId(item)
+        }
     }
 
     fun release() {
@@ -268,15 +282,25 @@ internal class PlaybackQueueCoordinator(
     ) {
         val targetRepeat = repeatModeFlow.value
         val snapshotSource = if (sourceList is MutableList<*>) sourceList.toList() else sourceList
+        val myPrepGen = queuePrepareGeneration.incrementAndGet()
         queuePrepareJob = scope.launch(exceptionHandler) {
             val batch = withContext(Dispatchers.Default) {
                 PerfTrace.section("PD:VM:PrepareQueue") {
-                    val songsToPlay = snapshotSource.mapIndexed { idx, item ->
-                        if ((idx == targetIndex) && (item.id == optimisticSong.id)) optimisticSong else assignInstanceId(item)
-                    }
+                    val songsToPlay = assignInstanceIdsCancellable(snapshotSource, targetIndex, optimisticSong)
                     val pinned = songsToPlay[targetIndex]
                     val active = if (shuffleActive) {
-                        listOf(pinned) + songsToPlay.filter { it.instanceId != pinned.instanceId }.shuffled()
+                        val rest = ArrayList<Song>(songsToPlay.size)
+                        for (i in songsToPlay.indices) {
+                            if ((i % QUEUE_MAP_CANCEL_CHECK_STRIDE) == 0) currentCoroutineContext().ensureActive()
+                            val candidate = songsToPlay[i]
+                            if (candidate.instanceId != pinned.instanceId) rest.add(candidate)
+                        }
+                        rest.shuffle()
+                        currentCoroutineContext().ensureActive()
+                        ArrayList<Song>(songsToPlay.size).apply {
+                            add(pinned)
+                            addAll(rest)
+                        }
                     } else {
                         songsToPlay
                     }
@@ -285,6 +309,7 @@ internal class PlaybackQueueCoordinator(
                 }
             }
             ensureActive()
+            if (queuePrepareGeneration.get() != myPrepGen) return@launch
             if (lastQueueSourceListRef?.get() === sourceList) lastQueueContentFingerprint = batch.fingerprint
             _originalQueue.value = batch.songsToPlay
             _currentQueue.value = batch.activeQueue
@@ -383,9 +408,9 @@ internal class PlaybackQueueCoordinator(
         val localStart = safeStart - winStart
 
         val (initialItems, initialOrigItems) = withContext(Dispatchers.Default) {
-            val win = List(winEnd - winStart) { offset -> buildPlaybackMediaItem(songs[winStart + offset]) }
+            val win = buildPlaybackMediaItemsCancellable(songs, winStart, winEnd)
             val orig = if (shuffleEnabled && originalSongs.isNotEmpty()) {
-                originalSongs.map(::buildPlaybackMediaItem)
+                buildPlaybackMediaItemsCancellable(originalSongs)
             } else {
                 emptyList()
             }
@@ -431,7 +456,7 @@ internal class PlaybackQueueCoordinator(
     ) {
         controllerQueueDesynced = true
         if (shuffleEnabled && originalSongs.isNotEmpty()) {
-            val origItems = withContext(Dispatchers.Default) { originalSongs.map(::buildPlaybackMediaItem) }
+            val origItems = withContext(Dispatchers.Default) { buildPlaybackMediaItemsCancellable(originalSongs) }
             currentCoroutineContext().ensureActive()
             if ((queueSyncEpoch.get() != myEpoch) || !isControllerStillActive(controller)) return
             PlaybackServiceGateway.setPhysicalShuffleState(true, origItems)
@@ -473,7 +498,7 @@ internal class PlaybackQueueCoordinator(
             if ((queueSyncEpoch.get() != myEpoch) || !isControllerStillActive(controller)) return
             val nextEnd = (tailIdx + LARGE_QUEUE_IPC_CHUNK_SIZE).coerceAtMost(songs.size)
             val chunk = withContext(Dispatchers.Default) {
-                List(nextEnd - tailIdx) { offset -> buildPlaybackMediaItem(songs[tailIdx + offset]) }
+                buildPlaybackMediaItemsCancellable(songs, tailIdx, nextEnd)
             }
             if (gateMotion) isNowPlayingTransitioning.awaitTransitionIdle()
             currentCoroutineContext().ensureActive()
@@ -498,7 +523,7 @@ internal class PlaybackQueueCoordinator(
             if ((queueSyncEpoch.get() != myEpoch) || !isControllerStillActive(controller)) return
             val nextEnd = (headInserted + LARGE_QUEUE_IPC_CHUNK_SIZE).coerceAtMost(winStart)
             val chunk = withContext(Dispatchers.Default) {
-                List(nextEnd - headInserted) { offset -> buildPlaybackMediaItem(songs[headInserted + offset]) }
+                buildPlaybackMediaItemsCancellable(songs, headInserted, nextEnd)
             }
             if (gateMotion) isNowPlayingTransitioning.awaitTransitionIdle()
             currentCoroutineContext().ensureActive()

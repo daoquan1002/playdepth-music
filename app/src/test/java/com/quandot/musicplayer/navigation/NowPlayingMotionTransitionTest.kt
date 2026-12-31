@@ -74,9 +74,18 @@ class NowPlayingMotionTransitionTest {
             shouldHideBaseLayerForNowPlaying(
                 hasCurrentSong = true,
                 isSheetFullyCovering = true,
-                dragFraction = BASE_LAYER_HIDE_EPSILON,
+                dragFraction = BASE_LAYER_DRAG_HIDE_EPSILON,
                 backProgress = 0f,
                 nowPlayingCoverage = 1f - BASE_LAYER_HIDE_EPSILON,
+            ),
+        )
+        assertFalse(
+            shouldHideBaseLayerForNowPlaying(
+                hasCurrentSong = true,
+                isSheetFullyCovering = true,
+                dragFraction = 0.0005f,
+                backProgress = 0f,
+                nowPlayingCoverage = 1f,
             ),
         )
         assertFalse(
@@ -136,6 +145,11 @@ class NowPlayingMotionTransitionTest {
         assertEquals(
             NOW_PLAYING_SCRIM_MAX_ALPHA * 0.99f,
             resolveNowPlayingScrimAlpha(animProgress = 1f, dragFraction = 0.01f, backProgress = 0f),
+            0.0001f,
+        )
+        assertEquals(
+            NOW_PLAYING_SCRIM_MAX_ALPHA * 0.9995f,
+            resolveNowPlayingScrimAlpha(animProgress = 1f, dragFraction = 0.0005f, backProgress = 0f),
             0.0001f,
         )
         assertEquals(

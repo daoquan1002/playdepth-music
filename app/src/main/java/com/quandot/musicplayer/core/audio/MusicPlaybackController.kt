@@ -139,6 +139,10 @@ internal class MusicPlaybackController(
     private var seekJob: Job? = null
     private var repeatToggleJob: Job? = null
     private var externalIntentJob: Job? = null
+    private var queuePlayBurstJob: Job? = null
+    private var lastQueuePlayCommitElapsedMs: Long = Long.MIN_VALUE
+    private var lastQueuePlayTapElapsedMs: Long = Long.MIN_VALUE
+    private val queuePlayBurstSeq = AtomicLong(0L)
     private var lastPreviousResetElapsedMs: Long = 0L
     private var lastPreviousResetSongId: Long = -1L
 
@@ -646,19 +650,162 @@ internal class MusicPlaybackController(
     fun playSong(song: Song, queue: List<Song>, sourceName: String = DEFAULT_QUEUE_SOURCE) {
         pendingExternalSong = null
         externalIntentJob?.cancel()
-        val controller = mediaController ?: run {
-            sessionRestorer.cancelJobs()
-            _currentSong.value = song
-            beginOptimisticTrackReset(song)
+        val sourceSnapshot = if (queue is MutableList<*>) queue.toList() else queue
+        val shouldTurnOffShuffle = !_playbackOptions.value.keepShuffleOnTrackSelect && _isShuffle.value
+        val optimisticShuffle = if (shouldTurnOffShuffle) false else null
+        dispatchQueueStartAction(
+            optimisticShuffle = optimisticShuffle,
+            onDisconnected = { isBurst ->
+                sessionRestorer.cancelJobs()
+                if (!isBurst) {
+                    _currentSong.value = song
+                    beginOptimisticTrackReset(song)
+                }
+                bridge.ensureConnected(coalesceKey = PENDING_ACTION_KEY_PLAY) {
+                    playSong(song, sourceSnapshot, sourceName)
+                }
+            },
+            executeConnected = { controller ->
+                executePlaySong(
+                    controller = controller,
+                    song = song,
+                    sourceList = sourceSnapshot,
+                    sourceName = sourceName,
+                    forceDisableShuffle = shouldTurnOffShuffle,
+                )
+            },
+        )
+    }
+
+    fun playSongFromQueue(song: Song) = playSongFromQueue(-1, song)
+
+    fun playSongFromQueue(index: Int, song: Song) {
+        pendingExternalSong = null
+        externalIntentJob?.cancel()
+        dispatchQueueStartAction(
+            optimisticShuffle = null,
+            onDisconnected = {
+                bridge.ensureConnected(coalesceKey = PENDING_ACTION_KEY_PLAY) {
+                    playSongFromQueue(index, song)
+                }
+            },
+            executeConnected = { controller ->
+                executePlaySongFromQueue(controller, index, song)
+            },
+        )
+    }
+
+    fun playAll(
+        songs: List<Song>,
+        startIndex: Int = 0,
+        sourceName: String = DEFAULT_QUEUE_SOURCE,
+    ) {
+        if (songs.isEmpty()) return
+        pendingExternalSong = null
+        externalIntentJob?.cancel()
+        val sourceSnapshot = if (songs is MutableList<*>) songs.toList() else songs
+        val safeStart = startIndex.coerceIn(0, sourceSnapshot.lastIndex)
+        val initialSong = sourceSnapshot[safeStart]
+        dispatchQueueStartAction(
+            optimisticShuffle = null,
+            onDisconnected = { isBurst ->
+                sessionRestorer.cancelJobs()
+                if (!isBurst) {
+                    _currentSong.value = initialSong
+                    beginOptimisticTrackReset(initialSong)
+                }
+                bridge.ensureConnected(coalesceKey = PENDING_ACTION_KEY_PLAY) {
+                    playAll(sourceSnapshot, safeStart, sourceName)
+                }
+            },
+            executeConnected = { controller ->
+                executePlayAll(controller, sourceSnapshot, safeStart, sourceName)
+            },
+        )
+    }
+
+    fun shuffleAll(songs: List<Song>, sourceName: String = DEFAULT_QUEUE_SOURCE) {
+        if (songs.isEmpty()) return
+        pendingExternalSong = null
+        externalIntentJob?.cancel()
+        val sourceSnapshot = if (songs is MutableList<*>) songs.toList() else songs
+        dispatchQueueStartAction(
+            optimisticShuffle = true,
+            onDisconnected = { isBurst ->
+                sessionRestorer.cancelJobs()
+                if (!isBurst) {
+                    val initialSong = sourceSnapshot[Random.nextInt(sourceSnapshot.size)]
+                    _currentSong.value = initialSong
+                    beginOptimisticTrackReset(initialSong)
+                }
+                bridge.ensureConnected(coalesceKey = PENDING_ACTION_KEY_PLAY) {
+                    shuffleAll(sourceSnapshot, sourceName)
+                }
+            },
+            executeConnected = { controller ->
+                executeShuffleAll(controller, sourceSnapshot, sourceName)
+            },
+        )
+    }
+
+    private fun elapsedSinceMarkMs(markMs: Long, nowMs: Long): Long =
+        if (markMs == Long.MIN_VALUE) Long.MAX_VALUE else (nowMs - markMs).coerceAtLeast(0L)
+
+    private fun dispatchQueueStartAction(
+        optimisticShuffle: Boolean?,
+        onDisconnected: (isBurst: Boolean) -> Unit,
+        executeConnected: (MediaController) -> Unit,
+    ) {
+        val nowMs = SystemClock.elapsedRealtime()
+        val delayMs = resolveQueueStartDispatchDelayMs(
+            elapsedSinceLastCommitMs = elapsedSinceMarkMs(lastQueuePlayCommitElapsedMs, nowMs),
+            elapsedSinceLastInteractionMs = elapsedSinceMarkMs(lastQueuePlayTapElapsedMs, nowMs),
+            hasPendingBurst = (queuePlayBurstJob?.isActive == true) || queueCoordinator.isQueuePreparing,
+        )
+        lastQueuePlayTapElapsedMs = nowMs
+
+        val controller = mediaController
+        if (controller == null) {
+            queuePlayBurstSeq.incrementAndGet()
+            queuePlayBurstJob?.cancel()
+            queuePlayBurstJob = null
+            if (optimisticShuffle != null) _isShuffle.value = optimisticShuffle
             _isPlaying.value = true
-            bridge.ensureConnected(coalesceKey = PENDING_ACTION_KEY_PLAY) { playSong(song, queue, sourceName) }
+            onDisconnected(delayMs > 0L)
             return
         }
+        cancelTransientPlaybackJobs()
+        val seq = queuePlayBurstSeq.incrementAndGet()
+        if (delayMs <= 0L) {
+            lastQueuePlayCommitElapsedMs = nowMs
+            executeConnected(controller)
+            return
+        }
+        if (optimisticShuffle != null) _isShuffle.value = optimisticShuffle
+        _isPlaying.value = true
+        queuePlayBurstJob = scope.launch(exceptionHandler) {
+            delay(delayMs.milliseconds)
+            ensureActive()
+            if (queuePlayBurstSeq.get() != seq) return@launch
+            val liveController = mediaController ?: run {
+                onDisconnected(false)
+                return@launch
+            }
+            lastQueuePlayCommitElapsedMs = SystemClock.elapsedRealtime()
+            executeConnected(liveController)
+        }
+    }
 
+    private fun executePlaySong(
+        controller: MediaController,
+        song: Song,
+        sourceList: List<Song>,
+        sourceName: String,
+        forceDisableShuffle: Boolean,
+    ) {
         PerfTrace.section("PD:VM:PlaySong") {
-            cancelTransientPlaybackJobs()
             bridge.resetPlaybackErrors()
-            val turnedOffShuffle = !_playbackOptions.value.keepShuffleOnTrackSelect && _isShuffle.value
+            val turnedOffShuffle = forceDisableShuffle || (!_playbackOptions.value.keepShuffleOnTrackSelect && _isShuffle.value)
             if (turnedOffShuffle) {
                 _isShuffle.value = false
                 prefs.edit { putBoolean(PREF_IS_SHUFFLE, false) }
@@ -666,9 +813,9 @@ internal class MusicPlaybackController(
             }
             onRecordSongPlayed(song.id)
 
-            val sourceList = queue.ifEmpty { listOf(song) }
+            val resolvedSource = sourceList.ifEmpty { listOf(song) }
             val reusableIdx = if (!turnedOffShuffle) {
-                queueCoordinator.canReuseQueueOnPlay(song, sourceList, sourceName, controller, _isShuffle.value)
+                queueCoordinator.canReuseQueueOnPlay(song, resolvedSource, sourceName, controller, _isShuffle.value)
             } else {
                 -1
             }
@@ -679,29 +826,24 @@ internal class MusicPlaybackController(
             }
 
             queueCoordinator.controllerQueueDesynced = false
-            queueCoordinator.cacheSourceRef(sourceList, 0L)
+            queueCoordinator.cacheSourceRef(resolvedSource, 0L)
             queueCoordinator.setQueueSource(sourceName)
             prefs.edit { putString(PREF_QUEUE_SOURCE, sourceName) }
 
-            val roughIndex = queueCoordinator.findMatchingSongIndex(sourceList, song)
-            val normalizedSource = if (roughIndex >= 0) sourceList else listOf(song) + sourceList
+            val roughIndex = queueCoordinator.findMatchingSongIndex(resolvedSource, song)
+            val normalizedSource = if (roughIndex >= 0) resolvedSource else listOf(song) + resolvedSource
             val targetIdx = if (roughIndex >= 0) roughIndex else 0
             val shuffleActive = _isShuffle.value && (normalizedSource.size > 1)
             startQueuePlayback(controller, normalizedSource, targetIdx, shuffleActive)
         }
     }
 
-    fun playSongFromQueue(song: Song) = playSongFromQueue(-1, song)
-
-    fun playSongFromQueue(index: Int, song: Song) {
-        pendingExternalSong = null
-        externalIntentJob?.cancel()
-        val controller = mediaController ?: run {
-            bridge.ensureConnected(coalesceKey = PENDING_ACTION_KEY_PLAY) { playSongFromQueue(index, song) }
-            return
-        }
+    private fun executePlaySongFromQueue(
+        controller: MediaController,
+        index: Int,
+        song: Song,
+    ) {
         val needsResync = queueCoordinator.isQueuePreparing || queueCoordinator.controllerQueueDesynced
-        cancelTransientPlaybackJobs()
         bridge.resetPlaybackErrors()
 
         val queue = queueCoordinator.currentQueue.value
@@ -733,28 +875,14 @@ internal class MusicPlaybackController(
         playFromQueueInternal(controller, selectedSong, targetIndex)
     }
 
-    fun playAll(
+    private fun executePlayAll(
+        controller: MediaController,
         songs: List<Song>,
-        startIndex: Int = 0,
-        sourceName: String = DEFAULT_QUEUE_SOURCE,
+        safeStart: Int,
+        sourceName: String,
     ) {
-        if (songs.isEmpty()) return
-        pendingExternalSong = null
-        externalIntentJob?.cancel()
-        queueCoordinator.cacheSourceRef(songs, 0L)
-        val safeStart = startIndex.coerceIn(0, songs.lastIndex)
         val initialSong = songs[safeStart]
-        val controller = mediaController ?: run {
-            sessionRestorer.cancelJobs()
-            _currentSong.value = initialSong
-            beginOptimisticTrackReset(initialSong)
-            _isPlaying.value = true
-            bridge.ensureConnected(coalesceKey = PENDING_ACTION_KEY_PLAY) {
-                playAll(songs, startIndex, sourceName)
-            }
-            return
-        }
-        cancelTransientPlaybackJobs()
+        queueCoordinator.cacheSourceRef(songs, 0L)
         bridge.resetPlaybackErrors()
         queueCoordinator.controllerQueueDesynced = false
         queueCoordinator.setQueueSource(sourceName)
@@ -763,22 +891,14 @@ internal class MusicPlaybackController(
         startQueuePlayback(controller, songs, safeStart, _isShuffle.value && (songs.size > 1))
     }
 
-    fun shuffleAll(songs: List<Song>, sourceName: String = DEFAULT_QUEUE_SOURCE) {
-        if (songs.isEmpty()) return
-        pendingExternalSong = null
-        externalIntentJob?.cancel()
+    private fun executeShuffleAll(
+        controller: MediaController,
+        songs: List<Song>,
+        sourceName: String,
+    ) {
         queueCoordinator.cacheSourceRef(songs, 0L)
         val firstIdx = Random.nextInt(songs.size)
         val initialSong = songs[firstIdx]
-        val controller = mediaController ?: run {
-            sessionRestorer.cancelJobs()
-            _currentSong.value = initialSong
-            beginOptimisticTrackReset(initialSong)
-            _isPlaying.value = true
-            bridge.ensureConnected(coalesceKey = PENDING_ACTION_KEY_PLAY) { shuffleAll(songs, sourceName) }
-            return
-        }
-        cancelTransientPlaybackJobs()
         bridge.resetPlaybackErrors()
         queueCoordinator.controllerQueueDesynced = false
         queueCoordinator.setQueueSource(sourceName)
@@ -1327,6 +1447,9 @@ internal class MusicPlaybackController(
         sessionRestorer.cancelJobs()
         seekJob?.cancel()
         seekJob = null
+        queuePlayBurstSeq.incrementAndGet()
+        queuePlayBurstJob?.cancel()
+        queuePlayBurstJob = null
         queueCoordinator.cancelTransientPrep()
     }
 

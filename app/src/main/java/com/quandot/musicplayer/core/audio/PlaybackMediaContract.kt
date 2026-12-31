@@ -9,6 +9,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.CommandButton
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.util.Locale
 
 import com.quandot.musicplayer.R
@@ -942,3 +944,49 @@ internal fun shouldAcceptAudioSpecsUpdate(
     incomingHasExoFormat: Boolean,
     currentIsExact: Boolean,
 ): Boolean = incomingHasExoFormat || !currentIsExact
+
+internal fun resolveQueueStartDispatchDelayMs(
+    elapsedSinceLastCommitMs: Long,
+    elapsedSinceLastInteractionMs: Long,
+    hasPendingBurst: Boolean,
+    burstWindowMs: Long = QUEUE_START_BURST_WINDOW_MS,
+    coalesceDelayMs: Long = QUEUE_START_COALESCE_MS,
+): Long {
+    if (hasPendingBurst) return coalesceDelayMs
+    if ((elapsedSinceLastCommitMs < burstWindowMs) || (elapsedSinceLastInteractionMs < burstWindowMs)) {
+        return coalesceDelayMs
+    }
+    return 0L
+}
+
+internal suspend inline fun <T, R> mapListWithCancellationCheck(
+    items: List<T>,
+    startIndex: Int = 0,
+    endIndexExclusive: Int = items.size,
+    checkStride: Int = QUEUE_MAP_CANCEL_CHECK_STRIDE,
+    transform: (index: Int, item: T) -> R,
+): List<R> {
+    val safeStart = startIndex.coerceIn(0, items.size)
+    val safeEnd = endIndexExclusive.coerceIn(safeStart, items.size)
+    val count = safeEnd - safeStart
+    if (count == 0) return emptyList()
+    val result = ArrayList<R>(count)
+    val stride = checkStride.coerceAtLeast(1)
+    for (offset in 0 until count) {
+        if ((offset % stride) == 0) currentCoroutineContext().ensureActive()
+        result.add(transform(safeStart + offset, items[safeStart + offset]))
+    }
+    return result
+}
+
+internal suspend fun buildPlaybackMediaItemsCancellable(
+    songs: List<Song>,
+    startIndex: Int = 0,
+    endIndexExclusive: Int = songs.size,
+    checkStride: Int = QUEUE_MAP_CANCEL_CHECK_STRIDE,
+): List<MediaItem> = mapListWithCancellationCheck(
+    items = songs,
+    startIndex = startIndex,
+    endIndexExclusive = endIndexExclusive,
+    checkStride = checkStride,
+) { _, song -> buildPlaybackMediaItem(song) }

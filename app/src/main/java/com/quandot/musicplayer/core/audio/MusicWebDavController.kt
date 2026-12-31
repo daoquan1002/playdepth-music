@@ -5,12 +5,15 @@ import android.app.Application
 import android.os.SystemClock
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -111,6 +114,7 @@ internal class MusicWebDavController(
     private val accountMutexes = ConcurrentHashMap<String, Mutex>()
     private val syncJobs = ConcurrentHashMap<String, Job>()
     private val probeJobs = ConcurrentHashMap<Long, Job>()
+    private var deferredPlayProbeJob: Job? = null
 
     private fun accountMutex(accountId: String): Mutex =
         accountMutexes.computeIfAbsent(accountId) { Mutex() }
@@ -127,6 +131,8 @@ internal class MusicWebDavController(
     fun release() {
         syncJobs.values.forEach { it.cancel() }
         syncJobs.clear()
+        deferredPlayProbeJob?.cancel()
+        deferredPlayProbeJob = null
         probeJobs.values.forEach { it.cancel() }
         probeJobs.clear()
     }
@@ -285,6 +291,7 @@ internal class MusicWebDavController(
         folderEntries: List<WebDavEntry>,
         folderDisplayName: String,
     ) {
+        deferredPlayProbeJob?.cancel()
         val songs = mapWebDavAudioEntriesToSongs(account, folderEntries, songsByIdProvider())
         val targetId = computeStableWebDavSongId(
             WebDavUrlUtils.buildWebDavInternalUri(account.id, entry.remotePath),
@@ -297,7 +304,7 @@ internal class MusicWebDavController(
             single to (if (songs.isEmpty()) listOf(single) else listOf(single) + songs)
         }
         onPlaySong(targetSong, queue, folderDisplayName)
-        probeWebDavTrackInBackground(account, entry, targetSong)
+        scheduleSettledPlayProbe(account, listOf(entry), listOf(targetSong))
     }
 
     fun playWebDavEntryNext(account: WebDavAccount, entry: WebDavEntry) {
@@ -317,12 +324,13 @@ internal class MusicWebDavController(
         folderEntries: List<WebDavEntry>,
         folderDisplayName: String,
     ) {
+        deferredPlayProbeJob?.cancel()
         val audioEntries = folderEntries.filter { it.isAudio }
         if (audioEntries.isEmpty()) return
         val songs = mapWebDavAudioEntriesToSongs(account, audioEntries, songsByIdProvider())
         if (songs.isEmpty()) return
         onPlayAll(songs, 0, folderDisplayName)
-        probeWebDavTrackInBackground(account, audioEntries.first(), songs.first())
+        scheduleSettledPlayProbe(account, audioEntries, songs)
     }
 
     fun shuffleWebDavEntries(
@@ -330,14 +338,28 @@ internal class MusicWebDavController(
         folderEntries: List<WebDavEntry>,
         folderDisplayName: String,
     ) {
+        deferredPlayProbeJob?.cancel()
         val audioEntries = folderEntries.filter { it.isAudio }
         if (audioEntries.isEmpty()) return
         val songs = mapWebDavAudioEntriesToSongs(account, audioEntries, songsByIdProvider())
         if (songs.isEmpty()) return
         onShuffleAll(songs, folderDisplayName)
-        val startedId = currentSongProvider()?.id
-        val startedIdx = startedId?.let { id -> songs.indexOfFirst { it.id == id } }?.takeIf { it >= 0 } ?: 0
-        probeWebDavTrackInBackground(account, audioEntries[startedIdx], songs[startedIdx])
+        scheduleSettledPlayProbe(account, audioEntries, songs)
+    }
+
+    private fun scheduleSettledPlayProbe(
+        account: WebDavAccount,
+        audioEntries: List<WebDavEntry>,
+        songs: List<Song>,
+    ) {
+        deferredPlayProbeJob?.cancel()
+        deferredPlayProbeJob = scope.launch(exceptionHandler) {
+            delay((QUEUE_START_COALESCE_MS + 40L).milliseconds)
+            ensureActive()
+            val settledId = currentSongProvider()?.id
+            val idx = settledId?.let { id -> songs.indexOfFirst { it.id == id } }?.takeIf { it >= 0 } ?: 0
+            probeWebDavTrackInBackground(account, audioEntries[idx], songs[idx])
+        }
     }
 
     fun addWebDavEntriesToQueue(

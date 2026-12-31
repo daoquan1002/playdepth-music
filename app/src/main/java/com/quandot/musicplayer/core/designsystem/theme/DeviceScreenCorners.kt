@@ -4,6 +4,7 @@ package com.quandot.musicplayer.core.designsystem.theme
 import android.os.Build
 import android.view.RoundedCorner
 import androidx.compose.foundation.shape.AbsoluteRoundedCornerShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
@@ -56,11 +57,26 @@ internal fun resolveTransitionCornerRadiiPx(
     )
 }
 
+internal fun resolveUniformTransitionCornerRadiusPx(
+    topLeft: Int,
+    topRight: Int,
+    bottomRight: Int,
+    bottomLeft: Int,
+    fallbackPx: Float,
+): Float {
+    val topMax = maxOf(topLeft.coerceAtLeast(0), topRight.coerceAtLeast(0)).toFloat()
+    if (topMax > 0f) return topMax
+    val bottomMax = maxOf(bottomRight.coerceAtLeast(0), bottomLeft.coerceAtLeast(0)).toFloat()
+    if (bottomMax > 0f) return bottomMax
+    return fallbackPx.coerceAtLeast(0f)
+}
+
 // ═══ Compose Reader ═══
 /**
  * Returns a physical [Shape] matching the current display's hardware rounded corners on Android 12+
  * (`API 31+`), falling back to [DEFAULT_TRANSITION_CORNER_DP] when unavailable or unreported.
- * Pass `includeBottomCorners = false` for bottom-anchored sheets that keep square bottom edges.
+ * Uses a uniform [RoundedCornerShape] when [includeBottomCorners] is `true` so Compose keeps
+ * hardware `RoundRect` outline clipping without triggering slow `Path` clipping on older HWUI.
  */
 @Composable
 fun rememberDeviceCornerShape(
@@ -79,31 +95,45 @@ fun rememberDeviceCornerShape(
         includeBottomCorners,
     ) {
         val fallbackPx = with(density) { DEFAULT_TRANSITION_CORNER_DP.dp.toPx() }
-        val radii = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val rawRadii = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val insets = view.rootWindowInsets
-            resolveTransitionCornerRadiiPx(
-                topLeft = insets?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0,
-                topRight = insets?.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT)?.radius ?: 0,
-                bottomRight = insets?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius ?: 0,
-                bottomLeft = insets?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius ?: 0,
-                fallbackPx = fallbackPx,
-                includeBottomCorners = includeBottomCorners,
+            DeviceScreenCornerRadiiPx(
+                topLeft = (insets?.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius ?: 0)
+                    .coerceAtLeast(0).toFloat(),
+                topRight = (insets?.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT)?.radius ?: 0)
+                    .coerceAtLeast(0).toFloat(),
+                bottomRight = (insets?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius ?: 0)
+                    .coerceAtLeast(0).toFloat(),
+                bottomLeft = (insets?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius ?: 0)
+                    .coerceAtLeast(0).toFloat(),
             )
         } else {
-            resolveTransitionCornerRadiiPx(
-                topLeft = 0,
-                topRight = 0,
-                bottomRight = 0,
-                bottomLeft = 0,
+            DeviceScreenCornerRadiiPx(0f, 0f, 0f, 0f)
+        }
+        if (includeBottomCorners) {
+            val uniformPx = resolveUniformTransitionCornerRadiusPx(
+                topLeft = rawRadii.topLeft.toInt(),
+                topRight = rawRadii.topRight.toInt(),
+                bottomRight = rawRadii.bottomRight.toInt(),
+                bottomLeft = rawRadii.bottomLeft.toInt(),
                 fallbackPx = fallbackPx,
-                includeBottomCorners = includeBottomCorners,
+            )
+            RoundedCornerShape(uniformPx)
+        } else {
+            val radii = resolveTransitionCornerRadiiPx(
+                topLeft = rawRadii.topLeft.toInt(),
+                topRight = rawRadii.topRight.toInt(),
+                bottomRight = rawRadii.bottomRight.toInt(),
+                bottomLeft = rawRadii.bottomLeft.toInt(),
+                fallbackPx = fallbackPx,
+                includeBottomCorners = false,
+            )
+            AbsoluteRoundedCornerShape(
+                topLeft = radii.topLeft,
+                topRight = radii.topRight,
+                bottomRight = radii.bottomRight,
+                bottomLeft = radii.bottomLeft,
             )
         }
-        AbsoluteRoundedCornerShape(
-            topLeft = radii.topLeft,
-            topRight = radii.topRight,
-            bottomRight = radii.bottomRight,
-            bottomLeft = radii.bottomLeft,
-        )
     }
 }

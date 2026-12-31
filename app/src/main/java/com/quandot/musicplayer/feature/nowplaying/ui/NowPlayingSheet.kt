@@ -471,7 +471,7 @@ fun NowPlayingSheet(
 
         val density = LocalDensity.current
         val dismissThresholdPx = remember(density) { with(density) { DISMISS_THRESHOLD_DP.dp.toPx() } }
-        val screenCornerShape = rememberDeviceCornerShape(includeBottomCorners = false)
+        val screenCornerShape = rememberDeviceCornerShape()
 
         val playbackInput = remember(
             song,
@@ -611,7 +611,13 @@ fun NowPlayingSheet(
                                 clip = false
                             }
                         },
-                    color = if (isModernStyle || isAudioFluidActive) Color.Transparent else classicSurfaceColor,
+                    color = when {
+                        isAudioFluidActive -> visuals.extractedFluidPalette?.let { Color(it.bgArgb) }
+                            ?: activeSheetColorScheme.surface
+                        isModernStyle -> visuals.edgePalette?.let { Color(it.unifiedArgb) }
+                            ?: activeSheetColorScheme.surface
+                        else -> classicSurfaceColor
+                    },
                 ) {
                     NowPlayingBackdrop(
                         isModernStyle = isModernStyle,
