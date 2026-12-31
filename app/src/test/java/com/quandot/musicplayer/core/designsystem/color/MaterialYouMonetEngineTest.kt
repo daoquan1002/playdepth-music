@@ -110,6 +110,108 @@ class MaterialYouMonetEngineTest {
         assertTrue(contrastRatio(safeAccent.toArgb(), midDarkBlueBg) >= MONET_MIN_ACCENT_CONTRAST)
     }
 
+    @Test
+    fun resolveContrastSafeAccentAndOnAccentPreservePolarityOnOceanBlueBackdrop() {
+        val bundle = generateMonetSchemeBundle(0xFF1D6CE0.toInt())
+        val oceanBlueBg = 0xFF5890E8.toInt()
+        val safeAccent = resolveContrastSafeAccent(
+            primaryPalette = bundle.primaryPalette,
+            isDarkPolarity = true,
+            isMonochrome = bundle.isMonochrome,
+            bgArgb = oceanBlueBg,
+        )
+        val safeOnAccent = resolveContrastSafeOnAccent(
+            palette = bundle.primaryPalette,
+            containerColor = safeAccent,
+            preferredOnContainer = bundle.darkScheme.onPrimary,
+        )
+        assertTrue(hctFromArgb(safeAccent.toArgb()).tone >= 80.0)
+        assertTrue(contrastRatio(safeAccent.toArgb(), oceanBlueBg) >= 3.0)
+        assertTrue(contrastRatio(safeOnAccent.toArgb(), safeAccent.toArgb()) >= MONET_MIN_TEXT_CONTRAST)
+    }
+
+    @Test
+    fun resolveContrastSafeChipColorsSeparateFromMatchingLightAndDarkBackdrops() {
+        val lightSilverBg = 0xFFDCE0EB.toInt()
+        val lightBlueBundle = generateMonetSchemeBundle(0xFF455E8F.toInt())
+        val (lightChip, lightChipContent) = resolveContrastSafeChipColors(
+            containerPalette = lightBlueBundle.secondaryPalette,
+            bgArgb = lightSilverBg,
+            isDarkPolarity = false,
+            preferredContainer = lightBlueBundle.lightScheme.secondaryContainer,
+            preferredContent = lightBlueBundle.lightScheme.onSecondaryContainer,
+            preferredAlpha = 0.72f,
+        )
+        val lightComposited = blendArgbOver(lightChip.toArgb(), lightSilverBg)
+        assertTrue(contrastRatio(lightComposited, lightSilverBg) >= MONET_MIN_CHIP_LIGHT_CONTRAST)
+        assertTrue(abs(hctFromArgb(lightComposited).tone - hctFromArgb(lightSilverBg).tone) >= MONET_CHIP_MIN_TONE_DELTA)
+        assertTrue(contrastRatio(lightChipContent.toArgb(), lightComposited) >= MONET_MIN_TEXT_CONTRAST)
+
+        val darkTealBg = 0xFF172328.toInt()
+        val darkTealBundle = generateMonetSchemeBundle(0xFF287D96.toInt())
+        val (darkChip, darkChipContent) = resolveContrastSafeChipColors(
+            containerPalette = darkTealBundle.secondaryPalette,
+            bgArgb = darkTealBg,
+            isDarkPolarity = true,
+            preferredContainer = darkTealBundle.darkScheme.secondaryContainer,
+            preferredContent = darkTealBundle.darkScheme.onSecondaryContainer,
+            preferredAlpha = 0.72f,
+        )
+        val darkComposited = blendArgbOver(darkChip.toArgb(), darkTealBg)
+        assertTrue(contrastRatio(darkComposited, darkTealBg) >= MONET_MIN_CHIP_DARK_CONTRAST)
+        assertTrue(abs(hctFromArgb(darkComposited).tone - hctFromArgb(darkTealBg).tone) >= MONET_CHIP_MIN_TONE_DELTA)
+        assertTrue(contrastRatio(darkChipContent.toArgb(), darkComposited) >= MONET_MIN_TEXT_CONTRAST)
+        assertTrue(hctFromArgb(darkChipContent.toArgb()).tone >= 85.0)
+    }
+
+    @Test
+    fun resolveContrastSafeChipColorsKeepDarkContainerAndLightIconOnMediumDarkBackdrops() {
+        val nearBlackBackdrops = intArrayOf(
+            0xFF2B3238.toInt(),
+            0xFF3E3B3E.toInt(),
+        )
+        val mediumDarkBackdrops = intArrayOf(
+            0xFF434043.toInt(),
+            0xFF474447.toInt(),
+            0xFF535154.toInt(),
+            0xFF5C595D.toInt(),
+        )
+        val bundles = listOf(
+            generateMonetSchemeBundle(0xFFD96A72.toInt()),
+            generateMonetSchemeBundle(0xFF1D4ED8.toInt()),
+            generateMonetSchemeBundle(0xFF808080.toInt()),
+        )
+        for (bundle in bundles) {
+            for (bgArgb in nearBlackBackdrops + mediumDarkBackdrops) {
+                val (chip, chipContent) = resolveContrastSafeChipColors(
+                    containerPalette = bundle.secondaryPalette,
+                    bgArgb = bgArgb,
+                    isDarkPolarity = true,
+                    preferredContainer = bundle.darkScheme.secondaryContainer,
+                    preferredContent = bundle.darkScheme.onSecondaryContainer,
+                    preferredAlpha = 0.72f,
+                )
+                val composited = blendArgbOver(chip.toArgb(), bgArgb)
+                val bgTone = hctFromArgb(bgArgb).tone
+                val chipTone = hctFromArgb(composited).tone
+                val contentTone = hctFromArgb(chipContent.toArgb()).tone
+                assertTrue(contrastRatio(composited, bgArgb) >= MONET_MIN_CHIP_DARK_CONTRAST)
+                assertTrue(abs(chipTone - bgTone) >= MONET_CHIP_MIN_TONE_DELTA)
+                if (bgArgb in mediumDarkBackdrops) {
+                    assertTrue(
+                        "Expected dark chip below bgTone=$bgTone on 0x${bgArgb.toUInt().toString(16)}, got chipTone=$chipTone",
+                        chipTone < bgTone,
+                    )
+                }
+                assertTrue(contrastRatio(chipContent.toArgb(), composited) >= MONET_MIN_TEXT_CONTRAST)
+                assertTrue(
+                    "Expected light icon on dark backdrop 0x${bgArgb.toUInt().toString(16)}, got contentTone=$contentTone",
+                    contentTone >= 85.0,
+                )
+            }
+        }
+    }
+
     // ═══ Private Helpers ═══
 
     private fun assertPureGray(argb: Int) {

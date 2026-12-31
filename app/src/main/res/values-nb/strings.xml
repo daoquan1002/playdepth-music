@@ -120,6 +120,8 @@
     <string name="playlist_delete_title">Slette spilleliste?</string>
     <string name="playlist_delete_msg">Er du sikker på at du vil slette «%1$s»? Sanger på enheten din vil ikke bli slettet.</string>
     <string name="playlist_removed_song_toast">Fjernet sang fra spillelisten</string>
+    <string name="playlist_edit_done">Fullfør redigering</string>
+    <string name="playlist_saved_toast">Endringer i spillelisten lagret</string>
 
     <!-- Song Actions & Dialogs -->
     <string name="song_action_play_now">Spill nå</string>
@@ -390,8 +392,6 @@
     <string name="settings_cat_library_title">Bibliotekadministrasjon</string>
     <string name="settings_cat_debug_title">Feilsøking</string>
     <string name="settings_cat_backup_title">Sikkerhetskopi &amp; Gjenoppretting</string>
-    <string name="settings_backup_section_title">Sikkerhetskopiering &amp; Gjenoppretting av data</string>
-    <string name="settings_backup_info">Inkluderer appinnstillinger, equalizer-profiler (DSP) og egendefinerte konfigurasjoner, tekstoversettelse og BYOK API-nøkler, WebDAV-servere og passord, egendefinert bakgrunn, spillelister, favoritter og lyttehistorikk.</string>
     <string name="settings_backup_create_title">Opprett sikkerhetskopifil</string>
     <string name="settings_backup_restore_title">Gjenopprett fra sikkerhetskopi</string>
     <string name="toast_backup_saved">Sikkerhetskopi lagret</string>
@@ -470,14 +470,6 @@
     <plurals name="folder_count">
         <item quantity="one">%1$d mappe</item>
         <item quantity="other">%1$d mapper</item>
-    </plurals>
-    <plurals name="playlist_count">
-        <item quantity="one">%1$d spilleliste</item>
-        <item quantity="other">%1$d spillelister</item>
-    </plurals>
-    <plurals name="favorite_count">
-        <item quantity="one">%1$d favoritt</item>
-        <item quantity="other">%1$d favoritter</item>
     </plurals>
     <plurals name="album_card_subtitle">
         <item quantity="one">%1$s • %2$d sang</item>
@@ -695,15 +687,6 @@
     <string name="dsp_device_switch_back">Bruk %1$s</string>
 
     <!-- Playback Options Sub-Page -->
-    <string name="settings_playback_bypassed_note">Forbikoblet for Bit-Perfect / DSD</string>
-    <string name="settings_pb_card_playback_title">Overganger og avspilling</string>
-    <string name="settings_pb_gapless_title">Avspilling uten pause (Gapless)</string>
-    <string name="settings_pb_gapless_desc">Spill etterfølgende spor sømløst uten opphold.</string>
-    <string name="settings_pb_fade_play_pause_title">Ton inn/ut ved spill / pause</string>
-    <string name="settings_pb_fade_play_pause_desc">Kort volumrampe (~200 ms) for å unngå klikkelyder.</string>
-    <string name="settings_pb_skip_silence_title">Hopp over stillhet</string>
-    <string name="settings_pb_skip_silence_desc">Klipp automatisk bort stille partier mellom eller inne i spor.</string>
-
     <string name="settings_pb_card_queue_title">Kø og kontroller</string>
     <string name="settings_pb_restore_title">Gjenopprett avspillingsøkt</string>
     <string name="settings_pb_restore_off">Av</string>
@@ -757,19 +740,10 @@
     <string name="song_action_remove_history">Fjern fra lyttehistorikk</string>
     <string name="lyrics_attribution_provider">Sangtekst fra %1$s</string>
     <string name="lyrics_attribution_submitter">Kuratert av %1$s</string>
-    <string name="toast_backup_restored_summary">Sikkerhetskopi gjenopprettet (%1$s)</string>
-    <string name="toast_backup_restored_eq_item">Equalizer</string>
+    <string name="toast_backup_restored_summary">Sikkerhetskopi gjenopprettet</string>
     <string name="toast_backup_error_empty">Den valgte sikkerhetskopifilen er tom</string>
     <string name="toast_backup_error_invalid">Ugyldig eller ikke-støttet sikkerhetskopifil</string>
     <string name="toast_backup_error_corrupt">Sikkerhetskopifilen er skadet eller uleselig</string>
-    <plurals name="webdav_account_count">
-        <item quantity="one">%1$d WebDAV-server</item>
-        <item quantity="other">%1$d WebDAV-servere</item>
-    </plurals>
-    <plurals name="lyrics_byok_key_count">
-        <item quantity="one">%1$d API-nøkkel</item>
-        <item quantity="other">%1$d API-nøkler</item>
-    </plurals>
 
     <!-- Listening History Play Count -->
     <string name="sort_option_most_played">Mest avspilt</string>
@@ -779,9 +753,6 @@
         <item quantity="other">Spilt %d ganger</item>
     </plurals>
 
-    <string name="welcome_perm_notif_title">Avspillingsvarsler</string>
-    <string name="welcome_perm_notif_desc">Viser avspillingskontroller i varslingsskyggen og på låseskjermen mens musikk spilles i bakgrunnen.</string>
-    <string name="welcome_perm_notif_optional">Valgfritt</string>
 
     <!-- Bluetooth A2DP Codec Control & LDAC Auto-Match -->
     <string name="bt_perm_grant_btn">Gi tillatelse</string>
@@ -789,25 +760,11 @@
     <string name="bt_connected_device_title">Tilkoblet enhet</string>
     <string name="bt_settings_card_title">Bluetooth-innstillinger</string>
     <string name="bt_auto_card_title">Auto-Match</string>
-    <string name="bt_device_none">Ingen Bluetooth-enhet tilkoblet</string>
     <string name="bt_device_battery">Batteri %d%%</string>
-    <string name="bt_device_volume">Medievolum %1$d / %2$d</string>
-    <string name="bt_refresh">Oppdater</string>
-    <string name="bt_diag_card_title">Diagnostikk</string>
-    <string name="bt_diag_access_rw">Lese / Skrive</string>
-    <string name="bt_diag_access_ro">Skrivebeskyttet</string>
-    <string name="bt_diag_access_none">Utilgjengelig</string>
-    <string name="bt_diag_switching">Bruker og bekrefter…</string>
-    <string name="bt_result_applied">Brukt (verifisert)</string>
-    <string name="bt_result_partial">Tilbakestilt / delvis: %s</string>
-    <string name="bt_result_restricted">Blokkert av systemet: %s</string>
-    <string name="bt_result_failed">Mislyktes: %s</string>
-    <string name="bt_manual_card_title">Manuell kodekkontroll</string>
     <string name="bt_manual_codec">Lydkodek</string>
     <string name="bt_manual_sample_rate">Samplingsfrekvens</string>
     <string name="bt_manual_bit_depth">Bitdybde</string>
     <string name="bt_manual_channel_mode">Kanalmodus</string>
-    <string name="bt_manual_ldac_quality">LDAC-avspillingskvalitet</string>
     <string name="bt_manual_playback_quality">Avspillingskvalitet</string>
     <string name="bt_quality_high">Høy (%s)</string>
     <string name="bt_quality_mid">Balansert (%s)</string>
@@ -824,9 +781,7 @@
     <string name="bt_auto_bits_policy_title">Bitdybderegel</string>
     <string name="bt_policy_exact">Eksakt (16→16, 24→24, 32→32)</string>
     <string name="bt_policy_cap_24">Begrens til 24-bit (Anbefalt)</string>
-    <string name="bt_policy_min_24">Minimum 24-bit (DSP-margin)</string>
     <string name="bt_policy_min_32">Minimum 32-bit (DSP-margin)</string>
-    <string name="bt_auto_ldac_quality_title">Foretrukket LDAC-kvalitet</string>
     <string name="bt_auto_preferred_quality_title">Foretrukket avspillingskvalitet</string>
     <string name="bt_auto_force_stereo_title">Tving stereo</string>
     <string name="bt_auto_force_stereo_desc">Be alltid om stereo når hodesettet støtter det</string>
@@ -850,4 +805,12 @@
     <string name="webdav_ssl_reconfirm_badge">Bekreft SSL</string>
     <string name="webdav_ssl_pin_required_hint">Test tilkobling eller lagre for å bekrefte og feste sertifikatet.</string>
     <string name="webdav_ssl_pinned_status">Festet sertifikat: %1$s</string>
+
+    <!-- Notification Channels -->
+    <string name="notification_channel_now_playing">Spiller nå</string>
+    <string name="action_add_list_to_queue">Legg liste i kø</string>
+    <plurals name="toast_added_songs_to_queue">
+        <item quantity="one">La til %1$d sang i køen</item>
+        <item quantity="other">La til %1$d sanger i køen</item>
+    </plurals>
 </resources>

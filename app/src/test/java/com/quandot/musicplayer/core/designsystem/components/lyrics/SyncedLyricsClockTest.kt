@@ -5,6 +5,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.quandot.musicplayer.core.database.lyrics.DetectedScript
+import com.quandot.musicplayer.core.database.lyrics.ScriptAnalysisResult
+import com.quandot.musicplayer.core.model.LyricDocument
+import com.quandot.musicplayer.core.model.LyricLine
+import com.quandot.musicplayer.core.model.LyricSource
+import com.quandot.musicplayer.core.model.LyricsDisplayMode
+import com.quandot.musicplayer.core.model.LyricsEnhancementConfig
 
 // ═══ Unit Tests ═══
 class SyncedLyricsClockTest {
@@ -230,5 +237,124 @@ class SyncedLyricsClockTest {
         assertEquals(0f, remaining, 0.01f)
         assertTrue("Expected spring to settle within 1s at 120Hz", steps < 120)
         assertEquals(140f, maxMoved, 0.05f)
+    }
+
+    @Test
+    fun toolbarVisibilityGuards_suppressPreLayoutAndPreSnapFlicker() {
+        assertFalse(
+            isLyricsListNonScrollable(
+                totalItemsCount = 0,
+                hasVisibleItems = false,
+                canScrollForward = false,
+                canScrollBackward = false,
+                viewportReady = true,
+            ),
+        )
+        assertFalse(
+            isLyricsListNonScrollable(
+                totalItemsCount = 12,
+                hasVisibleItems = true,
+                canScrollForward = false,
+                canScrollBackward = false,
+                viewportReady = false,
+            ),
+        )
+        assertTrue(
+            isLyricsListNonScrollable(
+                totalItemsCount = 3,
+                hasVisibleItems = true,
+                canScrollForward = false,
+                canScrollBackward = false,
+                viewportReady = true,
+            ),
+        )
+        assertFalse(
+            isLyricsListNonScrollable(
+                totalItemsCount = 24,
+                hasVisibleItems = true,
+                canScrollForward = true,
+                canScrollBackward = false,
+                viewportReady = true,
+            ),
+        )
+
+        assertFalse(
+            shouldShowOffscreenSyncButton(
+                autoScrollEnabled = false,
+                isManualBrowsing = false,
+                isPanelActive = true,
+                hasInitialSnapped = false,
+                viewportReady = true,
+                hasVisibleItems = true,
+                targetIndex = 10,
+                isTargetVisible = false,
+            ),
+        )
+        assertFalse(
+            shouldShowOffscreenSyncButton(
+                autoScrollEnabled = false,
+                isManualBrowsing = false,
+                isPanelActive = true,
+                hasInitialSnapped = true,
+                viewportReady = false,
+                hasVisibleItems = false,
+                targetIndex = 10,
+                isTargetVisible = false,
+            ),
+        )
+        assertTrue(
+            shouldShowOffscreenSyncButton(
+                autoScrollEnabled = false,
+                isManualBrowsing = false,
+                isPanelActive = true,
+                hasInitialSnapped = true,
+                viewportReady = true,
+                hasVisibleItems = true,
+                targetIndex = 10,
+                isTargetVisible = false,
+            ),
+        )
+        assertFalse(
+            shouldShowOffscreenSyncButton(
+                autoScrollEnabled = true,
+                isManualBrowsing = false,
+                isPanelActive = true,
+                hasInitialSnapped = true,
+                viewportReady = true,
+                hasVisibleItems = true,
+                targetIndex = 10,
+                isTargetVisible = false,
+            ),
+        )
+
+        val baseDoc = LyricDocument(
+            lines = listOf(LyricLine(startMs = 0L, endMs = 2_000L, text = "こんにちは")),
+            source = LyricSource.LRCLIB_REMOTE,
+            isWordSynced = false,
+        )
+        val jaScript = ScriptAnalysisResult(
+            primaryScript = DetectedScript.JAPANESE_MIXED,
+            supportsOfflineIcu = false,
+            requiresOnlineTransliteration = true,
+            skipEnhancement = false,
+        )
+        assertTrue(
+            shouldPrestartLyricsEnhancement(
+                resolvedBase = baseDoc,
+                resolvedEnhanced = baseDoc,
+                detectedScript = jaScript,
+                preferredMode = LyricsDisplayMode.ORIGINAL_ONLY,
+                enhancementConfig = LyricsEnhancementConfig(autoTranslate = true),
+            ),
+        )
+        assertFalse(
+            shouldPrestartLyricsEnhancement(
+                resolvedBase = baseDoc,
+                resolvedEnhanced = baseDoc.copy(lines = listOf(baseDoc.lines.first().copy(translation = "Xin chao"))),
+                detectedScript = jaScript,
+                preferredMode = LyricsDisplayMode.WITH_TRANSLATION,
+                enhancementConfig = LyricsEnhancementConfig(autoTranslate = true),
+            ),
+        )
     }
 }

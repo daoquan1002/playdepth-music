@@ -270,4 +270,43 @@ class MainActivityContractsTest {
         assertTrue(polarityOnly.updatePolarity)
         assertFalse(polarityOnly.updateVisibility)
     }
+
+    @Test
+    fun shouldRunAutoLibraryScanOnLaunch_requiresFreshLaunchWithoutRunningServicesOrActiveHost() {
+        assertTrue(
+            shouldRunAutoLibraryScanOnLaunch(
+                isFreshLaunch = true,
+                hasRunningService = false,
+                hasActiveActivity = false,
+            ),
+        )
+        assertFalse(
+            shouldRunAutoLibraryScanOnLaunch(
+                isFreshLaunch = true,
+                hasRunningService = true,
+                hasActiveActivity = false,
+            ),
+        )
+        assertFalse(
+            shouldRunAutoLibraryScanOnLaunch(
+                isFreshLaunch = true,
+                hasRunningService = false,
+                hasActiveActivity = true,
+            ),
+        )
+        assertFalse(
+            shouldRunAutoLibraryScanOnLaunch(
+                isFreshLaunch = false,
+                hasRunningService = false,
+                hasActiveActivity = false,
+            ),
+        )
+        assertFalse(
+            shouldRunAutoLibraryScanOnLaunch(
+                isFreshLaunch = false,
+                hasRunningService = true,
+                hasActiveActivity = true,
+            ),
+        )
+    }
 }

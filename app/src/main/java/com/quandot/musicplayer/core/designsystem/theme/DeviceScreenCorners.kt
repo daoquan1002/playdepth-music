@@ -32,6 +32,7 @@ internal fun resolveTransitionCornerRadiiPx(
     bottomRight: Int,
     bottomLeft: Int,
     fallbackPx: Float,
+    includeBottomCorners: Boolean = true,
 ): DeviceScreenCornerRadiiPx {
     val tl = topLeft.coerceAtLeast(0).toFloat()
     val tr = topRight.coerceAtLeast(0).toFloat()
@@ -43,15 +44,15 @@ internal fun resolveTransitionCornerRadiiPx(
         return DeviceScreenCornerRadiiPx(
             topLeft = safeFallback,
             topRight = safeFallback,
-            bottomRight = safeFallback,
-            bottomLeft = safeFallback,
+            bottomRight = if (includeBottomCorners) safeFallback else 0f,
+            bottomLeft = if (includeBottomCorners) safeFallback else 0f,
         )
     }
     return DeviceScreenCornerRadiiPx(
         topLeft = tl,
         topRight = tr,
-        bottomRight = br,
-        bottomLeft = bl,
+        bottomRight = if (includeBottomCorners) br else 0f,
+        bottomLeft = if (includeBottomCorners) bl else 0f,
     )
 }
 
@@ -59,9 +60,12 @@ internal fun resolveTransitionCornerRadiiPx(
 /**
  * Returns a physical [Shape] matching the current display's hardware rounded corners on Android 12+
  * (`API 31+`), falling back to [DEFAULT_TRANSITION_CORNER_DP] when unavailable or unreported.
+ * Pass `includeBottomCorners = false` for bottom-anchored sheets that keep square bottom edges.
  */
 @Composable
-fun rememberDeviceCornerShape(): Shape {
+fun rememberDeviceCornerShape(
+    includeBottomCorners: Boolean = true,
+): Shape {
     val view = LocalView.current
     val config = LocalConfiguration.current
     val density = LocalDensity.current
@@ -72,6 +76,7 @@ fun rememberDeviceCornerShape(): Shape {
         density.density,
         containerSize.width,
         containerSize.height,
+        includeBottomCorners,
     ) {
         val fallbackPx = with(density) { DEFAULT_TRANSITION_CORNER_DP.dp.toPx() }
         val radii = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -82,6 +87,7 @@ fun rememberDeviceCornerShape(): Shape {
                 bottomRight = insets?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius ?: 0,
                 bottomLeft = insets?.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius ?: 0,
                 fallbackPx = fallbackPx,
+                includeBottomCorners = includeBottomCorners,
             )
         } else {
             resolveTransitionCornerRadiiPx(
@@ -90,6 +96,7 @@ fun rememberDeviceCornerShape(): Shape {
                 bottomRight = 0,
                 bottomLeft = 0,
                 fallbackPx = fallbackPx,
+                includeBottomCorners = includeBottomCorners,
             )
         }
         AbsoluteRoundedCornerShape(

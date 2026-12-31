@@ -193,7 +193,11 @@ data class LdacAutoMatchSettings(
     val warmUpMs: Int = DEFAULT_BT_WARMUP_MS,
     val keepConfigEnabled: Boolean = false,
     val autoSwitchToLdac: Boolean = false,
-)
+) {
+    fun sanitized(): LdacAutoMatchSettings = copy(
+        warmUpMs = BT_WARMUP_OPTIONS_MS.firstOrNull { it == warmUpMs } ?: DEFAULT_BT_WARMUP_MS,
+    )
+}
 
 sealed interface CodecSwitchResult {
     data class Applied(

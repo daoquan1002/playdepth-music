@@ -130,11 +130,23 @@ internal fun StaticLyricsList(
     val listState = rememberLazyListState()
     val isUserDragging by listState.interactionSource.collectIsDraggedAsState()
     val isListNonScrollable by remember(listState) {
-        derivedStateOf { !listState.canScrollForward && !listState.canScrollBackward }
+        derivedStateOf {
+            val info = listState.layoutInfo
+            isLyricsListNonScrollable(
+                totalItemsCount = info.totalItemsCount,
+                hasVisibleItems = info.visibleItemsInfo.isNotEmpty(),
+                canScrollForward = listState.canScrollForward,
+                canScrollBackward = listState.canScrollBackward,
+            )
+        }
     }
     var showReloadButton by remember(songId) { mutableStateOf(value = false) }
     val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
-    LaunchedEffect(songId) { listState.scrollToItem(0) }
+    LaunchedEffect(songId) {
+        if ((listState.firstVisibleItemIndex != 0) || (listState.firstVisibleItemScrollOffset != 0)) {
+            listState.scrollToItem(0)
+        }
+    }
     LaunchedEffect(isUserDragging, listState.isScrollInProgress, songId, isEnhancing) {
         if (isUserDragging || listState.isScrollInProgress) {
             showReloadButton = true

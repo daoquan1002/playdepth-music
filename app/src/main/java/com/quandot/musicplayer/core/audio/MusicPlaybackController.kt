@@ -55,6 +55,24 @@ import com.quandot.musicplayer.core.model.Song
 import com.quandot.musicplayer.core.model.TrackTapAction
 import com.quandot.musicplayer.core.model.resolveNextAlbumOrFolderQueue
 
+// ═══ Pure Controller Guards & Backup Contracts ═══
+internal data class BackupQueueSnapshot(
+    val currentQueue: List<Song>,
+    val originalQueue: List<Song>,
+    val currentIndex: Int,
+    val currentSong: Song?,
+    val positionMs: Long,
+    val durationMs: Long,
+)
+
+internal fun shouldPauseOnTogglePlayPause(
+    isPlaying: Boolean,
+    playWhenReady: Boolean,
+    playbackState: Int,
+    isFadingOut: Boolean,
+): Boolean = !isFadingOut &&
+    (isPlaying || (playWhenReady && (playbackState != Player.STATE_IDLE) && (playbackState != Player.STATE_ENDED)))
+
 // ═══ Playback Controller ═══
 internal class MusicPlaybackController(
     private val app: Application,
@@ -373,6 +391,7 @@ internal class MusicPlaybackController(
         repeatMode: Int?,
         shuffleEnabled: Boolean?,
         queueSource: String?,
+        syncShuffleToService: Boolean = true,
     ) {
         playbackOptions?.let {
             _playbackOptions.value = it
@@ -384,17 +403,127 @@ internal class MusicPlaybackController(
         }
         shuffleEnabled?.let { enabled ->
             _isShuffle.value = enabled
-            scope.launch(Dispatchers.Main.immediate) {
-                val curQueue = queueCoordinator.currentQueue.value
-                val origItems = if (enabled && (curQueue.size > 1)) {
-                    queueCoordinator.originalQueueSnapshot.ifEmpty { curQueue }.map(::buildPlaybackMediaItem)
-                } else {
-                    emptyList()
+            if (syncShuffleToService) {
+                scope.launch(Dispatchers.Main.immediate) {
+                    val curQueue = queueCoordinator.currentQueue.value
+                    val origItems = if (enabled && (curQueue.size > 1)) {
+                        queueCoordinator.originalQueueSnapshot.ifEmpty { curQueue }.map(::buildPlaybackMediaItem)
+                    } else {
+                        emptyList()
+                    }
+                    PlaybackServiceGateway.setPhysicalShuffleState(enabled, origItems)
                 }
-                PlaybackServiceGateway.setPhysicalShuffleState(enabled, origItems)
             }
         }
         queueSource?.let(queueCoordinator::setQueueSource)
+    }
+
+    suspend fun resolveBackupQueueSnapshot(): BackupQueueSnapshot = withContext(Dispatchers.Main.immediate) {
+        val queue = queueCoordinator.currentQueue.value
+        val orig = queueCoordinator.originalQueueSnapshot.ifEmpty { queue }
+        val activeSong = _currentSong.value
+        val resolvedIdx = if (activeSong != null) {
+            queueCoordinator.findMatchingSongIndex(queue, activeSong).takeIf { it >= 0 }
+                ?: queueCoordinator.currentQueueIndex.value.coerceIn(0, (queue.size - 1).coerceAtLeast(0))
+        } else {
+            queueCoordinator.currentQueueIndex.value.coerceIn(0, (queue.size - 1).coerceAtLeast(0))
+        }
+        val controller = mediaController
+        val livePos = if ((controller != null) && (activeSong != null)) {
+            bridge.resolveAccuratePositionMs(controller, expectedSongId = activeSong.id)
+        } else {
+            _currentPosition.value
+        }
+        val resolvedDur = activeSong?.duration?.takeIf { it > 0L }
+            ?: controller?.duration?.takeIf { (it != C.TIME_UNSET) && (it > 0L) }
+            ?: _currentDuration.value.coerceAtLeast(0L)
+        val safePos = if (resolvedDur > 0L) livePos.coerceIn(0L, resolvedDur) else livePos.coerceAtLeast(0L)
+        BackupQueueSnapshot(
+            currentQueue = queue,
+            originalQueue = orig,
+            currentIndex = resolvedIdx,
+            currentSong = activeSong,
+            positionMs = safePos,
+            durationMs = resolvedDur,
+        )
+    }
+
+    suspend fun applyRestoredQueuePaused(
+        queue: List<Song>,
+        originalQueue: List<Song>,
+        startIndex: Int,
+        positionMs: Long,
+        durationMs: Long,
+        repeatMode: Int? = null,
+        shuffleEnabled: Boolean? = null,
+        queueSource: String? = null,
+    ) = withContext(Dispatchers.Main.immediate) {
+        if (queue.isEmpty()) return@withContext
+        cancelTransientPlaybackJobs()
+        bridge.clearAllGuards()
+        sessionRestorer.hasCompletedSessionRestore = true
+        sessionRestorer.isFastPrimedSingleTrack = false
+
+        val assignedQueue = queueCoordinator.assignInstanceIds(queue)
+        val isIdenticalOrder = (originalQueue.size == queue.size) &&
+            originalQueue.indices.all { originalQueue[it].id == queue[it].id }
+        val assignedOrig = if (isIdenticalOrder) {
+            assignedQueue
+        } else {
+            queueCoordinator.alignInstanceIdsWithQueue(originalQueue, assignedQueue)
+        }
+        val safeIdx = startIndex.coerceIn(0, assignedQueue.lastIndex)
+        val activeSong = assignedQueue[safeIdx]
+        val targetRepeat = repeatMode ?: _repeatMode.value
+        val targetShuffle = shuffleEnabled ?: _isShuffle.value
+        val resolvedDur = activeSong.duration.takeIf { it > 0L } ?: durationMs.coerceAtLeast(0L)
+        val safePos = resolveRestoredPositionMs(positionMs, resolvedDur)
+
+        repeatMode?.let { _repeatMode.value = it }
+        shuffleEnabled?.let { _isShuffle.value = it }
+        queueSource?.let(queueCoordinator::setQueueSource)
+
+        queueCoordinator.invalidateSourceCache()
+        queueCoordinator.setQueueSnapshots(assignedQueue, assignedOrig, safeIdx)
+        _currentSong.value = activeSong
+        _isLiked.value = favoriteIdsProvider().contains(activeSong.id)
+        _isPlaying.value = false
+        updatePositionAndProgress(safePos, resolvedDur)
+        if (safePos > 0L) {
+            bridge.armPausedRestoreLock(activeSong.id, safePos)
+        } else {
+            bridge.clearPausedRestoreLock()
+        }
+        PlaybackServiceGateway.resetPersistedPosition(
+            context = app,
+            songId = activeSong.id,
+            positionMs = safePos,
+            durationMs = resolvedDur,
+            commitSync = true,
+        )
+
+        val live = mediaController
+        if (live != null) {
+            if (live.playWhenReady || live.isPlaying) live.pause()
+            queueCoordinator.launchStagedQueue(
+                songs = assignedQueue,
+                startIndex = safeIdx,
+                startPosMs = safePos,
+                targetRepeatMode = targetRepeat,
+                autoPlay = false,
+                shuffleEnabled = targetShuffle,
+                originalSongs = if (targetShuffle) assignedOrig else emptyList(),
+                armRestoreHold = safePos > 0L,
+            )
+        } else {
+            val origItems = if (targetShuffle && (assignedOrig.size > 1)) {
+                assignedOrig.map(::buildPlaybackMediaItem)
+            } else {
+                emptyList()
+            }
+            PlaybackServiceGateway.setPhysicalShuffleState(targetShuffle, origItems)
+            queueCoordinator.controllerQueueDesynced = true
+        }
     }
 
     fun release() {
@@ -670,7 +799,12 @@ internal class MusicPlaybackController(
         }
         val activeSong = _currentSong.value
         when {
-            controller.isPlaying && !PlaybackServiceGateway.isFadingOut() -> {
+            shouldPauseOnTogglePlayPause(
+                isPlaying = controller.isPlaying,
+                playWhenReady = controller.playWhenReady,
+                playbackState = controller.playbackState,
+                isFadingOut = PlaybackServiceGateway.isFadingOut(),
+            ) -> {
                 val dur = _currentDuration.value.takeIf { it > 0L }
                     ?: controller.duration.takeIf { it > 0L }
                     ?: 0L
@@ -682,10 +816,12 @@ internal class MusicPlaybackController(
                 }
                 controller.pause()
                 _isPlaying.value = false
-                if (dur > 0L) {
-                    updatePositionAndProgress(persistedPos, dur)
-                } else if (persistedPos >= 0L) {
-                    _currentPosition.value = persistedPos
+                if (shouldAcceptControllerPositionUpdate(persistedPos, controller.playbackState, _currentPosition.value)) {
+                    if (dur > 0L) {
+                        updatePositionAndProgress(persistedPos, dur)
+                    } else if (persistedPos >= 0L) {
+                        _currentPosition.value = persistedPos
+                    }
                 }
                 bridge.stopAnchorSync()
             }
@@ -903,11 +1039,7 @@ internal class MusicPlaybackController(
             return
         }
         val baseMode = pendingRepeatModeInternal ?: _repeatMode.value
-        val nextMode = when (baseMode) {
-            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-            else -> Player.REPEAT_MODE_OFF
-        }
+        val nextMode = nextRepeatMode(baseMode)
         _repeatMode.value = nextMode
         pendingRepeatModeInternal = nextMode
 
@@ -939,6 +1071,8 @@ internal class MusicPlaybackController(
     fun reorderQueueMoves(moves: List<Pair<Int, Int>>) = queueCoordinator.reorderQueueMoves(moves)
     fun playNext(song: Song) = queueCoordinator.playNext(song)
     fun addToQueue(song: Song) = queueCoordinator.addToQueue(song)
+    fun addSongsToQueue(songs: List<Song>, sourceName: String? = null): Int =
+        queueCoordinator.addSongsToQueue(songs, sourceName)
     fun removeFromQueue(song: Song) {
         val idx = queueCoordinator.findMatchingSongIndex(queueCoordinator.currentQueue.value, song)
         if (idx >= 0) queueCoordinator.removeFromQueue(idx)

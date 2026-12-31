@@ -100,7 +100,9 @@ import com.quandot.musicplayer.feature.library.ui.PlaylistDetailScreen
 import com.quandot.musicplayer.feature.library.ui.YearDetailScreen
 import com.quandot.musicplayer.feature.nowplaying.ui.DEFAULT_COVER_BOTTOM_FRACTION
 import com.quandot.musicplayer.feature.nowplaying.ui.DEFAULT_COVER_TOP_FRACTION
+import com.quandot.musicplayer.feature.nowplaying.ui.NowPlayingSharedColorBridge
 import com.quandot.musicplayer.feature.nowplaying.ui.NowPlayingSheet
+import com.quandot.musicplayer.feature.nowplaying.ui.rememberSharedNowPlayingMiniColors
 
 import com.quandot.musicplayer.core.designsystem.theme.AppColorTheme
 import com.quandot.musicplayer.core.designsystem.theme.LocalAppColorTheme
@@ -112,6 +114,7 @@ import com.quandot.musicplayer.core.designsystem.theme.ParallaxSlideOverSlot
 import com.quandot.musicplayer.core.designsystem.theme.ParallaxSlideOverState
 import com.quandot.musicplayer.core.designsystem.theme.collectWhenActive
 import com.quandot.musicplayer.core.designsystem.theme.parallaxUnderlay
+import com.quandot.musicplayer.core.designsystem.theme.rememberAdaptiveLayoutInfo
 import com.quandot.musicplayer.core.designsystem.theme.rememberParallaxSlideOverState
 import com.quandot.musicplayer.core.designsystem.theme.resolveDynamicColorSchemes
 import com.quandot.musicplayer.core.model.KeepScreenOnMode
@@ -214,6 +217,7 @@ private fun DetailStackSlot(
                     album = album,
                     viewModel = viewModel,
                     onBackClick = onPop,
+                    animateEntryFade = !entry.skipEnterAnimation,
                 ) { artistName ->
                     val target = artistName.trim()
                     val hasArtist = viewModel.artists.value.any { (_, name) ->
@@ -416,9 +420,21 @@ internal fun MiniPlayerHost(
     showPreviousButton: Boolean,
     contentWindowInsets: WindowInsets,
     modifier: Modifier = Modifier,
+    sharedColorBridge: NowPlayingSharedColorBridge? = null,
 ) {
     val song by viewModel.currentSong.collectWhenActive(isActive)
     val isPlaying by viewModel.isPlaying.collectWhenActive(isActive)
+    val nowPlayingStyle by viewModel.nowPlayingStyle.collectWhenActive(isActive)
+    val audioReactiveBg by viewModel.nowPlayingAudioReactiveBg.collectWhenActive(isActive)
+    val isLandscape = rememberAdaptiveLayoutInfo().isLandscape
+    val sharedMiniColors = rememberSharedNowPlayingMiniColors(
+        song = song,
+        isActive = isActive,
+        isModernStyle = nowPlayingStyle == NowPlayingStyle.MODERN,
+        isAudioReactiveBg = audioReactiveBg,
+        isLandscape = isLandscape,
+        sharedBridge = sharedColorBridge,
+    )
 
     if (isPrewarmAllowed && (song != null)) {
         NowPlayingArtworkPrewarmEffect(
@@ -445,6 +461,7 @@ internal fun MiniPlayerHost(
         isActive = isActive,
         showPreviousButton = showPreviousButton,
         contentWindowInsets = contentWindowInsets,
+        colorPalette = sharedMiniColors,
         modifier = modifier,
     )
 }
@@ -511,6 +528,7 @@ internal fun NowPlayingOverlaySlot(
     onNavigateToAlbum: (Long) -> Unit,
     onNavigateToArtist: (String) -> Unit,
     onNavigateToUsbDacStats: () -> Unit,
+    sharedColorBridge: NowPlayingSharedColorBridge? = null,
 ) {
     val song by viewModel.currentSong.collectWhenActive(isSheetActive)
     val isPlaying by viewModel.isPlaying.collectWhenActive(isSheetActive)
@@ -578,6 +596,7 @@ internal fun NowPlayingOverlaySlot(
         isSheetOpen = isSheetOpen,
         isSheetSettled = isSheetSettled,
         backEnabled = backEnabled,
+        sharedColorBridge = sharedColorBridge,
     )
 }
 
@@ -929,21 +948,7 @@ private fun resolveBackupToastMessage(
         resources.getString(R.string.toast_backup_saved) to Toast.LENGTH_SHORT
     }
     is BackupOperationEvent.RestoreSuccess -> {
-        val result = event.result
-        val details = buildList {
-            add(resources.getQuantityString(R.plurals.playlist_count, result.playlistsCount, result.playlistsCount))
-            add(resources.getQuantityString(R.plurals.favorite_count, result.favoritesCount, result.favoritesCount))
-            if (result.webDavAccountsCount > 0) {
-                add(resources.getQuantityString(R.plurals.webdav_account_count, result.webDavAccountsCount, result.webDavAccountsCount))
-            }
-            if (result.equalizerRestored) {
-                add(resources.getString(R.string.toast_backup_restored_eq_item))
-            }
-            if (result.lyricsByokKeysCount > 0) {
-                add(resources.getQuantityString(R.plurals.lyrics_byok_key_count, result.lyricsByokKeysCount, result.lyricsByokKeysCount))
-            }
-        }
-        resources.getString(R.string.toast_backup_restored_summary, details.joinToString(", ")) to Toast.LENGTH_SHORT
+        resources.getString(R.string.toast_backup_restored_summary) to Toast.LENGTH_SHORT
     }
     is BackupOperationEvent.FormatError -> {
         val resId = when (event.kind) {

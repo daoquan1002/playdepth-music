@@ -6,6 +6,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import java.util.HashMap
 import kotlin.math.PI
 import kotlin.math.abs
@@ -24,7 +25,18 @@ import kotlin.math.sqrt
 
 // ═══ Constants ═══
 internal const val MONET_MONOCHROME_CHROMA_THRESHOLD: Double = 10.0
-internal const val MONET_MIN_ACCENT_CONTRAST: Double = 3.2
+internal const val MONET_MIN_ACCENT_CONTRAST: Double = 3.5
+internal const val MONET_MIN_TEXT_CONTRAST: Double = 4.5
+internal const val MONET_MIN_CHIP_DARK_CONTRAST: Double = 1.50
+internal const val MONET_MIN_CHIP_LIGHT_CONTRAST: Double = 1.40
+internal const val MONET_MIN_ACTIVE_PILL_CONTRAST: Double = 1.40
+internal const val MONET_CHIP_MIN_TONE_DELTA: Double = 14.0
+internal const val MONET_ACTIVE_PILL_MIN_TONE_DELTA: Double = 12.0
+
+private const val CHIP_STEPPED_ALPHA: Float = 0.88f
+private const val ACTIVE_PILL_STEPPED_ALPHA: Float = 0.85f
+private const val DARK_CHIP_STEP_UP_MAX_BG_TONE: Double = 26.0
+private const val LIGHT_CHIP_STEP_DOWN_MIN_BG_TONE: Double = 65.0
 
 private const val LAB_KAPPA: Double = 24389.0 / 27.0
 private const val LAB_EPSILON: Double = 216.0 / 24389.0
@@ -77,6 +89,7 @@ internal data class MonetSchemeBundle(
     val primaryPalette: MonetTonalPalette,
     val darkScheme: ColorScheme,
     val lightScheme: ColorScheme,
+    val secondaryPalette: MonetTonalPalette = primaryPalette,
 )
 
 @Immutable
@@ -118,6 +131,7 @@ internal fun generateMonetSchemeBundle(
                 error = errorPalette,
                 isDark = false,
             ),
+            secondaryPalette = monoPalette,
         )
     }
 
@@ -149,12 +163,19 @@ internal fun generateMonetSchemeBundle(
             error = errorPalette,
             isDark = false,
         ),
+        secondaryPalette = secondaryPalette,
     )
 }
 
+private data class ToneContrastCandidate(
+    val argb: Int,
+    val contrast: Double,
+)
+
 /**
- * Steps along [primaryPalette] tone so foreground accents (seekbar active track, shuffle/repeat
- * icons) preserve the exact Monet hue while clearing [minContrast] against [bgArgb].
+ * Steps along [primaryPalette] tone (searching both preferred and opposite polarity when needed)
+ * so foreground accents and Play controls preserve the Monet hue while clearing [minContrast]
+ * against [bgArgb].
  */
 internal fun resolveContrastSafeAccent(
     primaryPalette: MonetTonalPalette,
@@ -174,36 +195,352 @@ internal fun resolveContrastSafeAccent(
         return Color(initialArgb)
     }
 
-    var bestArgb = initialArgb
-    var bestContrast = contrastRatio(initialArgb, bgArgb)
+    val preferred = searchToneForContrast(
+        palette = primaryPalette,
+        startTone = startTone,
+        stepUp = isDarkPolarity,
+        bgArgb = bgArgb,
+        minContrast = minContrast,
+    )
+    if (preferred.contrast >= minContrast) {
+        return Color(preferred.argb)
+    }
     if (isDarkPolarity) {
-        var tone = startTone + 4
-        while (tone <= 100) {
-            val candidate = primaryPalette.tone(tone)
-            val ratio = contrastRatio(candidate, bgArgb)
-            if (ratio >= minContrast) return Color(candidate)
-            if (ratio > bestContrast) {
-                bestContrast = ratio
-                bestArgb = candidate
-            }
-            if (tone == 100) break
-            tone = min(100, tone + 4)
-        }
+        return Color(preferred.argb)
+    }
+
+    val opposite = searchToneForContrast(
+        palette = primaryPalette,
+        startTone = 80,
+        stepUp = true,
+        bgArgb = bgArgb,
+        minContrast = minContrast,
+    )
+    if (opposite.contrast >= minContrast) {
+        return Color(opposite.argb)
+    }
+    return if (opposite.contrast > preferred.contrast) Color(opposite.argb) else Color(preferred.argb)
+}
+
+/**
+ * Ensures foreground icons/labels inside [containerColor] (Play/Pause button, active utility
+ * chips, or chip icons) clear [minContrast] even when [containerColor] shifted tones.
+ */
+internal fun resolveContrastSafeOnAccent(
+    palette: MonetTonalPalette,
+    containerColor: Color,
+    preferredOnContainer: Color,
+    minContrast: Double = MONET_MIN_TEXT_CONTRAST,
+): Color {
+    val containerArgb = containerColor.toArgb()
+    val preferredArgb = preferredOnContainer.toArgb()
+    if (contrastRatio(preferredArgb, containerArgb) >= minContrast) {
+        return preferredOnContainer
+    }
+    val containerTone = hctFromArgb(containerArgb).tone
+    val candidateTones = if (containerTone < 55.0) {
+        intArrayOf(100, 95, 90, 10, 0)
     } else {
-        var tone = startTone - 4
-        while (tone >= 0) {
-            val candidate = primaryPalette.tone(tone)
-            val ratio = contrastRatio(candidate, bgArgb)
-            if (ratio >= minContrast) return Color(candidate)
-            if (ratio > bestContrast) {
-                bestContrast = ratio
-                bestArgb = candidate
-            }
-            if (tone == 0) break
-            tone = max(0, tone - 4)
+        intArrayOf(10, 20, 0, 95, 100)
+    }
+    var bestArgb = preferredArgb
+    var bestContrast = contrastRatio(preferredArgb, containerArgb)
+    for (tone in candidateTones) {
+        val candidate = palette.tone(tone)
+        val ratio = contrastRatio(candidate, containerArgb)
+        if (ratio >= minContrast) return Color(candidate)
+        if (ratio > bestContrast) {
+            bestContrast = ratio
+            bestArgb = candidate
+        }
+    }
+    val whiteContrast = contrastRatio(0xFFFFFFFF.toInt(), containerArgb)
+    val darkContrast = contrastRatio(0xFF141416.toInt(), containerArgb)
+    val inkFallback = if (whiteContrast >= darkContrast) 0xFFFFFFFF.toInt() else 0xFF141416.toInt()
+    return if (max(whiteContrast, darkContrast) > bestContrast) Color(inkFallback) else Color(bestArgb)
+}
+
+/**
+ * Resolves a utility chip or top-bar circle container/content pair along [containerPalette] so
+ * the composited container clears both WCAG separation and HCT tonal delta from [bgArgb] while
+ * keeping light/dark icon polarity aligned with [isDarkPolarity].
+ */
+internal fun resolveContrastSafeChipColors(
+    containerPalette: MonetTonalPalette,
+    bgArgb: Int,
+    isDarkPolarity: Boolean,
+    preferredContainer: Color,
+    preferredContent: Color,
+    preferredAlpha: Float,
+    minContrast: Double = if (isDarkPolarity) MONET_MIN_CHIP_DARK_CONTRAST else MONET_MIN_CHIP_LIGHT_CONTRAST,
+): Pair<Color, Color> {
+    val bgTone = hctFromArgb(bgArgb).tone
+    val preferredContentArgb = preferredContent.toArgb()
+    val preferredAlphaArgb = withArgbAlpha(preferredContainer.toArgb(), preferredAlpha)
+    val preferredComposited = blendArgbOver(preferredAlphaArgb, bgArgb)
+    if (isContainerSeparated(preferredComposited, bgArgb, bgTone, minContrast, MONET_CHIP_MIN_TONE_DELTA) &&
+        hasExpectedChipInkPolarity(preferredComposited, isDarkPolarity, preferredContentArgb, allowNeutralFallback = true)
+    ) {
+        val safeContent = resolveContrastSafeOnAccent(
+            palette = containerPalette,
+            containerColor = Color(preferredComposited),
+            preferredOnContainer = preferredContent,
+        )
+        return Color(preferredAlphaArgb) to safeContent
+    }
+
+    val steppedAlpha = max(preferredAlpha, CHIP_STEPPED_ALPHA)
+    val bgToneRounded = bgTone.roundToInt()
+    val primaryStepUp = when {
+        bgTone >= LIGHT_CHIP_STEP_DOWN_MIN_BG_TONE -> false
+        isDarkPolarity -> bgTone <= DARK_CHIP_STEP_UP_MAX_BG_TONE
+        else -> true
+    }
+
+    val resolvedBaseArgb = searchChipContainerTone(
+        containerPalette = containerPalette,
+        bgArgb = bgArgb,
+        bgTone = bgTone,
+        bgToneRounded = bgToneRounded,
+        stepUpFirst = primaryStepUp,
+        alpha = steppedAlpha,
+        minContrast = minContrast,
+        isDarkPolarity = isDarkPolarity,
+        preferredContentArgb = preferredContentArgb,
+    )
+    val finalArgb = withArgbAlpha(resolvedBaseArgb, steppedAlpha)
+    val finalComposited = blendArgbOver(finalArgb, bgArgb)
+    val safeContent = resolveContrastSafeOnAccent(
+        palette = containerPalette,
+        containerColor = Color(finalComposited),
+        preferredOnContainer = preferredContent,
+    )
+    return Color(finalArgb) to safeContent
+}
+
+/**
+ * Resolves `activePillContainerColor` (used behind [safeAccent] icons/labels on tablet HUD pills)
+ * so it remains distinct from [bgArgb] while preserving `>= 4.5:1` contrast with [safeAccent].
+ */
+internal fun resolveContrastSafeActivePillContainer(
+    containerPalette: MonetTonalPalette,
+    bgArgb: Int,
+    safeAccent: Color,
+    isDarkPolarity: Boolean,
+    preferredContainer: Color,
+    preferredAlpha: Float,
+): Color {
+    val bgTone = hctFromArgb(bgArgb).tone
+    val safeAccentArgb = safeAccent.toArgb()
+    val preferredAlphaArgb = withArgbAlpha(preferredContainer.toArgb(), preferredAlpha)
+    val preferredSolidArgb = preferredContainer.toArgb() or (0xFF shl 24)
+    val preferredComposited = blendArgbOver(preferredAlphaArgb, bgArgb)
+    val preferredValid =
+        isContainerSeparated(
+            compositedArgb = preferredComposited,
+            bgArgb = bgArgb,
+            bgTone = bgTone,
+            minContrast = MONET_MIN_ACTIVE_PILL_CONTRAST,
+            minToneDelta = MONET_ACTIVE_PILL_MIN_TONE_DELTA,
+        ) &&
+            (contrastRatio(safeAccentArgb, preferredComposited) >= MONET_MIN_TEXT_CONTRAST) &&
+            (contrastRatio(safeAccentArgb, preferredSolidArgb) >= MONET_MIN_TEXT_CONTRAST)
+    if (preferredValid) {
+        return Color(preferredAlphaArgb)
+    }
+
+    val accentTone = hctFromArgb(safeAccentArgb).tone
+    val preferDarkPill = accentTone >= 55.0
+    val steppedAlpha = max(preferredAlpha, ACTIVE_PILL_STEPPED_ALPHA)
+    val toneSearch = if (preferDarkPill) {
+        intArrayOf(34, 30, 26, 22, 18, 14, 10, 38, 42, 6)
+    } else {
+        intArrayOf(78, 82, 86, 90, 94, 98, 72, 68)
+    }
+
+    var bestArgb = preferredAlphaArgb
+    var bestScore = -1.0
+    for (tone in toneSearch) {
+        val baseArgb = containerPalette.tone(tone)
+        val alphaArgb = withArgbAlpha(baseArgb, steppedAlpha)
+        val composited = blendArgbOver(alphaArgb, bgArgb)
+        val accentCompositedRatio = contrastRatio(safeAccentArgb, composited)
+        val accentSolidRatio = contrastRatio(safeAccentArgb, baseArgb)
+        val bgRatio = contrastRatio(composited, bgArgb)
+        val toneDelta = abs(hctFromArgb(composited).tone - bgTone)
+        if ((accentCompositedRatio >= MONET_MIN_TEXT_CONTRAST) &&
+            (accentSolidRatio >= MONET_MIN_TEXT_CONTRAST) &&
+            (bgRatio >= MONET_MIN_ACTIVE_PILL_CONTRAST) &&
+            (toneDelta >= MONET_ACTIVE_PILL_MIN_TONE_DELTA)
+        ) {
+            return Color(alphaArgb)
+        }
+        val minAccent = min(accentCompositedRatio, accentSolidRatio)
+        val score = if (minAccent >= MONET_MIN_TEXT_CONTRAST) {
+            100.0 + bgRatio + (toneDelta * 0.1)
+        } else {
+            minAccent + bgRatio
+        }
+        if (score > bestScore) {
+            bestScore = score
+            bestArgb = alphaArgb
         }
     }
     return Color(bestArgb)
+}
+
+private fun searchToneForContrast(
+    palette: MonetTonalPalette,
+    startTone: Int,
+    stepUp: Boolean,
+    bgArgb: Int,
+    minContrast: Double,
+): ToneContrastCandidate {
+    var bestArgb = palette.tone(startTone)
+    var bestContrast = contrastRatio(bestArgb, bgArgb)
+    if (bestContrast >= minContrast) {
+        return ToneContrastCandidate(bestArgb, bestContrast)
+    }
+    var tone = startTone
+    while (if (stepUp) tone < 100 else tone > 0) {
+        tone = if (stepUp) min(100, tone + 2) else max(0, tone - 2)
+        val candidate = palette.tone(tone)
+        val ratio = contrastRatio(candidate, bgArgb)
+        if (ratio >= minContrast) {
+            return ToneContrastCandidate(candidate, ratio)
+        }
+        if (ratio > bestContrast) {
+            bestContrast = ratio
+            bestArgb = candidate
+        }
+    }
+    return ToneContrastCandidate(bestArgb, bestContrast)
+}
+
+private fun searchChipContainerTone(
+    containerPalette: MonetTonalPalette,
+    bgArgb: Int,
+    bgTone: Double,
+    bgToneRounded: Int,
+    stepUpFirst: Boolean,
+    alpha: Float,
+    minContrast: Double,
+    isDarkPolarity: Boolean,
+    preferredContentArgb: Int,
+): Int {
+    val inkChecks = arrayOf(
+        true to false,
+        true to true,
+        false to true,
+    )
+    var bestPrimary = containerPalette.tone(bgToneRounded)
+    var bestSecondary = bestPrimary
+    for ((requireInkPolarity, allowNeutralFallback) in inkChecks) {
+        val first = searchChipDirection(
+            containerPalette = containerPalette,
+            bgArgb = bgArgb,
+            bgTone = bgTone,
+            bgToneRounded = bgToneRounded,
+            stepUp = stepUpFirst,
+            alpha = alpha,
+            minContrast = minContrast,
+            isDarkPolarity = isDarkPolarity,
+            preferredContentArgb = preferredContentArgb,
+            requireInkPolarity = requireInkPolarity,
+            allowNeutralFallback = allowNeutralFallback,
+        )
+        if (first.first) return first.second
+
+        val second = searchChipDirection(
+            containerPalette = containerPalette,
+            bgArgb = bgArgb,
+            bgTone = bgTone,
+            bgToneRounded = bgToneRounded,
+            stepUp = !stepUpFirst,
+            alpha = alpha,
+            minContrast = minContrast,
+            isDarkPolarity = isDarkPolarity,
+            preferredContentArgb = preferredContentArgb,
+            requireInkPolarity = requireInkPolarity,
+            allowNeutralFallback = allowNeutralFallback,
+        )
+        if (second.first) return second.second
+
+        bestPrimary = first.second
+        bestSecondary = second.second
+    }
+
+    val primaryComposited = blendArgbOver(withArgbAlpha(bestPrimary, alpha), bgArgb)
+    val secondaryComposited = blendArgbOver(withArgbAlpha(bestSecondary, alpha), bgArgb)
+    return if (contrastRatio(secondaryComposited, bgArgb) > contrastRatio(primaryComposited, bgArgb)) {
+        bestSecondary
+    } else {
+        bestPrimary
+    }
+}
+
+private fun searchChipDirection(
+    containerPalette: MonetTonalPalette,
+    bgArgb: Int,
+    bgTone: Double,
+    bgToneRounded: Int,
+    stepUp: Boolean,
+    alpha: Float,
+    minContrast: Double,
+    isDarkPolarity: Boolean,
+    preferredContentArgb: Int,
+    requireInkPolarity: Boolean,
+    allowNeutralFallback: Boolean,
+): Pair<Boolean, Int> {
+    var tone = if (stepUp) (bgToneRounded + 8).coerceIn(10, 96) else (bgToneRounded - 8).coerceIn(4, 90)
+    var bestBaseArgb = containerPalette.tone(tone)
+    var bestContrast = contrastRatio(blendArgbOver(withArgbAlpha(bestBaseArgb, alpha), bgArgb), bgArgb)
+    while (true) {
+        val candidate = containerPalette.tone(tone)
+        val composited = blendArgbOver(withArgbAlpha(candidate, alpha), bgArgb)
+        val ratio = contrastRatio(composited, bgArgb)
+        val separated = isContainerSeparated(composited, bgArgb, bgTone, minContrast, MONET_CHIP_MIN_TONE_DELTA)
+        val inkOk = !requireInkPolarity ||
+            hasExpectedChipInkPolarity(composited, isDarkPolarity, preferredContentArgb, allowNeutralFallback)
+        if (separated && inkOk) {
+            return true to candidate
+        }
+        if (ratio > bestContrast) {
+            bestContrast = ratio
+            bestBaseArgb = candidate
+        }
+        if ((stepUp && (tone >= 96)) || (!stepUp && (tone <= 4))) break
+        tone = if (stepUp) min(96, tone + 2) else max(4, tone - 2)
+    }
+    return false to bestBaseArgb
+}
+
+private fun hasExpectedChipInkPolarity(
+    compositedArgb: Int,
+    isDarkPolarity: Boolean,
+    preferredContentArgb: Int,
+    allowNeutralFallback: Boolean,
+): Boolean {
+    if (contrastRatio(preferredContentArgb, compositedArgb) >= MONET_MIN_TEXT_CONTRAST) {
+        return true
+    }
+    if (!allowNeutralFallback) return false
+    val fallbackInkArgb = if (isDarkPolarity) 0xFFFFFFFF.toInt() else 0xFF141416.toInt()
+    return contrastRatio(fallbackInkArgb, compositedArgb) >= MONET_MIN_TEXT_CONTRAST
+}
+
+private fun isContainerSeparated(
+    compositedArgb: Int,
+    bgArgb: Int,
+    bgTone: Double,
+    minContrast: Double,
+    minToneDelta: Double,
+): Boolean = (contrastRatio(compositedArgb, bgArgb) >= minContrast) &&
+    (abs(hctFromArgb(compositedArgb).tone - bgTone) >= minToneDelta)
+
+private fun withArgbAlpha(argb: Int, alpha: Float): Int {
+    val alphaByte = (alpha.coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
+    return (argb and 0x00FFFFFF) or (alphaByte shl 24)
 }
 
 private fun buildTonalSpotColorScheme(

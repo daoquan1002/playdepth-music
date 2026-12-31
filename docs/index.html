@@ -8,13 +8,11 @@
       name="description"
       content="PlayDepth - A lightweight, modern music player for Android."
     />
-    <!-- Favicon: PlayDepth SVG Logo -->
     <link
       rel="icon"
       type="image/svg+xml"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='9' y1='49' x2='55' y2='16' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%235E4595'/%3E%3Cstop offset='52%25' stop-color='%23385E96'/%3E%3Cstop offset='100%25' stop-color='%231E6F95'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='9' y='20.5' width='6.2' height='23' rx='3.1' fill='url(%23g)'/%3E%3Crect x='19.2' y='15.5' width='6.2' height='33' rx='3.1' fill='url(%23g)'/%3E%3Cpath d='M29.5 18C29.5 14.9 33 13.1 35.6 14.9L53.4 29C55.5 30.5 55.5 33.5 53.4 35L35.6 49.1C33 50.9 29.5 49.1 29.5 46V18Z' fill='url(%23g)'/%3E%3C/svg%3E"
     />
-    <!-- Fonts: Inter, Cabin & JetBrains Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -22,7 +20,6 @@
       rel="stylesheet"
     />
 
-    <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
       tailwind.config = {
@@ -55,14 +52,12 @@
   <body
     class="bg-paper text-ink dark:bg-obsidian dark:text-[#F2F2F0] font-sans antialiased selection:bg-[#2D6294]/20 overflow-x-hidden transition-colors duration-200"
   >
-    <!-- ==================== HEADER ==================== -->
     <header
       class="sticky top-0 z-40 w-full bg-paper/85 dark:bg-obsidian/85 backdrop-blur-md border-b border-neutral-200/80 dark:border-neutral-800/70"
     >
       <div
-        class="max-w-4xl mx-auto px-5 sm:px-8 h-14 flex items-center justify-between gap-4"
+        class="max-w-6xl mx-auto px-5 sm:px-8 lg:px-12 h-14 flex items-center justify-between gap-4"
       >
-        <!-- PlayDepth Icon Only -->
         <a
           href="#"
           class="flex items-center focus:outline-none group"
@@ -111,7 +106,6 @@
           </svg>
         </a>
 
-        <!-- Utility Controls -->
         <div class="flex items-center gap-1.5">
           <button
             id="langToggle"
@@ -155,14 +149,12 @@
     </header>
 
     <main>
-      <!-- ==================== HERO ==================== -->
       <section
-        class="max-w-4xl mx-auto px-5 sm:px-8 min-h-[calc(100svh-3.5rem)] py-6 sm:py-8 flex items-center"
+        class="max-w-6xl mx-auto px-5 sm:px-8 lg:px-12 min-h-[calc(100svh-3.5rem)] py-6 sm:py-8 flex items-center"
       >
         <div
           class="w-full grid grid-cols-1 md:grid-cols-12 gap-6 sm:gap-8 md:gap-12 items-center"
         >
-          <!-- Left: Direct Title & Links -->
           <div class="md:col-span-7 text-center md:text-left">
             <div
               class="flex flex-col md:flex-row items-center md:items-baseline justify-center md:justify-start gap-1.5 md:gap-3 mb-3 md:mb-5"
@@ -174,7 +166,7 @@
               </h1>
               <span
                 class="font-mono text-xs text-neutral-500 dark:text-neutral-400 tracking-tight"
-                >v1.4.0-rc</span
+                >v1.4.0-stable</span
               >
             </div>
 
@@ -230,7 +222,6 @@
             </div>
           </div>
 
-          <!-- Right: Viewport-Fitted App Preview -->
           <div class="md:col-span-5 flex flex-col items-center md:items-end">
             <div class="flex flex-col items-center">
               <button
@@ -279,12 +270,11 @@
         </div>
       </section>
 
-      <!-- ==================== FEATURES ==================== -->
       <section
         id="features"
         class="border-t border-neutral-200/80 dark:border-neutral-800/70"
       >
-        <div class="max-w-4xl mx-auto px-5 sm:px-8 py-14 sm:py-16">
+        <div class="max-w-6xl mx-auto px-5 sm:px-8 lg:px-12 py-14 sm:py-16">
           <div
             class="divide-y divide-neutral-200/80 dark:divide-neutral-800/70"
           >
@@ -295,7 +285,7 @@
                 class="sm:col-span-4 text-sm font-medium text-ink dark:text-white"
                 data-i18n="f.1.t"
               >
-                Bit-Perfect USB DAC
+                USB Exclusive
               </h2>
               <p
                 class="sm:col-span-8 text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed"
@@ -312,11 +302,45 @@
                 class="sm:col-span-4 text-sm font-medium text-ink dark:text-white"
                 data-i18n="f.2.t"
               >
-                Audio Formats
+                Bluetooth Auto-Match
               </h2>
               <p
                 class="sm:col-span-8 text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed"
                 data-i18n="f.2.d"
+              >
+                Automatically matches Bluetooth A2DP codecs
+                and sample rates to your active track for consistent wireless
+                playback.
+              </p>
+            </div>
+
+            <div class="py-5 grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-8">
+              <h2
+                class="sm:col-span-4 text-sm font-medium text-ink dark:text-white"
+                data-i18n="f.3.t"
+              >
+                64-bit Audiophile DSP
+              </h2>
+              <p
+                class="sm:col-span-8 text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed"
+                data-i18n="f.3.d"
+              >
+                High-precision C++ DSP pipeline with Graphic EQ, Parametric EQ,
+                BS2B Headphone Crossfeed, Surround Virtualizer, Compressor, and
+                stereo balance protection.
+              </p>
+            </div>
+
+            <div class="py-5 grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-8">
+              <h2
+                class="sm:col-span-4 text-sm font-medium text-ink dark:text-white"
+                data-i18n="f.4.t"
+              >
+                Wide Format Support
+              </h2>
+              <p
+                class="sm:col-span-8 text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed"
+                data-i18n="f.4.d"
               >
                 FLAC, WAV (up to 32-bit float), AIFF/AIFC, DSF/DFF (DSD), ALAC,
                 APE, WMA, MP3, AAC, and Opus.
@@ -326,16 +350,16 @@
             <div class="py-5 grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-8">
               <h2
                 class="sm:col-span-4 text-sm font-medium text-ink dark:text-white"
-                data-i18n="f.3.t"
+                data-i18n="f.5.t"
               >
-                Offline Library
+                Offline Library &amp; WebDAV
               </h2>
               <p
                 class="sm:col-span-8 text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed"
-                data-i18n="f.3.d"
+                data-i18n="f.5.d"
               >
-                Hybrid MediaStore and filesystem scanner, playlists,
-                deduplicated artwork cache, synced/static lyrics, and audio spec
+                Hybrid MediaStore and filesystem scanner, WebDAV remote library
+                support, playlists, deduplicated artwork cache, and audio spec
                 inspection.
               </p>
             </div>
@@ -343,16 +367,16 @@
             <div class="py-5 grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-8">
               <h2
                 class="sm:col-span-4 text-sm font-medium text-ink dark:text-white"
-                data-i18n="f.4.t"
+                data-i18n="f.6.t"
               >
-                Material 3 UI
+                Synced Lyrics &amp; Translation
               </h2>
               <p
                 class="sm:col-span-8 text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed"
-                data-i18n="f.4.d"
+                data-i18n="f.6.d"
               >
-                Built with Jetpack Compose for phones and tablets, featuring
-                Classic and Modern edge-to-edge Now Playing themes.
+                Time-synced and static lyrics with built-in translation support
+                and clean, distraction-free reading on the Now Playing screen.
               </p>
             </div>
 
@@ -361,35 +385,33 @@
             >
               <h2
                 class="sm:col-span-4 text-sm font-medium text-ink dark:text-white"
-                data-i18n="f.5.t"
+                data-i18n="f.7.t"
               >
-                Diagnostics & Open Source
+                Modern Material 3 UI
               </h2>
               <p
                 class="sm:col-span-8 text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed"
-                data-i18n="f.5.d"
+                data-i18n="f.7.d"
               >
-                Real-time USB DAC telemetry, ring-buffered debug logger, and
-                auditable open-source code under GPL-3.0.
+                Built with Jetpack Compose for phones, tablets, and landscape
+                layouts, featuring Classic and Modern edge-to-edge themes across
+                21 languages.
               </p>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- ==================== SCREENSHOTS ==================== -->
       <section
         id="screenshots"
         class="border-t border-neutral-200/80 dark:border-neutral-800/70"
       >
-        <div class="max-w-4xl mx-auto px-5 sm:px-8 py-14 sm:py-16 space-y-5">
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
-            <div
-              class="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-surface p-6 flex justify-center"
-            >
+        <div class="max-w-6xl mx-auto px-5 sm:px-8 lg:px-12 py-14 sm:py-16 space-y-16 sm:space-y-20">
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-8 md:gap-12 items-center">
+            <div class="md:col-span-5 flex justify-center md:justify-start">
               <button
                 type="button"
-                class="lightbox-trigger block w-full max-w-[225px] rounded-[1.6rem] overflow-hidden border-[5px] border-neutral-900 dark:border-neutral-800 focus:outline-none"
+                class="lightbox-trigger block w-full max-w-[235px] rounded-[1.6rem] overflow-hidden border-[5px] border-neutral-900 dark:border-neutral-800 shadow-lg focus:outline-none hover:opacity-95 transition-opacity"
                 data-src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/1.jpg"
                 data-caption="Library"
               >
@@ -406,13 +428,29 @@
                 />
               </button>
             </div>
+            <div class="md:col-span-7 text-center md:text-left">
+              <span class="font-mono text-xs text-neutral-400 dark:text-neutral-500">01</span>
+              <h3
+                class="font-cabin text-xl sm:text-2xl font-semibold text-ink dark:text-white mt-1 mb-3"
+                data-i18n="s.1.t"
+              >
+                Offline Library &amp; WebDAV
+              </h3>
+              <p
+                class="text-sm sm:text-[15px] text-neutral-600 dark:text-neutral-400 leading-relaxed max-w-md mx-auto md:mx-0"
+                data-i18n="s.1.d"
+              >
+                Browse songs, albums, artists, and genres with instant
+                rescan, quick DSP shortcut, and a responsive mini-player.
+              </p>
+            </div>
+          </div>
 
-            <div
-              class="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-surface p-6 flex justify-center"
-            >
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-8 md:gap-12 items-center">
+            <div class="md:col-span-5 md:order-2 flex justify-center md:justify-end">
               <button
                 type="button"
-                class="lightbox-trigger block w-full max-w-[225px] rounded-[1.6rem] overflow-hidden border-[5px] border-neutral-900 dark:border-neutral-800 focus:outline-none"
+                class="lightbox-trigger block w-full max-w-[235px] rounded-[1.6rem] overflow-hidden border-[5px] border-neutral-900 dark:border-neutral-800 shadow-lg focus:outline-none hover:opacity-95 transition-opacity"
                 data-src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/2.jpg"
                 data-caption="Now Playing"
               >
@@ -429,16 +467,151 @@
                 />
               </button>
             </div>
+            <div class="md:col-span-7 md:order-1 text-center md:text-left">
+              <span class="font-mono text-xs text-neutral-400 dark:text-neutral-500">02</span>
+              <h3
+                class="font-cabin text-xl sm:text-2xl font-semibold text-ink dark:text-white mt-1 mb-3"
+                data-i18n="s.2.t"
+              >
+                Now Playing &amp; Synced Lyrics
+              </h3>
+              <p
+                class="text-sm sm:text-[15px] text-neutral-600 dark:text-neutral-400 leading-relaxed max-w-md mx-auto md:mx-0"
+                data-i18n="s.2.d"
+              >
+                Edge-to-edge Material 3 player showing live format and output
+                badges, wavy seekbar, sleep timer, and synced lyrics with
+                translation.
+              </p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-8 md:gap-12 items-center">
+            <div class="md:col-span-5 flex justify-center md:justify-start">
+              <button
+                type="button"
+                class="lightbox-trigger block w-full max-w-[235px] rounded-[1.6rem] overflow-hidden border-[5px] border-neutral-900 dark:border-neutral-800 shadow-lg focus:outline-none hover:opacity-95 transition-opacity"
+                data-src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/3.jpg"
+                data-caption="64-bit Audiophile DSP"
+              >
+                <img
+                  src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/3.jpg"
+                  alt="PlayDepth 64-bit Audiophile DSP"
+                  loading="lazy"
+                  class="w-full h-auto block"
+                  onerror="
+                    this.onerror = null;
+                    this.src =
+                      'https://placehold.co/540x1170/12141a/e5e5e5?text=Equalizer';
+                  "
+                />
+              </button>
+            </div>
+            <div class="md:col-span-7 text-center md:text-left">
+              <span class="font-mono text-xs text-neutral-400 dark:text-neutral-500">03</span>
+              <h3
+                class="font-cabin text-xl sm:text-2xl font-semibold text-ink dark:text-white mt-1 mb-3"
+                data-i18n="s.3.t"
+              >
+                64-bit Audiophile DSP
+              </h3>
+              <p
+                class="text-sm sm:text-[15px] text-neutral-600 dark:text-neutral-400 leading-relaxed max-w-md mx-auto md:mx-0"
+                data-i18n="s.3.d"
+              >
+                Tailor your sound per output device with Graphic EQ, Parametric
+                EQ, BS2B Headphone Crossfeed, Surround Virtualizer, Compressor,
+                and stereo protection.
+              </p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-8 md:gap-12 items-center">
+            <div class="md:col-span-5 md:order-2 flex justify-center md:justify-end">
+              <button
+                type="button"
+                class="lightbox-trigger block w-full max-w-[235px] rounded-[1.6rem] overflow-hidden border-[5px] border-neutral-900 dark:border-neutral-800 shadow-lg focus:outline-none hover:opacity-95 transition-opacity"
+                data-src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/4.jpg"
+                data-caption="Settings"
+              >
+                <img
+                  src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/4.jpg"
+                  alt="PlayDepth Settings"
+                  loading="lazy"
+                  class="w-full h-auto block"
+                  onerror="
+                    this.onerror = null;
+                    this.src =
+                      'https://placehold.co/540x1170/12141a/e5e5e5?text=Settings';
+                  "
+                />
+              </button>
+            </div>
+            <div class="md:col-span-7 md:order-1 text-center md:text-left">
+              <span class="font-mono text-xs text-neutral-400 dark:text-neutral-500">04</span>
+              <h3
+                class="font-cabin text-xl sm:text-2xl font-semibold text-ink dark:text-white mt-1 mb-3"
+                data-i18n="s.4.t"
+              >
+                Audio, Diagnostics &amp; Backup
+              </h3>
+              <p
+                class="text-sm sm:text-[15px] text-neutral-600 dark:text-neutral-400 leading-relaxed max-w-md mx-auto md:mx-0"
+                data-i18n="s.4.d"
+              >
+                Configure USB Exclusive output, Bluetooth Auto-Match,
+                appearance, library management, real-time debug logs, and full
+                backup &amp; restore.
+              </p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-8 md:gap-12 items-center">
+            <div class="md:col-span-7 flex justify-center md:justify-start">
+              <button
+                type="button"
+                class="lightbox-trigger block w-full max-w-[540px] rounded-[1.25rem] overflow-hidden border-[5px] border-neutral-900 dark:border-neutral-800 shadow-lg focus:outline-none hover:opacity-95 transition-opacity"
+                data-src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/5.jpg"
+                data-caption="Tablet and Landscape"
+              >
+                <img
+                  src="https://raw.githubusercontent.com/daoquan1002/playdepth-music/refs/heads/main/promotion/5.jpg"
+                  alt="PlayDepth Tablet and Landscape"
+                  loading="lazy"
+                  class="w-full h-auto block"
+                  onerror="
+                    this.onerror = null;
+                    this.src =
+                      'https://placehold.co/1170x540/12141a/e5e5e5?text=Landscape';
+                  "
+                />
+              </button>
+            </div>
+            <div class="md:col-span-5 text-center md:text-left">
+              <span class="font-mono text-xs text-neutral-400 dark:text-neutral-500">05</span>
+              <h3
+                class="font-cabin text-xl sm:text-2xl font-semibold text-ink dark:text-white mt-1 mb-3"
+                data-i18n="s.5.t"
+              >
+                Adaptive Landscape &amp; Tablet
+              </h3>
+              <p
+                class="text-sm sm:text-[15px] text-neutral-600 dark:text-neutral-400 leading-relaxed max-w-md mx-auto md:mx-0"
+                data-i18n="s.5.d"
+              >
+                Two-pane wide layout pairing album artwork and audio spec
+                badges with a drag-and-drop reorderable playback queue.
+              </p>
+            </div>
           </div>
         </div>
       </section>
 
-      <!-- ==================== SPECS ==================== -->
       <section
         id="specs"
         class="border-t border-neutral-200/80 dark:border-neutral-800/70"
       >
-        <div class="max-w-4xl mx-auto px-5 sm:px-8 py-14 sm:py-16">
+        <div class="max-w-6xl mx-auto px-5 sm:px-8 lg:px-12 py-14 sm:py-16">
           <dl
             class="divide-y divide-neutral-200/80 dark:divide-neutral-800/70 text-sm"
           >
@@ -452,7 +625,20 @@
                 OS Requirement
               </dt>
               <dd class="sm:col-span-8 font-mono text-[13px]">
-                Android 8.0+ (arm64-v8a, armeabi-v7a)
+                Android 8.0+ (arm64-v8a, armeabi-v7a) &middot; USB Host
+              </dd>
+            </div>
+            <div
+              class="py-3.5 grid grid-cols-1 sm:grid-cols-12 gap-1 sm:gap-8"
+            >
+              <dt
+                class="sm:col-span-4 text-neutral-500 dark:text-neutral-400"
+                data-i18n="specs.langs"
+              >
+                Languages
+              </dt>
+              <dd class="sm:col-span-8 font-mono text-[13px]" data-i18n="specs.langs.v">
+                21 Supported Locales
               </dd>
             </div>
             <div
@@ -471,12 +657,10 @@
       </section>
     </main>
 
-    <!-- ==================== MINIMAL FOOTER (QUAN. WORKS SVG + COPYRIGHT YEAR ONLY) ==================== -->
     <footer class="border-t border-neutral-200/80 dark:border-neutral-800/70">
       <div
-        class="max-w-4xl mx-auto px-5 sm:px-8 py-12 flex flex-col items-center justify-center gap-3 text-ink dark:text-white"
+        class="max-w-6xl mx-auto px-5 sm:px-8 lg:px-12 py-12 flex flex-col items-center justify-center gap-3 text-ink dark:text-white"
       >
-        <!-- Complete Quan. Works Logo (Emblem + Wordmark in Single SVG) -->
         <svg
           class="h-5 sm:h-6 w-auto"
           viewBox="0 0 1080 220"
@@ -492,14 +676,12 @@
           />
         </svg>
 
-        <!-- Copyright Symbol + Dynamic Device Year -->
         <p class="text-xs font-mono text-neutral-500 dark:text-neutral-400">
           &copy; <span id="currentYear"></span>
         </p>
       </div>
     </footer>
 
-    <!-- ==================== LIGHTBOX MODAL ==================== -->
     <div
       id="lightbox"
       class="fixed inset-0 z-50 hidden items-center justify-center bg-black/85 backdrop-blur-sm p-4 sm:p-8"
@@ -537,42 +719,60 @@
       </div>
     </div>
 
-    <!-- ==================== SCRIPT ==================== -->
     <script>
       (function () {
         "use strict";
 
-        // ---------- 1. Current Year from Visitor's Device ----------
         const yearEl = document.getElementById("currentYear");
         if (yearEl) {
           yearEl.textContent = new Date().getFullYear();
         }
 
-        // ---------- 2. Bilingual Support (VI / EN) ----------
         const dict = {
           vi: {
             "hero.desc": "Trình phát nhạc nhẹ và hiện đại cho Android.",
             "hero.download": "Tải về",
             "hero.tab1": "Đang phát",
             "hero.tab2": "Thư viện",
-            "f.1.t": "USB DAC Bit-Perfect",
+            "f.1.t": "USB Độc quyền",
             "f.1.d":
               "Xuất âm trực tiếp qua UAC 1.0 / 2.0 / 3.0 ở tầng userspace, bỏ qua AudioFlinger. Hỗ trợ đồng bộ xung nhịp bất đồng bộ, điều khiển âm lượng phần cứng UAC và Native DSD / DoP / DSD-to-PCM.",
-            "f.2.t": "Định dạng âm thanh",
+            "f.2.t": "Tự động khớp Bluetooth",
             "f.2.d":
-              "FLAC, WAV (tới 32-bit float), AIFF/AIFC, DSF/DFF (DSD), ALAC, APE, WMA, MP3, AAC và Opus.",
-            "f.3.t": "Thư viện Offline",
+              "Tự động khớp codec Bluetooth A2DP và tần số lấy mẫu theo bản nhạc đang phát để truyền tải không dây tối ưu.",
+            "f.3.t": "DSP Audiophile 64-bit",
             "f.3.d":
-              "Quét kết hợp MediaStore và thư mục gốc, quản lý danh sách phát, bộ nhớ đệm ảnh bìa chống trùng lặp, lời bài hát đồng bộ và xem chi tiết thông số tệp nhạc.",
-            "f.4.t": "Giao diện Material 3",
+              "Chuỗi xử lý C++ độ chính xác cao gồm Graphic EQ, Parametric EQ, BS2B Headphone Crossfeed, Surround Virtualizer, Compressor và bảo vệ cân bằng kênh.",
+            "f.4.t": "Hỗ trợ đa định dạng",
             "f.4.d":
-              "Viết bằng Jetpack Compose cho điện thoại và máy tính bảng, gồm hai chủ đề Đang phát: Classic và Modern.",
-            "f.5.t": "Chẩn đoán & Mã nguồn mở",
+              "FLAC, WAV (tới 32-bit float), AIFF/AIFC, DSF/DFF (DSD), ALAC, APE, WMA, MP3, AAC và Opus.",
+            "f.5.t": "Thư viện Offline & WebDAV",
             "f.5.d":
-              "Theo dõi telemetry USB DAC theo thời gian thực, ghi nhật ký vòng đệm để gỡ lỗi và công khai toàn bộ mã nguồn theo giấy phép GPL-3.0.",
+              "Quét kết hợp MediaStore và thư mục gốc, hỗ trợ nguồn nhạc WebDAV, danh sách phát, bộ nhớ đệm ảnh bìa chống trùng lặp và xem thông số tệp nhạc.",
+            "f.6.t": "Lời bài hát đồng bộ & Dịch",
+            "f.6.d":
+              "Hiển thị lời bài hát đồng bộ theo thời gian thực hoặc tĩnh, tích hợp hỗ trợ dịch nghĩa ngay trên màn hình Đang phát.",
+            "f.7.t": "Giao diện Material 3 hiện đại",
+            "f.7.d":
+              "Xây dựng bằng Jetpack Compose cho điện thoại, máy tính bảng và chế độ ngang, gồm hai chủ đề Classic và Modern với 21 ngôn ngữ.",
+            "s.1.t": "Thư viện Offline & WebDAV",
+            "s.1.d":
+              "Duyệt bài hát, album, nghệ sĩ, thể loại với nút quét lại nhanh, lối tắt DSP và trình phát thu gọn tiện lợi.",
+            "s.2.t": "Đang phát & Lời bài hát đồng bộ",
+            "s.2.d":
+              "Trình phát Material 3 tràn viền hiển thị thông số định dạng và đầu ra, thanh tua dạng sóng, hẹn giờ tắt và lời bài hát kèm dịch nghĩa.",
+            "s.3.t": "DSP Audiophile 64-bit",
+            "s.3.d":
+              "Tinh chỉnh chất âm theo từng thiết bị đầu ra với Graphic EQ, Parametric EQ, BS2B Headphone Crossfeed, Surround Virtualizer, Compressor và cân bằng âm thanh.",
+            "s.4.t": "Âm thanh, Chẩn đoán & Sao lưu",
+            "s.4.d":
+              "Thiết lập USB Độc quyền, tự động khớp Bluetooth, giao diện, quản lý thư viện, nhật ký gỡ lỗi thời gian thực và sao lưu / khôi phục toàn bộ dữ liệu.",
+            "s.5.t": "Giao diện Ngang & Máy tính bảng",
+            "s.5.d":
+              "Bố cục hai khung thích ứng kết hợp ảnh bìa, thông số âm thanh và danh sách chờ phát hỗ trợ kéo thả sắp xếp trực tiếp.",
             "specs.os": "Hệ điều hành",
-            "specs.dacs": "USB DAC đã kiểm thử",
-            "specs.devices": "Thiết bị đã kiểm thử",
+            "specs.langs": "Ngôn ngữ",
+            "specs.langs.v": "Hỗ trợ 21 ngôn ngữ",
             "specs.license": "Giấy phép",
           },
           en: {
@@ -580,34 +780,71 @@
             "hero.download": "Download",
             "hero.tab1": "Now Playing",
             "hero.tab2": "Library",
-            "f.1.t": "Bit-Perfect USB DAC",
+            "f.1.t": "USB Exclusive",
             "f.1.d":
               "Direct userspace UAC 1.0 / 2.0 / 3.0 output bypassing Android resampling. Supports async feedback clock sync, UAC hardware volume, and Native DSD / DoP / DSD-to-PCM.",
-            "f.2.t": "Audio Formats",
+            "f.2.t": "Bluetooth Auto-Match",
             "f.2.d":
-              "FLAC, WAV (up to 32-bit float), AIFF/AIFC, DSF/DFF (DSD), ALAC, APE, WMA, MP3, AAC, and Opus.",
-            "f.3.t": "Offline Library",
+              "Automatically matches Bluetooth A2DP codecs and sample rates to your active track for consistent wireless playback.",
+            "f.3.t": "64-bit Audiophile DSP",
             "f.3.d":
-              "Hybrid MediaStore and filesystem scanner, playlists, deduplicated artwork cache, synced/static lyrics, and audio spec inspection.",
-            "f.4.t": "Material 3 UI",
+              "High-precision C++ DSP pipeline with Graphic EQ, Parametric EQ, BS2B Headphone Crossfeed, Surround Virtualizer, Compressor, and stereo balance protection.",
+            "f.4.t": "Wide Format Support",
             "f.4.d":
-              "Built with Jetpack Compose for phones and tablets, featuring Classic and Modern edge-to-edge Now Playing themes.",
-            "f.5.t": "Diagnostics & Open Source",
+              "FLAC, WAV (up to 32-bit float), AIFF/AIFC, DSF/DFF (DSD), ALAC, APE, WMA, MP3, AAC, and Opus.",
+            "f.5.t": "Offline Library & WebDAV",
             "f.5.d":
-              "Real-time USB DAC telemetry, ring-buffered debug logger, and auditable open-source code under GPL-3.0.",
+              "Hybrid MediaStore and filesystem scanner, WebDAV remote library support, playlists, deduplicated artwork cache, and audio spec inspection.",
+            "f.6.t": "Synced Lyrics & Translation",
+            "f.6.d":
+              "Time-synced and static lyrics with built-in translation support and clean, distraction-free reading on the Now Playing screen.",
+            "f.7.t": "Modern Material 3 UI",
+            "f.7.d":
+              "Built with Jetpack Compose for phones, tablets, and landscape layouts, featuring Classic and Modern edge-to-edge themes across 21 languages.",
+            "s.1.t": "Offline Library & WebDAV",
+            "s.1.d":
+              "Browse songs, albums, artists, and genres with instant rescan, quick DSP shortcut, and a responsive mini-player.",
+            "s.2.t": "Now Playing & Synced Lyrics",
+            "s.2.d":
+              "Edge-to-edge Material 3 player showing live format and output badges, wavy seekbar, sleep timer, and synced lyrics with translation.",
+            "s.3.t": "64-bit Audiophile DSP",
+            "s.3.d":
+              "Tailor your sound per output device with Graphic EQ, Parametric EQ, BS2B Headphone Crossfeed, Surround Virtualizer, Compressor, and stereo protection.",
+            "s.4.t": "Audio, Diagnostics & Backup",
+            "s.4.d":
+              "Configure USB Exclusive output, Bluetooth Auto-Match, appearance, library management, real-time debug logs, and full backup & restore.",
+            "s.5.t": "Adaptive Landscape & Tablet",
+            "s.5.d":
+              "Two-pane wide layout pairing album artwork and audio spec badges with a drag-and-drop reorderable playback queue.",
             "specs.os": "OS Requirement",
-            "specs.dacs": "Tested USB DACs",
-            "specs.devices": "Tested Devices",
+            "specs.langs": "Languages",
+            "specs.langs.v": "21 Supported Locales",
             "specs.license": "License",
           },
         };
+
+        function detectBrowserLang() {
+          try {
+            const list =
+              navigator.languages && navigator.languages.length
+                ? navigator.languages
+                : [navigator.language || navigator.userLanguage || "en"];
+            return list.some(
+              (item) => typeof item === "string" && item.toLowerCase().startsWith("vi"),
+            )
+              ? "vi"
+              : "en";
+          } catch (_) {
+            return "en";
+          }
+        }
 
         let lang = "en";
         const langBtn = document.getElementById("langToggle");
 
         function setLang(next) {
           try {
-            lang = next;
+            lang = next === "vi" ? "vi" : "en";
             document.documentElement.lang = lang;
             document.querySelectorAll("[data-i18n]").forEach((el) => {
               const key = el.getAttribute("data-i18n");
@@ -619,13 +856,37 @@
           }
         }
 
-        if (langBtn) {
-          langBtn.addEventListener("click", () =>
-            setLang(lang === "vi" ? "en" : "vi"),
+        try {
+          const savedLang = localStorage.getItem("playdepth-lang");
+          setLang(
+            savedLang === "vi" || savedLang === "en"
+              ? savedLang
+              : detectBrowserLang(),
           );
+        } catch (_) {
+          setLang(detectBrowserLang());
         }
 
-        // ---------- 3. Theme Toggle ----------
+        if (langBtn) {
+          langBtn.addEventListener("click", () => {
+            const next = lang === "vi" ? "en" : "vi";
+            setLang(next);
+            try {
+              localStorage.setItem("playdepth-lang", next);
+            } catch (_) {}
+          });
+        }
+
+        window.addEventListener("languagechange", () => {
+          try {
+            if (!localStorage.getItem("playdepth-lang")) {
+              setLang(detectBrowserLang());
+            }
+          } catch (_) {
+            setLang(detectBrowserLang());
+          }
+        });
+
         const themeBtn = document.getElementById("themeToggle");
         const root = document.documentElement;
 
@@ -650,7 +911,6 @@
           });
         }
 
-        // ---------- 4. Hero Preview Switcher ----------
         const heroTabs = document.querySelectorAll(".hero-tab");
         const heroImg = document.getElementById("heroPreviewImg");
         const heroPreviewBtn = document.getElementById("heroPreviewBtn");
@@ -676,7 +936,6 @@
           });
         });
 
-        // ---------- 6. Lightbox ----------
         const lightbox = document.getElementById("lightbox");
         const lightboxImg = document.getElementById("lightboxImg");
         const lightboxClose = document.getElementById("lightboxClose");

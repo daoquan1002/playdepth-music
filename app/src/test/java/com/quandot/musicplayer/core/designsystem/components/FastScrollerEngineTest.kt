@@ -128,6 +128,45 @@ class FastScrollerEngineTest {
         }
     }
 
+    @Test
+    fun computeThumbTouchWindow_clampsWithinTrackAndCentersThumb() {
+        val topWindow = computeThumbTouchWindow(
+            fraction = 0f,
+            trackHeightPx = 1000f,
+            thumbHeightPx = 156f,
+            grabSlopPx = 48f,
+        )
+        assertEquals(0, topWindow.topPx)
+        assertEquals(252, topWindow.heightPx)
+
+        val midWindow = computeThumbTouchWindow(
+            fraction = 0.5f,
+            trackHeightPx = 1000f,
+            thumbHeightPx = 156f,
+            grabSlopPx = 48f,
+        )
+        assertEquals(374, midWindow.topPx)
+        assertEquals(252, midWindow.heightPx)
+
+        val bottomWindow = computeThumbTouchWindow(
+            fraction = 1f,
+            trackHeightPx = 1000f,
+            thumbHeightPx = 156f,
+            grabSlopPx = 48f,
+        )
+        assertEquals(748, bottomWindow.topPx)
+        assertEquals(252, bottomWindow.heightPx)
+
+        val shortTrackWindow = computeThumbTouchWindow(
+            fraction = 0.5f,
+            trackHeightPx = 180f,
+            thumbHeightPx = 156f,
+            grabSlopPx = 48f,
+        )
+        assertEquals(0, shortTrackWindow.topPx)
+        assertEquals(180, shortTrackWindow.heightPx)
+    }
+
     // ═══ Test Helpers ═══
 
     private fun computeItemStarts(itemSizes: IntArray, spacing: Int): IntArray {

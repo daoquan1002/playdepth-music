@@ -30,8 +30,8 @@ android {
         applicationId = "com.quandot.playdepth.music"
         minSdk = 26
         targetSdk = 36
-        versionCode = 124
-        versionName = "1.4.0-rc"
+        versionCode = 125
+        versionName = "1.4.0-stable"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -133,13 +133,14 @@ android {
     }
 
     lint {
-        abortOnError = false
+        abortOnError = true
         checkReleaseBuilds = false
         disable += listOf(
             "GradleDependency",
             "NewerVersionAvailable",
             "AndroidGradlePluginVersion",
             "ChromeOsAbiSupport",
+            "OldTargetApi",
         )
     }
 }

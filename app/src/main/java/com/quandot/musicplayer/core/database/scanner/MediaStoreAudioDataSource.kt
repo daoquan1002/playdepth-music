@@ -32,6 +32,8 @@ data class MediaStoreQueryResult(
     val querySucceeded: Boolean,
     val allVolumesSucceeded: Boolean = querySucceeded,
     val failedVolumeRoots: Set<String> = emptySet(),
+    val playlistCandidates: List<ScannedPlaylistCandidate> = emptyList(),
+    val playlistQuerySucceeded: Boolean = querySucceeded,
 )
 
 // ═══ Tier 1 Data Source ═══
@@ -116,11 +118,18 @@ class MediaStoreAudioDataSource(private val context: Context) {
             "MEDIASTORE_QUERY_DONE",
             "volumes=${volumeUris.size} ok=$anyQuerySucceeded allOk=$allVolumesSucceeded failedRoots=${failedVolumeRoots.size} rawRows=$rawRowCount candidates=${candidates.size}",
         )
+        val (playlistCandidates, playlistQueryOk) = queryPlaylistFiles(
+            normalizedCustomScanFolders = normalizedCustomScanFolders,
+            nomediaCache = nomediaCache,
+            volumePathMap = volumePathMap,
+        )
         return MediaStoreQueryResult(
             candidates = candidates,
             querySucceeded = anyQuerySucceeded,
             allVolumesSucceeded = anyQuerySucceeded && allVolumesSucceeded,
             failedVolumeRoots = failedVolumeRoots,
+            playlistCandidates = playlistCandidates,
+            playlistQuerySucceeded = playlistQueryOk && allVolumesSucceeded,
         )
     }
 
@@ -152,6 +161,187 @@ class MediaStoreAudioDataSource(private val context: Context) {
             PDLog.w(PDLog.SCANNER, "MEDIASTORE_GENRE_ERR", "err=${t.message}")
         }
         return map
+    }
+
+    private suspend fun queryPlaylistFiles(
+        normalizedCustomScanFolders: List<String>,
+        nomediaCache: MutableMap<String, Boolean>,
+        volumePathMap: Map<String, String>,
+    ): Pair<List<ScannedPlaylistCandidate>, Boolean> {
+        val out = ArrayList<ScannedPlaylistCandidate>(16)
+        val seenIds = HashSet<Long>()
+        val seenKeys = HashSet<String>()
+        val coreProjection = arrayOf(
+            MediaStore.Files.FileColumns._ID,
+            MediaStore.Files.FileColumns.DATA,
+            MediaStore.Files.FileColumns.DISPLAY_NAME,
+            MediaStore.Files.FileColumns.SIZE,
+            MediaStore.Files.FileColumns.DATE_MODIFIED,
+            MediaStore.Files.FileColumns.DATE_ADDED,
+            MediaStore.Files.FileColumns.MIME_TYPE,
+        )
+        val extendedProjection = buildList {
+            addAll(coreProjection)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.Files.FileColumns.RELATIVE_PATH)
+                add(MediaStore.Files.FileColumns.VOLUME_NAME)
+            }
+        }.toTypedArray()
+
+        @Suppress("DEPRECATION")
+        val selection = "${MediaStore.Files.FileColumns.MEDIA_TYPE} = ? OR " +
+            "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ? OR " +
+            "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ?"
+        @Suppress("DEPRECATION")
+        val selectionArgs = arrayOf(
+            MediaStore.Files.FileColumns.MEDIA_TYPE_PLAYLIST.toString(),
+            "%.m3u",
+            "%.m3u8",
+        )
+
+        var anyQueryOk = false
+        var allVolOk = true
+        val volumeUris = resolveFilesVolumeUris()
+        for (filesUri in volumeUris) {
+            currentCoroutineContext().ensureActive()
+            val cursor = queryFilteredWithFallback(filesUri, extendedProjection, coreProjection, selection, selectionArgs)
+            if (cursor != null) {
+                anyQueryOk = true
+                cursor.use { c ->
+                    drainPlaylistCursor(
+                        cursor = c,
+                        volumeUri = filesUri,
+                        normalizedCustomScanFolders = normalizedCustomScanFolders,
+                        nomediaCache = nomediaCache,
+                        volumePathMap = volumePathMap,
+                        seenIds = seenIds,
+                        seenKeys = seenKeys,
+                        out = out,
+                    )
+                }
+            } else {
+                allVolOk = false
+            }
+        }
+        val externalFilesUri = MediaStore.Files.getContentUri("external")
+        if (!anyQueryOk && volumeUris.none { it == externalFilesUri }) {
+            currentCoroutineContext().ensureActive()
+            queryFilteredWithFallback(externalFilesUri, extendedProjection, coreProjection, selection, selectionArgs)?.use { c ->
+                anyQueryOk = true
+                drainPlaylistCursor(
+                    cursor = c,
+                    volumeUri = externalFilesUri,
+                    normalizedCustomScanFolders = normalizedCustomScanFolders,
+                    nomediaCache = nomediaCache,
+                    volumePathMap = volumePathMap,
+                    seenIds = seenIds,
+                    seenKeys = seenKeys,
+                    out = out,
+                )
+            }
+        }
+        return out to (anyQueryOk && allVolOk)
+    }
+
+    private fun queryFilteredWithFallback(
+        uri: Uri,
+        extendedProjection: Array<String>,
+        coreProjection: Array<String>,
+        selection: String,
+        selectionArgs: Array<String>,
+    ): Cursor? {
+        try {
+            return context.contentResolver.query(uri, extendedProjection, selection, selectionArgs, null)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            PDLog.w(PDLog.SCANNER, "MEDIASTORE_PLAYLIST_PROJ_FALLBACK", "uri=$uri err=${t.javaClass.simpleName}:${t.message}")
+        }
+        return try {
+            context.contentResolver.query(uri, coreProjection, selection, selectionArgs, null)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            PDLog.w(PDLog.SCANNER, "MEDIASTORE_PLAYLIST_QUERY_ERR", "uri=$uri err=${t.message}")
+            null
+        }
+    }
+
+    private suspend fun drainPlaylistCursor(
+        cursor: Cursor,
+        volumeUri: Uri,
+        normalizedCustomScanFolders: List<String>,
+        nomediaCache: MutableMap<String, Boolean>,
+        volumePathMap: Map<String, String>,
+        seenIds: HashSet<Long>,
+        seenKeys: HashSet<String>,
+        out: MutableList<ScannedPlaylistCandidate>,
+    ) {
+        val idCol = cursor.getColumnIndex(MediaStore.Files.FileColumns._ID)
+        if (idCol < 0) return
+
+        val dataCol = cursor.getColumnIndex(MediaStore.Files.FileColumns.DATA)
+        val displayNameCol = cursor.getColumnIndex(MediaStore.Files.FileColumns.DISPLAY_NAME)
+        val sizeCol = cursor.getColumnIndex(MediaStore.Files.FileColumns.SIZE)
+        val dateModCol = cursor.getColumnIndex(MediaStore.Files.FileColumns.DATE_MODIFIED)
+        val dateAddedCol = cursor.getColumnIndex(MediaStore.Files.FileColumns.DATE_ADDED)
+        val relPathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) cursor.getColumnIndex(MediaStore.Files.FileColumns.RELATIVE_PATH) else -1
+        val volNameCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) cursor.getColumnIndex(MediaStore.Files.FileColumns.VOLUME_NAME) else -1
+
+        var rows = 0
+        while (cursor.moveToNext()) {
+            rows++
+            if ((rows and 0x7F) == 0) currentCoroutineContext().ensureActive()
+            val id = cursor.getLong(idCol)
+            if (!seenIds.add(id)) continue
+
+            val hasSize = (sizeCol >= 0) && !cursor.isNull(sizeCol)
+            val fileSize = if (hasSize) cursor.getLong(sizeCol) else 0L
+            if ((hasSize && (fileSize <= 0L)) || (fileSize > MAX_M3U_FILE_BYTES)) continue
+
+            val displayName = if (displayNameCol >= 0) cursor.getString(displayNameCol).orEmpty() else ""
+            val resolvedPath = resolveNormalizedPath(
+                rawDataPath = if (dataCol >= 0) cursor.getString(dataCol).orEmpty() else "",
+                relativePath = if (relPathCol >= 0) cursor.getString(relPathCol).orEmpty() else "",
+                displayName = displayName,
+                volumeName = if (volNameCol >= 0) cursor.getString(volNameCol).orEmpty() else "",
+                volumePathMap = volumePathMap,
+            )
+
+            val nameForExt = resolvedPath.ifBlank { displayName }
+            if (!isSupportedM3uName(nameForExt)) continue
+            if (resolvedPath.isNotBlank() && !isPathWithinFolders(resolvedPath, normalizedCustomScanFolders) && isPathInNomediaDirectory(resolvedPath, nomediaCache)) {
+                continue
+            }
+
+            val contentUri = ContentUris.withAppendedId(volumeUri, id)
+            val lookupKey = resolvedPath.ifBlank { "saf://$contentUri" }
+            if (!seenKeys.add(lookupKey.lowercase(Locale.ROOT))) continue
+
+            out.add(
+                ScannedPlaylistCandidate(
+                    lookupKey = lookupKey,
+                    path = resolvedPath,
+                    contentUri = contentUri,
+                    displayName = displayName.ifBlank { File(resolvedPath).name },
+                    fileSize = fileSize,
+                    dateModifiedSec = if ((dateModCol >= 0) && !cursor.isNull(dateModCol)) cursor.getLong(dateModCol) else 0L,
+                    dateAddedSec = if ((dateAddedCol >= 0) && !cursor.isNull(dateAddedCol)) cursor.getLong(dateAddedCol) else 0L,
+                    sourceTier = ScanSourceTier.MEDIA_STORE,
+                ),
+            )
+        }
+    }
+
+    private fun resolveFilesVolumeUris(): List<Uri> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val volumeNames = runCatching { MediaStore.getExternalVolumeNames(context) }.getOrNull()
+            if (!volumeNames.isNullOrEmpty()) {
+                return volumeNames.mapNotNull { runCatching { MediaStore.Files.getContentUri(it) }.getOrNull() }
+                    .ifEmpty { listOf(MediaStore.Files.getContentUri("external")) }
+            }
+        }
+        return listOf(MediaStore.Files.getContentUri("external"))
     }
 
     // ═══ Cursor & Volume Helpers ═══

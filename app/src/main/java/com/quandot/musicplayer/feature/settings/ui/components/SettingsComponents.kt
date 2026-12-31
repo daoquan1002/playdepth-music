@@ -674,7 +674,7 @@ internal fun SettingsSegmentedPill(
 
 @Composable
 internal fun SettingsSectionCard(
-    title: String,
+    title: String?,
     modifier: Modifier = Modifier,
     badgeText: String? = null,
     badgeContainerColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
@@ -692,10 +692,31 @@ internal fun SettingsSectionCard(
             )
             .padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        if (!title.isNullOrBlank() || !badgeText.isNullOrBlank()) {
+            SettingsSectionCardHeader(
+                title = title,
+                badgeText = badgeText,
+                badgeContainerColor = badgeContainerColor,
+                badgeContentColor = badgeContentColor,
+            )
+        }
+
+        content()
+    }
+}
+
+@Composable
+private fun SettingsSectionCardHeader(
+    title: String?,
+    badgeText: String?,
+    badgeContainerColor: Color,
+    badgeContentColor: Color,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (!title.isNullOrBlank()) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
@@ -705,21 +726,21 @@ internal fun SettingsSectionCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (!badgeText.isNullOrBlank()) {
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(modifier = Modifier.background(badgeContainerColor, SETTINGS_PILL_SHAPE)) {
-                    Text(
-                        text = badgeText,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = badgeContentColor,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                }
+        } else {
+            Spacer(modifier = Modifier.weight(1f))
+        }
+        if (!badgeText.isNullOrBlank()) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(modifier = Modifier.background(badgeContainerColor, SETTINGS_PILL_SHAPE)) {
+                Text(
+                    text = badgeText,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = badgeContentColor,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
             }
         }
-
-        content()
     }
 }
 

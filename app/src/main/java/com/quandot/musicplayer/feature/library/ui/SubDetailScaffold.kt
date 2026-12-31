@@ -43,11 +43,13 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,7 +57,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -65,6 +71,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.withContext
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.artwork.ArtResolutionBucket
 import com.quandot.musicplayer.core.artwork.toAlbumArtRequest
@@ -81,12 +89,14 @@ import com.quandot.musicplayer.core.designsystem.components.LazyListArtPrefetchE
 import com.quandot.musicplayer.core.designsystem.components.LibraryFastScroller
 import com.quandot.musicplayer.core.designsystem.components.LocalFastScrollingState
 import com.quandot.musicplayer.core.designsystem.components.QueueEqualizerIndicator
+import com.quandot.musicplayer.core.designsystem.components.ReorderableHandleDragDetector
 import com.quandot.musicplayer.core.designsystem.components.SongActionBottomSheet
 import com.quandot.musicplayer.core.designsystem.components.SongInfoDialog
 import com.quandot.musicplayer.core.designsystem.components.noRippleClickable
 import com.quandot.musicplayer.core.designsystem.components.rememberIsFastScrolling
 import com.quandot.musicplayer.core.designsystem.theme.AppWallpaperSurface
 import com.quandot.musicplayer.core.designsystem.theme.LocalBottomContentPadding
+import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
 import com.quandot.musicplayer.core.designsystem.theme.LocalScreenVisible
 import com.quandot.musicplayer.core.designsystem.theme.collectWhenActive
 import com.quandot.musicplayer.core.designsystem.theme.paneContentPadding
@@ -100,6 +110,7 @@ import com.quandot.musicplayer.core.model.SongSortOption
 import com.quandot.musicplayer.core.model.extractSongFileName
 import com.quandot.musicplayer.feature.library.domain.localizedLabel
 import com.quandot.musicplayer.feature.library.ui.components.LibraryActionBar
+import com.quandot.musicplayer.feature.library.ui.components.showAddedSongsToQueueToast
 import com.quandot.musicplayer.feature.library.ui.components.SONG_ROW_DURATION_END_OFFSET
 import com.quandot.musicplayer.feature.library.ui.components.SONG_ROW_ITEM_GAP
 import com.quandot.musicplayer.feature.library.ui.components.SongDurationColumn
@@ -139,13 +150,25 @@ internal fun SubDetailScaffold(
     onRemoveSong: ((Song) -> Unit)? = null,
     removeSongLabel: String? = null,
     playCounts: Map<Long, Int>? = null,
+    isEditing: Boolean = false,
+    onMoveEditingSong: ((Int, Int) -> Unit)? = null,
+    onRemoveEditingSong: ((Song) -> Unit)? = null,
+    sortResetTrigger: Int = 0,
 ) {
     val isScreenVisible = LocalScreenVisible.current
+    val context = LocalContext.current
+    val resources = LocalResources.current
     val currentSongState = viewModel.currentSong.collectWhenActive(isScreenVisible)
     val isPlayingState = viewModel.isPlaying.collectWhenActive(isScreenVisible)
+    val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
+    val haptic = LocalHapticFeedback.current
 
-    var userSortOption by rememberSaveable(title) { mutableStateOf<SongSortOption?>(null) }
-    val sortOption = userSortOption?.takeIf { it in availableSortOptions } ?: defaultSortOption
+    var userSortOption by rememberSaveable(title, sortResetTrigger) { mutableStateOf<SongSortOption?>(null) }
+    val sortOption = if (isEditing) {
+        defaultSortOption
+    } else {
+        userSortOption?.takeIf { it in availableSortOptions } ?: defaultSortOption
+    }
     var showSortMenu by remember { mutableStateOf(false) }
     var selectedSongForAction by remember { mutableStateOf<Song?>(null) }
     var infoDialogSong by remember { mutableStateOf<Song?>(null) }
@@ -183,7 +206,43 @@ internal fun SubDetailScaffold(
     val isFastScrolling = rememberIsFastScrolling(listState)
     val layout = rememberAdaptiveLayoutInfo()
     val bottomPadding = LocalBottomContentPadding.current
+    val songItemIndexOffset = when {
+        layout.useDetailSplitPane -> if (extraContentAboveSongs != null) 1 else 0
+        layout.isTabletOrExpanded -> 1
+        else -> if (extraContentAboveSongs != null) 4 else 3
+    }
+    val latestSortedSongs = rememberUpdatedState(sortedSongs)
+    val latestOnMoveEditingSong = rememberUpdatedState(onMoveEditingSong)
+    val latestSongItemIndexOffset = rememberUpdatedState(songItemIndexOffset)
+    val scrollThresholdPadding = remember(bottomPadding) {
+        PaddingValues(top = 8.dp, bottom = bottomPadding)
+    }
+    val reorderableLazyListState = rememberReorderableLazyListState(
+        lazyListState = listState,
+        scrollThresholdPadding = scrollThresholdPadding,
+    ) { from, to ->
+        val offset = latestSongItemIndexOffset.value
+        val fromSongIdx = from.index - offset
+        val toSongIdx = to.index - offset
+        val currentList = latestSortedSongs.value
+        if ((fromSongIdx in currentList.indices) && (toSongIdx in currentList.indices) && (fromSongIdx != toSongIdx)) {
+            latestOnMoveEditingSong.value?.invoke(fromSongIdx, toSongIdx)
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+    var isHandleDragActive by remember { mutableStateOf(false) }
+    val isListDragging = isEditing && (isHandleDragActive || reorderableLazyListState.isAnyItemDragging)
+    DisposableEffect(isEditing) {
+        onDispose { isHandleDragActive = false }
+    }
+
     val moreDesc = stringResource(R.string.action_more)
+    val removeEditDesc = removeSongLabel ?: stringResource(R.string.song_action_remove_playlist)
+    val dragReorderDesc = stringResource(R.string.cd_drag_reorder)
+    val onDragHaptic = remember(haptic) {
+        { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
+    }
+    val onSetDraggingActive = remember { { active: Boolean -> isHandleDragActive = active } }
     val typography = MaterialTheme.typography
     val songTitleStyle = remember(typography) {
         typography.bodyLarge.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium)
@@ -198,16 +257,23 @@ internal fun SubDetailScaffold(
     val subDetailActionBar: @Composable () -> Unit = {
         LibraryActionBar(
             onPlayAll = {
-                if (sortedSongs.isNotEmpty()) {
+                if (!isEditing && sortedSongs.isNotEmpty()) {
                     viewModel.playAll(sortedSongs, sourceName = title)
                 }
             },
             onShuffleAll = {
-                if (sortedSongs.isNotEmpty()) {
+                if (!isEditing && sortedSongs.isNotEmpty()) {
                     viewModel.shuffleAll(sortedSongs, sourceName = title)
                 }
             },
-            isPlayEnabled = sortedSongs.isNotEmpty(),
+            onAddAllToQueue = {
+                if (!isEditing && sortedSongs.isNotEmpty()) {
+                    val addedCount = viewModel.addSongsToQueue(sortedSongs, sourceName = title)
+                    showAddedSongsToQueueToast(context, resources, addedCount)
+                }
+            },
+            isPlayEnabled = !isEditing && sortedSongs.isNotEmpty(),
+            showSort = !isEditing,
             isSortActive = sortOption != defaultSortOption,
             summaryText = formattedTotalDuration,
             sortMenuExpanded = showSortMenu,
@@ -257,6 +323,10 @@ internal fun SubDetailScaffold(
     val onShowMoreAction = remember {
         { song: Song -> selectedSongForAction = song }
     }
+    val latestOnRemoveEditingSong = rememberUpdatedState(onRemoveEditingSong)
+    val onRemoveEditTrack = remember {
+        { song: Song -> latestOnRemoveEditingSong.value?.invoke(song) ?: Unit }
+    }
     val rowWidthModifier = if (layout.isTabletOrExpanded) {
         Modifier.widthIn(max = layout.maxListContentWidth).fillMaxWidth()
     } else {
@@ -267,7 +337,7 @@ internal fun SubDetailScaffold(
         itemsIndexed(
             items = sortedSongs,
             key = { _, song -> song.id },
-            contentType = { _, _ -> "subdetail_song_item" },
+            contentType = { _, _ -> if (isEditing) "subdetail_edit_song_item" else "subdetail_song_item" },
         ) { _, song ->
             val isCurrent by remember(song.id, currentSongState) {
                 derivedStateOf { currentSongState.value?.id == song.id }
@@ -275,32 +345,59 @@ internal fun SubDetailScaffold(
             val isCurrentPlaying by remember(song.id, currentSongState, isPlayingState) {
                 derivedStateOf { (currentSongState.value?.id == song.id) && isPlayingState.value }
             }
-            SubDetailSongRow(
-                song = song,
-                isCurrent = isCurrent,
-                isCurrentPlaying = isCurrentPlaying,
-                moreDesc = moreDesc,
-                songTitleStyle = songTitleStyle,
-                songTitleCurrentStyle = songTitleCurrentStyle,
-                songSubtitleStyle = songSubtitleStyle,
-                playCount = playCounts?.get(song.id),
-                onSongClick = onPlayTrack,
-                onMoreClick = onShowMoreAction,
-                modifier = rowWidthModifier,
-            )
+            if (isEditing) {
+                ReorderableItem(
+                    state = reorderableLazyListState,
+                    key = song.id,
+                    animateItemModifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null),
+                ) { isDragging ->
+                    SubDetailEditableSongRow(
+                        song = song,
+                        isCurrent = isCurrent,
+                        isCurrentPlaying = isCurrentPlaying,
+                        isDragging = isDragging,
+                        animationsEnabled = animationsEnabled,
+                        removeDesc = removeEditDesc,
+                        dragReorderDesc = dragReorderDesc,
+                        dragHandleModifier = Modifier.draggableHandle(
+                            dragGestureDetector = ReorderableHandleDragDetector,
+                            onDragStarted = {
+                                onSetDraggingActive(true)
+                                onDragHaptic()
+                            },
+                            onDragStopped = {
+                                onSetDraggingActive(false)
+                            },
+                        ),
+                        onSongClick = onPlayTrack,
+                        onRemoveClick = onRemoveEditTrack,
+                        modifier = rowWidthModifier,
+                    )
+                }
+            } else {
+                SubDetailSongRow(
+                    song = song,
+                    isCurrent = isCurrent,
+                    isCurrentPlaying = isCurrentPlaying,
+                    moreDesc = moreDesc,
+                    songTitleStyle = songTitleStyle,
+                    songTitleCurrentStyle = songTitleCurrentStyle,
+                    songSubtitleStyle = songSubtitleStyle,
+                    playCount = playCounts?.get(song.id),
+                    onSongClick = onPlayTrack,
+                    onMoreClick = onShowMoreAction,
+                    modifier = rowWidthModifier,
+                )
+            }
         }
     }
 
     CompositionLocalProvider(LocalFastScrollingState provides isFastScrolling) {
-        val songItemIndexOffset = when {
-            layout.useDetailSplitPane -> if (extraContentAboveSongs != null) 1 else 0
-            layout.isTabletOrExpanded -> 1
-            else -> if (extraContentAboveSongs != null) 4 else 3
-        }
         LazyListArtPrefetchEffect(
             listState = listState,
             itemCount = sortedSongs.size,
             bucket = ArtResolutionBucket.THUMBNAIL,
+            isActive = !isListDragging,
             itemIndexOffset = songItemIndexOffset,
             requestAtIndex = { idx -> sortedSongs.getOrNull(idx)?.toAlbumArtRequest() },
         )
@@ -310,6 +407,8 @@ internal fun SubDetailScaffold(
                 horizontalPadding = layout.horizontalPadding,
                 bottomPadding = bottomPadding,
                 isTablet = layout.isTabletOrExpanded,
+                isEditMode = isEditing,
+                isListDragging = isListDragging,
                 modifier = modifier,
                 onBackClick = onBackClick,
                 topBarActions = topBarActions,
@@ -323,6 +422,8 @@ internal fun SubDetailScaffold(
                 horizontalPadding = layout.horizontalPadding,
                 bottomPadding = bottomPadding,
                 maxListContentWidth = layout.maxListContentWidth,
+                isEditMode = isEditing,
+                isListDragging = isListDragging,
                 modifier = modifier,
                 onBackClick = onBackClick,
                 topBarActions = topBarActions,
@@ -335,6 +436,8 @@ internal fun SubDetailScaffold(
                 listState = listState,
                 horizontalPadding = layout.horizontalPadding,
                 bottomPadding = bottomPadding,
+                isEditMode = isEditing,
+                isListDragging = isListDragging,
                 modifier = modifier,
                 onBackClick = onBackClick,
                 topBarActions = topBarActions,
@@ -375,6 +478,8 @@ private fun SubDetailSplitPaneScaffold(
     horizontalPadding: Dp,
     bottomPadding: Dp,
     isTablet: Boolean,
+    isEditMode: Boolean,
+    isListDragging: Boolean,
     modifier: Modifier,
     onBackClick: () -> Unit,
     topBarActions: (@Composable RowScope.() -> Unit)?,
@@ -431,6 +536,7 @@ private fun SubDetailSplitPaneScaffold(
             ) {
                 LazyColumn(
                     state = listState,
+                    userScrollEnabled = !isListDragging,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         start = 12.dp,
@@ -451,6 +557,8 @@ private fun SubDetailSplitPaneScaffold(
                 LibraryFastScroller(
                     listState = listState,
                     bottomPadding = bottomPadding,
+                    enabled = !isListDragging,
+                    thumbOnlyTouchTarget = isEditMode,
                     modifier = Modifier.align(Alignment.TopEnd),
                     getBubbleText = null,
                 )
@@ -465,6 +573,8 @@ private fun SubDetailTabletScaffold(
     horizontalPadding: Dp,
     bottomPadding: Dp,
     maxListContentWidth: Dp,
+    isEditMode: Boolean,
+    isListDragging: Boolean,
     modifier: Modifier,
     onBackClick: () -> Unit,
     topBarActions: (@Composable RowScope.() -> Unit)?,
@@ -481,6 +591,7 @@ private fun SubDetailTabletScaffold(
         ) {
             LazyColumn(
                 state = listState,
+                userScrollEnabled = !isListDragging,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = paneContentPadding(
                     baseHorizontal = horizontalPadding,
@@ -528,6 +639,8 @@ private fun SubDetailTabletScaffold(
             LibraryFastScroller(
                 listState = listState,
                 bottomPadding = bottomPadding,
+                enabled = !isListDragging,
+                thumbOnlyTouchTarget = isEditMode,
                 modifier = Modifier.align(Alignment.TopEnd),
                 getBubbleText = null,
             )
@@ -541,6 +654,8 @@ internal fun SubDetailPhoneScaffold(
     listState: LazyListState,
     horizontalPadding: Dp,
     bottomPadding: Dp,
+    isEditMode: Boolean,
+    isListDragging: Boolean,
     modifier: Modifier,
     onBackClick: () -> Unit,
     topBarActions: (@Composable RowScope.() -> Unit)?,
@@ -587,6 +702,7 @@ internal fun SubDetailPhoneScaffold(
             ) {
                 LazyColumn(
                     state = listState,
+                    userScrollEnabled = !isListDragging,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = paneContentPadding(
                         baseHorizontal = horizontalPadding,
@@ -612,6 +728,8 @@ internal fun SubDetailPhoneScaffold(
                 LibraryFastScroller(
                     listState = listState,
                     bottomPadding = bottomPadding,
+                    enabled = !isListDragging,
+                    thumbOnlyTouchTarget = isEditMode,
                     modifier = Modifier.align(Alignment.TopEnd),
                     getBubbleText = null,
                 )

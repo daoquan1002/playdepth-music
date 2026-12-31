@@ -120,6 +120,8 @@
     <string name="playlist_delete_title">Playlist löschen?</string>
     <string name="playlist_delete_msg">Möchtest du "%1$s" wirklich löschen? Titel auf deinem Gerät werden nicht gelöscht.</string>
     <string name="playlist_removed_song_toast">Titel aus Playlist entfernt</string>
+    <string name="playlist_edit_done">Bearbeitung abschließen</string>
+    <string name="playlist_saved_toast">Änderungen an der Playlist gespeichert</string>
 
     <!-- Song Actions & Dialogs -->
     <string name="song_action_play_now">Jetzt wiedergeben</string>
@@ -390,8 +392,6 @@
     <string name="settings_cat_library_title">Bibliotheksverwaltung</string>
     <string name="settings_cat_debug_title">Fehlersuche</string>
     <string name="settings_cat_backup_title">Sicherung &amp; Wiederherstellung</string>
-    <string name="settings_backup_section_title">Datensicherung &amp; Wiederherstellung</string>
-    <string name="settings_backup_info">Umfasst App-Einstellungen, Equalizer-Profile (DSP) &amp; benutzerdefinierte Konfigurationen, Liedtext-Übersetzung &amp; BYOK-API-Schlüssel, WebDAV-Server &amp; Passwörter, eigenes Hintergrundbild, Playlists, Favoriten und Hörverlauf.</string>
     <string name="settings_backup_create_title">Sicherungsdatei erstellen</string>
     <string name="settings_backup_restore_title">Aus Sicherung wiederherstellen</string>
     <string name="toast_backup_saved">Sicherung erfolgreich gespeichert</string>
@@ -470,14 +470,6 @@
     <plurals name="folder_count">
         <item quantity="one">%1$d Ordner</item>
         <item quantity="other">%1$d Ordner</item>
-    </plurals>
-    <plurals name="playlist_count">
-        <item quantity="one">%1$d Playlist</item>
-        <item quantity="other">%1$d Playlists</item>
-    </plurals>
-    <plurals name="favorite_count">
-        <item quantity="one">%1$d Favorit</item>
-        <item quantity="other">%1$d Favoriten</item>
     </plurals>
     <plurals name="album_card_subtitle">
         <item quantity="one">%1$s • %2$d Titel</item>
@@ -695,15 +687,6 @@
     <string name="dsp_device_switch_back">%1$s nutzen</string>
 
     <!-- Playback Options Sub-Page -->
-    <string name="settings_playback_bypassed_note">Bei Bit-Perfect / DSD umgangen</string>
-    <string name="settings_pb_card_playback_title">Übergänge &amp; Wiedergabe</string>
-    <string name="settings_pb_gapless_title">Lückenlose Wiedergabe</string>
-    <string name="settings_pb_gapless_desc">Aufeinanderfolgende Titel nahtlos ohne Pausen abspielen.</string>
-    <string name="settings_pb_fade_play_pause_title">Ein-/Ausblenden bei Wiedergabe / Pause</string>
-    <string name="settings_pb_fade_play_pause_desc">Kurze Lautstärkerampe (~200 ms) zur Vermeidung von Knackgeräuschen.</string>
-    <string name="settings_pb_skip_silence_title">Stille überspringen</string>
-    <string name="settings_pb_skip_silence_desc">Stille Passagen zwischen oder innerhalb von Titeln automatisch kürzen.</string>
-
     <string name="settings_pb_card_queue_title">Warteschlange &amp; Steuerung</string>
     <string name="settings_pb_restore_title">Wiedergabesitzung wiederherstellen</string>
     <string name="settings_pb_restore_off">Aus</string>
@@ -757,19 +740,10 @@
     <string name="song_action_remove_history">Aus Hörverlauf entfernen</string>
     <string name="lyrics_attribution_provider">Liedtext von %1$s</string>
     <string name="lyrics_attribution_submitter">Zusammengestellt von %1$s</string>
-    <string name="toast_backup_restored_summary">Sicherung wiederhergestellt (%1$s)</string>
-    <string name="toast_backup_restored_eq_item">Equalizer</string>
+    <string name="toast_backup_restored_summary">Sicherung wiederhergestellt</string>
     <string name="toast_backup_error_empty">Die ausgewählte Sicherungsdatei ist leer</string>
     <string name="toast_backup_error_invalid">Ungültige oder nicht unterstützte Sicherungsdatei</string>
     <string name="toast_backup_error_corrupt">Sicherungsdatei ist beschädigt oder nicht lesbar</string>
-    <plurals name="webdav_account_count">
-        <item quantity="one">%1$d WebDAV-Server</item>
-        <item quantity="other">%1$d WebDAV-Server</item>
-    </plurals>
-    <plurals name="lyrics_byok_key_count">
-        <item quantity="one">%1$d API-Schlüssel</item>
-        <item quantity="other">%1$d API-Schlüssel</item>
-    </plurals>
 
     <!-- Listening History Play Count -->
     <string name="sort_option_most_played">Am häufigsten gehört</string>
@@ -779,9 +753,6 @@
         <item quantity="other">%d-mal gehört</item>
     </plurals>
 
-    <string name="welcome_perm_notif_title">Wiedergabebenachrichtigungen</string>
-    <string name="welcome_perm_notif_desc">Zeigt Wiedergabesteuerungen in der Benachrichtigungsleiste und auf dem Sperrbildschirm an, während Musik im Hintergrund läuft.</string>
-    <string name="welcome_perm_notif_optional">Optional</string>
 
     <!-- Bluetooth A2DP Codec Control & LDAC Auto-Match -->
     <string name="bt_perm_grant_btn">Berechtigung erteilen</string>
@@ -789,25 +760,11 @@
     <string name="bt_connected_device_title">Verbundenes Gerät</string>
     <string name="bt_settings_card_title">Bluetooth-Einstellungen</string>
     <string name="bt_auto_card_title">Auto-Match</string>
-    <string name="bt_device_none">Kein Bluetooth-Gerät verbunden</string>
     <string name="bt_device_battery">Akku %d%%</string>
-    <string name="bt_device_volume">Medienlautstärke %1$d / %2$d</string>
-    <string name="bt_refresh">Aktualisieren</string>
-    <string name="bt_diag_card_title">Diagnose</string>
-    <string name="bt_diag_access_rw">Lesen / Schreiben</string>
-    <string name="bt_diag_access_ro">Nur lesen</string>
-    <string name="bt_diag_access_none">Nicht verfügbar</string>
-    <string name="bt_diag_switching">Wird angewendet &amp; überprüft…</string>
-    <string name="bt_result_applied">Angewendet (bestätigt)</string>
-    <string name="bt_result_partial">Zurückgesetzt / teilweise: %s</string>
-    <string name="bt_result_restricted">Vom System blockiert: %s</string>
-    <string name="bt_result_failed">Fehlgeschlagen: %s</string>
-    <string name="bt_manual_card_title">Manuelle Codec-Steuerung</string>
     <string name="bt_manual_codec">Audio-Codec</string>
     <string name="bt_manual_sample_rate">Audio-Abtastrate</string>
     <string name="bt_manual_bit_depth">Audio-Bittiefe</string>
     <string name="bt_manual_channel_mode">Audio-Kanalmodus</string>
-    <string name="bt_manual_ldac_quality">LDAC-Wiedergabequalität</string>
     <string name="bt_manual_playback_quality">Wiedergabequalität</string>
     <string name="bt_quality_high">Hoch (%s)</string>
     <string name="bt_quality_mid">Ausgewogen (%s)</string>
@@ -824,9 +781,7 @@
     <string name="bt_auto_bits_policy_title">Bittiefenrichtlinie</string>
     <string name="bt_policy_exact">Exakt (16→16, 24→24, 32→32)</string>
     <string name="bt_policy_cap_24">Auf 24-Bit begrenzen (Empfohlen)</string>
-    <string name="bt_policy_min_24">Mindestens 24-Bit (DSP-Headroom)</string>
     <string name="bt_policy_min_32">Mindestens 32-Bit (DSP-Reserve)</string>
-    <string name="bt_auto_ldac_quality_title">Bevorzugte LDAC-Qualität</string>
     <string name="bt_auto_preferred_quality_title">Bevorzugte Wiedergabequalität</string>
     <string name="bt_auto_force_stereo_title">Stereo erzwingen</string>
     <string name="bt_auto_force_stereo_desc">Immer Stereo anfordern, wenn das Headset es unterstützt</string>
@@ -850,4 +805,12 @@
     <string name="webdav_ssl_reconfirm_badge">SSL prüfen</string>
     <string name="webdav_ssl_pin_required_hint">Verbindung testen oder speichern, um das Serverzertifikat zu prüfen und anzuheften.</string>
     <string name="webdav_ssl_pinned_status">Angeheftetes Zertifikat: %1$s</string>
+
+    <!-- Notification Channels -->
+    <string name="notification_channel_now_playing">Aktuelle Wiedergabe</string>
+    <string name="action_add_list_to_queue">Liste zur Warteschlange hinzufügen</string>
+    <plurals name="toast_added_songs_to_queue">
+        <item quantity="one">%1$d Titel zur Warteschlange hinzugefügt</item>
+        <item quantity="other">%1$d Titel zur Warteschlange hinzugefügt</item>
+    </plurals>
 </resources>

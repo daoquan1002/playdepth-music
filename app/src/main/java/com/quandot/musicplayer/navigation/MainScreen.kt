@@ -67,6 +67,7 @@ import com.quandot.musicplayer.core.designsystem.components.FastDropdownOverlayH
 import com.quandot.musicplayer.core.designsystem.components.ProvideNoRipple
 import com.quandot.musicplayer.feature.dsp.ui.AudiophileDspPage
 import com.quandot.musicplayer.feature.library.ui.MusicLibraryScreen
+import com.quandot.musicplayer.feature.nowplaying.ui.NowPlayingSharedColorBridge
 import com.quandot.musicplayer.feature.settings.ui.BluetoothAudioSettingsPage
 import com.quandot.musicplayer.feature.settings.ui.SettingsScreen
 import com.quandot.musicplayer.feature.settings.ui.UsbDacStatisticsPage
@@ -310,6 +311,7 @@ fun MainScreen(
     val nowPlayingDragFractionState = remember { mutableFloatStateOf(0f) }
     val nowPlayingBackState = rememberPredictiveBackState()
     val nowPlayingCloseHandoff = remember { NowPlayingCloseHandoffState() }
+    val sharedColorBridge = remember { NowPlayingSharedColorBridge() }
     val handoffScope = rememberCoroutineScope()
     val wasNowPlayingMountedRef = remember { booleanArrayOf(effectiveNowPlayingOpen) }
     var nowPlayingStatusBarDarkOverride by remember { mutableStateOf<Boolean?>(null) }
@@ -502,6 +504,7 @@ fun MainScreen(
                         onPopDetailEntry = popDetailEntry,
                         onShowNowPlaying = onShowNowPlaying,
                         onOpenSecondaryOverlay = onOpenSecondaryOverlay,
+                        sharedColorBridge = sharedColorBridge,
                     )
                 }
 
@@ -589,6 +592,7 @@ fun MainScreen(
                     onNavigateToAlbum = onNavigateToAlbum,
                     onNavigateToArtist = onNavigateToArtist,
                     onNavigateToUsbDacStats = onNavigateToAudioRoute,
+                    sharedColorBridge = sharedColorBridge,
                 )
             }
 
@@ -632,6 +636,7 @@ private fun BaseLibraryLayer(
     onPopDetailEntry: (Int) -> Unit,
     onShowNowPlaying: () -> Unit,
     onOpenSecondaryOverlay: (SecondaryOverlay) -> Unit,
+    sharedColorBridge: NowPlayingSharedColorBridge? = null,
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val isLibraryVisible = !isBaseLayerHidden
@@ -724,6 +729,7 @@ private fun BaseLibraryLayer(
             isPrewarmAllowed = isLibraryVisible && !effectiveNowPlayingOpen,
             showPreviousButton = isTabletOrExpanded,
             contentWindowInsets = safeInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+            sharedColorBridge = sharedColorBridge,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -785,6 +791,7 @@ private fun BoxScope.NowPlayingOverlayLayer(
     onNavigateToAlbum: (Long) -> Unit,
     onNavigateToArtist: (String) -> Unit,
     onNavigateToUsbDacStats: () -> Unit,
+    sharedColorBridge: NowPlayingSharedColorBridge? = null,
 ) {
     if (isSheetActive) {
         PredictiveBackEffect(
@@ -817,7 +824,7 @@ private fun BoxScope.NowPlayingOverlayLayer(
     }
 
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val screenCornerShape = rememberDeviceCornerShape()
+    val screenCornerShape = rememberDeviceCornerShape(includeBottomCorners = false)
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -877,6 +884,7 @@ private fun BoxScope.NowPlayingOverlayLayer(
                 onNavigateToAlbum = onNavigateToAlbum,
                 onNavigateToArtist = onNavigateToArtist,
                 onNavigateToUsbDacStats = onNavigateToUsbDacStats,
+                sharedColorBridge = sharedColorBridge,
             )
         }
     }

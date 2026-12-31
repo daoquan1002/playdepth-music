@@ -311,4 +311,44 @@ class BackupEnvelopeCodecTest {
         assertEquals("Studio Warm", restoredPresets[0].name)
         assertEquals(EqMode.PARAMETRIC, restoredPresets[0].mode)
     }
+
+    @Test
+    fun `encodeEncryptedV2 round-trips bluetooth settings and playbackQueue`() {
+        val innerJson = """
+            {
+              "version": 2,
+              "settings": {
+                "bt_ldac_auto_match_enabled": true,
+                "bt_ldac_match_sample_rate": false,
+                "bt_ldac_match_bit_depth": true,
+                "bt_ldac_bit_depth_policy": "EXACT",
+                "bt_ldac_preferred_quality": "HIGH",
+                "bt_ldac_force_stereo": false,
+                "bt_ldac_warmup_ms": 1500,
+                "bt_keep_config_enabled": true,
+                "bt_auto_switch_to_ldac": true
+              },
+              "playbackQueue": {
+                "currentIndex": 1,
+                "positionMs": 42500,
+                "durationMs": 240000,
+                "currentSong": {"songId": 102, "path": "/Music/TrackB.flac", "title": "Track B", "artist": "Artist"},
+                "songs": [
+                  {"songId": 101, "path": "/Music/TrackA.flac", "title": "Track A", "artist": "Artist"},
+                  {"songId": 102, "path": "/Music/TrackB.flac", "title": "Track B", "artist": "Artist"}
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val encrypted = BackupEnvelopeCodec.encodeEncryptedV2(innerJson)
+        val decoded = BackupEnvelopeCodec.decodeBackupPayload(encrypted) as DecodedBackupPayload.EncryptedV2
+        val parsed = Json.parseToJsonElement(decoded.innerJson).jsonObject
+        val settingsObj = parsed["settings"]!!.jsonObject
+        val queueObj = parsed["playbackQueue"]!!.jsonObject
+
+        assertEquals("HIGH", settingsObj["bt_ldac_preferred_quality"]!!.jsonPrimitive.content)
+        assertEquals("42500", queueObj["positionMs"]!!.jsonPrimitive.content)
+        assertEquals(innerJson, decoded.innerJson)
+    }
 }

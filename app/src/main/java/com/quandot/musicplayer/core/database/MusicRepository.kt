@@ -315,6 +315,10 @@ class MusicRepository(private val context: Context) {
         db.removeSongFromPlaylist(playlistId, songId)
     }
 
+    suspend fun replacePlaylistSongs(playlistId: Long, songIds: List<Long>): Boolean = withContext(Dispatchers.IO) {
+        db.replacePlaylistSongs(playlistId, songIds)
+    }
+
     suspend fun getAllFavoriteSongIds(): Set<Long> = withContext(Dispatchers.IO) {
         db.getAllFavoriteSongIds()
     }
@@ -328,9 +332,10 @@ class MusicRepository(private val context: Context) {
     }
 
     // ═══ Backup & Restore ═══
-    suspend fun exportUserDataJson(): JSONObject = withContext(Dispatchers.IO) {
-        db.exportUserDataJson()
-    }
+    suspend fun exportUserDataJson(extraReferencedSongs: List<Song> = emptyList()): JSONObject =
+        withContext(Dispatchers.IO) {
+            db.exportUserDataJson(extraReferencedSongs)
+        }
 
     suspend fun importUserDataJson(data: JSONObject): Pair<Int, Int> = withContext(Dispatchers.IO) {
         db.importUserDataJson(data)
@@ -346,6 +351,13 @@ class MusicRepository(private val context: Context) {
             webDavAccountIdRemap = webDavAccountIdRemap,
             validRestoredWebDavAccountIds = validRestoredWebDavAccountIds,
         )
+    }
+
+    internal suspend fun resolveBackupPlaybackQueue(
+        queueObj: JSONObject,
+        webDavAccountIdRemap: Map<String, String> = emptyMap(),
+    ): BackupResolvedPlaybackQueue = withContext(Dispatchers.IO) {
+        db.resolveBackupPlaybackQueue(queueObj, webDavAccountIdRemap)
     }
 
     // ═══ File Deletion ═══

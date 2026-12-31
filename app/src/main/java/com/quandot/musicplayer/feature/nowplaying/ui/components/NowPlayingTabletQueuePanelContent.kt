@@ -7,8 +7,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,7 +24,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,107 +37,37 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerInputChange
-import androidx.compose.ui.input.pointer.PointerInputScope
-import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
-import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.util.IdentityHashMap
-import sh.calvin.reorderable.DragGestureDetector
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.ReorderableLazyListState
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.artwork.ArtResolutionBucket
 import com.quandot.musicplayer.core.artwork.toAlbumArtRequest
-import com.quandot.musicplayer.core.model.Song
 import com.quandot.musicplayer.core.audio.MusicViewModel
-import com.quandot.musicplayer.core.designsystem.theme.M3Motion
 import com.quandot.musicplayer.core.common.localizedArtistName
 import com.quandot.musicplayer.core.designsystem.components.AlbumArtImage
 import com.quandot.musicplayer.core.designsystem.components.LazyListArtPrefetchEffect
+import com.quandot.musicplayer.core.designsystem.components.LibraryFastScroller
 import com.quandot.musicplayer.core.designsystem.components.LocalFastScrollingState
 import com.quandot.musicplayer.core.designsystem.components.QueueEqualizerIndicator
-import com.quandot.musicplayer.core.designsystem.components.rememberIsFastScrolling
+import com.quandot.musicplayer.core.designsystem.components.ReorderableHandleDragDetector
 import com.quandot.musicplayer.core.designsystem.components.lyrics.fadingVerticalEdges
-
-// ═══ Queue Handle Drag Detector ═══
-private const val QUEUE_HANDLE_DRAG_SLOP_DP = 3f
-internal const val PENDING_COMMIT_TIMEOUT_MS = 400L
-
-private val QUEUE_HANDLE_DRAG_DETECTOR = object : DragGestureDetector {
-    override suspend fun PointerInputScope.detect(
-        onDragStart: (Offset) -> Unit,
-        onDragEnd: () -> Unit,
-        onDragCancel: () -> Unit,
-        onDrag: (change: PointerInputChange, dragAmount: Offset) -> Unit,
-    ) {
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            down.consume()
-            val slopPx = with(this) { QUEUE_HANDLE_DRAG_SLOP_DP.dp.toPx() }
-            var activePointerId = down.id
-            var dragStarted = false
-            var dragCompleted = false
-            var accumulatedDelta = Offset.Zero
-            try {
-                while (true) {
-                    val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                    val change = event.changes.firstOrNull { it.id == activePointerId }
-                    if (change == null) {
-                        val fallbackPointer = event.changes.firstOrNull { it.pressed }
-                        if (fallbackPointer != null) {
-                            activePointerId = fallbackPointer.id
-                            continue
-                        }
-                        if (dragStarted) dragCompleted = true
-                        break
-                    }
-                    if (change.changedToUpIgnoreConsumed() || !change.pressed) {
-                        val otherDown = event.changes.firstOrNull { it.id != activePointerId && it.pressed }
-                        if (otherDown != null) {
-                            activePointerId = otherDown.id
-                            continue
-                        }
-                        if (dragStarted) {
-                            change.consume()
-                            dragCompleted = true
-                        }
-                        break
-                    }
-                    val delta = change.positionChangeIgnoreConsumed()
-                    change.consume()
-                    if (delta == Offset.Zero) continue
-                    if (!dragStarted) {
-                        accumulatedDelta += delta
-                        if (accumulatedDelta.getDistance() < slopPx) continue
-                        dragStarted = true
-                        onDragStart(down.position)
-                        onDrag(change, accumulatedDelta)
-                    } else {
-                        onDrag(change, delta)
-                    }
-                }
-            } finally {
-                if (dragStarted) {
-                    if (dragCompleted) onDragEnd() else onDragCancel()
-                }
-            }
-        }
-    }
-}
+import com.quandot.musicplayer.core.designsystem.components.rememberIsFastScrolling
+import com.quandot.musicplayer.core.model.Song
+import com.quandot.musicplayer.core.designsystem.theme.M3Motion
 
 // ═══ Queue Panel Content ═══
+internal const val PENDING_COMMIT_TIMEOUT_MS = 400L
 @Composable
 internal fun TabletQueuePanelContentBody(
     displayedQueue: List<Song>,
@@ -241,35 +168,39 @@ internal fun TabletQueuePanelContentBody(
                     stepThreshold = 4,
                     requestAtIndex = { idx -> displayedQueue.getOrNull(idx)?.toAlbumArtRequest() },
                 )
-                LazyColumn(
-                    state = queueListState,
-                    userScrollEnabled = !isQueueDragging,
+                Box(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth()
-                        .graphicsLayer { alpha = listRefreshAlpha.value }
-                        .then(
-                            if (fadeVerticalEdges) {
-                                Modifier.fadingVerticalEdges(
-                                    topOverlayColor = edgeFadeTopColor,
-                                    bottomOverlayColor = edgeFadeBottomColor,
-                                    maxFadeHeight = queueEdgeFadeHeight,
-                                    maxFadeFraction = QUEUE_EDGE_FADE_FRACTION,
-                                    showTopFadeProvider = { queueListState.canScrollBackward },
-                                    showBottomFadeProvider = { queueListState.canScrollForward },
-                                )
-                            } else {
-                                Modifier
-                            },
-                        ),
-                    contentPadding = PaddingValues(
-                        start = if (borderless) 8.dp else if (isCompactRows) 8.dp else 12.dp,
-                        end = if (borderless) 8.dp else if (isCompactRows) 8.dp else 12.dp,
-                        top = listTopPadding,
-                        bottom = listBottomPadding,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(if (isCompactRows) 3.dp else 5.dp),
+                        .fillMaxWidth(),
                 ) {
+                    LazyColumn(
+                        state = queueListState,
+                        userScrollEnabled = !isQueueDragging,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = listRefreshAlpha.value }
+                            .then(
+                                if (fadeVerticalEdges) {
+                                    Modifier.fadingVerticalEdges(
+                                        topOverlayColor = edgeFadeTopColor,
+                                        bottomOverlayColor = edgeFadeBottomColor,
+                                        maxFadeHeight = queueEdgeFadeHeight,
+                                        maxFadeFraction = QUEUE_EDGE_FADE_FRACTION,
+                                        showTopFadeProvider = { queueListState.canScrollBackward },
+                                        showBottomFadeProvider = { queueListState.canScrollForward },
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        contentPadding = PaddingValues(
+                            start = if (borderless) 8.dp else if (isCompactRows) 8.dp else 12.dp,
+                            end = if (borderless || isCompactRows) 12.dp else 14.dp,
+                            top = listTopPadding,
+                            bottom = listBottomPadding,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(if (isCompactRows) 3.dp else 5.dp),
+                    ) {
                     items(
                         count = displayedQueue.size,
                         key = { index -> stableKeys[index] },
@@ -289,7 +220,6 @@ internal fun TabletQueuePanelContentBody(
                                 isCurrent -> currentRowBg
                                 else -> Color.Transparent
                             }
-                            val titleColor = if (isCurrent) rowAccentInk else rowPrimaryInk
                             val dragScaleState = animateFloatAsState(
                                 targetValue = if (isDragging) 1.025f else 1f,
                                 animationSpec = M3Motion.snappySpring(
@@ -372,7 +302,7 @@ internal fun TabletQueuePanelContentBody(
                                                 contentAlignment = Alignment.Center,
                                             ) {
                                                 QueueEqualizerIndicator(
-                                                    isPlaying = isPlaying && isActive,
+                                                    isPlaying = isPlaying,
                                                     barColor = Color.White,
                                                     modifier = Modifier.size(if (isCompactRows) 16.dp else 18.dp),
                                                 )
@@ -387,7 +317,7 @@ internal fun TabletQueuePanelContentBody(
                                             text = queueSong.title,
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                            color = titleColor,
+                                            color = rowPrimaryInk,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -418,7 +348,7 @@ internal fun TabletQueuePanelContentBody(
                                     modifier = Modifier
                                         .size(width = 48.dp, height = if (isCompactRows) 48.dp else 60.dp)
                                         .draggableHandle(
-                                            dragGestureDetector = QUEUE_HANDLE_DRAG_DETECTOR,
+                                            dragGestureDetector = ReorderableHandleDragDetector,
                                             onDragStarted = {
                                                 onSetDraggingActive(true)
                                                 onDragHaptic()
@@ -433,13 +363,28 @@ internal fun TabletQueuePanelContentBody(
                                     Icon(
                                         imageVector = Icons.Default.DragHandle,
                                         contentDescription = stringResource(R.string.cd_drag_reorder),
-                                        tint = if (isDragging || isCurrent) rowAccentInk else rowSecondaryInk.copy(alpha = 0.85f),
+                                        tint = rowSecondaryInk.copy(alpha = 0.85f),
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }
                             }
                         }
                     }
+                    }
+
+                    LibraryFastScroller(
+                        listState = queueListState,
+                        bottomPadding = (listBottomPadding - 4.dp).coerceAtLeast(0.dp),
+                        thumbColor = rowAccentInk,
+                        applyEndWindowInsets = false,
+                        enabled = !isQueueDragging,
+                        thumbOnlyTouchTarget = true,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = if (fadeVerticalEdges) 6.dp else 0.dp)
+                            .graphicsLayer { alpha = listRefreshAlpha.value },
+                        getBubbleText = null,
+                    )
                 }
             }
         }

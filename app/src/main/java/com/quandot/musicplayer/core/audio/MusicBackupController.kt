@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.core.net.toUri
 import androidx.media3.common.Player
 import java.io.ByteArrayOutputStream
@@ -26,6 +27,16 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+import com.quandot.musicplayer.core.bluetooth.KEY_AUTO_MATCH_ENABLED
+import com.quandot.musicplayer.core.bluetooth.KEY_AUTO_SWITCH_TO_LDAC
+import com.quandot.musicplayer.core.bluetooth.KEY_BIT_DEPTH_POLICY
+import com.quandot.musicplayer.core.bluetooth.KEY_BT_WARMUP_MS
+import com.quandot.musicplayer.core.bluetooth.KEY_FORCE_STEREO
+import com.quandot.musicplayer.core.bluetooth.KEY_KEEP_CONFIG_ENABLED
+import com.quandot.musicplayer.core.bluetooth.KEY_MATCH_BIT_DEPTH
+import com.quandot.musicplayer.core.bluetooth.KEY_MATCH_SAMPLE_RATE
+import com.quandot.musicplayer.core.bluetooth.KEY_PREFERRED_LDAC_QUALITY
+import com.quandot.musicplayer.core.bluetooth.PlayDepthBluetoothCodecManager
 import com.quandot.musicplayer.core.common.AppLogManager
 import com.quandot.musicplayer.core.common.AppWallpaperStorage
 import com.quandot.musicplayer.core.common.BackupEnvelopeCodec
@@ -40,6 +51,16 @@ import com.quandot.musicplayer.core.common.decodeSongLyricsDelays
 import com.quandot.musicplayer.core.common.encodeSongLyricsDelays
 import com.quandot.musicplayer.core.database.MusicRepository
 import com.quandot.musicplayer.core.database.SettingsPreferencesRepository
+import com.quandot.musicplayer.core.network.webdav.WebDavAccountRepository
+import com.quandot.musicplayer.core.network.webdav.WebDavClient
+import com.quandot.musicplayer.core.network.webdav.WebDavHttpClientFactory
+import com.quandot.musicplayer.core.network.webdav.WebDavOfflineCacheManager
+
+import com.quandot.musicplayer.core.bluetooth.model.BT_WARMUP_OPTIONS_MS
+import com.quandot.musicplayer.core.bluetooth.model.BitDepthMatchPolicy
+import com.quandot.musicplayer.core.bluetooth.model.DEFAULT_BT_WARMUP_MS
+import com.quandot.musicplayer.core.bluetooth.model.LdacAutoMatchSettings
+import com.quandot.musicplayer.core.bluetooth.model.LdacQuality
 import com.quandot.musicplayer.core.designsystem.theme.AppColorTheme
 import com.quandot.musicplayer.core.model.AudioFocusMode
 import com.quandot.musicplayer.core.model.AudiophileDspCodec
@@ -66,19 +87,107 @@ import com.quandot.musicplayer.core.model.PREF_TRACK_TAP_ACTION
 import com.quandot.musicplayer.core.model.PlaybackOptionsSnapshot
 import com.quandot.musicplayer.core.model.PlaybackOptionsStore
 import com.quandot.musicplayer.core.model.SessionRestoreMode
+import com.quandot.musicplayer.core.model.Song
 import com.quandot.musicplayer.core.model.SortOption
 import com.quandot.musicplayer.core.model.TrackTapAction
 import com.quandot.musicplayer.core.model.TranslationProviderMode
 import com.quandot.musicplayer.core.model.WebDavAccount
-import com.quandot.musicplayer.core.network.webdav.WebDavAccountRepository
-import com.quandot.musicplayer.core.network.webdav.WebDavClient
-import com.quandot.musicplayer.core.network.webdav.WebDavHttpClientFactory
-import com.quandot.musicplayer.core.network.webdav.WebDavOfflineCacheManager
 
-// ═══ Constants & Bounded Stream Helper ═══
+// ═══ Constants & Pure Backup Helpers ═══
 private const val STREAM_READ_BUFFER_BYTES = 8_192
 private const val LYRICS_DELAY_MIN_MS = -2_000
 private const val LYRICS_DELAY_MAX_MS = 2_000
+
+internal fun resolveStrippedBackupDisplayName(displayName: String?): String? {
+    val trimmed = displayName?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return when {
+        trimmed.endsWith(".backup.bin", ignoreCase = true) -> trimmed.dropLast(".bin".length)
+        trimmed.endsWith(".backup.json", ignoreCase = true) -> trimmed.dropLast(".json".length)
+        else -> null
+    }
+}
+
+internal fun writeBluetoothBackupSettings(settingsObj: JSONObject, bt: LdacAutoMatchSettings) {
+    val clean = bt.sanitized()
+    settingsObj.put(KEY_AUTO_MATCH_ENABLED, clean.autoMatchEnabled)
+    settingsObj.put(KEY_MATCH_SAMPLE_RATE, clean.matchSampleRate)
+    settingsObj.put(KEY_MATCH_BIT_DEPTH, clean.matchBitDepth)
+    settingsObj.put(KEY_BIT_DEPTH_POLICY, clean.bitDepthPolicy.name)
+    settingsObj.put(KEY_PREFERRED_LDAC_QUALITY, clean.preferredLdacQuality.name)
+    settingsObj.put(KEY_FORCE_STEREO, clean.forceStereo)
+    settingsObj.put(KEY_BT_WARMUP_MS, clean.warmUpMs)
+    settingsObj.put(KEY_KEEP_CONFIG_ENABLED, clean.keepConfigEnabled)
+    settingsObj.put(KEY_AUTO_SWITCH_TO_LDAC, clean.autoSwitchToLdac)
+}
+
+internal fun parseBluetoothBackupSettings(
+    settingsObj: JSONObject,
+    base: LdacAutoMatchSettings = LdacAutoMatchSettings(),
+): Pair<LdacAutoMatchSettings, Boolean> = parseBluetoothBackupSettings(
+    hasKey = settingsObj::has,
+    getBool = { key, fallback -> settingsObj.optBoolean(key, fallback) },
+    getInt = { key, fallback -> settingsObj.optInt(key, fallback) },
+    getString = { key, fallback -> settingsObj.optString(key, fallback) },
+    base = base,
+)
+
+internal fun parseBluetoothBackupSettings(
+    hasKey: (String) -> Boolean,
+    getBool: (String, Boolean) -> Boolean,
+    getInt: (String, Int) -> Int,
+    getString: (String, String) -> String,
+    base: LdacAutoMatchSettings = LdacAutoMatchSettings(),
+): Pair<LdacAutoMatchSettings, Boolean> {
+    var updated = base
+    var anyPresent = false
+
+    if (hasKey(KEY_AUTO_MATCH_ENABLED)) {
+        updated = updated.copy(autoMatchEnabled = getBool(KEY_AUTO_MATCH_ENABLED, base.autoMatchEnabled))
+        anyPresent = true
+    }
+    if (hasKey(KEY_MATCH_SAMPLE_RATE)) {
+        updated = updated.copy(matchSampleRate = getBool(KEY_MATCH_SAMPLE_RATE, base.matchSampleRate))
+        anyPresent = true
+    }
+    if (hasKey(KEY_MATCH_BIT_DEPTH)) {
+        updated = updated.copy(matchBitDepth = getBool(KEY_MATCH_BIT_DEPTH, base.matchBitDepth))
+        anyPresent = true
+    }
+    if (hasKey(KEY_BIT_DEPTH_POLICY)) {
+        val rawPolicy = getString(KEY_BIT_DEPTH_POLICY, "")
+        val parsedPolicy = when (rawPolicy) {
+            "MINIMUM_24_BIT" -> BitDepthMatchPolicy.MINIMUM_32_BIT
+            else -> BitDepthMatchPolicy.entries.firstOrNull { it.name == rawPolicy } ?: base.bitDepthPolicy
+        }
+        updated = updated.copy(bitDepthPolicy = parsedPolicy)
+        anyPresent = true
+    }
+    if (hasKey(KEY_PREFERRED_LDAC_QUALITY)) {
+        val rawQuality = getString(KEY_PREFERRED_LDAC_QUALITY, "")
+        val parsedQuality = LdacQuality.entries.firstOrNull { it.name == rawQuality } ?: base.preferredLdacQuality
+        updated = updated.copy(preferredLdacQuality = parsedQuality)
+        anyPresent = true
+    }
+    if (hasKey(KEY_FORCE_STEREO)) {
+        updated = updated.copy(forceStereo = getBool(KEY_FORCE_STEREO, base.forceStereo))
+        anyPresent = true
+    }
+    if (hasKey(KEY_BT_WARMUP_MS)) {
+        val rawWarmUp = getInt(KEY_BT_WARMUP_MS, base.warmUpMs)
+        val warmUp = BT_WARMUP_OPTIONS_MS.firstOrNull { it == rawWarmUp } ?: DEFAULT_BT_WARMUP_MS
+        updated = updated.copy(warmUpMs = warmUp)
+        anyPresent = true
+    }
+    if (hasKey(KEY_KEEP_CONFIG_ENABLED)) {
+        updated = updated.copy(keepConfigEnabled = getBool(KEY_KEEP_CONFIG_ENABLED, base.keepConfigEnabled))
+        anyPresent = true
+    }
+    if (hasKey(KEY_AUTO_SWITCH_TO_LDAC)) {
+        updated = updated.copy(autoSwitchToLdac = getBool(KEY_AUTO_SWITCH_TO_LDAC, base.autoSwitchToLdac))
+        anyPresent = true
+    }
+    return updated.sanitized() to anyPresent
+}
 
 internal fun readBoundedUtf8Text(input: InputStream, maxBytes: Int = MAX_BACKUP_FILE_BYTES): String {
     val out = ByteArrayOutputStream()
@@ -144,6 +253,7 @@ internal class MusicBackupController(
                         app.contentResolver.openOutputStream(targetUri)?.bufferedWriter(Charsets.UTF_8)?.use {
                             it.write(backupJson)
                         } ?: error("Cannot open output stream")
+                        stripForcedBackupExtensionIfNeeded(targetUri)
                     }
                     _backupOperationEvent.value = BackupOperationEvent.ExportSuccess(backupEventIdCounter.getAndIncrement())
                 } catch (ce: CancellationException) {
@@ -193,9 +303,11 @@ internal class MusicBackupController(
         AudiophileDspManager.initSync(app)
 
         val usbState = UsbDacManager.state.value
+        val btSettings = PlayDepthBluetoothCodecManager.exportSettingsSnapshot(app)
         val enhCfg = lyrics.lyricsEnhancementConfig.value
         val wallpaper = appearance.appWallpaperState.value
         val pbOpts = playback.playbackOptions.value
+        val queueSnapshot = playback.resolveBackupQueueSnapshot()
 
         val settingsObj = JSONObject().apply {
             put(PREF_THEME_MODE, appearance.themeMode.value)
@@ -272,6 +384,7 @@ internal class MusicBackupController(
             put("audiophile_dsp_config", AudiophileDspCodec.configToJson(AudiophileDspManager.deviceProfiles.value.configFor(AudiophileDspManager.connectedOutputDevice.value)))
             put("audiophile_dsp_device_profiles", AudiophileDspCodec.profilesToJson(AudiophileDspManager.deviceProfiles.value))
             put("audiophile_dsp_custom_presets", AudiophileDspCodec.presetsToJson(AudiophileDspManager.customPresets.value))
+            writeBluetoothBackupSettings(this, btSettings)
         }
 
         val exportedAccounts = webDavAccountRepo.exportAccountsWithPasswords().map { (acc, pwd) ->
@@ -312,11 +425,27 @@ internal class MusicBackupController(
             },
         )
         if (!byokKeys.isEmpty()) root.put("lyricsByokKeys", JSONObject(BackupEnvelopeCodec.encodeLyricsByokKeys(byokKeys)))
-        root.put("libraryData", repository.exportUserDataJson())
+        val extraQueueSongs = if (queueSnapshot.currentQueue.isNotEmpty()) {
+            buildPlaybackQueueJson(queueSnapshot)?.let { root.put("playbackQueue", it) }
+            (queueSnapshot.currentQueue + queueSnapshot.originalQueue).distinctBy(Song::id)
+        } else {
+            emptyList()
+        }
+        root.put("libraryData", repository.exportUserDataJson(extraReferencedSongs = extraQueueSongs))
         BackupEnvelopeCodec.encodeEncryptedV2(root.toString())
     }
 
     // ═══ Restore Implementation (Off-Main) ═══
+    private data class SettingsRestoreOutcome(
+        val dspStats: DspBackupRestoreStats = DspBackupRestoreStats(),
+        val needsLibraryRescan: Boolean = false,
+        val restoredByokKeysCount: Int = 0,
+        val bluetoothRestored: Boolean = false,
+        val repeatMode: Int? = null,
+        val shuffleEnabled: Boolean? = null,
+        val queueSource: String? = null,
+    )
+
     private suspend fun restoreFromBackupDetailed(rawContent: String): BackupRestoreResult = withContext(Dispatchers.IO) {
         lyrics.awaitHydrated()
         val decodedPayload = BackupEnvelopeCodec.decodeBackupPayload(rawContent)
@@ -328,15 +457,21 @@ internal class MusicBackupController(
         val (accountIdRemap, restoredWebDavIds) = restoreWebDavSection(root.optJSONObject("webdav"))
         val restoredWallpaper = restoreWallpaperBytes(root.optJSONObject("wallpaper"))
         val byokObj = root.optJSONObject("lyricsByokKeys")
+        val queueObj = root.optJSONObject("playbackQueue")
 
-        val (dspStats, needsLibraryRescan, restoredByokKeysCount) = root.optJSONObject("settings")?.let { settingsObj ->
-            restoreSettingsSection(settingsObj, restoredWallpaper, byokObj)
+        val settingsOutcome = root.optJSONObject("settings")?.let { settingsObj ->
+            restoreSettingsSection(
+                settingsObj = settingsObj,
+                restoredWallpaper = restoredWallpaper,
+                byokObj = byokObj,
+                deferShuffleServiceSync = queueObj != null,
+            )
         } ?: run {
             restoredWallpaper?.let { (path, bmp) ->
                 settingsPreferencesRepository.restoreSettings(appWallpaperPath = path, appWallpaperEnabled = false)
                 appearance.applyBackupState(wallpaperEnabled = false, wallpaperPath = path, wallpaperBitmap = bmp)
             }
-            Triple(DspBackupRestoreStats(), false, restoreByokKeysUnderLock(byokObj))
+            SettingsRestoreOutcome(restoredByokKeysCount = restoreByokKeysUnderLock(byokObj))
         }
 
         val importResult = repository.importUserDataJsonWithStats(
@@ -344,13 +479,33 @@ internal class MusicBackupController(
             webDavAccountIdRemap = accountIdRemap,
             validRestoredWebDavAccountIds = restoredWebDavIds,
         )
+        val queueRestored = if (queueObj != null) {
+            restorePlaybackQueueSection(
+                queueObj = queueObj,
+                webDavAccountIdRemap = accountIdRemap,
+                repeatMode = settingsOutcome.repeatMode,
+                shuffleEnabled = settingsOutcome.shuffleEnabled,
+                queueSource = settingsOutcome.queueSource,
+            )
+        } else {
+            false
+        }
+        if ((queueObj != null) && !queueRestored && (settingsOutcome.shuffleEnabled != null)) {
+            playback.applyBackupState(
+                playbackOptions = null,
+                repeatMode = settingsOutcome.repeatMode,
+                shuffleEnabled = settingsOutcome.shuffleEnabled,
+                queueSource = settingsOutcome.queueSource,
+                syncShuffleToService = true,
+            )
+        }
         if (importResult.seededWebDavTracksCount > 0) {
             library.refreshLibraryFromDbCache(allowPlaybackRestore = false)
         } else {
             library.refreshPlaylists()
         }
 
-        if (needsLibraryRescan) {
+        if (settingsOutcome.needsLibraryRescan) {
             withContext(Dispatchers.Main.immediate) { library.loadMusic(forceRescan = true) }
         } else if (restoredWebDavIds.isNotEmpty()) {
             webDavAccountRepo.accounts.value
@@ -365,9 +520,10 @@ internal class MusicBackupController(
             webDavAccountsCount = restoredWebDavIds.size,
             wallpaperRestored = restoredWallpaper != null,
             wasEncrypted = decodedPayload is DecodedBackupPayload.EncryptedV2,
-            equalizerRestored = dspStats.profilesRestored || (dspStats.customPresetsCount > 0),
-            equalizerPresetsCount = dspStats.customPresetsCount,
-            lyricsByokKeysCount = restoredByokKeysCount,
+            equalizerRestored = settingsOutcome.dspStats.profilesRestored || (settingsOutcome.dspStats.customPresetsCount > 0),
+            equalizerPresetsCount = settingsOutcome.dspStats.customPresetsCount,
+            lyricsByokKeysCount = settingsOutcome.restoredByokKeysCount,
+            bluetoothRestored = settingsOutcome.bluetoothRestored,
         )
     }
 
@@ -408,7 +564,8 @@ internal class MusicBackupController(
         settingsObj: JSONObject,
         restoredWallpaper: Pair<String, Bitmap>?,
         byokObj: JSONObject?,
-    ): Triple<DspBackupRestoreStats, Boolean, Int> {
+        deferShuffleServiceSync: Boolean = false,
+    ): SettingsRestoreOutcome {
         val prefsEditor = prefs.edit()
         var hasPrefsChanges = false
         var needsLibraryRescan = false
@@ -477,7 +634,13 @@ internal class MusicBackupController(
         if (hasPrefsChanges) prefsEditor.apply()
 
         library.applyBackupScanSettings(restoredMinSec, finalCustomFolders, grantedSafUris, restoredSort)
-        playback.applyBackupState(restoredPb, restoredRepeat, restoredShuffle, restoredQueueSource)
+        playback.applyBackupState(
+            playbackOptions = restoredPb,
+            repeatMode = restoredRepeat,
+            shuffleEnabled = restoredShuffle,
+            queueSource = restoredQueueSource,
+            syncShuffleToService = !deferShuffleServiceSync,
+        )
 
         if (settingsObj.has(PREF_DEBUG_LOGGING_ENABLED)) AppLogManager.setEnabled(settingsObj.optBoolean(PREF_DEBUG_LOGGING_ENABLED, false))
         settingsObj.optPresentInt(PREF_SKIPPED_VERSION_CODE, SharedPrefsUpdatePreferencesStore.NO_SKIPPED_VERSION)?.let {
@@ -485,7 +648,107 @@ internal class MusicBackupController(
         }
         restoreDataStoreAndAppearance(settingsObj, restoredThemeMode, restoredColorTheme, restoredAmoled, restoredGrid, restoredWallpaper)
         if (clearLyricsNegativeCache) lyrics.clearLyricsNegativeCacheAsync()
-        return Triple(restoreUsbDacAndDsp(settingsObj), needsLibraryRescan, restoreByokKeysCountHolder)
+        val btBase = PlayDepthBluetoothCodecManager.exportSettingsSnapshot(app)
+        val (restoredBt, btRestored) = parseBluetoothBackupSettings(settingsObj, btBase)
+        if (btRestored) {
+            PlayDepthBluetoothCodecManager.restoreSettingsFromBackup(app, restoredBt)
+        }
+        return SettingsRestoreOutcome(
+            dspStats = restoreUsbDacAndDsp(settingsObj),
+            needsLibraryRescan = needsLibraryRescan,
+            restoredByokKeysCount = restoreByokKeysCountHolder,
+            bluetoothRestored = btRestored,
+            repeatMode = restoredRepeat,
+            shuffleEnabled = restoredShuffle,
+            queueSource = restoredQueueSource,
+        )
+    }
+
+    private fun buildPlaybackQueueJson(snapshot: BackupQueueSnapshot): JSONObject? {
+        if (snapshot.currentQueue.isEmpty()) return null
+        fun Song.toQueueEntry(): JSONObject = JSONObject().apply {
+            put("songId", id)
+            put("path", path)
+            put("title", title)
+            put("artist", artist)
+        }
+        val songsArr = JSONArray().apply {
+            snapshot.currentQueue.forEach { put(it.toQueueEntry()) }
+        }
+        val isOrigDistinct = (snapshot.originalQueue.size != snapshot.currentQueue.size) ||
+            snapshot.originalQueue.indices.any { snapshot.originalQueue[it].id != snapshot.currentQueue[it].id }
+        return JSONObject().apply {
+            put("currentIndex", snapshot.currentIndex)
+            put("positionMs", snapshot.positionMs)
+            put("durationMs", snapshot.durationMs)
+            snapshot.currentSong?.let { put("currentSong", it.toQueueEntry()) }
+            put("songs", songsArr)
+            if (isOrigDistinct && snapshot.originalQueue.isNotEmpty()) {
+                put("originalSongs", JSONArray().apply { snapshot.originalQueue.forEach { put(it.toQueueEntry()) } })
+            }
+        }
+    }
+
+    private suspend fun restorePlaybackQueueSection(
+        queueObj: JSONObject,
+        webDavAccountIdRemap: Map<String, String>,
+        repeatMode: Int?,
+        shuffleEnabled: Boolean?,
+        queueSource: String?,
+    ): Boolean {
+        val resolved = repository.resolveBackupPlaybackQueue(queueObj, webDavAccountIdRemap)
+        if (resolved.currentQueue.isEmpty()) return false
+        val safeIdx = resolved.startIndex.coerceIn(0, resolved.currentQueue.lastIndex)
+        val activeSong = resolved.currentQueue[safeIdx]
+        val durationMs = activeSong.duration.takeIf { it > 0L }
+            ?: queueObj.optLong("durationMs", 0L).coerceAtLeast(0L)
+        val positionMs = resolveRestoredPositionMs(
+            savedPosMs = queueObj.optLong("positionMs", 0L),
+            durationMs = durationMs,
+        )
+        val currentIds = LongArray(resolved.currentQueue.size) { resolved.currentQueue[it].id }
+        val originalIds = LongArray(resolved.originalQueue.size) { resolved.originalQueue[it].id }
+        repository.savePlaybackQueues(currentIds, originalIds)
+        prefs.edit()
+            .putLong(PREF_LAST_SONG_ID, activeSong.id)
+            .putLong(PREF_LAST_POSITION_MS, positionMs)
+            .putLong(PREF_LAST_DURATION_MS, durationMs)
+            .remove(PREF_SAVED_QUEUE_IDS)
+            .remove(PREF_SAVED_ORIGINAL_QUEUE_IDS)
+            .apply()
+        playback.applyRestoredQueuePaused(
+            queue = resolved.currentQueue,
+            originalQueue = resolved.originalQueue,
+            startIndex = safeIdx,
+            positionMs = positionMs,
+            durationMs = durationMs,
+            repeatMode = repeatMode,
+            shuffleEnabled = shuffleEnabled,
+            queueSource = queueSource,
+        )
+        return true
+    }
+
+    private fun stripForcedBackupExtensionIfNeeded(uri: Uri) {
+        runCatching {
+            val projection = arrayOf(
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_FLAGS,
+            )
+            app.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+                if (!cursor.moveToFirst()) return
+                val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val flagsIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_FLAGS)
+                if ((nameIdx < 0) || (flagsIdx < 0)) return
+                val displayName = cursor.getString(nameIdx)
+                val flags = cursor.getInt(flagsIdx)
+                val supportsRename = (flags and DocumentsContract.Document.FLAG_SUPPORTS_RENAME) != 0
+                val desiredName = if (supportsRename) resolveStrippedBackupDisplayName(displayName) else null
+                if (desiredName != null) {
+                    DocumentsContract.renameDocument(app.contentResolver, uri, desiredName)
+                }
+            }
+        }
     }
 
     private fun restorePlaybackOptionsFields(settingsObj: JSONObject, prefsEditor: SharedPreferences.Editor): PlaybackOptionsSnapshot? {

@@ -121,6 +121,8 @@
     <string name="playlist_delete_title">删除播放列表？</string>
     <string name="playlist_delete_msg">确定要删除“%1$s”吗？设备上的歌曲文件不会被删除。</string>
     <string name="playlist_removed_song_toast">已从播放列表中移除歌曲</string>
+    <string name="playlist_edit_done">完成编辑</string>
+    <string name="playlist_saved_toast">已保存播放列表更改</string>
 
     <!-- Song Actions & Dialogs -->
     <string name="song_action_play_now">立即播放</string>
@@ -391,8 +393,6 @@
     <string name="settings_cat_library_title">媒体库管理</string>
     <string name="settings_cat_debug_title">调试</string>
     <string name="settings_cat_backup_title">备份与恢复</string>
-    <string name="settings_backup_section_title">数据备份与恢复</string>
-    <string name="settings_backup_info">包含应用设置、均衡器 (DSP) 配置文件与自定义配置、歌词翻译与 BYOK API 密钥、WebDAV 服务器与密码、自定义壁纸、播放列表、收藏及播放历史。</string>
     <string name="settings_backup_create_title">创建备份文件</string>
     <string name="settings_backup_restore_title">从备份恢复</string>
     <string name="toast_backup_saved">备份保存成功</string>
@@ -468,12 +468,6 @@
     </plurals>
     <plurals name="folder_count">
         <item quantity="other">%1$d 个文件夹</item>
-    </plurals>
-    <plurals name="playlist_count">
-        <item quantity="other">%1$d 个播放列表</item>
-    </plurals>
-    <plurals name="favorite_count">
-        <item quantity="other">%1$d 首收藏</item>
     </plurals>
     <plurals name="album_card_subtitle">
         <item quantity="other">%1$s • %2$d 首歌曲</item>
@@ -681,15 +675,6 @@
     <string name="dsp_device_switch_back">使用 %1$s</string>
 
     <!-- Playback Options Sub-Page -->
-    <string name="settings_playback_bypassed_note">Bit-Perfect / DSD 播放时自动直通跳过</string>
-    <string name="settings_pb_card_playback_title">过渡与播放</string>
-    <string name="settings_pb_gapless_title">无缝播放</string>
-    <string name="settings_pb_gapless_desc">连续播放曲目，之间无停顿间隙。</string>
-    <string name="settings_pb_fade_play_pause_title">播放/暂停淡入淡出</string>
-    <string name="settings_pb_fade_play_pause_desc">使用短暂的音量渐变（约 200 ms）以消除爆音。</string>
-    <string name="settings_pb_skip_silence_title">跳过静音</string>
-    <string name="settings_pb_skip_silence_desc">自动跳过曲目之间或内部的静音片段。</string>
-
     <string name="settings_pb_card_queue_title">队列与控制</string>
     <string name="settings_pb_restore_title">恢复播放会话</string>
     <string name="settings_pb_restore_off">关闭</string>
@@ -743,17 +728,10 @@
     <string name="song_action_remove_history">从播放历史中移除</string>
     <string name="lyrics_attribution_provider">歌词来自 %1$s</string>
     <string name="lyrics_attribution_submitter">由 %1$s 整理</string>
-    <string name="toast_backup_restored_summary">备份已恢复 (%1$s)</string>
-    <string name="toast_backup_restored_eq_item">均衡器</string>
+    <string name="toast_backup_restored_summary">备份已恢复</string>
     <string name="toast_backup_error_empty">所选备份文件为空</string>
     <string name="toast_backup_error_invalid">备份文件无效或不受支持</string>
     <string name="toast_backup_error_corrupt">备份文件已损坏或无法读取</string>
-    <plurals name="webdav_account_count">
-        <item quantity="other">%1$d 个 WebDAV 服务器</item>
-    </plurals>
-    <plurals name="lyrics_byok_key_count">
-        <item quantity="other">%1$d 个 API 密钥</item>
-    </plurals>
 
     <!-- Listening History Play Count -->
     <string name="sort_option_most_played">播放最多</string>
@@ -762,9 +740,6 @@
         <item quantity="other">已听 %d 次</item>
     </plurals>
 
-    <string name="welcome_perm_notif_title">播放通知</string>
-    <string name="welcome_perm_notif_desc">在后台播放音乐时，于通知栏和锁屏界面显示播放控制按钮。</string>
-    <string name="welcome_perm_notif_optional">可选</string>
 
     <!-- Bluetooth A2DP Codec Control & LDAC Auto-Match -->
     <string name="bt_perm_grant_btn">授予权限</string>
@@ -772,25 +747,11 @@
     <string name="bt_connected_device_title">已连接设备</string>
     <string name="bt_settings_card_title">蓝牙设置</string>
     <string name="bt_auto_card_title">Auto-Match</string>
-    <string name="bt_device_none">未连接蓝牙设备</string>
     <string name="bt_device_battery">电量 %d%%</string>
-    <string name="bt_device_volume">媒体音量 %1$d / %2$d</string>
-    <string name="bt_refresh">刷新</string>
-    <string name="bt_diag_card_title">诊断</string>
-    <string name="bt_diag_access_rw">读 / 写</string>
-    <string name="bt_diag_access_ro">只读</string>
-    <string name="bt_diag_access_none">不可用</string>
-    <string name="bt_diag_switching">正在应用并验证…</string>
-    <string name="bt_result_applied">已应用（已验证）</string>
-    <string name="bt_result_partial">已回退 / 部分应用：%s</string>
-    <string name="bt_result_restricted">被系统拦截：%s</string>
-    <string name="bt_result_failed">失败：%s</string>
-    <string name="bt_manual_card_title">手动编解码器控制</string>
     <string name="bt_manual_codec">音频编解码器</string>
     <string name="bt_manual_sample_rate">音频采样率</string>
     <string name="bt_manual_bit_depth">音频位深</string>
     <string name="bt_manual_channel_mode">音频声道模式</string>
-    <string name="bt_manual_ldac_quality">LDAC 播放质量</string>
     <string name="bt_manual_playback_quality">播放质量</string>
     <string name="bt_quality_high">高音质（%s）</string>
     <string name="bt_quality_mid">均衡（%s）</string>
@@ -807,9 +768,7 @@
     <string name="bt_auto_bits_policy_title">位深策略</string>
     <string name="bt_policy_exact">精确匹配（16→16、24→24、32→32）</string>
     <string name="bt_policy_cap_24">上限 24-bit（推荐）</string>
-    <string name="bt_policy_min_24">最低 24-bit（DSP 余量）</string>
     <string name="bt_policy_min_32">最低 32-bit（DSP 余量）</string>
-    <string name="bt_auto_ldac_quality_title">首选 LDAC 质量</string>
     <string name="bt_auto_preferred_quality_title">首选播放质量</string>
     <string name="bt_auto_force_stereo_title">强制立体声</string>
     <string name="bt_auto_force_stereo_desc">耳机支持时始终请求立体声</string>
@@ -833,4 +792,11 @@
     <string name="webdav_ssl_reconfirm_badge">验证 SSL</string>
     <string name="webdav_ssl_pin_required_hint">测试连接或保存以验证并固定服务器证书。</string>
     <string name="webdav_ssl_pinned_status">已固定证书：%1$s</string>
+
+    <!-- Notification Channels -->
+    <string name="notification_channel_now_playing">正在播放</string>
+    <string name="action_add_list_to_queue">将列表添加到队列</string>
+    <plurals name="toast_added_songs_to_queue">
+        <item quantity="other">已将 %1$d 首歌曲添加到队列</item>
+    </plurals>
 </resources>

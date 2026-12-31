@@ -417,6 +417,9 @@ class UsbDacAudioSink(
     internal var suppressFallbackUntilNextPlay: Boolean = false
 
     @Volatile
+    internal var suppressDirectSwitchForSafetyPause: Boolean = false
+
+    @Volatile
     internal var unplugEventGeneration: Long = 0L
 
     internal val btWarmUp = BtCodecWarmUpEngine()
@@ -624,9 +627,25 @@ class UsbDacAudioSink(
         suppressFallbackUntilNextPlay = false
     }
 
+    fun armDirectAttachSafetyPause() {
+        suppressDirectSwitchForSafetyPause = true
+    }
+
+    fun clearDirectAttachSafetyPause() {
+        suppressDirectSwitchForSafetyPause = false
+    }
+
     fun triggerSinkCapabilitiesRefresh() {
         cachedFallbackDsdPlan = null
         listener?.onAudioCapabilitiesChanged()
+    }
+
+    internal fun abortBtWarmUpOnRouteExit() {
+        if (!btWarmUp.isWarmingUp) return
+        PDLog.i(PDLog.BLUETOOTH, "BT_WARMUP_ABORT_ROUTE_EXIT")
+        resetBtWarmUpState()
+        resetHalDspBuffers(clearPendingBuffers = true)
+        fallbackSink.flush()
     }
 
     fun isBitPerfectOrDsdActive(): Boolean =
@@ -634,6 +653,7 @@ class UsbDacAudioSink(
 
     fun resetForUsbDirectSwitch() {
         PDLog.i(PDLog.USB_DAC, "SINK_RESET_DIRECT_SWITCH", "wasUsbDirect=$usingUsbDirect")
+        suppressDirectSwitchForSafetyPause = false
         pendingUsbDirectReset = true
     }
 
@@ -802,6 +822,7 @@ class UsbDacAudioSink(
         val resumingFromUnplug = suppressFallbackUntilNextPlay
         playing = true
         suppressFallbackUntilNextPlay = false
+        suppressDirectSwitchForSafetyPause = false
         if (resumingFromUnplug) unplugEventGeneration += 1L
 
         var clearedStaleUsbDirect = false
@@ -1195,6 +1216,7 @@ class UsbDacAudioSink(
         lastConfiguredFormat = null
         lastAudioSinkConfig = null
         suppressFallbackUntilNextPlay = false
+        suppressDirectSwitchForSafetyPause = false
         onWarmUpCompleted = null
         onUsbDacUnpluggedDuringPlayback = null
         onStreamBufferDiscarded = null
@@ -1454,10 +1476,10 @@ class UsbDacAudioSink(
         if (wasPlaying) {
             playing = false
             PDLog.w(PDLog.USB_DAC, "SINK_UNPLUG_PAUSE", "phase=$phase src=$sourceTag action=suppress_fallback")
-            onUsbDacUnpluggedDuringPlayback?.invoke()
         } else {
             PDLog.d(PDLog.USB_DAC, "SINK_UNPLUG_PAUSED") { "phase=$phase action=skip_fallback" }
         }
+        onUsbDacUnpluggedDuringPlayback?.invoke()
         if (savedUsbPosUs != C.TIME_UNSET) {
             val anchorMs = resolveMediaPositionMsFromRendererUs(savedUsbPosUs, outputStreamOffsetUs)
             onStreamBufferDiscarded?.invoke(anchorMs, discardReason)
@@ -1729,7 +1751,9 @@ class UsbDacAudioSink(
         presentationTimeUs: Long,
         encodedAccessUnitCount: Int,
     ): Boolean {
-        if (suppressFallbackUntilNextPlay && !playing) return false
+        if ((suppressFallbackUntilNextPlay && !playing) || (suppressDirectSwitchForSafetyPause && playing)) {
+            return false
+        }
         val wasConfigured = fallbackConfigured
         if (!ensureFallbackConfigured(resetBufferSizeOverride = !wasConfigured)) return false
         if (!wasConfigured && playing) fallbackSink.play()
@@ -2016,6 +2040,7 @@ class UsbDacAudioSink(
                 val shifted = btWarmUp.adjustInputPtsUs(realPtsUs)
                 PDLog.i(PDLog.BLUETOOTH, "BT_WARMUP_DONE", "ptsShiftUs=${btWarmUp.ptsShiftUs}")
                 listener?.onPositionAdvancing(System.currentTimeMillis())
+                onWarmUpCompleted?.invoke()
                 shifted
             }
             BtWarmUpAction.DRAIN_HELD_SILENCE,
@@ -2043,28 +2068,29 @@ class UsbDacAudioSink(
         val sampleRate = pcmFormat.sampleRate
         if (sampleRate <= 0) return
         val channels = pcmFormat.channelCount.coerceAtLeast(1)
-        val inBandBits = inBandSourceFormat?.hint?.sourceBitsPerSample ?: 0
-        val hintBits = sourceFormatHint.sourceBitsPerSample
-        val bitDepth = when {
-            inBandBits > 0 -> inBandBits
-            hintBits > 0 -> hintBits
-            (pcmFormat.pcmEncoding == C.ENCODING_PCM_24BIT) ||
-                (pcmFormat.pcmEncoding == C.ENCODING_PCM_24BIT_BIG_ENDIAN) -> 24
-            (pcmFormat.pcmEncoding == C.ENCODING_PCM_32BIT) ||
-                (pcmFormat.pcmEncoding == C.ENCODING_PCM_32BIT_BIG_ENDIAN) ||
-                (pcmFormat.pcmEncoding == C.ENCODING_PCM_FLOAT) -> 32
-            else -> 16
-        }
         val mediaId = sourceFormatHint.mediaId.orEmpty()
-        val sourceKey = "$mediaId|$sampleRate|$bitDepth|$channels"
+        val sourceKey = "$mediaId|$sampleRate|$channels"
         if (sourceKey == btWarmUpActiveSourceKey) return
         btWarmUpActiveSourceKey = sourceKey
+
+        val bitDepth = if (fallbackDsdActive) {
+            resolvePcmEncodingBits(pcmFormat.pcmEncoding)
+        } else {
+            val inBandBits = inBandSourceFormat?.hint?.sourceBitsPerSample ?: 0
+            val hintBits = sourceFormatHint.sourceBitsPerSample
+            when {
+                inBandBits > 0 -> inBandBits
+                hintBits > 0 -> hintBits
+                else -> resolvePcmEncodingBits(pcmFormat.pcmEncoding)
+            }
+        }
 
         val source = BtSourceAudioFormat(
             sampleRateHz = sampleRate,
             bitDepth = bitDepth,
             channelCount = channels,
-            isLossless = inBandSourceFormat?.hint?.isSourceLossless ?: sourceFormatHint.isSourceLossless,
+            isLossless = fallbackDsdActive ||
+                (inBandSourceFormat?.hint?.isSourceLossless ?: sourceFormatHint.isSourceLossless),
             mediaId = mediaId.ifEmpty { null },
         )
         val warmUpMs = PlayDepthBluetoothCodecManager.getWarmUpMs()
@@ -2091,6 +2117,12 @@ class UsbDacAudioSink(
             },
             onCompleted = { completedGen -> btWarmUp.markSwitchCompleted(completedGen) },
         )
+    }
+
+    private fun resolvePcmEncodingBits(pcmEncoding: Int): Int = when (pcmEncoding) {
+        C.ENCODING_PCM_24BIT, C.ENCODING_PCM_24BIT_BIG_ENDIAN -> 24
+        C.ENCODING_PCM_32BIT, C.ENCODING_PCM_32BIT_BIG_ENDIAN, C.ENCODING_PCM_FLOAT -> 32
+        else -> 16
     }
 
     private fun forwardProcessedToFallback(
@@ -2205,6 +2237,7 @@ class UsbDacAudioSink(
             inBandSourceFormat = null
             configuredFromInBandHint = false
             suppressFallbackUntilNextPlay = false
+            suppressDirectSwitchForSafetyPause = false
             cachedFallbackDsdPlan = null
         }
         resetBtWarmUpState()
@@ -2215,6 +2248,7 @@ class UsbDacAudioSink(
     }
 
     private fun switchToUsbDirectIfNeeded(): Boolean {
+        if (suppressDirectSwitchForSafetyPause) return false
         val wasPlaying = playing
         if (pendingUsbDirectReset) {
             pendingUsbDirectReset = false
@@ -2225,7 +2259,7 @@ class UsbDacAudioSink(
         val fmt = lastConfiguredFormat ?: return false
         if (!canHandleUsbDirect(fmt)) return false
         val savedConfig = lastAudioSinkConfig ?: SinkConfigureParams(fmt)
-                configure(savedConfig.format, savedConfig.specifiedBufferSize, savedConfig.outputChannels)
+        configure(savedConfig.format, savedConfig.specifiedBufferSize, savedConfig.outputChannels)
         return usingUsbDirect && playing
     }
 

@@ -53,6 +53,14 @@ naming:
     ignoreAnnotated: ["Composable", "androidx.compose.runtime.Composable"]
   MatchingDeclarationName:
     active: false
+  VariableNaming:
+    active: true
+    variablePattern: '_?[a-z][A-Za-z0-9]*'
+    privateVariablePattern: '_?[a-z][A-Za-z0-9]*'
+  ObjectPropertyNaming:
+    active: true
+    propertyPattern: '_?[A-Za-z][_A-Za-z0-9]*'
+    privatePropertyPattern: '_?[A-Za-z][_A-Za-z0-9]*'
 
 performance:
   active: true
@@ -69,4 +77,5 @@ exceptions:
 empty-blocks:
   active: true
   EmptyCatchBlock:
-    active: false
+    active: true
+    allowedExceptionNameRegex: '(ignore|expected).*'

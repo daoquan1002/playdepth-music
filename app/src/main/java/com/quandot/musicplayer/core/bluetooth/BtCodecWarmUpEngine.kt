@@ -60,6 +60,8 @@ class BtCodecWarmUpEngine(
     private var warmUpDeadlineMs: Long = 0L
     private var safetyDeadlineMs: Long = 0L
     private var silenceFramesWritten: Long = 0L
+    private var wireAnchorPtsUs: Long = 0L
+    private var priorShiftUs: Long = 0L
     var silenceBufferHeld: Boolean = false
         private set
 
@@ -79,7 +81,10 @@ class BtCodecWarmUpEngine(
     ) = synchronized(stateLock) {
         val safeAnchor = anchorPtsUs.coerceAtLeast(0L)
         val safeWarmMs = warmUpMs.coerceAtLeast(0).toLong()
+        val carryShiftUs = if (phase == BtWarmUpPhase.ACTIVE_SHIFTED) ptsShiftUs.coerceAtLeast(0L) else 0L
+        this.priorShiftUs = carryShiftUs
         this.anchorPtsUs = safeAnchor
+        this.wireAnchorPtsUs = safeAnchor + carryShiftUs
         this.sampleRateHz = sampleRateHz.coerceAtLeast(1)
         this.frameBytes = frameBytes.coerceAtLeast(1)
         this.warmUpDeadlineMs = nowMs + safeWarmMs
@@ -90,7 +95,7 @@ class BtCodecWarmUpEngine(
             earlyCompletedGeneration = 0L
         }
         this.silenceFramesWritten = 0L
-        this.ptsShiftUs = 0L
+        this.ptsShiftUs = carryShiftUs
         this.silenceBufferHeld = false
         this.phase = BtWarmUpPhase.WARMING_UP
     }
@@ -103,51 +108,64 @@ class BtCodecWarmUpEngine(
         }
     }
 
-    fun nextAction(nowMs: Long): BtWarmUpAction = when (phase) {
-        BtWarmUpPhase.IDLE -> BtWarmUpAction.PASS_REAL
-        BtWarmUpPhase.ACTIVE_SHIFTED -> BtWarmUpAction.PASS_REAL_SHIFTED
-        BtWarmUpPhase.WARMING_UP -> {
-            if (silenceBufferHeld) {
-                BtWarmUpAction.DRAIN_HELD_SILENCE
-            } else {
-                val ready = (switchCompleted && nowMs >= warmUpDeadlineMs) || nowMs >= safetyDeadlineMs
-                if (ready) {
-                    ptsShiftUs = computeSilenceDurationUs()
-                    phase = if (ptsShiftUs > 0L) BtWarmUpPhase.ACTIVE_SHIFTED else BtWarmUpPhase.IDLE
-                    BtWarmUpAction.COMPLETE_AND_PASS_REAL
+    fun nextAction(nowMs: Long): BtWarmUpAction = synchronized(stateLock) {
+        when (phase) {
+            BtWarmUpPhase.IDLE -> BtWarmUpAction.PASS_REAL
+            BtWarmUpPhase.ACTIVE_SHIFTED -> BtWarmUpAction.PASS_REAL_SHIFTED
+            BtWarmUpPhase.WARMING_UP -> {
+                if (silenceBufferHeld) {
+                    BtWarmUpAction.DRAIN_HELD_SILENCE
                 } else {
-                    BtWarmUpAction.FEED_NEW_SILENCE
+                    val ready = (switchCompleted && nowMs >= warmUpDeadlineMs) || nowMs >= safetyDeadlineMs
+                    if (ready) {
+                        ptsShiftUs = priorShiftUs + computeSilenceDurationUs()
+                        phase = if (ptsShiftUs > 0L) BtWarmUpPhase.ACTIVE_SHIFTED else BtWarmUpPhase.IDLE
+                        BtWarmUpAction.COMPLETE_AND_PASS_REAL
+                    } else {
+                        BtWarmUpAction.FEED_NEW_SILENCE
+                    }
                 }
             }
         }
     }
 
-    fun computeSilenceChunkBytes(): Int {
+    fun computeSilenceChunkBytes(): Int = synchronized(stateLock) {
         val frames = ((sampleRateHz.toLong() * BT_WARMUP_SILENCE_CHUNK_MS) / 1000L).coerceAtLeast(1L)
-        return (frames * frameBytes.toLong()).toInt()
+        (frames * frameBytes.toLong()).toInt()
     }
 
-    fun currentSilencePtsUs(): Long = anchorPtsUs + computeSilenceDurationUs()
+    fun currentSilencePtsUs(): Long = synchronized(stateLock) {
+        wireAnchorPtsUs + computeSilenceDurationUs()
+    }
 
-    fun onSilenceConsumed(consumedBytes: Int, fullyDrained: Boolean) {
+    fun onSilenceConsumed(consumedBytes: Int, fullyDrained: Boolean) = synchronized(stateLock) {
         if (consumedBytes > 0 && frameBytes > 0) {
             silenceFramesWritten += (consumedBytes / frameBytes).toLong()
         }
         silenceBufferHeld = !fullyDrained
     }
 
-    fun adjustInputPtsUs(realPtsUs: Long): Long =
+    fun adjustInputPtsUs(realPtsUs: Long): Long = synchronized(stateLock) {
         if (ptsShiftUs > 0L) realPtsUs + ptsShiftUs else realPtsUs
+    }
 
-    fun adjustPositionUs(rawHalPosUs: Long): Long = when (phase) {
-        BtWarmUpPhase.WARMING_UP -> anchorPtsUs
-        BtWarmUpPhase.ACTIVE_SHIFTED -> (rawHalPosUs - ptsShiftUs).coerceAtLeast(anchorPtsUs)
-        BtWarmUpPhase.IDLE -> rawHalPosUs
+    fun adjustPositionUs(rawHalPosUs: Long): Long = synchronized(stateLock) {
+        when (phase) {
+            BtWarmUpPhase.WARMING_UP -> if (priorShiftUs > 0L) {
+                (rawHalPosUs - priorShiftUs).coerceAtMost(anchorPtsUs)
+            } else {
+                anchorPtsUs
+            }
+            BtWarmUpPhase.ACTIVE_SHIFTED -> (rawHalPosUs - ptsShiftUs).coerceAtLeast(anchorPtsUs)
+            BtWarmUpPhase.IDLE -> rawHalPosUs
+        }
     }
 
     fun reset() = synchronized(stateLock) {
         phase = BtWarmUpPhase.IDLE
         anchorPtsUs = 0L
+        wireAnchorPtsUs = 0L
+        priorShiftUs = 0L
         ptsShiftUs = 0L
         activeGeneration = 0L
         earlyCompletedGeneration = 0L

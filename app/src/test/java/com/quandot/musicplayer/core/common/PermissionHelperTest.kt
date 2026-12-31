@@ -1,7 +1,9 @@
 /** PermissionHelperTest — Unit tests for dual-mode (SAF Folder vs Default MediaStore) access rules. */
 package com.quandot.musicplayer.core.common
 
+import android.Manifest
 import android.os.Build
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -145,18 +147,108 @@ class PermissionHelperTest {
     }
 
     @Test
-    fun welcomePermissionState_notificationsRemainNonBlocking() {
-        val readyStorage = PermissionHelper.evaluateStorageStatus(
-            sdkInt = Build.VERSION_CODES.TIRAMISU,
-            scanMode = LibraryScanMode.DEFAULT_MEDIASTORE,
-            legacyReadGranted = false,
-            readMediaAudioGranted = true,
-            hasPersistedSafFolders = false,
+    fun shouldPromptNearbyDevicesPermission_respectsSdkGrantedAndPromptedFlags() {
+        assertFalse(
+            PermissionHelper.shouldPromptNearbyDevicesPermission(
+                sdkInt = Build.VERSION_CODES.R,
+                granted = false,
+                alreadyPrompted = false,
+            ),
         )
-        val state = WelcomePermissionState(
-            storage = readyStorage,
-            notificationsGranted = false,
+        assertTrue(
+            PermissionHelper.shouldPromptNearbyDevicesPermission(
+                sdkInt = Build.VERSION_CODES.S,
+                granted = false,
+                alreadyPrompted = false,
+            ),
         )
-        assertTrue(state.allRequiredGranted)
+        assertFalse(
+            PermissionHelper.shouldPromptNearbyDevicesPermission(
+                sdkInt = Build.VERSION_CODES.S,
+                granted = true,
+                alreadyPrompted = false,
+            ),
+        )
+        assertFalse(
+            PermissionHelper.shouldPromptNearbyDevicesPermission(
+                sdkInt = Build.VERSION_CODES.TIRAMISU,
+                granted = false,
+                alreadyPrompted = true,
+            ),
+        )
+    }
+
+    @Test
+    fun resolvePostWelcomeRuntimePermissions_handlesApiLevelsAndPromptFlags() {
+        assertArrayEquals(
+            emptyArray<String>(),
+            PermissionHelper.resolvePostWelcomeRuntimePermissions(
+                sdkInt = Build.VERSION_CODES.R,
+                notificationsGranted = false,
+                notificationsPrompted = false,
+                nearbyDevicesGranted = false,
+                nearbyDevicesPrompted = false,
+            ),
+        )
+        assertArrayEquals(
+            arrayOf(
+                Manifest.permission.BLUETOOTH_CONNECT,
+                Manifest.permission.BLUETOOTH_SCAN,
+            ),
+            PermissionHelper.resolvePostWelcomeRuntimePermissions(
+                sdkInt = Build.VERSION_CODES.S_V2,
+                notificationsGranted = false,
+                notificationsPrompted = false,
+                nearbyDevicesGranted = false,
+                nearbyDevicesPrompted = false,
+            ),
+        )
+        assertArrayEquals(
+            arrayOf(
+                Manifest.permission.POST_NOTIFICATIONS,
+                Manifest.permission.BLUETOOTH_CONNECT,
+                Manifest.permission.BLUETOOTH_SCAN,
+            ),
+            PermissionHelper.resolvePostWelcomeRuntimePermissions(
+                sdkInt = Build.VERSION_CODES.TIRAMISU,
+                notificationsGranted = false,
+                notificationsPrompted = false,
+                nearbyDevicesGranted = false,
+                nearbyDevicesPrompted = false,
+            ),
+        )
+        assertArrayEquals(
+            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+            PermissionHelper.resolvePostWelcomeRuntimePermissions(
+                sdkInt = Build.VERSION_CODES.VANILLA_ICE_CREAM,
+                notificationsGranted = false,
+                notificationsPrompted = false,
+                nearbyDevicesGranted = true,
+                nearbyDevicesPrompted = false,
+            ),
+        )
+        assertArrayEquals(
+            arrayOf(
+                Manifest.permission.BLUETOOTH_CONNECT,
+                Manifest.permission.BLUETOOTH_SCAN,
+            ),
+            PermissionHelper.resolvePostWelcomeRuntimePermissions(
+                sdkInt = Build.VERSION_CODES.TIRAMISU,
+                notificationsGranted = false,
+                notificationsPrompted = true,
+                nearbyDevicesGranted = false,
+                nearbyDevicesPrompted = false,
+            ),
+        )
+        assertArrayEquals(
+            emptyArray<String>(),
+            PermissionHelper.resolvePostWelcomeRuntimePermissions(
+                sdkInt = Build.VERSION_CODES.TIRAMISU,
+                notificationsGranted = true,
+                notificationsPrompted = false,
+                nearbyDevicesGranted = true,
+                nearbyDevicesPrompted = false,
+            ),
+        )
     }
 }

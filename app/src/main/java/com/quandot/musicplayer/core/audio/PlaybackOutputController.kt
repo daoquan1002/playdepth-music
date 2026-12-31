@@ -3,11 +3,10 @@
 package com.quandot.musicplayer.core.audio
 
 import android.app.ActivityManager
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.media.AudioAttributes as PlatformAudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -27,6 +26,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaNotification
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -52,11 +52,63 @@ import com.quandot.musicplayer.core.model.shouldAutoPlayForConnectedDeviceTypes
 
 // ═══ Constants ═══
 private const val STARTUP_PLUG_SUPPRESSION_WINDOW_MS = 2_500L
+private const val USB_SAFETY_AUTOPLAY_SUPPRESS_MS = 3_000L
 private const val MIXER_ATTR_CONFIG_DEBOUNCE_MS = 120L
 private const val ROUTE_REANCHOR_DEBOUNCE_MS = 180L
 private const val WAKE_LOCK_TIMEOUT_MS = 12 * 60 * 60 * 1000L
 private const val WAKE_LOCK_TAG = "PlayDepth:UsbDacWakeLock"
 private const val WIFI_LOCK_TAG = "PlayDepth:WebDavWifiLock"
+
+// ═══ Pure Routing Policy Guards ═══
+internal data class BluetoothRouteStatus(
+    val isBluetoothOutputActive: Boolean,
+    val isStrictA2dpActive: Boolean,
+)
+
+internal fun resolveBluetoothRouteStatus(
+    outputDeviceTypes: Collection<Int>,
+    routedDeviceTypes: Collection<Int>?,
+    isUsbDirectReady: Boolean,
+    sdkInt: Int = Build.VERSION.SDK_INT,
+): BluetoothRouteStatus {
+    if (isUsbDirectReady) {
+        return BluetoothRouteStatus(isBluetoothOutputActive = false, isStrictA2dpActive = false)
+    }
+    val useRouted = (sdkInt >= Build.VERSION_CODES.TIRAMISU) && !routedDeviceTypes.isNullOrEmpty()
+    val candidates = if (useRouted) routedDeviceTypes!! else outputDeviceTypes
+    val hasBluetooth = candidates.any { isBluetoothOutputType(it, sdkInt) }
+    val hasA2dp = candidates.any { it == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+    val hasWiredOrUsb = candidates.any { isWiredOrUsbOutputType(it) }
+    return if (useRouted) {
+        BluetoothRouteStatus(
+            isBluetoothOutputActive = hasBluetooth,
+            isStrictA2dpActive = hasA2dp,
+        )
+    } else {
+        BluetoothRouteStatus(
+            isBluetoothOutputActive = hasBluetooth && !hasWiredOrUsb,
+            isStrictA2dpActive = hasA2dp && !hasWiredOrUsb,
+        )
+    }
+}
+
+internal fun shouldPauseOnUsbDirectExit(
+    exitedUsbDirect: Boolean,
+    directEnabled: Boolean,
+    pauseOnDisconnect: Boolean,
+): Boolean = exitedUsbDirect && directEnabled && pauseOnDisconnect
+
+internal fun shouldSuppressAutoPlayOnUsbConnect(
+    isUsbAdded: Boolean,
+    directEnabled: Boolean,
+    nowElapsedMs: Long,
+    lastSafetyPauseElapsedMs: Long,
+    safetyPauseCooldownMs: Long = USB_SAFETY_AUTOPLAY_SUPPRESS_MS,
+): Boolean {
+    if (isUsbAdded && directEnabled) return true
+    return (lastSafetyPauseElapsedMs > 0L) &&
+        ((nowElapsedMs - lastSafetyPauseElapsedMs) in 0L until safetyPauseCooldownMs)
+}
 
 // ═══ State Tracking ═══
 private data class UsbStateTracker(
@@ -87,23 +139,33 @@ internal class PlaybackOutputController(
     private val isServiceDestroyed: () -> Boolean,
 ) {
     private val audioManager = service.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val mediaRoutingAttributes: PlatformAudioAttributes by lazy {
+        PlatformAudioAttributes.Builder()
+            .setUsage(PlatformAudioAttributes.USAGE_MEDIA)
+            .setContentType(PlatformAudioAttributes.CONTENT_TYPE_MUSIC)
+            .build()
+    }
     private val serviceStartElapsedMs = SystemClock.elapsedRealtime()
     private val resumeAnchorTracker = PlaybackResumeAnchorTracker()
 
+    @Volatile
     private var engine: PlaybackEngineBundle? = null
     private var audioDeviceCallback: AudioDeviceCallback? = null
     private var activeBluetoothA2dpDeviceId = -1
-    private var btManagerInitialized = false
+    private val btManagerInitialized = AtomicBoolean(false)
 
     private var silentAudioKeepAlive: SilentAudioKeepAlive? = null
     private var cpuWakeLock: PowerManager.WakeLock? = null
     private var wifiLock: WifiManager.WifiLock? = null
-    private var screenReceiverRegistered = false
 
+    private var preDirectSwitchListener: (() -> Unit)? = null
     private var usbPermissionListener: (() -> Unit)? = null
     private var dspTransitionListener: ((Boolean) -> Unit)? = null
     private var pendingRouteReanchorRunnable: Runnable? = null
     private var isApplyingInternalReanchor = false
+
+    @Volatile
+    private var lastUsbDirectSafetyPauseElapsedMs: Long = 0L
 
     private var usbStateJob: Job? = null
     private var btPolicyJob: Job? = null
@@ -136,23 +198,17 @@ internal class PlaybackOutputController(
     val isWakeLockHeld: Boolean
         get() = cpuWakeLock?.isHeld == true
 
-    private val screenInteractiveReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            when (intent.action) {
-                Intent.ACTION_SCREEN_ON -> UsbDacManager.setScreenInteractive(interactive = true)
-                Intent.ACTION_SCREEN_OFF -> UsbDacManager.setScreenInteractive(interactive = false)
-            }
-        }
-    }
-
     // ═══ Lifecycle & Attachment ═══
     fun startEarlyHardwareObservers() {
         UsbDacManager.init(service)
         AudiophileDspManager.init(service)
-        val pm = service.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        UsbDacManager.setScreenInteractive(pm?.isInteractive ?: true)
-        registerScreenInteractiveReceiver()
         registerAudioDeviceObserver()
+
+        val preListener: () -> Unit = {
+            engine?.usbDacAudioSink?.armDirectAttachSafetyPause()
+        }
+        preDirectSwitchListener = preListener
+        UsbDacManager.addPreDirectSwitchListener(preListener)
 
         val permListener: () -> Unit = {
             playbackHandler.post { if (!isServiceDestroyed()) handleUsbPermissionGranted() }
@@ -178,6 +234,8 @@ internal class PlaybackOutputController(
     fun release() {
         cancelPendingRouteReanchor()
         clearResumeAnchor()
+        preDirectSwitchListener?.let { UsbDacManager.removePreDirectSwitchListener(it) }
+        preDirectSwitchListener = null
         usbPermissionListener?.let { UsbDacManager.removePermissionGrantedListener(it) }
         usbPermissionListener = null
         dspTransitionListener?.let { AudiophileDspManager.removeProcessingTransitionListener(it) }
@@ -189,7 +247,6 @@ internal class PlaybackOutputController(
         currentSourceResolveJob?.cancel()
         nextSourcePrefetchJob?.cancel()
 
-        unregisterScreenInteractiveReceiver()
         audioDeviceCallback?.let { audioManager?.unregisterAudioDeviceCallback(it) }
         audioDeviceCallback = null
         activeBluetoothA2dpDeviceId = -1
@@ -203,9 +260,7 @@ internal class PlaybackOutputController(
         lastDetachedDspSessionId = C.AUDIO_SESSION_ID_UNSET
 
         UsbDacManager.releaseToHostOnServiceDestroyAsync()
-        if (btManagerInitialized) {
-            PlayDepthBluetoothCodecManager.onServiceDestroy()
-        }
+        PlayDepthBluetoothCodecManager.onServiceDestroy()
     }
 
     // ═══ Hybrid Decoder & Offload Policy ═══
@@ -457,7 +512,9 @@ internal class PlaybackOutputController(
         if ((p.playbackState == Player.STATE_IDLE) || (p.playbackState == Player.STATE_ENDED)) return
         captureResumeAnchor(reason = reason, explicitPosMs = anchorPosMs)
         PDLog.i(PDLog.PLAYBACK, "SINK_BUFFER_DISCARDED", "reason=$reason anchorMs=${anchorPosMs ?: -1L}")
-        if (p.isPlaying || p.playWhenReady) {
+        val suppressUnplugReanchor = (engine?.usbDacAudioSink?.suppressFallbackUntilNextPlay == true) ||
+            (reason.startsWith("usb_unplug_") && getOptions().pauseOnDisconnect)
+        if (!suppressUnplugReanchor && (p.isPlaying || p.playWhenReady)) {
             reanchorIfPendingBeforePlay(p)
         }
     }
@@ -469,10 +526,9 @@ internal class PlaybackOutputController(
             if ((sink.unplugEventGeneration != capturedGen) || !sink.suppressFallbackUntilNextPlay) return@post
             val p = getPlayer()
             if ((p != null) && (p.isPlaying || p.playWhenReady)) {
-                PDLog.w(PDLog.USB_DAC, "USB_UNPLUG_PAUSE", "hook=early action=pause")
-                captureResumeAnchor("usb_unplug_pause")
-                cancelPlayPauseFade(true)
-                p.pause()
+                pausePlaybackForUsbDisconnect(p, hook = "early")
+            } else {
+                sink.releaseUnplugSuppression()
             }
         }
     }
@@ -714,7 +770,14 @@ internal class PlaybackOutputController(
         }
         if ((ready != next.prevReady) || (st.maxVolumeSteps != next.prevMax)) {
             val exitedUsbDirect = next.prevReady && !ready
-            if (exitedUsbDirect) captureResumeAnchor("usb_direct_disabled")
+            val pauseOnPhysicalExit = shouldPauseOnUsbDirectExit(
+                exitedUsbDirect = exitedUsbDirect,
+                directEnabled = st.directEnabled,
+                pauseOnDisconnect = getOptions().pauseOnDisconnect,
+            )
+            if (exitedUsbDirect && !pauseOnPhysicalExit) {
+                captureResumeAnchor(if (st.directEnabled) "usb_unplug_continue" else "usb_direct_disabled")
+            }
             if (ready && !next.prevReady) connectedDeviceFgsDenied = false
             next = next.copy(
                 prevReady = ready,
@@ -722,21 +785,35 @@ internal class PlaybackOutputController(
                 prevStep = st.volumeStep,
                 prevMuted = st.isMuted,
             )
-            syncDecoderAndOffloadPolicy()
-            syncSignalBypassEffects()
-            syncForegroundServiceType()
-            sessionPlayer.notifyDeviceVolumeConfigChanged()
-            if (exitedUsbDirect) {
-                val p = getPlayer()
-                if ((p != null) && (p.isPlaying || p.playWhenReady)) {
-                    reanchorIfPendingBeforePlay(p)
-                }
+            val awaitingAttachSafetySwitch = ready &&
+                (engine?.usbDacAudioSink?.suppressDirectSwitchForSafetyPause == true)
+            if (!awaitingAttachSafetySwitch) {
+                refreshBluetoothOutputState()
+                syncDecoderAndOffloadPolicy()
+                syncSignalBypassEffects()
+                syncForegroundServiceType()
+                sessionPlayer.notifyDeviceVolumeConfigChanged()
+            } else {
+                syncForegroundServiceType()
+            }
+            val p = getPlayer()
+            if (pauseOnPhysicalExit && (p != null) && (p.isPlaying || p.playWhenReady)) {
+                pausePlaybackForUsbDisconnect(p, hook = "state_exit")
+            } else if (exitedUsbDirect && !pauseOnPhysicalExit && (p != null) && (p.isPlaying || p.playWhenReady)) {
+                reanchorIfPendingBeforePlay(p)
             }
         } else if ((st.volumeStep != next.prevStep) || (st.isMuted != next.prevMuted)) {
             next = next.copy(prevStep = st.volumeStep, prevMuted = st.isMuted)
             sessionPlayer.notifyDeviceVolumeChanged()
         }
         return next
+    }
+
+    private fun pausePlaybackForUsbDisconnect(targetPlayer: ExoPlayer, hook: String) {
+        PDLog.w(PDLog.USB_DAC, "USB_UNPLUG_PAUSE", "hook=$hook action=pause")
+        captureResumeAnchor("usb_unplug_pause")
+        cancelPlayPauseFade(true)
+        targetPlayer.pause()
     }
 
     private fun handleUsbPermissionGranted() {
@@ -752,7 +829,12 @@ internal class PlaybackOutputController(
         }
         PDLog.i(PDLog.USB_DAC, "USB_PERM_SWITCH", "playing=$wasPlaying posMs=$resumePos")
         clearResumeAnchor()
-        if (wasPlaying) p.pause()
+        if (wasPlaying) {
+            lastUsbDirectSafetyPauseElapsedMs = SystemClock.elapsedRealtime()
+            cancelPlayPauseFade(true)
+            p.pause()
+        }
+        sink?.releaseUnplugSuppression()
         sink?.resetForUsbDirectSwitch()
         if (wasPlaying || hasLoadedItem) {
             val seekTarget = computeForceFlushSeekPositionMs(resumePos, p.currentPosition)
@@ -764,6 +846,7 @@ internal class PlaybackOutputController(
             )
         }
         syncDecoderAndOffloadPolicy()
+        syncSignalBypassEffects()
         configureBitPerfectMixerAttributes()
         getSessionPlayer()?.notifyDeviceVolumeConfigChanged()
     }
@@ -839,9 +922,11 @@ internal class PlaybackOutputController(
                         val a2dpRemoved = removedDevices?.any {
                             it.isSink && (it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
                         } == true
-                        if (a2dpRemoved && (getPlayer()?.isPlaying != true)) {
+                        if (a2dpRemoved) {
                             activeBluetoothA2dpDeviceId = -1
-                            cancelPendingRouteReanchor()
+                            if (getPlayer()?.isPlaying != true) {
+                                cancelPendingRouteReanchor()
+                            }
                         }
                     }
                     if ((removedDevices?.any { it.isSink } == true) &&
@@ -869,12 +954,16 @@ internal class PlaybackOutputController(
                 ((it.type == AudioDeviceInfo.TYPE_USB_HEADSET) ||
                     (it.type == AudioDeviceInfo.TYPE_USB_DEVICE))
         }
-        if (isUsbAdded && UsbDacManager.state.value.directEnabled && !UsbDacManager.isDirectReady()) {
+        val directEnabled = UsbDacManager.state.value.directEnabled
+        if (isUsbAdded && directEnabled && !UsbDacManager.isDirectReady()) {
             UsbDacManager.scanConnectedDevicesAsync()
         }
-        val awaitingUsbPerm = isUsbAdded &&
-            UsbDacManager.state.value.directEnabled &&
-            (!UsbDacManager.isDirectReady() || UsbDacManager.isAwaitingPermission())
+        val suppressedByUsbDirect = shouldSuppressAutoPlayOnUsbConnect(
+            isUsbAdded = isUsbAdded,
+            directEnabled = directEnabled,
+            nowElapsedMs = SystemClock.elapsedRealtime(),
+            lastSafetyPauseElapsedMs = lastUsbDirectSafetyPauseElapsedMs,
+        )
         val autoPlay = shouldAutoPlayForConnectedDeviceTypes(
             mode = getOptions().autoPlayConnectMode,
             hasWiredOrUsbDevice = hasWiredOrUsb,
@@ -882,32 +971,56 @@ internal class PlaybackOutputController(
         )
         val p = getPlayer()
         val bgBlocked = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) && !isAppInForeground()
-        if (autoPlay && !awaitingUsbPerm && !bgBlocked && (p != null) && (p.mediaItemCount > 0) && !p.isPlaying) {
+        if (autoPlay &&
+            !suppressedByUsbDirect &&
+            !bgBlocked &&
+            (p != null) &&
+            (p.mediaItemCount > 0) &&
+            !p.isPlaying &&
+            !p.playWhenReady
+        ) {
             getSessionPlayer()?.play() ?: p.play()
         }
     }
 
+    private fun refreshBluetoothOutputState() {
+        val am = audioManager ?: return
+        val outputs = runCatching { am.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull() ?: return
+        updateBluetoothOutputState(outputs)
+    }
+
     private fun updateBluetoothOutputState(devices: Array<out AudioDeviceInfo>?) {
-        val hasBt = devices?.any { dev ->
-            if (!dev.isSink) return@any false
-            val t = dev.type
-            (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) ||
-                (t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) ||
-                ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) &&
-                    ((t == AudioDeviceInfo.TYPE_BLE_HEADSET) || (t == AudioDeviceInfo.TYPE_BLE_SPEAKER))) ||
-                ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) &&
-                    (t == AudioDeviceInfo.TYPE_BLE_BROADCAST))
-        } == true
-        val hasA2dp = devices?.any { it.isSink && (it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) } == true
-        if (hasA2dp && !btManagerInitialized) {
-            btManagerInitialized = true
+        val outputTypes = devices?.asSequence()
+            ?.filter { it.isSink }
+            ?.map { it.type }
+            ?.toList()
+            .orEmpty()
+        val hasAnyA2dp = outputTypes.any { it == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+        if (hasAnyA2dp && btManagerInitialized.compareAndSet(false, true)) {
             serviceScope.launch(Dispatchers.IO) {
                 PlayDepthBluetoothCodecManager.init(service.applicationContext)
                 playbackHandler.post { syncDecoderAndOffloadPolicy() }
             }
         }
-        PlayDepthBluetoothCodecManager.setStrictA2dpOutputActive(hasA2dp)
-        PlaybackService._isBluetoothOutputActive.value = hasBt
+        val routedTypes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching {
+                audioManager?.getAudioDevicesForAttributes(mediaRoutingAttributes)
+                    ?.asSequence()
+                    ?.filter { it.isSink }
+                    ?.map { it.type }
+                    ?.toList()
+                    ?.takeIf { it.isNotEmpty() }
+            }.getOrNull()
+        } else {
+            null
+        }
+        val routeStatus = resolveBluetoothRouteStatus(
+            outputDeviceTypes = outputTypes,
+            routedDeviceTypes = routedTypes,
+            isUsbDirectReady = UsbDacManager.isDirectReady(),
+        )
+        PlayDepthBluetoothCodecManager.setStrictA2dpOutputActive(routeStatus.isStrictA2dpActive)
+        PlaybackService._isBluetoothOutputActive.value = routeStatus.isBluetoothOutputActive
         AudiophileDspManager.refreshConnectedOutputDevice()
         playbackHandler.post { syncDecoderAndOffloadPolicy() }
     }
@@ -921,6 +1034,9 @@ internal class PlaybackOutputController(
         isApplyingInternalReanchor = true
         try {
             if (forceAtZero) {
+                if (reason == "bt_warmup_route_exit") {
+                    engine?.usbDacAudioSink?.abortBtWarmUpOnRouteExit()
+                }
                 engine?.usbDacAudioSink?.triggerSinkCapabilitiesRefresh()
             } else {
                 targetPlayer.seekTo(targetPosMs)
@@ -1004,27 +1120,6 @@ internal class PlaybackOutputController(
         } catch (e: Exception) {
             PDLog.w(PDLog.PLAYBACK, "WIFILOCK_RELEASE_ERR", "err=${e.message}")
         }
-    }
-
-    private fun registerScreenInteractiveReceiver() {
-        if (screenReceiverRegistered) return
-        val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_ON)
-            addAction(Intent.ACTION_SCREEN_OFF)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            service.registerReceiver(screenInteractiveReceiver, filter, null, playbackHandler, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            service.registerReceiver(screenInteractiveReceiver, filter, null, playbackHandler)
-        }
-        screenReceiverRegistered = true
-    }
-
-    private fun unregisterScreenInteractiveReceiver() {
-        if (!screenReceiverRegistered) return
-        runCatching { service.unregisterReceiver(screenInteractiveReceiver) }
-        screenReceiverRegistered = false
     }
 
     private fun isWebDavItem(item: MediaItem?): Boolean =

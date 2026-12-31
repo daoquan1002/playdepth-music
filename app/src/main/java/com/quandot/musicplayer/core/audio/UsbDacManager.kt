@@ -17,7 +17,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PerformanceHintManager
-import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import androidx.compose.runtime.Immutable
@@ -89,7 +88,6 @@ private const val PERF_HINT_DEFAULT_TARGET_NS = 4_000_000L
 private const val PERF_HINT_MIN_TARGET_NS = 2_000_000L
 private const val PERF_HINT_MAX_TARGET_NS = 10_000_000L
 private const val PERF_HINT_REPORT_INTERVAL_MS = 50L
-private const val PERF_HINT_MAX_IDLE_TICKS = 20
 
 private const val DIRTY_DIRECT_ENABLED = 1 shl 0
 private const val DIRTY_WARMUP_MS = 1 shl 1
@@ -104,6 +102,12 @@ private const val DIRTY_RESAMPLER = 1 shl 8
 private val SUPPORTED_VOLUME_STEP_SCALES = intArrayOf(20, 40, 50, 100)
 
 // ═══ State & Contracts ═══
+enum class UsbAttachOrigin {
+    STARTUP_SCAN,
+    SETTINGS_TOGGLE,
+    USB_ATTACH_OR_PERMISSION,
+}
+
 enum class UsbDacStatus {
     DISCONNECTED,
     PERMISSION_REQUIRED,
@@ -353,7 +357,7 @@ internal fun shouldTreatSystemUsbPromptAsForeground(
 // ═══ Device & Volume Manager ═══
 object UsbDacManager {
     const val DRIVER_NAME = "PlayDepth USB DAC Driver"
-    const val DRIVER_VERSION = "1.2.0-20261222"
+    const val DRIVER_VERSION = "1.2.1-20261230"
     const val DEFAULT_VOLUME_STEPS = 100
     const val DEFAULT_WARMUP_MS = 500
     const val DEFAULT_IDLE_TIMEOUT_SEC = 15
@@ -363,6 +367,7 @@ object UsbDacManager {
     val state: StateFlow<UsbDacState> = _state.asStateFlow()
 
     private val routingListeners = CopyOnWriteArrayList<() -> Unit>()
+    private val preDirectSwitchListeners = CopyOnWriteArrayList<() -> Unit>()
     private val permissionGrantedListeners = CopyOnWriteArrayList<() -> Unit>()
     private val mainHandler: Handler by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         Handler(Looper.getMainLooper())
@@ -408,8 +413,8 @@ object UsbDacManager {
 
     private var usbManager: UsbManager? = null
     private var audioManager: AudioManager? = null
-    private var powerManager: PowerManager? = null
     private var receiverRegistered = false
+    private val attachProbeLock = Any()
 
     private var currentDevice: UsbDevice? = null
 
@@ -462,6 +467,12 @@ object UsbDacManager {
     private var pendingVolLogMax = DEFAULT_VOLUME_STEPS
     private var pendingVolLogSource = "ui"
     private val flushVolumeLogRunnable = Runnable { flushCoalescedVolumeLog() }
+
+    private data class PendingAttachRequest(
+        val device: UsbDevice,
+        val notifyRouting: Boolean,
+        val attachOrigin: UsbAttachOrigin,
+    )
 
     @Volatile
     private var perfHintSession: Any? = null
@@ -544,6 +555,14 @@ object UsbDacManager {
         routingListeners.remove(listener)
     }
 
+    fun addPreDirectSwitchListener(listener: () -> Unit) {
+        preDirectSwitchListeners.addIfAbsent(listener)
+    }
+
+    fun removePreDirectSwitchListener(listener: () -> Unit) {
+        preDirectSwitchListeners.remove(listener)
+    }
+
     fun addPermissionGrantedListener(listener: () -> Unit) {
         permissionGrantedListeners.addIfAbsent(listener)
     }
@@ -584,7 +603,7 @@ object UsbDacManager {
         controlExecutor.execute {
             persistPrefsLocked { putInt(KEY_USB_IDLE_TIMEOUT_SEC, clamped) }
             synchronized(this) {
-                if ((_state.value.status == UsbDacStatus.PAUSED) && isDirectReady()) {
+                if (isIdleCloseEligibleState(_state.value) && isDirectReady()) {
                     schedulePauseIdleCloseLocked()
                 }
             }
@@ -672,17 +691,19 @@ object UsbDacManager {
         _state.update { it.copy(directEnabled = enabled) }
         controlExecutor.execute {
             persistPrefsLocked { putBoolean(KEY_USB_DIRECT_ENABLED, enabled) }
-            synchronized(this) {
+            val pending = synchronized(this) {
                 if (!_state.value.directEnabled) {
                     PDLog.i(PDLog.USB_DAC, "USB_DIRECT_MODE", "enabled=false action=release_to_hal")
                     detachCurrentDevice(keepDisconnectedState = true)
-                    scanConnectedDevices()
+                    val req = scanConnectedDevicesLocked(attachOrigin = UsbAttachOrigin.SETTINGS_TOGGLE)
                     notifyRoutingChanged()
+                    req
                 } else {
                     PDLog.i(PDLog.USB_DAC, "USB_DIRECT_MODE", "enabled=true action=scan")
-                    scanConnectedDevices()
+                    scanConnectedDevicesLocked(attachOrigin = UsbAttachOrigin.SETTINGS_TOGGLE)
                 }
             }
+            if (pending != null) executeAttachWithProbeLock(pending)
         }
     }
 
@@ -701,7 +722,7 @@ object UsbDacManager {
 
     fun onUsbDeviceAttachedIntent(device: UsbDevice?) {
         controlExecutor.execute {
-            synchronized(this) {
+            val pending = synchronized(this) {
                 val mgr = usbManager ?: return@execute
                 if ((device != null) && isUsbAudioDevice(device) && isDeviceStillConnected(device)) {
                     PDLog.i(
@@ -715,35 +736,63 @@ object UsbDacManager {
                         lastPromptWasForeground = false
                     }
                     onAudioDeviceFoundLocked(
-                        device,
+                        device = device,
                         retryBackgroundPermission = false,
                         requestPermissionIfMissing = false,
+                        attachOrigin = UsbAttachOrigin.USB_ATTACH_OR_PERMISSION,
                     )
                 } else {
-                    scanConnectedDevices(requestPermissionIfMissing = false)
+                    scanConnectedDevicesLocked(
+                        requestPermissionIfMissing = false,
+                        attachOrigin = UsbAttachOrigin.USB_ATTACH_OR_PERMISSION,
+                    )
                 }
+            }
+            if (pending != null) executeAttachWithProbeLock(pending)
+        }
+    }
+
+    fun scanConnectedDevicesAsync(
+        retryBackgroundPermission: Boolean = false,
+        attachOrigin: UsbAttachOrigin = UsbAttachOrigin.USB_ATTACH_OR_PERMISSION,
+    ) {
+        controlExecutor.execute {
+            runCatching {
+                scanConnectedDevices(
+                    retryBackgroundPermission = retryBackgroundPermission,
+                    attachOrigin = attachOrigin,
+                )
             }
         }
     }
 
-    fun scanConnectedDevicesAsync(retryBackgroundPermission: Boolean = false) {
-        controlExecutor.execute {
-            runCatching { scanConnectedDevices(retryBackgroundPermission) }
-        }
-    }
-
-    @Synchronized
     fun scanConnectedDevices(
         retryBackgroundPermission: Boolean = false,
         requestPermissionIfMissing: Boolean = true,
+        attachOrigin: UsbAttachOrigin = UsbAttachOrigin.USB_ATTACH_OR_PERMISSION,
     ) {
-        usbManager ?: return
+        val pending = synchronized(this) {
+            scanConnectedDevicesLocked(
+                retryBackgroundPermission = retryBackgroundPermission,
+                requestPermissionIfMissing = requestPermissionIfMissing,
+                attachOrigin = attachOrigin,
+            )
+        }
+        if (pending != null) executeAttachWithProbeLock(pending)
+    }
+
+    private fun scanConnectedDevicesLocked(
+        retryBackgroundPermission: Boolean = false,
+        requestPermissionIfMissing: Boolean = true,
+        attachOrigin: UsbAttachOrigin = UsbAttachOrigin.USB_ATTACH_OR_PERMISSION,
+    ): PendingAttachRequest? {
+        usbManager ?: return null
         val device = findPreferredAudioDevice()
         if (device == null) {
             detachCurrentDevice()
-            return
+            return null
         }
-        onAudioDeviceFoundLocked(device, retryBackgroundPermission, requestPermissionIfMissing)
+        return onAudioDeviceFoundLocked(device, retryBackgroundPermission, requestPermissionIfMissing, attachOrigin)
     }
 
     @Synchronized
@@ -928,9 +977,9 @@ object UsbDacManager {
                     synchronized(this) {
                         if (deferredCloseToken.get() != token) return@synchronized
                         deferredStreamCloseFuture = null
-                        val status = _state.value.status
+                        val snap = _state.value
                         if (isDirectReady() &&
-                            ((status == UsbDacStatus.STREAMING) || (status == UsbDacStatus.PAUSED))
+                            ((snap.status == UsbDacStatus.STREAMING) || isIdleCloseEligibleState(snap))
                         ) {
                             closeStream()
                         }
@@ -956,7 +1005,6 @@ object UsbDacManager {
 
             val prev = _state.value
             val prevGen = UsbDacNative.nativeGetStreamGeneration()
-            syncScreenInteractiveToNative()
 
             val opened = UsbDacNative.nativeOpenStream(
                 sampleRate,
@@ -1029,7 +1077,7 @@ object UsbDacManager {
                     if (!sameActiveFormat || (perfHintSession == null)) {
                         updatePerformanceHintSession(Process.myTid())
                     }
-                } else if (prev.status == UsbDacStatus.PAUSED) {
+                } else if ((prev.status == UsbDacStatus.PAUSED) || (prev.status == UsbDacStatus.READY)) {
                     schedulePauseIdleCloseLocked()
                 }
             } else {
@@ -1168,12 +1216,6 @@ object UsbDacManager {
         _state.update { cur -> if (cur.wakeLockHeld == held) cur else cur.copy(wakeLockHeld = held) }
     }
 
-    fun setScreenInteractive(interactive: Boolean) {
-        if (UsbDacNative.isLibraryLoaded) {
-            UsbDacNative.nativeSetScreenInteractive(interactive)
-        }
-    }
-
     fun notifyUiInteractionBurst(urbHoldMs: Int = 0, adpfBoostMs: Int = 400) {
         if (!UsbDacNative.isLibraryLoaded) return
         val st = _state.value.status
@@ -1214,8 +1256,6 @@ object UsbDacManager {
                     UsbDacNative.ensureLoaded()
                     usbManager = ctx.getSystemService(Context.USB_SERVICE) as? UsbManager
                     audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                    powerManager = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
-                    syncScreenInteractiveToNative()
 
                     val prefs = ctx.getSharedPreferences(USB_DAC_PREFS_NAME, Context.MODE_PRIVATE).also {
                         cachedPrefs = it
@@ -1269,8 +1309,8 @@ object UsbDacManager {
                 initCompleted.set(true)
                 initCompletedLatch.countDown()
             }
-            scanConnectedDevices()
         }
+        scanConnectedDevices(attachOrigin = UsbAttachOrigin.STARTUP_SCAN)
     }
 
     private fun registerReceiversLocked(ctx: Context) {
@@ -1322,7 +1362,7 @@ object UsbDacManager {
 
     // ═══ Private Helpers — USB Discovery & Broadcast Handling ═══
     private fun handleUsbAttachedBroadcast(device: UsbDevice?) {
-        synchronized(this) {
+        val pending = synchronized(this) {
             if ((device != null) && isUsbAudioDevice(device)) {
                 PDLog.i(
                     PDLog.USB_DAC,
@@ -1337,17 +1377,18 @@ object UsbDacManager {
                         requestPermissionIfMissing = false,
                     )
                 } else {
-                    scanConnectedDevices(requestPermissionIfMissing = false)
+                    scanConnectedDevicesLocked(requestPermissionIfMissing = false)
                 }
             } else {
                 PDLog.d(PDLog.USB_DAC, "USB_ATTACH_RESCAN") { "dev=${device?.productName}" }
-                scanConnectedDevices(requestPermissionIfMissing = false)
+                scanConnectedDevicesLocked(requestPermissionIfMissing = false)
             }
         }
+        if (pending != null) executeAttachWithProbeLock(pending)
     }
 
     private fun handleUsbDetachedBroadcast(device: UsbDevice?) {
-        synchronized(this) {
+        val pending = synchronized(this) {
             val matchesActive = (device != null) &&
                 ((currentDevice?.deviceId == device.deviceId) || (connectedDeviceId == device.deviceId))
             if ((device == null) || (!matchesActive && !isUsbAudioDevice(device))) return
@@ -1364,16 +1405,20 @@ object UsbDacManager {
             if (matchesActive || (findPreferredAudioDevice() == null)) {
                 detachCurrentDevice()
                 if (findPreferredAudioDevice() != null) {
-                    scanConnectedDevices()
+                    scanConnectedDevicesLocked()
+                } else {
+                    null
                 }
             } else {
-                scanConnectedDevices()
+                scanConnectedDevicesLocked()
             }
         }
+        if (pending != null) executeAttachWithProbeLock(pending)
     }
 
     private fun handleUsbPermissionResult(device: UsbDevice?, granted: Boolean) {
-        synchronized(this) {
+        var checkRoutingFallback = false
+        val pending = synchronized(this) {
             PDLog.i(
                 PDLog.USB_DAC,
                 "USB_PERM_RESULT",
@@ -1385,16 +1430,15 @@ object UsbDacManager {
                 lastPromptedDeviceId = -1
                 lastPromptWasForeground = false
                 if (!isDeviceStillConnected(device)) {
-                    scanConnectedDevices()
-                    return
+                    return@synchronized scanConnectedDevicesLocked()
                 }
                 if (_state.value.directEnabled) {
-                    attachDeviceConnectionLocked(device, notifyRouting = false)
-                    if (isDirectReady()) {
-                        notifyPermissionGrantedThenRouting()
-                    } else {
-                        notifyRoutingChanged()
-                    }
+                    checkRoutingFallback = true
+                    return@synchronized PendingAttachRequest(
+                        device = device,
+                        notifyRouting = true,
+                        attachOrigin = UsbAttachOrigin.USB_ATTACH_OR_PERMISSION,
+                    )
                 }
                 return
             }
@@ -1417,6 +1461,11 @@ object UsbDacManager {
                     errorMessage = "USB permission denied",
                 )
             }
+            null
+        }
+        if (pending != null) {
+            executeAttachWithProbeLock(pending)
+            if (checkRoutingFallback && !isDirectReady()) notifyRoutingChanged()
         }
     }
 
@@ -1470,8 +1519,9 @@ object UsbDacManager {
         device: UsbDevice,
         retryBackgroundPermission: Boolean,
         requestPermissionIfMissing: Boolean = true,
-    ) {
-        val mgr = usbManager ?: return
+        attachOrigin: UsbAttachOrigin = UsbAttachOrigin.USB_ATTACH_OR_PERMISSION,
+    ): PendingAttachRequest? {
+        val mgr = usbManager ?: return null
         val alreadyAttached = isSameDeviceAttachedLocked(device)
         currentDevice = device
 
@@ -1484,15 +1534,19 @@ object UsbDacManager {
                     productId = device.productId,
                 )
             }
-            return
+            return null
         }
 
         if (mgr.hasPermission(device)) {
             if (userDeniedDeviceId == device.deviceId) userDeniedDeviceId = -1
             if (!alreadyAttached) {
-                attachDeviceConnectionLocked(device, notifyRouting = true)
+                return PendingAttachRequest(
+                    device = device,
+                    notifyRouting = true,
+                    attachOrigin = attachOrigin,
+                )
             }
-            return
+            return null
         }
 
         if (currentConnection != null) {
@@ -1521,11 +1575,12 @@ object UsbDacManager {
                     nowRealtimeMs = SystemClock.elapsedRealtime(),
                 )
             }
-            return
+            return null
         }
         if (isNewDeviceInstance || shouldRetryInForeground) {
             requestPermissionLocked(device)
         }
+        return null
     }
 
     private fun isSameDeviceAttachedLocked(device: UsbDevice): Boolean = with(_state.value) {
@@ -1560,134 +1615,175 @@ object UsbDacManager {
         mgr.requestPermission(device, pi)
     }
 
-    private fun attachDeviceConnectionLocked(device: UsbDevice, notifyRouting: Boolean) {
+    private fun executeAttachWithProbeLock(request: PendingAttachRequest) {
+        val device = request.device
         UsbDacNative.ensureLoaded()
         appContext?.let { AudiophileDspManager.initSync(it) }
         val devLabel = formatDeviceName(device)
         val devicePath = device.deviceName
 
-        if (!UsbDacNative.isLibraryLoaded) {
-            PDLog.e(PDLog.USB_DAC, "DAC_ATTACH_ERR", "reason=native_lib_not_loaded dev=$devLabel")
-            publishAttachErrorLocked(device, devLabel, "Native USB DAC library not loaded")
-            return
-        }
+        var attachedOk = false
+        synchronized(attachProbeLock) {
+            val mgr = usbManager ?: return
+            val preProbeGen = synchronized(this) {
+                if (!UsbDacNative.isLibraryLoaded) {
+                    PDLog.e(PDLog.USB_DAC, "DAC_ATTACH_ERR", "reason=native_lib_not_loaded dev=$devLabel")
+                    publishAttachErrorLocked(device, devLabel, "Native USB DAC library not loaded")
+                    return
+                }
+                if (!_state.value.directEnabled || !isDeviceStillConnected(device) || isSameDeviceAttachedLocked(device)) {
+                    return
+                }
+                detachCurrentDevice(keepDisconnectedState = true)
+                attachGeneration.get()
+            }
 
-        val mgr = usbManager ?: return
-        detachCurrentDevice(keepDisconnectedState = true)
-
-        val conn = mgr.openDevice(device)
-        if (conn == null) {
-            PDLog.e(PDLog.USB_DAC, "DAC_ATTACH_ERR", "reason=open_device_null dev=$devLabel")
-            publishAttachErrorLocked(device, devLabel, "Failed to open USB device connection")
-            return
-        }
-
-        var committed = false
-        var nativeAttached = false
-        try {
-            val rawDescriptors = conn.rawDescriptors
-            if ((rawDescriptors == null) || rawDescriptors.isEmpty()) {
-                PDLog.e(PDLog.USB_DAC, "DAC_ATTACH_ERR", "reason=empty_descriptors dev=$devLabel")
-                publishAttachErrorLocked(device, devLabel, "Empty USB descriptors")
+            val conn = mgr.openDevice(device)
+            if (conn == null) {
+                PDLog.e(PDLog.USB_DAC, "DAC_ATTACH_ERR", "reason=open_device_null dev=$devLabel")
+                synchronized(this) {
+                    if ((attachGeneration.get() == preProbeGen) && _state.value.directEnabled) {
+                        publishAttachErrorLocked(device, devLabel, "Failed to open USB device connection")
+                    }
+                }
                 return
             }
 
-            claimAudioInterfacesForceLocked(device, conn)
-            val attached = UsbDacNative.nativeAttach(conn.fileDescriptor, devicePath, rawDescriptors)
-            AppLogManager.drainNativeLogs()
-            if (!attached) {
-                PDLog.e(PDLog.USB_DAC, "DAC_ATTACH_ERR", "reason=unsupported_uac descLen=${rawDescriptors.size}")
-                publishAttachErrorLocked(device, devLabel, "Unsupported UAC audio descriptors")
-                return
-            }
+            var committed = false
+            var nativeAttached = false
+            val claimedLocal = ArrayList<UsbInterface>(4)
+            try {
+                val rawDescriptors = conn.rawDescriptors
+                if ((rawDescriptors == null) || rawDescriptors.isEmpty()) {
+                    PDLog.e(PDLog.USB_DAC, "DAC_ATTACH_ERR", "reason=empty_descriptors dev=$devLabel")
+                    synchronized(this) {
+                        if ((attachGeneration.get() == preProbeGen) && _state.value.directEnabled) {
+                            publishAttachErrorLocked(device, devLabel, "Empty USB descriptors")
+                        }
+                    }
+                    return
+                }
 
-            nativeAttached = true
-            currentDevice = device
-            currentConnection = conn
-            connectedDeviceId = device.deviceId
-            attachGeneration.incrementAndGet()
+                claimAudioInterfacesForceLocal(device, conn, claimedLocal)
+                val attached = UsbDacNative.nativeAttach(conn.fileDescriptor, devicePath, rawDescriptors)
+                AppLogManager.drainNativeLogs()
+                if (!attached) {
+                    PDLog.e(PDLog.USB_DAC, "DAC_ATTACH_ERR", "reason=unsupported_uac descLen=${rawDescriptors.size}")
+                    synchronized(this) {
+                        if ((attachGeneration.get() == preProbeGen) && _state.value.directEnabled) {
+                            publishAttachErrorLocked(device, devLabel, "Unsupported UAC audio descriptors")
+                        }
+                    }
+                    return
+                }
 
-            syncUsbNativeOptionsOnly()
+                nativeAttached = true
+                syncUsbNativeOptionsOnly()
 
-            val uacVer = UsbDacNative.nativeGetUacVersion()
-            val rates = UsbDacNative.nativeGetSupportedSampleRates().toList()
-            val depths = UsbDacNative.nativeGetSupportedBitDepths().toList()
-            val maxChannels = UsbDacNative.nativeGetMaxSupportedChannels().coerceAtLeast(1)
-            val supportsNativeDsd = UsbDacNative.nativeSupportsNativeDsd()
-            val supportsDop = UsbDacNative.nativeSupportsDop()
-            val maxDsdRate = UsbDacNative.nativeGetMaxDsdRate()
-            val hasHwVol = UsbDacNative.nativeHasHardwareVolume()
-            val volRange = UsbDacNative.nativeGetHardwareVolumeRangeDb256()
-            val volMin = volRange.getOrElse(0) { 0 }
-            val volMax = volRange.getOrElse(1) { 0 }
-            val volRes = volRange.getOrElse(2) { 256 }
-            val swVolBypass = UsbDacNative.nativeIsSoftwareVolumeBypassed()
+                val uacVer = UsbDacNative.nativeGetUacVersion()
+                val rates = UsbDacNative.nativeGetSupportedSampleRates().toList()
+                val depths = UsbDacNative.nativeGetSupportedBitDepths().toList()
+                val maxChannels = UsbDacNative.nativeGetMaxSupportedChannels().coerceAtLeast(1)
+                val supportsNativeDsd = UsbDacNative.nativeSupportsNativeDsd()
+                val supportsDop = UsbDacNative.nativeSupportsDop()
+                val maxDsdRate = UsbDacNative.nativeGetMaxDsdRate()
+                val hasHwVol = UsbDacNative.nativeHasHardwareVolume()
+                val volRange = UsbDacNative.nativeGetHardwareVolumeRangeDb256()
+                val volMin = volRange.getOrElse(0) { 0 }
+                val volMax = volRange.getOrElse(1) { 0 }
+                val volRes = volRange.getOrElse(2) { 256 }
+                val swVolBypass = UsbDacNative.nativeIsSoftwareVolumeBypassed()
 
-            PDLog.i(
-                PDLog.USB_DAC,
-                "DAC_READY",
-                "dev=$devLabel vidPid=${formatUsbVidPid(device.vendorId, device.productId)} path=$devicePath " +
-                    "uac=0x${uacVer.toString(16)} hwVol=$hasHwVol[$volMin..$volMax/$volRes] " +
-                    "maxCh=$maxChannels nativeDsd=$supportsNativeDsd dop=$supportsDop maxDsd=$maxDsdRate " +
-                    "rates=$rates depths=$depths fd=${conn.fileDescriptor}",
-            )
-
-            val (safeVolumeStep, wasSafeAdjusted) = applyFirstPermissionSafeVolumeIfNeededLocked(device)
-            val adjustedTick = if (wasSafeAdjusted) System.nanoTime() else 0L
-            clearLastOpenedFormat()
-
-            val snap = _state.value
-            val maxSteps = snap.maxVolumeSteps.coerceAtLeast(1)
-            val safeNormalized = safeVolumeStep.toFloat() / maxSteps.toFloat()
-            UsbDacNative.nativeSetVolume(safeNormalized)
-            UsbDacNative.nativeSetMuted(snap.isMuted)
-
-            _state.update { prev ->
-                prev.withClearedStream(newStatus = UsbDacStatus.READY).copy(
-                    deviceName = devLabel,
-                    devicePath = devicePath,
-                    vendorId = device.vendorId,
-                    productId = device.productId,
-                    uacVersion = uacVer,
-                    supportedSampleRates = rates,
-                    supportedBitDepths = depths,
-                    maxSupportedChannels = maxChannels,
-                    supportsNativeDsd = supportsNativeDsd,
-                    supportsDop = supportsDop,
-                    maxDsdRate = maxDsdRate,
-                    hasHardwareVolume = hasHwVol,
-                    hardwareVolumeMinDb256 = volMin,
-                    hardwareVolumeMaxDb256 = volMax,
-                    hardwareVolumeResDb256 = volRes,
-                    softwareVolumeBypassed = swVolBypass,
-                    volumeStep = safeVolumeStep,
-                    volumeHudTick = if (wasSafeAdjusted) adjustedTick else prev.volumeHudTick,
-                    errorMessage = null,
+                PDLog.i(
+                    PDLog.USB_DAC,
+                    "DAC_READY",
+                    "dev=$devLabel vidPid=${formatUsbVidPid(device.vendorId, device.productId)} path=$devicePath " +
+                        "uac=0x${uacVer.toString(16)} hwVol=$hasHwVol[$volMin..$volMax/$volRes] " +
+                        "maxCh=$maxChannels nativeDsd=$supportsNativeDsd dop=$supportsDop maxDsd=$maxDsdRate " +
+                        "rates=$rates depths=$depths fd=${conn.fileDescriptor}",
                 )
-            }
-            committed = true
-        } catch (t: Throwable) {
-            PDLog.e(PDLog.USB_DAC, "DAC_ATTACH_ERR", "reason=exception dev=$devLabel err=${t.message}", t)
-            publishAttachErrorLocked(device, devLabel, t.message ?: "USB DAC attach failed")
-            return
-        } finally {
-            if (!committed) {
-                if (nativeAttached && UsbDacNative.isLibraryLoaded) {
-                    runCatching { UsbDacNative.nativeDetach() }
+
+                committed = synchronized(this) {
+                    val superseded = (attachGeneration.get() != preProbeGen) ||
+                        !_state.value.directEnabled ||
+                        !isDeviceStillConnected(device)
+                    if (superseded) {
+                        false
+                    } else {
+                        val (safeVolumeStep, wasSafeAdjusted) = applyFirstPermissionSafeVolumeIfNeededLocked(device)
+                        val adjustedTick = if (wasSafeAdjusted) System.nanoTime() else 0L
+                        clearLastOpenedFormat()
+
+                        val snap = _state.value
+                        val maxSteps = snap.maxVolumeSteps.coerceAtLeast(1)
+                        val safeNormalized = safeVolumeStep.toFloat() / maxSteps.toFloat()
+                        UsbDacNative.nativeSetVolume(safeNormalized)
+                        UsbDacNative.nativeSetMuted(snap.isMuted)
+
+                        if (request.attachOrigin == UsbAttachOrigin.USB_ATTACH_OR_PERMISSION) {
+                            preDirectSwitchListeners.forEach { it.invoke() }
+                        }
+
+                        claimedUsbInterfaces.clear()
+                        claimedUsbInterfaces.addAll(claimedLocal)
+                        currentDevice = device
+                        currentConnection = conn
+                        connectedDeviceId = device.deviceId
+                        attachGeneration.incrementAndGet()
+
+                        _state.update { prev ->
+                            prev.withClearedStream(newStatus = UsbDacStatus.READY).copy(
+                                deviceName = devLabel,
+                                devicePath = devicePath,
+                                vendorId = device.vendorId,
+                                productId = device.productId,
+                                uacVersion = uacVer,
+                                supportedSampleRates = rates,
+                                supportedBitDepths = depths,
+                                maxSupportedChannels = maxChannels,
+                                supportsNativeDsd = supportsNativeDsd,
+                                supportsDop = supportsDop,
+                                maxDsdRate = maxDsdRate,
+                                hasHardwareVolume = hasHwVol,
+                                hardwareVolumeMinDb256 = volMin,
+                                hardwareVolumeMaxDb256 = volMax,
+                                hardwareVolumeResDb256 = volRes,
+                                softwareVolumeBypassed = swVolBypass,
+                                volumeStep = safeVolumeStep,
+                                volumeHudTick = if (wasSafeAdjusted) adjustedTick else prev.volumeHudTick,
+                                errorMessage = null,
+                            )
+                        }
+                        true
+                    }
                 }
-                releaseClaimedInterfacesLocked(conn)
-                runCatching { conn.close() }
-                if (currentConnection === conn) {
-                    currentDevice = null
-                    currentConnection = null
-                    connectedDeviceId = -1
+                attachedOk = committed
+            } catch (t: Throwable) {
+                PDLog.e(PDLog.USB_DAC, "DAC_ATTACH_ERR", "reason=exception dev=$devLabel err=${t.message}", t)
+                synchronized(this) {
+                    if ((attachGeneration.get() == preProbeGen) && _state.value.directEnabled) {
+                        publishAttachErrorLocked(device, devLabel, t.message ?: "USB DAC attach failed")
+                    }
+                }
+                return
+            } finally {
+                if (!committed) {
+                    if (nativeAttached && UsbDacNative.isLibraryLoaded) {
+                        runCatching { UsbDacNative.nativeDetach() }
+                    }
+                    releaseClaimedInterfacesLocal(conn, claimedLocal)
+                    runCatching { conn.close() }
                 }
             }
         }
 
+        if (!attachedOk) return
+        if (request.attachOrigin == UsbAttachOrigin.USB_ATTACH_OR_PERMISSION) {
+            permissionGrantedListeners.forEach { it.invoke() }
+        }
         AudiophileDspManager.refreshConnectedOutputDevice(syncNativeImmediately = true)
         refreshVolumeAndDspTelemetry()
-        if (notifyRouting) notifyRoutingChanged()
+        if (request.notifyRouting) notifyRoutingChanged()
     }
 
     private fun publishAttachErrorLocked(device: UsbDevice, label: String, message: String) {
@@ -1702,8 +1798,12 @@ object UsbDacManager {
         }
     }
 
-    private fun claimAudioInterfacesForceLocked(device: UsbDevice, conn: UsbDeviceConnection) {
-        claimedUsbInterfaces.clear()
+    private fun claimAudioInterfacesForceLocal(
+        device: UsbDevice,
+        conn: UsbDeviceConnection,
+        outClaimed: MutableList<UsbInterface>,
+    ) {
+        outClaimed.clear()
         val seenIds = HashSet<Int>(4)
         for (i in 0 until device.interfaceCount) {
             val iface = device.getInterface(i)
@@ -1717,7 +1817,7 @@ object UsbDacManager {
 
             val claimed = runCatching { conn.claimInterface(iface, true) }.getOrElse { false }
             if (claimed) {
-                claimedUsbInterfaces.add(iface)
+                outClaimed.add(iface)
                 PDLog.d(PDLog.USB_DAC, "USB_IFACE_CLAIM") { "id=${iface.id} sub=${iface.interfaceSubclass} force=true" }
             } else {
                 PDLog.w(PDLog.USB_DAC, "USB_IFACE_CLAIM_FAIL", "id=${iface.id} sub=${iface.interfaceSubclass} force=true")
@@ -1725,10 +1825,14 @@ object UsbDacManager {
         }
     }
 
-    private fun releaseClaimedInterfacesLocked(conn: UsbDeviceConnection) {
-        for (i in claimedUsbInterfaces.lastIndex downTo 0) {
-            runCatching { conn.releaseInterface(claimedUsbInterfaces[i]) }
+    private fun releaseClaimedInterfacesLocal(conn: UsbDeviceConnection, ifaces: List<UsbInterface>) {
+        for (i in ifaces.lastIndex downTo 0) {
+            runCatching { conn.releaseInterface(ifaces[i]) }
         }
+    }
+
+    private fun releaseClaimedInterfacesLocked(conn: UsbDeviceConnection) {
+        releaseClaimedInterfacesLocal(conn, claimedUsbInterfaces)
         claimedUsbInterfaces.clear()
     }
 
@@ -1834,7 +1938,7 @@ object UsbDacManager {
                     }
                 }
             } else if ((currentConnection != null) &&
-                ((_state.value.status == UsbDacStatus.STREAMING) || (_state.value.status == UsbDacStatus.PAUSED))
+                ((_state.value.status == UsbDacStatus.STREAMING) || isIdleCloseEligibleState(_state.value))
             ) {
                 _state.update { it.withClearedStream(newStatus = UsbDacStatus.READY) }
                 PDLog.i(PDLog.USB_DAC, "STREAM_CLOSE", "status=READY")
@@ -1931,6 +2035,10 @@ object UsbDacManager {
         }
     }
 
+    private fun isIdleCloseEligibleState(cur: UsbDacState): Boolean =
+        (cur.status == UsbDacStatus.PAUSED) ||
+            ((cur.status == UsbDacStatus.READY) && (cur.activeSampleRate > 0))
+
     private fun schedulePauseIdleCloseLocked() {
         cancelPauseIdleCloseLocked()
         val token = pauseStandbyToken.get()
@@ -1940,7 +2048,7 @@ object UsbDacManager {
             {
                 synchronized(this) {
                     if (pauseStandbyToken.get() != token) return@synchronized
-                    if ((_state.value.status == UsbDacStatus.PAUSED) && isDirectReady()) {
+                    if (isIdleCloseEligibleState(_state.value) && isDirectReady()) {
                         PDLog.i(
                             PDLog.USB_DAC,
                             "HOT_STANDBY_TIMEOUT",
@@ -2188,20 +2296,8 @@ object UsbDacManager {
         telemetryHeartbeat = null
     }
 
-    private fun syncScreenInteractiveToNative() {
-        setScreenInteractive(powerManager?.isInteractive ?: true)
-    }
-
     private fun notifyRoutingChanged() {
         mainHandler.post { routingListeners.forEach { it.invoke() } }
-    }
-
-    private fun notifyPermissionGrantedThenRouting() {
-        val task = Runnable {
-            permissionGrantedListeners.forEach { it.invoke() }
-            routingListeners.forEach { it.invoke() }
-        }
-        if (Looper.myLooper() == Looper.getMainLooper()) task.run() else mainHandler.post(task)
     }
 
     private fun updatePerformanceHintSession(callerTid: Int) {
@@ -2257,7 +2353,6 @@ object UsbDacManager {
         }
         perfHintSession = session
         if (session != null) {
-            var idleTicks = 0
             perfHintHeartbeat = adpfExecutor.scheduleWithFixedDelay(
                 {
                     runCatching {
@@ -2267,11 +2362,8 @@ object UsbDacManager {
                         }
                         val measuredNs = UsbDacNative.nativeGetLastWorkDurationNs()
                         if (measuredNs > 0L) {
-                            idleTicks = 0
                             (perfHintSession as? PerformanceHintManager.Session)
                                 ?.reportActualWorkDuration(measuredNs)
-                        } else if (++idleTicks >= PERF_HINT_MAX_IDLE_TICKS) {
-                            closePerformanceHintSessionLocked()
                         }
                     }
                 },

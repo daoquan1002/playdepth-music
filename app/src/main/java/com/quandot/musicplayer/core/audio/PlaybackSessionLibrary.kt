@@ -79,6 +79,7 @@ internal data class ResumptionQueueData(
     val startPositionMs: Long,
     val repeatMode: Int,
     val shuffleEnabled: Boolean,
+    val originalMediaItems: List<MediaItem> = emptyList(),
 )
 
 internal fun isTrustedResumptionClient(
@@ -149,6 +150,11 @@ internal class PlaybackSessionLibrary(
     private val getSessionPlayer: () -> PlaybackSessionPlayer?,
     private val applySleepTimer: (modeOrSeconds: Long, targetEpochMs: Long) -> Unit,
     private val reloadPlaybackOptions: () -> Unit,
+    private val onResumptionStateApplied: (
+        repeatMode: Int,
+        shuffleEnabled: Boolean,
+        originalMediaItems: List<MediaItem>,
+    ) -> Unit = { _, _, _ -> },
     private val isServiceDestroyed: () -> Boolean,
 ) : MediaLibraryService.MediaLibrarySession.Callback {
 
@@ -188,8 +194,13 @@ internal class PlaybackSessionLibrary(
             isOwnApp -> MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
                 .add(SessionCommand(PlaybackService.ACTION_SET_SLEEP_TIMER, Bundle.EMPTY))
                 .add(SessionCommand(PlaybackService.ACTION_SYNC_PLAYBACK_OPTIONS, Bundle.EMPTY))
+                .add(SessionCommand(PlaybackService.ACTION_TOGGLE_SHUFFLE, Bundle.EMPTY))
+                .add(SessionCommand(PlaybackService.ACTION_TOGGLE_REPEAT, Bundle.EMPTY))
                 .build()
-            isTrusted -> MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
+            isTrusted -> MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+                .add(SessionCommand(PlaybackService.ACTION_TOGGLE_SHUFFLE, Bundle.EMPTY))
+                .add(SessionCommand(PlaybackService.ACTION_TOGGLE_REPEAT, Bundle.EMPTY))
+                .build()
             else -> SessionCommands.EMPTY
         }
         val builder = MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -223,6 +234,18 @@ internal class PlaybackSessionLibrary(
             }
             PlaybackService.ACTION_SYNC_PLAYBACK_OPTIONS -> {
                 reloadPlaybackOptions()
+                Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+            PlaybackService.ACTION_TOGGLE_SHUFFLE -> {
+                val sp = getSessionPlayer()
+                    ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_SESSION_DISCONNECTED))
+                sp.shuffleModeEnabled = !sp.shuffleModeEnabled
+                Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+            PlaybackService.ACTION_TOGGLE_REPEAT -> {
+                val sp = getSessionPlayer()
+                    ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_SESSION_DISCONNECTED))
+                sp.repeatMode = nextRepeatMode(sp.repeatMode)
                 Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             }
             else -> Futures.immediateFuture(SessionResult(SessionError.ERROR_UNKNOWN))
@@ -427,21 +450,34 @@ internal class PlaybackSessionLibrary(
         val savedRepeat = prefs.getInt(PS_PREF_REPEAT_MODE, Player.REPEAT_MODE_OFF)
         val savedShuffle = prefs.getBoolean(PS_PREF_IS_SHUFFLE, false)
 
-        val (orderedIds, songById, fallbackAll) = MusicDbHelper.getInstance(context.applicationContext).let { db ->
-            val dbIds = db.loadPlaybackQueues().first
-            val candidateIds = if (dbIds.isNotEmpty()) {
-                dbIds
-            } else {
-                legacyStr?.split(",")?.mapNotNull { it.trim().toLongOrNull() }.orEmpty()
+        val db = MusicDbHelper.getInstance(context.applicationContext)
+        val (dbIds, dbOrigIds) = db.loadPlaybackQueues()
+        val candidateIds = if (dbIds.isNotEmpty()) {
+            dbIds
+        } else {
+            legacyStr?.split(",")?.mapNotNull { it.trim().toLongOrNull() }.orEmpty()
+        }
+        val candidateOrigIds = if (savedShuffle) {
+            dbOrigIds.ifEmpty {
+                prefs.getString(PREF_SAVED_ORIGINAL_QUEUE_IDS, null)
+                    ?.split(",")
+                    ?.mapNotNull { it.trim().toLongOrNull() }
+                    .orEmpty()
             }
-            val requested = if (preferredSongId != null) candidateIds + preferredSongId else candidateIds
-            val loaded = if (requested.isNotEmpty()) db.getSongsByIds(requested) else emptyMap()
-            if (candidateIds.any { loaded.containsKey(it) }) {
-                Triple(candidateIds, loaded, emptyList())
-            } else {
-                val all = db.getAllSongs()
-                Triple(candidateIds, all.associateBy { it.id }, all)
-            }
+        } else {
+            emptyList()
+        }
+        val requested = buildList {
+            addAll(candidateIds)
+            if (candidateOrigIds.isNotEmpty()) addAll(candidateOrigIds)
+            if (preferredSongId != null) add(preferredSongId)
+        }.distinct()
+        val loaded = if (requested.isNotEmpty()) db.getSongsByIds(requested) else emptyMap()
+        val (orderedIds, songById, fallbackAll) = if (candidateIds.any { loaded.containsKey(it) }) {
+            Triple(candidateIds, loaded, emptyList())
+        } else {
+            val all = db.getAllSongs()
+            Triple(candidateIds, all.associateBy { it.id }, all)
         }
         if (songById.isEmpty()) return null
         val resolved = if (orderedIds.isNotEmpty()) orderedIds.mapNotNull { songById[it] }.ifEmpty { fallbackAll } else fallbackAll
@@ -453,6 +489,21 @@ internal class PlaybackSessionLibrary(
             } else {
                 base
             }
+        }
+        val instBuckets = HashMap<Long, ArrayDeque<Long>>(queue.size)
+        for (item in queue) {
+            if (item.instanceId > 0L) instBuckets.getOrPut(item.id) { ArrayDeque() }.addLast(item.instanceId)
+        }
+        val originalMediaItems = if (savedShuffle && candidateOrigIds.isNotEmpty()) {
+            var fallbackInst = (queue.size + 1).toLong()
+            candidateOrigIds.mapNotNull { id ->
+                songById[id]?.let { s ->
+                    val inst = instBuckets[s.id]?.removeFirstOrNull() ?: fallbackInst++
+                    buildPlaybackMediaItem(s.copy(instanceId = inst))
+                }
+            }
+        } else {
+            emptyList()
         }
         val targetId = preferredSongId ?: savedSongId
         val start = resolveResumptionStart(
@@ -468,6 +519,7 @@ internal class PlaybackSessionLibrary(
             startPositionMs = start.startPositionMs,
             repeatMode = savedRepeat,
             shuffleEnabled = savedShuffle,
+            originalMediaItems = originalMediaItems,
         )
     }
 
@@ -598,8 +650,11 @@ internal class PlaybackSessionLibrary(
                         future.setException(IllegalStateException("PlaybackService destroyed"))
                         return@post
                     }
-                    getPlayer()?.repeatMode = queueData.repeatMode
-                    PlaybackService._physicalShuffleEnabled.value = queueData.shuffleEnabled
+                    onResumptionStateApplied(
+                        queueData.repeatMode,
+                        queueData.shuffleEnabled,
+                        queueData.originalMediaItems,
+                    )
                     val startPos = if (overrideStartPosMs != C.TIME_UNSET) {
                         overrideStartPosMs.coerceAtLeast(0L)
                     } else {

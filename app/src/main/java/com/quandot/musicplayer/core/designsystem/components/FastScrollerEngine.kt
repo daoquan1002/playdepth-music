@@ -30,6 +30,11 @@ internal data class ScrollTargetPosition(
     val offsetPx: Int,
 )
 
+internal data class FastScrollerTouchWindow(
+    val topPx: Int,
+    val heightPx: Int,
+)
+
 // ═══ Scroll Fraction Calculation ═══
 
 /**
@@ -261,6 +266,28 @@ internal fun computeListTargetPosition(
     val targetIndex = (headerCount + extraIdx).coerceIn(0, totalItemsCount - 1)
     val offsetPx = (targetPx - extraIdx * regularSpan).roundToInt().coerceAtLeast(0)
     return ScrollTargetPosition(index = targetIndex, offsetPx = offsetPx)
+}
+
+/**
+ * Computes the thumb-centered touch hit window inside a track of height [trackHeightPx].
+ */
+internal fun computeThumbTouchWindow(
+    fraction: Float,
+    trackHeightPx: Float,
+    thumbHeightPx: Float,
+    grabSlopPx: Float,
+): FastScrollerTouchWindow {
+    val safeTrackPx = trackHeightPx.coerceAtLeast(1f)
+    val usableTrackPx = (safeTrackPx - thumbHeightPx).coerceAtLeast(0f)
+    val clampedFraction = fraction.coerceIn(0f, 1f)
+    val thumbTopPx = clampedFraction * usableTrackPx
+    val desiredHeightPx = (thumbHeightPx + (grabSlopPx * 2f)).coerceAtMost(safeTrackPx)
+    val maxTopPx = (safeTrackPx - desiredHeightPx).coerceAtLeast(0f)
+    val topPx = (thumbTopPx - grabSlopPx).roundToInt().coerceIn(0, maxTopPx.roundToInt())
+    return FastScrollerTouchWindow(
+        topPx = topPx,
+        heightPx = desiredHeightPx.roundToInt().coerceAtLeast(1),
+    )
 }
 
 // ═══ Private Helpers ═══

@@ -4,7 +4,6 @@ package com.quandot.musicplayer.core.audio
 
 import android.media.AudioRouting
 import android.media.AudioTrack
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.C
@@ -234,7 +233,6 @@ private class ClockGuardedAudioOutput(
     private fun nowRealtimeUs(): Long = clock.elapsedRealtime() * MICROS_PER_MILLISECOND
 
     private fun attachRoutingObserverIfAvailable() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
         val track = (delegate as? AudioTrackAudioOutput)?.audioTrack ?: return
         val handler = Handler(Looper.myLooper() ?: Looper.getMainLooper())
         val listener = AudioRouting.OnRoutingChangedListener { router ->
@@ -263,7 +261,6 @@ private class ClockGuardedAudioOutput(
     }
 
     private fun detachRoutingObserver() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return
         val track = observedAudioTrack
         val listener = routingListener
         observedAudioTrack = null

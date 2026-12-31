@@ -100,7 +100,11 @@ internal val DURATION_FILTER_OPTIONS_SEC = listOf(0, 10, 15, 30, 60)
 
 internal const val MIME_TYPE_TEXT_PLAIN = "text/plain"
 
+internal const val MIME_TYPE_BACKUP = "application/x-playdepth-backup"
+
 internal const val MIME_TYPE_JSON = "application/json"
+
+internal const val MIME_TYPE_OCTET_STREAM = "application/octet-stream"
 
 internal const val CONTENT_TYPE_SECTION_CARD = "settings_section_card"
 
@@ -896,7 +900,7 @@ internal fun BackupRestoreSubPageContent(
     val isProcessingBackup by viewModel.isBackupProcessing.collectAsStateWithLifecycle()
 
     val createBackupLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument(MIME_TYPE_JSON),
+        contract = ActivityResultContracts.CreateDocument(MIME_TYPE_BACKUP),
     ) { targetUri ->
         if (targetUri != null) viewModel.exportBackupToUri(targetUri)
     }
@@ -928,16 +932,7 @@ internal fun BackupRestoreSubPageContent(
     ) {
         item(key = "backup_restore_card", contentType = CONTENT_TYPE_SECTION_CARD) {
             val colorScheme = MaterialTheme.colorScheme
-            SettingsSectionCard(title = stringResource(R.string.settings_backup_section_title)) {
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Text(
-                    text = stringResource(R.string.settings_backup_info),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 8.dp),
-                )
-
+            SettingsSectionCard(title = null) {
                 SettingsActionRow(
                     icon = null,
                     title = stringResource(R.string.settings_backup_create_title),
@@ -950,7 +945,7 @@ internal fun BackupRestoreSubPageContent(
                     onClick = {
                         launchBackupPicker(true) {
                             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-                            createBackupLauncher.launch("PlayDepth_Backup_$stamp.json")
+                            createBackupLauncher.launch("PlayDepth_Backup_$stamp.backup")
                         }
                     },
                 )
@@ -966,7 +961,14 @@ internal fun BackupRestoreSubPageContent(
                     enabled = !isProcessingBackup,
                     onClick = {
                         launchBackupPicker(false) {
-                            restoreBackupLauncher.launch(arrayOf(MIME_TYPE_JSON, "*/*"))
+                            restoreBackupLauncher.launch(
+                                arrayOf(
+                                    MIME_TYPE_BACKUP,
+                                    MIME_TYPE_JSON,
+                                    MIME_TYPE_OCTET_STREAM,
+                                    "*/*",
+                                ),
+                            )
                         }
                     },
                 )

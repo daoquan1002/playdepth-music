@@ -278,6 +278,7 @@ fun NowPlayingSheet(
     isSheetOpen: Boolean = isSheetActive,
     isSheetSettled: Boolean = isSheetActive,
     backEnabled: Boolean = isSheetOpen,
+    sharedColorBridge: NowPlayingSharedColorBridge? = null,
 ) {
     ProvideNoRipple {
         val resolvedQueueSource = queueSource.ifBlank { stringResource(R.string.queue_source_default) }
@@ -439,6 +440,17 @@ fun NowPlayingSheet(
             onSystemBarsDarkOverrideChanged = onSystemBarsDarkOverrideChanged,
         )
 
+        LaunchedEffect(isSheetActive, visuals.miniThemeKey, visuals.miniPlayerColors, sharedColorBridge) {
+            val miniColors = visuals.miniPlayerColors ?: return@LaunchedEffect
+            if (!isSheetActive || visuals.miniThemeKey.isEmpty()) return@LaunchedEffect
+            sharedColorBridge?.publishIfChanged(
+                NowPlayingSharedMiniThemeSnapshot(
+                    configKey = visuals.miniThemeKey,
+                    miniColors = miniColors,
+                ),
+            )
+        }
+
         NowPlayingNeighborPrefetchEffect(
             isSheetActive = isSheetActive,
             isSheetSettled = isSheetSettled,
@@ -459,7 +471,7 @@ fun NowPlayingSheet(
 
         val density = LocalDensity.current
         val dismissThresholdPx = remember(density) { with(density) { DISMISS_THRESHOLD_DP.dp.toPx() } }
-        val screenCornerShape = rememberDeviceCornerShape()
+        val screenCornerShape = rememberDeviceCornerShape(includeBottomCorners = false)
 
         val playbackInput = remember(
             song,

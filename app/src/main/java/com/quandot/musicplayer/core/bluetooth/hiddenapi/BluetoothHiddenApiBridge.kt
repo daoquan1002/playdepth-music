@@ -33,8 +33,6 @@ private const val DEFAULT_SOURCE_CODEC_TYPE_AAC = 1
 private const val DEFAULT_SOURCE_CODEC_TYPE_APTX = 2
 private const val DEFAULT_SOURCE_CODEC_TYPE_APTX_HD = 3
 private const val DEFAULT_SOURCE_CODEC_TYPE_LDAC = 4
-private const val DEFAULT_SOURCE_CODEC_TYPE_LC3 = 5
-private const val DEFAULT_SOURCE_CODEC_TYPE_OPUS = 6
 
 private const val LHDC_QUALITY_MAGIC_STANDARD = 0x8000L
 private const val LHDC_QUALITY_MAGIC_ALT = 0xC000L
@@ -117,15 +115,15 @@ internal object BluetoothHiddenApiBridge {
     private val extendedCodecTypeByName = ConcurrentHashMap<String, Any>()
 
     private val codecTypeToRaw: Map<BtCodecType, Int> by lazy {
-        mapOf(
-            BtCodecType.SBC to resolveIntConst("SOURCE_CODEC_TYPE_SBC", DEFAULT_SOURCE_CODEC_TYPE_SBC),
-            BtCodecType.AAC to resolveIntConst("SOURCE_CODEC_TYPE_AAC", DEFAULT_SOURCE_CODEC_TYPE_AAC),
-            BtCodecType.APTX to resolveIntConst("SOURCE_CODEC_TYPE_APTX", DEFAULT_SOURCE_CODEC_TYPE_APTX),
-            BtCodecType.APTX_HD to resolveIntConst("SOURCE_CODEC_TYPE_APTX_HD", DEFAULT_SOURCE_CODEC_TYPE_APTX_HD),
-            BtCodecType.LDAC to resolveIntConst("SOURCE_CODEC_TYPE_LDAC", DEFAULT_SOURCE_CODEC_TYPE_LDAC),
-            BtCodecType.LC3 to resolveIntConst("SOURCE_CODEC_TYPE_LC3", DEFAULT_SOURCE_CODEC_TYPE_LC3),
-            BtCodecType.OPUS to resolveIntConst("SOURCE_CODEC_TYPE_OPUS", DEFAULT_SOURCE_CODEC_TYPE_OPUS),
-        )
+        buildMap {
+            put(BtCodecType.SBC, resolveIntConst("SOURCE_CODEC_TYPE_SBC", DEFAULT_SOURCE_CODEC_TYPE_SBC))
+            put(BtCodecType.AAC, resolveIntConst("SOURCE_CODEC_TYPE_AAC", DEFAULT_SOURCE_CODEC_TYPE_AAC))
+            put(BtCodecType.APTX, resolveIntConst("SOURCE_CODEC_TYPE_APTX", DEFAULT_SOURCE_CODEC_TYPE_APTX))
+            put(BtCodecType.APTX_HD, resolveIntConst("SOURCE_CODEC_TYPE_APTX_HD", DEFAULT_SOURCE_CODEC_TYPE_APTX_HD))
+            put(BtCodecType.LDAC, resolveIntConst("SOURCE_CODEC_TYPE_LDAC", DEFAULT_SOURCE_CODEC_TYPE_LDAC))
+            resolveOptionalIntConst("SOURCE_CODEC_TYPE_LC3")?.let { put(BtCodecType.LC3, it) }
+            resolveOptionalIntConst("SOURCE_CODEC_TYPE_OPUS")?.let { put(BtCodecType.OPUS, it) }
+        }
     }
 
     private val sampleRateMaskMap: Map<BtSampleRate, Int> by lazy {
@@ -409,17 +407,23 @@ internal object BluetoothHiddenApiBridge {
         val builderClass = Class.forName(CLASS_CODEC_CONFIG_BUILDER)
         val builder = instantiate(builderClass) ?: return null
         if (useExtendedCodec && (extCodecObj != null)) {
-            try {
-                invokeOrThrow(builderClass, builder, "setExtendedCodecType", extCodecObj)
-            } catch (e: Throwable) {
-                if ((unwrap(e) is NoSuchMethodException) && (rawCodec != null)) {
-                    invokeOrThrow(builderClass, builder, "setCodecType", rawCodec)
-                } else {
-                    throw e
-                }
-            }
+            invokeBuilderCodecSetter(
+                builderClass = builderClass,
+                builder = builder,
+                primaryMethod = "setExtendedCodecType",
+                primaryArg = extCodecObj,
+                fallbackMethod = "setCodecType",
+                fallbackArg = rawCodec,
+            )
         } else if (rawCodec != null) {
-            invokeOrThrow(builderClass, builder, "setCodecType", rawCodec)
+            invokeBuilderCodecSetter(
+                builderClass = builderClass,
+                builder = builder,
+                primaryMethod = "setCodecType",
+                primaryArg = rawCodec,
+                fallbackMethod = "setExtendedCodecType",
+                fallbackArg = extCodecObj,
+            )
         } else {
             return null
         }
@@ -490,23 +494,65 @@ internal object BluetoothHiddenApiBridge {
 
     // ═══ Reflection & Decoding Helpers ═══
 
-    private fun resolveCodecType(rawType: Int, extId: Long?, extName: String?): BtCodecType {
-        codecTypeToRaw.entries.firstOrNull { it.value == rawType }?.let { return it.key }
-        if (lhdcRawTypeToInfo.containsKey(rawType)) return BtCodecType.LHDC
-        if (extId != null && lhdcExtIdToInfo.containsKey(extId)) return BtCodecType.LHDC
-        val normalized = extName?.uppercase(Locale.ROOT).orEmpty()
-        return when {
-            normalized.contains("LDAC") -> BtCodecType.LDAC
-            normalized.contains("LHDC") || normalized.contains("LLAC") -> BtCodecType.LHDC
-            normalized.contains("APTX HD") || normalized.contains("APTX_HD") -> BtCodecType.APTX_HD
-            normalized.contains("APTX") -> BtCodecType.APTX
-            normalized.contains("LC3") -> BtCodecType.LC3
-            normalized.contains("OPUS") -> BtCodecType.OPUS
-            normalized.contains("AAC") -> BtCodecType.AAC
-            normalized.contains("SBC") -> BtCodecType.SBC
-            extId != null && extId >= 0L -> codecTypeToRaw.entries.firstOrNull { it.value.toLong() == extId }?.key ?: BtCodecType.UNKNOWN
-            else -> BtCodecType.UNKNOWN
+    private fun invokeBuilderCodecSetter(
+        builderClass: Class<*>,
+        builder: Any,
+        primaryMethod: String,
+        primaryArg: Any,
+        fallbackMethod: String,
+        fallbackArg: Any?,
+    ) {
+        try {
+            invokeOrThrow(builderClass, builder, primaryMethod, primaryArg)
+        } catch (e: Throwable) {
+            if ((unwrap(e) is NoSuchMethodException) && (fallbackArg != null)) {
+                invokeOrThrow(builderClass, builder, fallbackMethod, fallbackArg)
+            } else {
+                throw e
+            }
         }
+    }
+
+    private fun resolveCodecType(rawType: Int, extId: Long?, extName: String?): BtCodecType =
+        classifyCodecType(
+            rawType = rawType,
+            extId = extId,
+            extName = extName,
+            codecTypeToRaw = codecTypeToRaw,
+            lhdcRawTypes = lhdcRawTypeToInfo.keys,
+            lhdcExtIds = lhdcExtIdToInfo.keys,
+        )
+
+    internal fun classifyCodecType(
+        rawType: Int,
+        extId: Long?,
+        extName: String?,
+        codecTypeToRaw: Map<BtCodecType, Int>,
+        lhdcRawTypes: Set<Int> = emptySet(),
+        lhdcExtIds: Set<Long> = emptySet(),
+    ): BtCodecType {
+        classifyCodecName(extName?.uppercase(Locale.ROOT).orEmpty())?.let { return it }
+        if (rawType in lhdcRawTypes) return BtCodecType.LHDC
+        if ((extId != null) && (extId in lhdcExtIds)) return BtCodecType.LHDC
+        codecTypeToRaw.entries.firstOrNull { it.value == rawType }?.let { return it.key }
+        if ((extId != null) && (extId >= 0L)) {
+            codecTypeToRaw.entries.firstOrNull { it.value.toLong() == extId }?.let { return it.key }
+        }
+        return BtCodecType.UNKNOWN
+    }
+
+    private fun classifyCodecName(normalized: String): BtCodecType? = when {
+        normalized.isEmpty() -> null
+        normalized.contains("LDAC") -> BtCodecType.LDAC
+        normalized.contains("LHDC") || normalized.contains("LLAC") -> BtCodecType.LHDC
+        normalized.contains("APTX HD") || normalized.contains("APTX_HD") || normalized.contains("APTX-HD") ->
+            BtCodecType.APTX_HD
+        normalized.contains("APTX") -> BtCodecType.APTX
+        normalized.contains("LC3") -> BtCodecType.LC3
+        normalized.contains("OPUS") -> BtCodecType.OPUS
+        normalized.contains("AAC") -> BtCodecType.AAC
+        normalized.contains("SBC") -> BtCodecType.SBC
+        else -> null
     }
 
     private fun resolveDisplayCodecName(
@@ -601,13 +647,23 @@ internal object BluetoothHiddenApiBridge {
     private fun decodeChannels(mask: Int): List<BtChannelMode> =
         channelMaskMap.entries.filter { (_, bit) -> (mask and bit) != 0 }.map { it.key }
 
-    private fun resolveIntConst(name: String, fallback: Int): Int {
-        val cls = codecConfigClass ?: return fallback
-        return runCatching {
+    private fun resolveIntConst(name: String, fallback: Int): Int =
+        resolveOptionalIntConst(name) ?: fallback
+
+    private fun resolveOptionalIntConst(name: String): Int? {
+        val cls = codecConfigClass ?: return null
+        val direct = runCatching {
             val field = cls.getDeclaredField(name)
             field.isAccessible = true
             field.getInt(null)
-        }.getOrElse { fallback }
+        }.getOrNull()
+        if (direct != null) return direct
+        return readStaticFields(cls).firstOrNull { it.name == name }?.let { field ->
+            runCatching {
+                field.isAccessible = true
+                field.getInt(null)
+            }.getOrNull()
+        }
     }
 
     private fun instantiate(cls: Class<*>): Any? =

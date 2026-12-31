@@ -4,6 +4,7 @@
  */
 package com.quandot.musicplayer.core.bluetooth
 
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.SharedPreferences
@@ -52,16 +53,19 @@ import com.quandot.musicplayer.core.bluetooth.model.DEFAULT_BT_WARMUP_MS
 import com.quandot.musicplayer.core.bluetooth.model.LdacAutoMatchSettings
 import com.quandot.musicplayer.core.bluetooth.model.LdacQuality
 
+// ═══ Constants ═══
+private const val DEFAULT_POST_INTERNAL_SWITCH_GUARD_MS = 500L
+
 // ═══ Preference Keys ═══
-private const val KEY_AUTO_MATCH_ENABLED = "bt_ldac_auto_match_enabled"
-private const val KEY_MATCH_SAMPLE_RATE = "bt_ldac_match_sample_rate"
-private const val KEY_MATCH_BIT_DEPTH = "bt_ldac_match_bit_depth"
-private const val KEY_BIT_DEPTH_POLICY = "bt_ldac_bit_depth_policy"
-private const val KEY_PREFERRED_LDAC_QUALITY = "bt_ldac_preferred_quality"
-private const val KEY_FORCE_STEREO = "bt_ldac_force_stereo"
-private const val KEY_BT_WARMUP_MS = "bt_ldac_warmup_ms"
-private const val KEY_KEEP_CONFIG_ENABLED = "bt_keep_config_enabled"
-private const val KEY_AUTO_SWITCH_TO_LDAC = "bt_auto_switch_to_ldac"
+internal const val KEY_AUTO_MATCH_ENABLED = "bt_ldac_auto_match_enabled"
+internal const val KEY_MATCH_SAMPLE_RATE = "bt_ldac_match_sample_rate"
+internal const val KEY_MATCH_BIT_DEPTH = "bt_ldac_match_bit_depth"
+internal const val KEY_BIT_DEPTH_POLICY = "bt_ldac_bit_depth_policy"
+internal const val KEY_PREFERRED_LDAC_QUALITY = "bt_ldac_preferred_quality"
+internal const val KEY_FORCE_STEREO = "bt_ldac_force_stereo"
+internal const val KEY_BT_WARMUP_MS = "bt_ldac_warmup_ms"
+internal const val KEY_KEEP_CONFIG_ENABLED = "bt_keep_config_enabled"
+internal const val KEY_AUTO_SWITCH_TO_LDAC = "bt_auto_switch_to_ldac"
 
 // ═══ Testable Controller ═══
 class BluetoothCodecController(
@@ -71,6 +75,7 @@ class BluetoothCodecController(
     private val failureCooldownMs: Long = DEFAULT_BT_FAILURE_COOLDOWN_MS,
     private val keepConfigCooldownMs: Long = DEFAULT_BT_KEEP_CONFIG_COOLDOWN_MS,
     private val keepConfigMaxRetries: Int = DEFAULT_BT_KEEP_CONFIG_MAX_RETRIES,
+    private val postInternalSwitchGuardMs: Long = DEFAULT_POST_INTERNAL_SWITCH_GUARD_MS,
     initialSettings: LdacAutoMatchSettings = LdacAutoMatchSettings(),
     private val onSettingsChanged: (LdacAutoMatchSettings) -> Unit = {},
 ) {
@@ -86,13 +91,21 @@ class BluetoothCodecController(
 
     private val autoMatchJob = AtomicReference<Job?>(null)
     private val switchGeneration = AtomicLong(0L)
+    private val manualSwitchJob = AtomicReference<Job?>(null)
+    private val manualSwitchGeneration = AtomicLong(0L)
     private val failureCooldownByKey = ConcurrentHashMap<String, Long>()
 
     @Volatile
     private var lastDesiredTarget: BluetoothCodecConfigSnapshot? = null
 
     @Volatile
+    private var lastDesiredTargetAddress: String? = null
+
+    @Volatile
     private var lastKeepConfigAttemptMs: Long = 0L
+
+    @Volatile
+    private var lastInternalSwitchCompletedMs: Long = Long.MIN_VALUE
 
     private val keepConfigRetriesUsed = AtomicInteger(0)
 
@@ -116,9 +129,16 @@ class BluetoothCodecController(
     }
 
     fun requestManualSwitch(request: CodecSwitchRequest) {
-        scope.launch {
-            applyRequest(request, isUserInitiated = true, isKeepConfigRetry = false)
+        val gen = manualSwitchGeneration.incrementAndGet()
+        val launched = scope.launch {
+            applyRequest(
+                request = request,
+                isUserInitiated = true,
+                isKeepConfigRetry = false,
+                expectedManualGeneration = gen,
+            )
         }
+        manualSwitchJob.getAndSet(launched)?.cancel()
     }
 
     /**
@@ -183,6 +203,7 @@ class BluetoothCodecController(
                 if (event.state == BluetoothProfile.STATE_DISCONNECTED ||
                     event.state == BluetoothProfile.STATE_CONNECTED
                 ) {
+                    clearKeepConfigTarget()
                     keepConfigRetriesUsed.set(0)
                     failureCooldownByKey.clear()
                     if (event.state == BluetoothProfile.STATE_CONNECTED) {
@@ -192,6 +213,7 @@ class BluetoothCodecController(
                 scope.launch { refreshSnapshot() }
             }
             BluetoothA2dpEvent.ActiveDeviceChanged -> {
+                clearKeepConfigTarget()
                 keepConfigRetriesUsed.set(0)
                 failureCooldownByKey.clear()
                 backend.resetWriteCapability()
@@ -201,14 +223,35 @@ class BluetoothCodecController(
                 if (isApplyingInternalSwitch) return
                 scope.launch { handleCodecConfigDriftIfNeeded() }
             }
+            is BluetoothA2dpEvent.AdapterStateChanged -> {
+                when (event.state) {
+                    BluetoothAdapter.STATE_OFF,
+                    BluetoothAdapter.STATE_TURNING_OFF,
+                    -> {
+                        clearSession()
+                        backend.onAdapterDisabled()
+                        scope.launch { refreshSnapshot() }
+                    }
+                    BluetoothAdapter.STATE_ON -> {
+                        backend.resetWriteCapability()
+                        scope.launch { refreshSnapshot() }
+                    }
+                }
+            }
+            BluetoothA2dpEvent.BatteryLevelChanged -> {
+                scope.launch { refreshSnapshot() }
+            }
         }
     }
 
     fun clearSession() {
         switchGeneration.incrementAndGet()
+        manualSwitchGeneration.incrementAndGet()
         autoMatchJob.getAndSet(null)?.cancel()
+        manualSwitchJob.getAndSet(null)?.cancel()
         failureCooldownByKey.clear()
-        lastDesiredTarget = null
+        clearKeepConfigTarget()
+        lastInternalSwitchCompletedMs = Long.MIN_VALUE
         keepConfigRetriesUsed.set(0)
     }
 
@@ -222,8 +265,12 @@ class BluetoothCodecController(
         isUserInitiated: Boolean,
         isKeepConfigRetry: Boolean,
         expectedGeneration: Long? = null,
+        expectedManualGeneration: Long? = null,
     ): CodecSwitchResult? = mutex.withLock {
         if (expectedGeneration != null && switchGeneration.get() != expectedGeneration) {
+            return@withLock null
+        }
+        if (expectedManualGeneration != null && manualSwitchGeneration.get() != expectedManualGeneration) {
             return@withLock null
         }
 
@@ -263,17 +310,27 @@ class BluetoothCodecController(
                 backend.applyCodecConfig(targetConfig)
             } finally {
                 isApplyingInternalSwitch = false
+                lastInternalSwitchCompletedMs = nowMs()
             }
 
             when (result) {
                 is CodecSwitchResult.Applied -> {
                     lastDesiredTarget = result.actualConfig
+                    lastDesiredTargetAddress = deviceAddress.ifEmpty { null }
                     failureCooldownByKey.remove(cooldownKey)
                 }
+                is CodecSwitchResult.RestrictedBySystem -> {
+                    clearKeepConfigTarget()
+                    if (!isUserInitiated) {
+                        failureCooldownByKey[cooldownKey] = nowMs() + failureCooldownMs
+                    }
+                }
                 is CodecSwitchResult.PartiallyAppliedOrReverted,
-                is CodecSwitchResult.RestrictedBySystem,
                 is CodecSwitchResult.Failed,
                 -> {
+                    if (!isKeepConfigRetry) {
+                        clearKeepConfigTarget()
+                    }
                     if (!isUserInitiated) {
                         failureCooldownByKey[cooldownKey] = nowMs() + failureCooldownMs
                     }
@@ -312,10 +369,21 @@ class BluetoothCodecController(
 
     private suspend fun handleCodecConfigDriftIfNeeded() {
         val snap = refreshSnapshot()
+        if (!snap.canWriteCodecConfig) return
         val settings = _uiState.value.settings
         val desired = lastDesiredTarget ?: return
+        val desiredAddress = lastDesiredTargetAddress
+        if ((desiredAddress != null) && (snap.device?.address != desiredAddress)) return
         if (!settings.keepConfigEnabled) return
         if (keepConfigRetriesUsed.get() >= keepConfigMaxRetries) return
+
+        val now = nowMs()
+        val elapsedSinceSwitch = now - lastInternalSwitchCompletedMs
+        if ((lastInternalSwitchCompletedMs != Long.MIN_VALUE) &&
+            (elapsedSinceSwitch in 0L until postInternalSwitchGuardMs)
+        ) {
+            return
+        }
 
         val current = snap.currentConfig ?: return
         val request = CodecSwitchRequest(
@@ -330,12 +398,16 @@ class BluetoothCodecController(
             return
         }
 
-        val now = nowMs()
         if ((now - lastKeepConfigAttemptMs) < keepConfigCooldownMs) return
         lastKeepConfigAttemptMs = now
         val attempt = keepConfigRetriesUsed.incrementAndGet()
         PDLog.i(PDLog.BLUETOOTH, "BT_KEEP_CONFIG_RETRY", "attempt=$attempt sig=${desired.signatureKey()}")
         applyRequest(request, isUserInitiated = false, isKeepConfigRetry = true)
+    }
+
+    private fun clearKeepConfigTarget() {
+        lastDesiredTarget = null
+        lastDesiredTargetAddress = null
     }
 
     private fun publishSnapshot(snap: BluetoothAudioSnapshot) {
@@ -438,6 +510,11 @@ object PlayDepthBluetoothCodecManager {
         }
     }
 
+    fun refreshPermissionStateIfInitialized(context: Context? = appContext) {
+        if (!initialized) return
+        refreshPermissionState(context)
+    }
+
     fun refreshAsync() {
         val ctrl = controller ?: return
         managerScope.launch { ctrl.refreshSnapshot() }
@@ -449,6 +526,27 @@ object PlayDepthBluetoothCodecManager {
 
     fun updateSettings(transform: (LdacAutoMatchSettings) -> LdacAutoMatchSettings) {
         controller?.updateSettings(transform)
+    }
+
+    /** Returns persisted or live Bluetooth codec auto-match settings without starting A2DP monitors. */
+    fun exportSettingsSnapshot(context: Context): LdacAutoMatchSettings {
+        if (initialized) return _uiState.value.settings.sanitized()
+        val prefs = context.applicationContext.getSharedPreferences(BT_PREFS_NAME, Context.MODE_PRIVATE)
+        return loadSettings(prefs)
+    }
+
+    /** Persists restored Bluetooth codec auto-match settings and syncs the live controller when active. */
+    fun restoreSettingsFromBackup(context: Context, settings: LdacAutoMatchSettings) {
+        val sanitized = settings.sanitized()
+        val prefs = context.applicationContext.getSharedPreferences(BT_PREFS_NAME, Context.MODE_PRIVATE)
+        saveSettings(prefs, sanitized)
+        val liveController = controller
+        if (initialized && (liveController != null)) {
+            liveController.updateSettings { sanitized }
+            _uiState.value = liveController.uiState.value
+        } else {
+            _uiState.update { it.copy(settings = sanitized) }
+        }
     }
 
     fun triggerAutoMatchSwitch(

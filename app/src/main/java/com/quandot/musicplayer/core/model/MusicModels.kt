@@ -243,6 +243,19 @@ data class YearGroup(
     val songCount: Int
 )
 
+enum class PlaylistSourceType(val dbValue: String) {
+    SYSTEM("system"),
+    CUSTOM("custom"),
+    M3U("m3u");
+
+    companion object {
+        fun fromDbValue(raw: String?, isSystem: Boolean): PlaylistSourceType {
+            if (isSystem) return SYSTEM
+            return entries.firstOrNull { it.dbValue.equals(raw, ignoreCase = true) } ?: CUSTOM
+        }
+    }
+}
+
 @Immutable
 data class Playlist(
     val id: Long,
@@ -250,7 +263,9 @@ data class Playlist(
     val songCount: Int,
     val isSystem: Boolean = false,
     val createdAt: Long = 0L,
-    val indexLetter: String = computeIndexLetter(name)
+    val indexLetter: String = computeIndexLetter(name),
+    val sourceType: PlaylistSourceType = if (isSystem) PlaylistSourceType.SYSTEM else PlaylistSourceType.CUSTOM,
+    val sourceKey: String = ""
 )
 
 // ═══ Sort Options ═══

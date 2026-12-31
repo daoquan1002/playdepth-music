@@ -93,13 +93,13 @@ internal fun NowPlayingBackdrop(
                 colors = listOf(colorScheme.surfaceContainerHigh, colorScheme.surface),
             ),
         )
-        isLandscape -> buildLandscapeAmbientModifier(
+        isLandscape -> Modifier.landscapeAmbientBackground(
             edgePalette = edgePalette,
             fromEdgePalette = fromEdgePalette,
             transitionProgressState = transitionProgressState,
             isCrossfading = isCrossfading,
         )
-        else -> buildPortraitAmbientModifier(
+        else -> Modifier.portraitAmbientBackground(
             edgePalette = edgePalette,
             fromEdgePalette = fromEdgePalette,
             latestBackdropProvider = { latestBakedBackdrop },
@@ -134,12 +134,12 @@ internal fun NowPlayingBackdrop(
 
 // ═══ Private Helpers ═══
 
-private fun buildLandscapeAmbientModifier(
+private fun Modifier.landscapeAmbientBackground(
     edgePalette: ArtworkEdgePalette,
     fromEdgePalette: ArtworkEdgePalette?,
     transitionProgressState: State<Float>?,
     isCrossfading: Boolean,
-): Modifier = Modifier.drawWithCache {
+): Modifier = this.drawWithCache {
     val (horizBrush, vertBrush) = buildLandscapeBrushes(edgePalette)
     val fromBrushes = if (isCrossfading && (fromEdgePalette != null) && (fromEdgePalette != edgePalette)) {
         buildLandscapeBrushes(fromEdgePalette)
@@ -187,7 +187,7 @@ private fun buildLandscapeBrushes(edgePalette: ArtworkEdgePalette): Pair<Brush, 
     return horizBrush to vertBrush
 }
 
-private fun buildPortraitAmbientModifier(
+private fun Modifier.portraitAmbientBackground(
     edgePalette: ArtworkEdgePalette,
     fromEdgePalette: ArtworkEdgePalette?,
     latestBackdropProvider: () -> ImageBitmap?,
@@ -196,7 +196,7 @@ private fun buildPortraitAmbientModifier(
     lyricsBackdropProgressState: State<Float>,
     transitionProgressState: State<Float>?,
     isCrossfading: Boolean,
-): Modifier = Modifier.drawWithCache {
+): Modifier = this.drawWithCache {
     val topColor = Color(edgePalette.topArgb)
     val bottomColor = Color(edgePalette.bottomArgb)
     val midWashColor = Color(edgePalette.horizontalMidArgb)

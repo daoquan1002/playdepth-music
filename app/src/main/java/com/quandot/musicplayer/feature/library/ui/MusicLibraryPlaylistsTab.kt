@@ -149,7 +149,12 @@ fun PlaylistsListView(
                     modifier = rowWidthModifier,
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier.padding(
+                            start = 16.dp,
+                            top = 12.dp,
+                            end = if (pl.isSystem) 16.dp else 2.dp,
+                            bottom = 12.dp,
+                        ),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
@@ -214,7 +219,10 @@ fun PlaylistsListView(
                             )
                         } else {
                             Box {
-                                IconButton(onClick = { showMenu = true }) {
+                                IconButton(
+                                    onClick = { showMenu = true },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
                                     Icon(
                                         Icons.Default.MoreVert,
                                         contentDescription = moreDesc,

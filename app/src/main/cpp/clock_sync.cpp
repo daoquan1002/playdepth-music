@@ -145,10 +145,13 @@ void ClockSyncEngine::resetFeedbackLoopState(bool keepCanceling) {
     }
     fbValidLocal_ = 0;
     fbErrorStreak_ = 0;
+    fbPostLockErrorStreak_ = 0;
     lastFeedbackActivityMs_ = 0;
     lastFeedbackUpdateMs_ = 0;
     nextFeedbackSubmitMs_ = 0;
     fbZlpOnlySinceMs_ = 0;
+    fbPostLockBadActive_ = false;
+    fbPostLockBadSinceMs_ = 0;
 
     const ClockSyncMode initialMode = resolveInitialMode(config_, fbEnabled_);
     activeMode_.store(static_cast<int>(initialMode), std::memory_order_release);
@@ -216,7 +219,7 @@ bool ClockSyncEngine::onFeedbackTimeout(int64_t nowMs, bool expectCancelCompleti
 
     if (fbValidLocal_ > 0) {
         nextFeedbackSubmitMs_ = nowMs + FEEDBACK_ERROR_BACKOFF_MS;
-        return false;
+        return recordPostLockFailure(nowMs, FEEDBACK_ERROR_BURST_BACKOFF_THRESHOLD);
     }
 
     if (fbWatchdogActive_) {
@@ -239,7 +242,10 @@ bool ClockSyncEngine::onFeedbackSubmitError(int64_t nowMs, int /* errCode */) {
     errorFeedbackCount_.fetch_add(1, std::memory_order_relaxed);
 
     if (fbValidLocal_ > 0) {
-        if (fbErrorStreak_ >= FEEDBACK_ERROR_BURST_BACKOFF_THRESHOLD) {
+        if (recordPostLockFailure(nowMs, 1)) {
+            return true;
+        }
+        if (fbPostLockErrorStreak_ >= FEEDBACK_ERROR_BURST_BACKOFF_THRESHOLD) {
             nextFeedbackSubmitMs_ = nowMs + FEEDBACK_ERROR_BACKOFF_MS;
         }
         return false;
@@ -292,7 +298,11 @@ bool ClockSyncEngine::onFeedbackPacketReceived(
         errorFeedbackCount_.fetch_add(1, std::memory_order_relaxed);
 
         if (fbValidLocal_ > 0) {
-            if (fbErrorStreak_ >= FEEDBACK_ERROR_BURST_BACKOFF_THRESHOLD) {
+            if (recordPostLockFailure(nowMs, 1)) {
+                outWatchdogTripped = true;
+                return false;
+            }
+            if (fbPostLockErrorStreak_ >= FEEDBACK_ERROR_BURST_BACKOFF_THRESHOLD) {
                 nextFeedbackSubmitMs_ = nowMs + FEEDBACK_ERROR_BACKOFF_MS;
             }
             return false;
@@ -315,7 +325,13 @@ bool ClockSyncEngine::onFeedbackPacketReceived(
 
     if (actualLength == 0u) {
         fbErrorStreak_ = 0;
-        if (fbValidLocal_ == 0 && !fbWatchdogActive_) {
+        if (fbValidLocal_ > 0) {
+            if (recordPostLockFailure(nowMs, 0)) {
+                outWatchdogTripped = true;
+            }
+            return false;
+        }
+        if (!fbWatchdogActive_) {
             if (fbZlpOnlySinceMs_ == 0) {
                 fbZlpOnlySinceMs_ = nowMs;
             } else if ((nowMs - fbZlpOnlySinceMs_) >= std::max<int64_t>(FEEDBACK_ZLP_ONLY_WATCHDOG_MS, hangTimeoutMs_ * 2)) {
@@ -353,6 +369,9 @@ bool ClockSyncEngine::onFeedbackPacketReceived(
     }
 
     fbErrorStreak_ = 0;
+    fbPostLockErrorStreak_ = 0;
+    fbPostLockBadActive_ = false;
+    fbPostLockBadSinceMs_ = 0;
     nextFeedbackSubmitMs_ = 0;
 
     if (!fbWatchdogActive_ && fbWarmupSkipped_ < warmupSkipTarget_) {
@@ -497,6 +516,23 @@ bool ClockSyncEngine::onFeedbackPacketReceived(
     return true;
 }
 
+bool ClockSyncEngine::recordPostLockFailure(int64_t nowMs, int errorIncrement) noexcept {
+    if (errorIncrement > 0) {
+        fbPostLockErrorStreak_ += errorIncrement;
+    }
+    if (!fbPostLockBadActive_) {
+        fbPostLockBadActive_ = true;
+        fbPostLockBadSinceMs_ = nowMs;
+    }
+    const int64_t badWindowMs = std::max<int64_t>(FEEDBACK_ZLP_ONLY_WATCHDOG_MS, hangTimeoutMs_ * 2);
+    if (fbPostLockErrorStreak_ >= FEEDBACK_PRELOCK_MAX_ERRORS ||
+        (nowMs - fbPostLockBadSinceMs_) >= badWindowMs) {
+        tripWatchdog(nowMs);
+        return true;
+    }
+    return false;
+}
+
 void ClockSyncEngine::tripWatchdog(int64_t nowMs) {
     fbWatchdogActive_ = true;
     fbValidLocal_ = 0;
@@ -506,8 +542,11 @@ void ClockSyncEngine::tripWatchdog(int64_t nowMs) {
         v = 0.0;
     }
     fbErrorStreak_ = 0;
+    fbPostLockErrorStreak_ = 0;
     lastFeedbackUpdateMs_ = 0;
     fbZlpOnlySinceMs_ = 0;
+    fbPostLockBadActive_ = false;
+    fbPostLockBadSinceMs_ = 0;
     currentSamplesPerPacket_ = nominalSamplesPerPacket_;
     nextFeedbackSubmitMs_ = nowMs + FEEDBACK_WATCHDOG_PROBE_INTERVAL_MS;
 

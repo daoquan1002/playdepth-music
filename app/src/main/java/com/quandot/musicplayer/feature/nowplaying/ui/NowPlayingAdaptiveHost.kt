@@ -191,6 +191,7 @@ internal fun NowPlayingInlineLyricsSlot(
     isFocused: Boolean,
     isCompact: Boolean,
     isTabletExpanded: Boolean,
+    modifier: Modifier = Modifier,
     hideAccessibilityWhenNotFocused: Boolean = false,
     syncButtonBottomPadding: Dp = 10.dp,
     syncButtonOffsetYPxProvider: (() -> Float)? = null,
@@ -198,7 +199,6 @@ internal fun NowPlayingInlineLyricsSlot(
     edgeFadeBottomColor: Color?,
     onLyricsCacheUpdated: (() -> Unit)? = null,
     lyricsBackState: PredictiveBackState,
-    panelModifier: Modifier = Modifier,
     graphicsLayerBlock: GraphicsLayerScope.() -> Unit,
 ) {
     val isSlotActive = isSheetActive && isVisible
@@ -258,7 +258,7 @@ internal fun NowPlayingInlineLyricsSlot(
                 chipContentColor = palette.chipContentColor,
                 edgeFadeTopColor = edgeFadeTopColor,
                 edgeFadeBottomColor = edgeFadeBottomColor,
-                modifier = panelModifier
+                modifier = modifier
                     .fillMaxSize()
                     .predictiveBackInline(lyricsBackState),
             )
@@ -279,12 +279,12 @@ internal fun NowPlayingInlineQueueSlot(
     isCompactRows: Boolean,
     borderless: Boolean,
     bottomExtraPadding: Dp,
+    modifier: Modifier = Modifier,
     hideAccessibilityWhenNotFocused: Boolean = false,
     edgeFadeTopColor: Color? = null,
     edgeFadeBottomColor: Color? = null,
     queueBackState: PredictiveBackState,
     viewModel: MusicViewModel?,
-    panelModifier: Modifier = Modifier,
     graphicsLayerBlock: GraphicsLayerScope.() -> Unit,
 ) {
     val isSlotActive = isSheetActive && isVisible
@@ -337,7 +337,7 @@ internal fun NowPlayingInlineQueueSlot(
                 onReorderQueue = actions.onReorderQueue,
                 onRemoveFromQueue = actions.onRemoveFromQueue,
                 onDraggingChanged = actions.onQueueDraggingChanged,
-                modifier = panelModifier
+                modifier = modifier
                     .fillMaxSize()
                     .predictiveBackInline(queueBackState),
             )

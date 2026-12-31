@@ -1,9 +1,11 @@
 /** BluetoothAudioSettingsPage — Adaptive 3-card Bluetooth A2DP settings screen. */
 package com.quandot.musicplayer.feature.settings.ui
 
+import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -35,10 +38,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.bluetooth.PlayDepthBluetoothCodecManager
 import com.quandot.musicplayer.core.bluetooth.permission.BluetoothPermissionHelper
+import com.quandot.musicplayer.core.common.PermissionHelper
 import com.quandot.musicplayer.feature.settings.ui.components.SettingsSubPageScaffold
 import com.quandot.musicplayer.feature.settings.ui.components.rememberIsTabletSettingsViewport
 
@@ -53,15 +60,25 @@ internal fun BluetoothAudioSettingsPage(
     onBackClick: () -> Unit,
 ) {
     val context = LocalContext.current
+    val appContext = remember(context) { context.applicationContext }
     val lifecycleOwner = LocalLifecycleOwner.current
     val layout = rememberAdaptiveLayoutInfo()
     val isTabletViewport = rememberIsTabletSettingsViewport()
     val listState = rememberLazyListState()
-    var askedPermissionOnce by remember { mutableStateOf(false) }
+    var askedPermissionOnce by rememberSaveable { mutableStateOf(false) }
+    var promptedBefore by remember { mutableStateOf(askedPermissionOnce) }
+    val initialSyncCompleted = remember { AtomicBoolean(false) }
 
-    LaunchedEffect(Unit) {
-        PlayDepthBluetoothCodecManager.init(context)
-        PlayDepthBluetoothCodecManager.refreshPermissionState(context)
+    LaunchedEffect(appContext) {
+        val persistedPrompted = withContext(Dispatchers.IO) {
+            PlayDepthBluetoothCodecManager.init(appContext)
+            PermissionHelper.hasPromptedNearbyDevicesPermission(appContext)
+        }
+        if (persistedPrompted && !promptedBefore) {
+            promptedBefore = true
+        }
+        PlayDepthBluetoothCodecManager.refreshPermissionStateIfInitialized(appContext)
+        initialSyncCompleted.set(true)
     }
 
     val uiState by PlayDepthBluetoothCodecManager.uiState.collectAsStateWithLifecycle()
@@ -70,13 +87,14 @@ internal fun BluetoothAudioSettingsPage(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
     ) {
         askedPermissionOnce = true
-        PlayDepthBluetoothCodecManager.refreshPermissionState(context)
+        promptedBefore = true
+        PlayDepthBluetoothCodecManager.refreshPermissionState(appContext)
     }
 
-    DisposableEffect(lifecycleOwner, context) {
+    DisposableEffect(lifecycleOwner, appContext) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                PlayDepthBluetoothCodecManager.refreshPermissionState(context)
+            if ((event == Lifecycle.Event.ON_RESUME) && initialSyncCompleted.get()) {
+                PlayDepthBluetoothCodecManager.refreshPermissionStateIfInitialized(appContext)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -85,10 +103,17 @@ internal fun BluetoothAudioSettingsPage(
 
     val activity = remember(context) { context.findActivity() }
     val requiredPerms = remember { BluetoothPermissionHelper.requiredRuntimePermissions() }
+    val gatedConnectPerm = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Manifest.permission.BLUETOOTH_CONNECT
+        } else {
+            Manifest.permission.BLUETOOTH
+        }
+    }
     val permanentlyDenied = !uiState.permissionState.isReady &&
-        askedPermissionOnce &&
-        activity != null &&
-        requiredPerms.any { perm -> !ActivityCompat.shouldShowRequestPermissionRationale(activity, perm) }
+        (askedPermissionOnce || promptedBefore) &&
+        (activity != null) &&
+        !ActivityCompat.shouldShowRequestPermissionRationale(activity, gatedConnectPerm)
 
     val onPermissionAction: () -> Unit = {
         if (permanentlyDenied) {
@@ -96,6 +121,9 @@ internal fun BluetoothAudioSettingsPage(
                 context.startActivity(BluetoothPermissionHelper.buildAppDetailsSettingsIntent(context))
             }
         } else {
+            askedPermissionOnce = true
+            promptedBefore = true
+            PermissionHelper.markNearbyDevicesPermissionPrompted(appContext)
             permissionLauncher.launch(requiredPerms)
         }
     }
@@ -141,12 +169,8 @@ internal fun BluetoothAudioSettingsPage(
                                 uiState = uiState,
                                 permanentlyDenied = permanentlyDenied,
                                 onPermissionAction = onPermissionAction,
-                                onRequestSwitch = { req ->
-                                    PlayDepthBluetoothCodecManager.requestManualSwitch(req)
-                                },
-                                onUpdateSettings = { transform ->
-                                    PlayDepthBluetoothCodecManager.updateSettings(transform)
-                                },
+                                onRequestSwitch = PlayDepthBluetoothCodecManager::requestManualSwitch,
+                                onUpdateSettings = PlayDepthBluetoothCodecManager::updateSettings,
                             )
                         }
                     }
@@ -160,9 +184,7 @@ internal fun BluetoothAudioSettingsPage(
                         item(key = "bt_auto_match_card", contentType = APP_CONTENT_TYPE_SECTION_CARD) {
                             BluetoothAutoMatchCard(
                                 uiState = uiState,
-                                onUpdateSettings = { transform ->
-                                    PlayDepthBluetoothCodecManager.updateSettings(transform)
-                                },
+                                onUpdateSettings = PlayDepthBluetoothCodecManager::updateSettings,
                             )
                         }
                     }
@@ -187,20 +209,14 @@ internal fun BluetoothAudioSettingsPage(
                             uiState = uiState,
                             permanentlyDenied = permanentlyDenied,
                             onPermissionAction = onPermissionAction,
-                            onRequestSwitch = { req ->
-                                PlayDepthBluetoothCodecManager.requestManualSwitch(req)
-                            },
-                            onUpdateSettings = { transform ->
-                                PlayDepthBluetoothCodecManager.updateSettings(transform)
-                            },
+                            onRequestSwitch = PlayDepthBluetoothCodecManager::requestManualSwitch,
+                            onUpdateSettings = PlayDepthBluetoothCodecManager::updateSettings,
                         )
                     }
                     item(key = "bt_auto_match_card", contentType = APP_CONTENT_TYPE_SECTION_CARD) {
                         BluetoothAutoMatchCard(
                             uiState = uiState,
-                            onUpdateSettings = { transform ->
-                                PlayDepthBluetoothCodecManager.updateSettings(transform)
-                            },
+                            onUpdateSettings = PlayDepthBluetoothCodecManager::updateSettings,
                         )
                     }
                 }

@@ -1,7 +1,7 @@
 {
-  "version": "1.4.0-rc",
-  "versionCode": 124,
+  "version": "1.4.0-stable",
+  "versionCode": 125,
   "url": "https://github.com/daoquan1002/playdepth-music/releases/latest",
   "forceUpdate": true,
-  "changelog": "PlayDepth - v1.4.0-rc"
+  "changelog": "PlayDepth - Happy New Year!"
 }

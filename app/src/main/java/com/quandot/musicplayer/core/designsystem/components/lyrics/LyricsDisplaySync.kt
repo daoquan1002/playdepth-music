@@ -57,6 +57,11 @@ internal fun rememberLyricsPresentationLeadProvider(
 }
 
 // ═══ Android Choreographer Implementation ═══
+private interface VsyncTracker {
+    fun start()
+    fun stop()
+}
+
 private class AndroidLyricsPresentationLeadProvider(
     private val view: View,
 ) : LyricsPresentationLeadProvider {
@@ -64,7 +69,7 @@ private class AndroidLyricsPresentationLeadProvider(
     private var sampledRefreshPeriodNs = 0L
     private var active = false
     private var continuous = false
-    private val vsyncTracker = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    private val vsyncTracker: VsyncTracker? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Api33VsyncTracker()
     } else {
         null
@@ -123,15 +128,15 @@ private class AndroidLyricsPresentationLeadProvider(
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private inner class Api33VsyncTracker : Choreographer.VsyncCallback {
+    private inner class Api33VsyncTracker : VsyncTracker, Choreographer.VsyncCallback {
         private val choreographer = Choreographer.getInstance()
 
-        fun start() {
+        override fun start() {
             choreographer.removeVsyncCallback(this)
             choreographer.postVsyncCallback(this)
         }
 
-        fun stop() {
+        override fun stop() {
             choreographer.removeVsyncCallback(this)
         }
 

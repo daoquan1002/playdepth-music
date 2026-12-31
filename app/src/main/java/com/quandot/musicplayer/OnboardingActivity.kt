@@ -1,6 +1,6 @@
 /**
  * OnboardingActivity — Standalone onboarding Activity coordinating library scan mode selection,
- * SAF folder picking, and optional runtime permissions.
+ * SAF folder picking, and storage permissions.
  */
 package com.quandot.musicplayer
 
@@ -239,13 +239,6 @@ class OnboardingActivity : ComponentActivity() {
                 }
             }
 
-            val notificationPermissionLauncher = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.RequestPermission()
-            ) {
-                PermissionHelper.markNotificationPermissionPrompted(this@OnboardingActivity)
-                refreshPermissions()
-            }
-
             val legacyStorageLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestMultiplePermissions()
             ) {
@@ -327,18 +320,11 @@ class OnboardingActivity : ComponentActivity() {
                             onPickSafFolder = { runCatching { pickSafFolderLauncher.launch(null) } },
                             onRemoveSafFolder = ::handleRemoveSafFolder,
                             onRequestStoragePermission = ::handleRequestStoragePermission,
-                            onRequestNotificationPermission = {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    PermissionHelper.markNotificationPermissionPrompted(this@OnboardingActivity)
-                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                }
-                            },
                             onStartApp = {
                                 PermissionHelper.setScanMode(this@OnboardingActivity, selectedScanMode)
                                 val verified = refreshPermissions(selectedScanMode)
                                 if (verified.allRequiredGranted) {
                                     PermissionHelper.markWelcomeCompleted(this@OnboardingActivity)
-                                    PermissionHelper.markNotificationPermissionPrompted(this@OnboardingActivity)
                                     navigateToMain(animated = true)
                                 }
                             },

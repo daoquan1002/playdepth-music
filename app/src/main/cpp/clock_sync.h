@@ -109,6 +109,7 @@ private:
 
     void resetFeedbackLoopState(bool keepCanceling);
     void tripWatchdog(int64_t nowMs);
+    bool recordPostLockFailure(int64_t nowMs, int errorIncrement) noexcept;
 
     ClockSyncConfig config_{};
     double packetsPerSecond_ = 8000.0;
@@ -132,10 +133,13 @@ private:
     int fbMedianCount_ = 0;
     int64_t fbValidLocal_ = 0;
     int fbErrorStreak_ = 0;
+    int fbPostLockErrorStreak_ = 0;
     int64_t lastFeedbackActivityMs_ = 0;
     int64_t lastFeedbackUpdateMs_ = 0;
     int64_t nextFeedbackSubmitMs_ = 0;
     int64_t fbZlpOnlySinceMs_ = 0;
+    bool fbPostLockBadActive_ = false;
+    int64_t fbPostLockBadSinceMs_ = 0;
 
     std::atomic<int> activeMode_{static_cast<int>(ClockSyncMode::NONE)};
     std::atomic<bool> feedbackLocked_{false};

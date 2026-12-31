@@ -5,15 +5,23 @@ import android.app.ActivityManager
 import android.app.Application
 import android.content.ComponentCallbacks2
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.res.Configuration
 import android.os.Build
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 
 import com.quandot.musicplayer.core.artwork.AlbumArtManager
 import com.quandot.musicplayer.core.audio.AudioReactiveAnalyzer
 import com.quandot.musicplayer.core.audio.AudioSpecsHelper
+import com.quandot.musicplayer.core.audio.LocaleChangedReceiver
+import com.quandot.musicplayer.core.audio.PlaybackNotificationChannelSync
+import com.quandot.musicplayer.core.audio.PlaybackService
 import com.quandot.musicplayer.core.common.AppDispatchers
 import com.quandot.musicplayer.core.common.AppLogManager
 import com.quandot.musicplayer.core.common.PDLog
@@ -28,6 +36,8 @@ import com.quandot.musicplayer.feature.settings.data.OpenSourceLicenses
 
 // ═══ Application ═══
 class MusicApplication : Application() {
+
+    private val localeChangedReceiver = LocaleChangedReceiver()
 
     companion object {
         fun trimUiHiddenCaches(context: android.content.Context) {
@@ -66,6 +76,31 @@ class MusicApplication : Application() {
             }.getOrDefault(defaultValue = false)
             PortraitBackdropBitmapCache.configure(isLowRam = isLowRam)
             EmptyCoverRasterCache.prewarmBackground(this)
+            registerLocaleChangedFallback()
+            persistenceScope.launch {
+                PlaybackNotificationChannelSync.sync(this@MusicApplication, forceChannelLookup = true)
+            }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        persistenceScope.launch {
+            PlaybackNotificationChannelSync.sync(this@MusicApplication, forceChannelLookup = true)
+        }
+        PlaybackService.onLocaleChanged()
+    }
+
+    private fun registerLocaleChangedFallback() {
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                localeChangedReceiver,
+                IntentFilter(Intent.ACTION_LOCALE_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }.onFailure { err ->
+            PDLog.w(PDLog.UI, "LOCALE_RECEIVER_REG_FAIL", "err=${err.message}")
         }
     }
 

@@ -506,6 +506,11 @@ internal class PlaybackControlManager(
         )
     }
 
+    fun appendToOriginalQueueSnapshot(items: List<MediaItem>) {
+        if (items.isEmpty() || !PlaybackService._physicalShuffleEnabled.value || originalMediaItems.isEmpty()) return
+        originalMediaItems = appendMediaIdOrderedItems(originalMediaItems, items)
+    }
+
     fun removeFromOriginalQueueSnapshot(mediaId: String) {
         if (originalMediaItems.isEmpty()) return
         originalMediaItems = removeMediaIdOrderedItem(

@@ -85,10 +85,14 @@ internal class MusicWebDavController(
     private val exceptionHandler: CoroutineExceptionHandler,
     private val songsByIdProvider: () -> Map<Long, Song>,
     private val minAudioDurationSecProvider: () -> Int,
+    private val currentSongProvider: () -> Song?,
     private val onRefreshLibraryFromDbCache: suspend (Boolean, Boolean, Boolean) -> Unit,
     private val onPlaySong: (Song, List<Song>, String) -> Unit,
+    private val onPlayAll: (List<Song>, Int, String) -> Unit,
+    private val onShuffleAll: (List<Song>, String) -> Unit,
     private val onPlayNext: (Song) -> Unit,
     private val onAddToQueue: (Song) -> Unit,
+    private val onAddSongsToQueue: (List<Song>, String?) -> Int,
     private val onSongEnriched: (Song) -> Unit,
     private val onPurgeDeletedAccountFromQueue: (String) -> Unit,
 ) {
@@ -306,6 +310,44 @@ internal class MusicWebDavController(
         val song = buildWebDavSongForBrowse(account, entry)
         onAddToQueue(song)
         probeWebDavTrackInBackground(account, entry, song)
+    }
+
+    fun playAllWebDavEntries(
+        account: WebDavAccount,
+        folderEntries: List<WebDavEntry>,
+        folderDisplayName: String,
+    ) {
+        val audioEntries = folderEntries.filter { it.isAudio }
+        if (audioEntries.isEmpty()) return
+        val songs = mapWebDavAudioEntriesToSongs(account, audioEntries, songsByIdProvider())
+        if (songs.isEmpty()) return
+        onPlayAll(songs, 0, folderDisplayName)
+        probeWebDavTrackInBackground(account, audioEntries.first(), songs.first())
+    }
+
+    fun shuffleWebDavEntries(
+        account: WebDavAccount,
+        folderEntries: List<WebDavEntry>,
+        folderDisplayName: String,
+    ) {
+        val audioEntries = folderEntries.filter { it.isAudio }
+        if (audioEntries.isEmpty()) return
+        val songs = mapWebDavAudioEntriesToSongs(account, audioEntries, songsByIdProvider())
+        if (songs.isEmpty()) return
+        onShuffleAll(songs, folderDisplayName)
+        val startedId = currentSongProvider()?.id
+        val startedIdx = startedId?.let { id -> songs.indexOfFirst { it.id == id } }?.takeIf { it >= 0 } ?: 0
+        probeWebDavTrackInBackground(account, audioEntries[startedIdx], songs[startedIdx])
+    }
+
+    fun addWebDavEntriesToQueue(
+        account: WebDavAccount,
+        folderEntries: List<WebDavEntry>,
+        folderDisplayName: String,
+    ): Int {
+        val songs = mapWebDavAudioEntriesToSongs(account, folderEntries, songsByIdProvider())
+        if (songs.isEmpty()) return 0
+        return onAddSongsToQueue(songs, folderDisplayName)
     }
 
     // ═══ Offline Cache Management ═══

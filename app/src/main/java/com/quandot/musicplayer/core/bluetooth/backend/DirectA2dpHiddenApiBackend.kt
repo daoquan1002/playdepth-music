@@ -87,6 +87,7 @@ class DirectA2dpHiddenApiBackend(
 
         val activeDevice = BluetoothHiddenApiBridge.getActiveDevice(proxy)
         if (activeDevice == null) {
+            lastConnectedDeviceAddress = null
             return readAudioDeviceInfoFallback(
                 ts = ts,
                 reason = "No active A2DP device connected",
@@ -185,7 +186,8 @@ class DirectA2dpHiddenApiBackend(
             ?: return CodecSwitchResult.Failed("No active A2DP device connected")
 
         val normalizedTarget = normalizeTargetCodecSpecific(proxy, device, target)
-        val changeWaiter = eventMonitor.registerCodecConfigChangeWaiter()
+        val deviceAddress = runCatching { device.address }.getOrNull()
+        val changeWaiter = eventMonitor.registerCodecConfigChangeWaiter(deviceAddress)
         val changed = try {
             val writeError = BluetoothHiddenApiBridge.setCodecConfigPreference(proxy, device, normalizedTarget)
             if (writeError != null) {
@@ -204,28 +206,42 @@ class DirectA2dpHiddenApiBackend(
         return verifyReadback(proxy, device, normalizedTarget)
     }
 
+    override fun onAdapterDisabled() {
+        closeA2dpProxyInternal(markReleased = false, clearDeviceTracking = true)
+    }
+
     override fun release() {
-        val adapter = bluetoothAdapter
-        val proxyToClose: BluetoothA2dp?
-        synchronized(proxyLock) {
-            released = true
-            proxyToClose = a2dpProxy
-            a2dpProxy = null
-            proxyBindingDeferred?.complete(null)
-            proxyBindingDeferred = null
-        }
-        if (adapter != null && proxyToClose != null) {
-            runCatching { adapter.closeProfileProxy(BluetoothProfile.A2DP, proxyToClose) }
-        }
+        closeA2dpProxyInternal(markReleased = true, clearDeviceTracking = true)
     }
 
     // ═══ Private Helpers ═══
 
+    private fun closeA2dpProxyInternal(markReleased: Boolean, clearDeviceTracking: Boolean) {
+        val adapter = bluetoothAdapter
+        val proxyToClose: BluetoothA2dp?
+        synchronized(proxyLock) {
+            if (markReleased) released = true
+            proxyToClose = a2dpProxy
+            a2dpProxy = null
+            proxyBindingDeferred?.complete(null)
+            proxyBindingDeferred = null
+            if (clearDeviceTracking) {
+                lastConnectedDeviceAddress = null
+            }
+        }
+        if ((adapter != null) && (proxyToClose != null)) {
+            runCatching { adapter.closeProfileProxy(BluetoothProfile.A2DP, proxyToClose) }
+        }
+    }
+
     private suspend fun getOrBindA2dpProxy(): BluetoothA2dp? {
         if (released) return null
-        a2dpProxy?.let { return it }
         val adapter = bluetoothAdapter ?: return null
-        if (!runCatching { adapter.isEnabled }.getOrElse { false }) return null
+        if (!runCatching { adapter.isEnabled }.getOrElse { false }) {
+            closeA2dpProxyInternal(markReleased = false, clearDeviceTracking = true)
+            return null
+        }
+        a2dpProxy?.let { return it }
 
         val deferred = synchronized(proxyLock) {
             if (released) return null
@@ -236,21 +252,30 @@ class DirectA2dpHiddenApiBackend(
                     override fun onServiceConnected(profile: Int, proxy: BluetoothProfile?) {
                         if (profile != BluetoothProfile.A2DP) return
                         val a2dp = proxy as? BluetoothA2dp
-                        val shouldCloseImmediately: Boolean
+                        var proxyToClose: BluetoothA2dp? = null
+                        var extraPendingToComplete: CompletableDeferred<BluetoothA2dp?>? = null
                         synchronized(proxyLock) {
-                            shouldCloseImmediately = released
-                            if (released) {
-                                proxyBindingDeferred?.complete(null)
-                                proxyBindingDeferred = null
+                            val adapterOff = !runCatching { adapter.isEnabled }.getOrElse { false }
+                            if (released || adapterOff || (a2dpProxy != null)) {
+                                proxyToClose = a2dp
+                                if (proxyBindingDeferred === created) {
+                                    proxyBindingDeferred = null
+                                }
                             } else {
                                 a2dpProxy = a2dp
                                 canWriteCodecConfig = true
-                                proxyBindingDeferred?.complete(a2dp)
+                                val currentPending = proxyBindingDeferred
                                 proxyBindingDeferred = null
+                                if ((currentPending != null) && (currentPending !== created)) {
+                                    extraPendingToComplete = currentPending
+                                }
                             }
                         }
-                        if (shouldCloseImmediately && (a2dp != null)) {
-                            runCatching { adapter.closeProfileProxy(BluetoothProfile.A2DP, a2dp) }
+                        val resolved = if (proxyToClose == null) a2dp else null
+                        created.complete(resolved)
+                        extraPendingToComplete?.complete(resolved)
+                        if (proxyToClose != null) {
+                            runCatching { adapter.closeProfileProxy(BluetoothProfile.A2DP, proxyToClose) }
                         }
                     }
 
@@ -258,9 +283,11 @@ class DirectA2dpHiddenApiBackend(
                         if (profile != BluetoothProfile.A2DP) return
                         synchronized(proxyLock) {
                             a2dpProxy = null
-                            proxyBindingDeferred?.complete(null)
-                            proxyBindingDeferred = null
+                            if (proxyBindingDeferred === created) {
+                                proxyBindingDeferred = null
+                            }
                         }
+                        created.complete(null)
                     }
                 }
                 val started = runCatching {

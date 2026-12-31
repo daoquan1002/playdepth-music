@@ -16,10 +16,6 @@ import androidx.compose.ui.graphics.Color
 import kotlin.math.PI
 import kotlin.math.cos
 
-import com.quandot.musicplayer.core.designsystem.theme.LocalIsUiForeground
-import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
-import com.quandot.musicplayer.core.designsystem.theme.LocalScreenVisible
-
 // ═══ Constants ═══
 private const val MAX_EQ_DT_SEC = 0.08f
 private const val EQ_PHASE_WRAP_SEC = 287.04f
@@ -28,7 +24,7 @@ private const val EQ_PHASE_WRAP_SEC = 287.04f
 
 /**
  * Lightweight 3-bar equalizer pulse rendered on the active track thumbnail or track slot.
- * Allocates zero animation loops when paused or off-screen and updates at native VSync cadence.
+ * Allocates zero animation loops when paused and updates at native VSync cadence.
  */
 @Composable
 internal fun QueueEqualizerIndicator(
@@ -36,11 +32,7 @@ internal fun QueueEqualizerIndicator(
     barColor: Color,
     modifier: Modifier = Modifier,
 ) {
-    val shouldAnimate = isPlaying &&
-        LocalScreenVisible.current &&
-        LocalIsUiForeground.current.value &&
-        LocalMotionConfig.current.value.animationsEnabled
-    if (!shouldAnimate) {
+    if (!isPlaying) {
         Spacer(
             modifier = modifier.drawWithCache {
                 val barW = size.width * 0.22f

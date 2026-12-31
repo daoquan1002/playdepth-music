@@ -408,6 +408,8 @@ internal class PlaybackQueueCoordinator(
             controller.play()
             isPlayingFlow.value = true
             bridge.startAnchorSync()
+        } else if (controller.playWhenReady || controller.isPlaying) {
+            controller.pause()
         }
         if (useSingleBatch) {
             if (queueSyncEpoch.get() == myEpoch) {
@@ -547,6 +549,7 @@ internal class PlaybackQueueCoordinator(
                     autoPlay = wasPlaying,
                     shuffleEnabled = shuffleEnabled,
                     originalSongs = if (shuffleEnabled) origSnapshot else emptyList(),
+                    armRestoreHold = (preservePos > 0L) && (bridge.pendingTrackMediaId == null),
                 )
             }
         }
@@ -605,6 +608,104 @@ internal class PlaybackQueueCoordinator(
     fun playNext(song: Song) = insertSongIntoQueue(song, insertAfterCurrent = true)
 
     fun addToQueue(song: Song) = insertSongIntoQueue(song, insertAfterCurrent = false)
+
+    fun addSongsToQueue(songs: List<Song>, sourceName: String? = null): Int {
+        if (songs.isEmpty()) return 0
+        invalidateSourceCache()
+        cancelRestoreJobs()
+        val cancelledPrep = queuePrepareJob?.isActive == true
+        cancelTransientPrep()
+
+        val songsToAdd = assignInstanceIds(songs)
+        val resolved = resolveGenericBatchQueueAppend(
+            existingQueue = _currentQueue.value,
+            existingOriginalQueue = _originalQueue.value,
+            itemsToAdd = songsToAdd,
+            currentIndex = _currentQueueIndex.value,
+            currentItem = currentSongFlow.value,
+            isShuffleEnabled = isShuffleFlow.value,
+        )
+        val wasEmpty = resolved.wasEmpty
+        _currentQueue.value = resolved.queue
+        _originalQueue.value = resolved.originalQueue
+        if (wasEmpty) {
+            _currentQueueIndex.value = resolved.currentIndex
+            currentSongFlow.value = resolved.currentItem
+            if (!sourceName.isNullOrBlank()) {
+                setQueueSource(sourceName)
+                prefs.edit { putString(PREF_QUEUE_SOURCE, sourceName) }
+            }
+        }
+        saveQueueToPrefs()
+
+        val live = getMediaController()
+        if (live == null) {
+            controllerQueueDesynced = true
+            localQueueMutationPending = true
+            bridge.ensureConnected()
+            return songsToAdd.size
+        }
+        if (cancelledPrep || controllerQueueDesynced || (live.mediaItemCount == 0)) {
+            controllerQueueDesynced = true
+            localQueueMutationPending = true
+            resyncControllerQueue(startPosMs = if (wasEmpty) 0L else null)
+            return songsToAdd.size
+        }
+
+        if (songsToAdd.size <= LARGE_QUEUE_STAGED_MIN_SIZE) {
+            val items = songsToAdd.map(::buildPlaybackMediaItem)
+            if (isShuffleFlow.value) {
+                PlaybackServiceGateway.appendToOriginalQueueSnapshot(items)
+            }
+            try {
+                live.addMediaItems(items)
+            } catch (e: Exception) {
+                PDLog.w(PDLog.UI, "QUEUE_APPEND_ERR", "count=${songsToAdd.size} err=${e.message}", e)
+                controllerQueueDesynced = true
+                localQueueMutationPending = true
+                resyncControllerQueue()
+            }
+            return songsToAdd.size
+        }
+
+        val myEpoch = queueSyncEpoch.incrementAndGet()
+        controllerQueueDesynced = true
+        localQueueMutationPending = true
+        queuePrepareJob = scope.launch(exceptionHandler) {
+            val items = withContext(Dispatchers.Default) {
+                songsToAdd.map(::buildPlaybackMediaItem)
+            }
+            currentCoroutineContext().ensureActive()
+            val activeController = getMediaController() ?: return@launch
+            if ((queueSyncEpoch.get() != myEpoch) || !isControllerStillActive(activeController)) return@launch
+            if (isShuffleFlow.value) {
+                PlaybackServiceGateway.appendToOriginalQueueSnapshot(items)
+            }
+            try {
+                addMediaItemsChunked(
+                    controller = activeController,
+                    items = items,
+                    insertAtHead = false,
+                    insertIndex = -1,
+                    expectedEpoch = myEpoch,
+                )
+                if (queueSyncEpoch.get() == myEpoch) {
+                    controllerQueueDesynced = false
+                    localQueueMutationPending = false
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                PDLog.w(PDLog.UI, "QUEUE_APPEND_CHUNK_ERR", "count=${songsToAdd.size} err=${e.message}", e)
+                if (queueSyncEpoch.get() == myEpoch) {
+                    controllerQueueDesynced = true
+                    localQueueMutationPending = true
+                    resyncControllerQueue()
+                }
+            }
+        }
+        return songsToAdd.size
+    }
 
     private fun insertSongIntoQueue(song: Song, insertAfterCurrent: Boolean) {
         invalidateSourceCache()
@@ -864,21 +965,27 @@ internal class PlaybackQueueCoordinator(
             return
         }
         val cBeforeCompute = getMediaController() ?: return
-        val fallbackIdx = if (!wasDesynced && (cBeforeCompute.currentMediaItemIndex in liveQueue.indices)) {
-            cBeforeCompute.currentMediaItemIndex
-        } else {
-            _currentQueueIndex.value.coerceIn(0, liveQueue.lastIndex)
-        }
-        val activeFallback = currentSongFlow.value ?: liveQueue[fallbackIdx]
-        val activeSongIdx = findMatchingSongIndex(liveQueue, activeFallback).takeIf { it >= 0 } ?: fallbackIdx
-        val activeSong = liveQueue[activeSongIdx]
+        var activeSongIdx = resolveShuffleAnchorIndex(
+            queue = liveQueue,
+            liveMediaId = cBeforeCompute.currentMediaItem?.mediaId?.takeIf { bridge.pendingTrackMediaId == null },
+            controllerIndex = if (!wasDesynced) cBeforeCompute.currentMediaItemIndex else -1,
+            optimisticIndex = _currentQueueIndex.value,
+            currentSong = currentSongFlow.value,
+        )
+        var activeSong = liveQueue[activeSongIdx]
 
         if (newShuffle) {
-            val (shuffledQueue, otherMediaItems, origMediaItems) = withContext(Dispatchers.Default) {
-                val others = liveQueue.filterIndexed { index, _ -> index != activeSongIdx }.shuffled()
-                Triple(listOf(activeSong) + others, others.map(::buildPlaybackMediaItem), origSnapshot.map(::buildPlaybackMediaItem))
-            }
+            var computed = computeShuffleBatch(liveQueue, activeSongIdx, activeSong, origSnapshot)
             currentCoroutineContext().ensureActive()
+            val c = getMediaController() ?: return
+            resolveUpdatedShuffleAnchorIndexIfShifted(c, liveQueue, wasDesynced, activeSongIdx, activeSong)?.let { shifted ->
+                activeSongIdx = shifted
+                activeSong = liveQueue[shifted]
+                currentSongFlow.value = activeSong
+                computed = computeShuffleBatch(liveQueue, activeSongIdx, activeSong, origSnapshot)
+                currentCoroutineContext().ensureActive()
+            }
+            val (shuffledQueue, otherMediaItems, origMediaItems) = computed
             controllerQueueDesynced = true
             _currentQueue.value = shuffledQueue
             _currentQueueIndex.value = 0
@@ -886,7 +993,6 @@ internal class PlaybackQueueCoordinator(
             _isQueueShuffling.value = false
             saveQueueToPrefs()
 
-            val c = getMediaController() ?: return
             val currentLiveIdx = reconcileLiveControllerForShuffle(c, activeSong, true, origMediaItems) ?: return
             val myEpoch = queueSyncEpoch.incrementAndGet()
             PlaybackServiceGateway.setPhysicalShuffleState(enabled = true, originalMediaItems = origMediaItems)
@@ -899,25 +1005,17 @@ internal class PlaybackQueueCoordinator(
                 localQueueMutationPending = false
             }
         } else {
-            val (restoredQueue, origIdx, itemLists) = withContext(Dispatchers.Default) {
-                val foundIdx = findMatchingSongIndex(origSnapshot, activeSong)
-                val restoredMutable = origSnapshot.toMutableList()
-                val resolvedIdx = if (foundIdx >= 0) {
-                    restoredMutable[foundIdx] = activeSong
-                    foundIdx
-                } else {
-                    restoredMutable.add(0, activeSong)
-                    0
-                }
-                val finalList = restoredMutable.toList()
-                Triple(
-                    finalList,
-                    resolvedIdx,
-                    finalList.subList(0, resolvedIdx).map(::buildPlaybackMediaItem) to
-                        finalList.subList(resolvedIdx + 1, finalList.size).map(::buildPlaybackMediaItem),
-                )
-            }
+            var computed = computeUnshuffleBatch(origSnapshot, activeSong)
             currentCoroutineContext().ensureActive()
+            val c = getMediaController() ?: return
+            resolveUpdatedShuffleAnchorIndexIfShifted(c, liveQueue, wasDesynced, activeSongIdx, activeSong)?.let { shifted ->
+                activeSongIdx = shifted
+                activeSong = liveQueue[shifted]
+                currentSongFlow.value = activeSong
+                computed = computeUnshuffleBatch(origSnapshot, activeSong)
+                currentCoroutineContext().ensureActive()
+            }
+            val (restoredQueue, origIdx, itemLists) = computed
             val (beforeItems, afterItems) = itemLists
             controllerQueueDesynced = true
             _currentQueue.value = restoredQueue
@@ -927,7 +1025,6 @@ internal class PlaybackQueueCoordinator(
             _isQueueShuffling.value = false
             saveQueueToPrefs()
 
-            val c = getMediaController() ?: return
             val currentLiveIdx = reconcileLiveControllerForShuffle(c, activeSong, false, emptyList()) ?: return
             val myEpoch = queueSyncEpoch.incrementAndGet()
             PlaybackServiceGateway.setPhysicalShuffleState(enabled = false, originalMediaItems = emptyList())
@@ -941,6 +1038,58 @@ internal class PlaybackQueueCoordinator(
                 localQueueMutationPending = false
             }
         }
+    }
+
+    private suspend fun computeShuffleBatch(
+        liveQueue: List<Song>,
+        activeSongIdx: Int,
+        activeSong: Song,
+        origSnapshot: List<Song>,
+    ): Triple<List<Song>, List<MediaItem>, List<MediaItem>> = withContext(Dispatchers.Default) {
+        val others = liveQueue.filterIndexed { index, _ -> index != activeSongIdx }.shuffled()
+        Triple(listOf(activeSong) + others, others.map(::buildPlaybackMediaItem), origSnapshot.map(::buildPlaybackMediaItem))
+    }
+
+    private suspend fun computeUnshuffleBatch(
+        origSnapshot: List<Song>,
+        activeSong: Song,
+    ): Triple<List<Song>, Int, Pair<List<MediaItem>, List<MediaItem>>> = withContext(Dispatchers.Default) {
+        val foundIdx = findMatchingSongIndex(origSnapshot, activeSong)
+        val restoredMutable = origSnapshot.toMutableList()
+        val resolvedIdx = if (foundIdx >= 0) {
+            restoredMutable[foundIdx] = activeSong
+            foundIdx
+        } else {
+            restoredMutable.add(0, activeSong)
+            0
+        }
+        val finalList = restoredMutable.toList()
+        Triple(
+            finalList,
+            resolvedIdx,
+            finalList.subList(0, resolvedIdx).map(::buildPlaybackMediaItem) to
+                finalList.subList(resolvedIdx + 1, finalList.size).map(::buildPlaybackMediaItem),
+        )
+    }
+
+    private fun resolveUpdatedShuffleAnchorIndexIfShifted(
+        controller: MediaController,
+        liveQueue: List<Song>,
+        wasDesynced: Boolean,
+        previousIdx: Int,
+        previousSong: Song,
+    ): Int? {
+        if (bridge.pendingTrackMediaId != null) return null
+        val liveAfterId = controller.currentMediaItem?.mediaId ?: return null
+        if (matchesPendingMediaId(formatUniqueMediaId(previousSong), liveAfterId)) return null
+        val refreshedIdx = resolveShuffleAnchorIndex(
+            queue = liveQueue,
+            liveMediaId = liveAfterId,
+            controllerIndex = if (!wasDesynced) controller.currentMediaItemIndex else -1,
+            optimisticIndex = previousIdx,
+            currentSong = currentSongFlow.value,
+        )
+        return refreshedIdx.takeIf { it != previousIdx }
     }
 
     fun syncFromExternalShuffleChanged(enabled: Boolean) {

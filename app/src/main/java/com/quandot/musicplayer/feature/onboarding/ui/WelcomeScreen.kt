@@ -2,7 +2,15 @@
 package com.quandot.musicplayer.feature.onboarding.ui
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,7 +40,6 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -70,10 +77,10 @@ import com.quandot.musicplayer.feature.onboarding.ui.components.AnimatedColorTex
 import com.quandot.musicplayer.feature.onboarding.ui.components.AnimatedTintIcon
 import com.quandot.musicplayer.feature.onboarding.ui.components.COLOR_ANIM_DURATION_MS
 import com.quandot.musicplayer.feature.onboarding.ui.components.GrantedStatusPill
-import com.quandot.musicplayer.feature.onboarding.ui.components.OptionalNotificationPermissionCard
 import com.quandot.musicplayer.feature.onboarding.ui.components.ScanModeSelectionCard
 import com.quandot.musicplayer.feature.onboarding.ui.components.SelectedSafFolderItemRow
 import com.quandot.musicplayer.feature.onboarding.ui.components.SettingsRedirectReason
+import com.quandot.musicplayer.feature.onboarding.ui.components.WELCOME_SIZE_SPRING
 
 import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
 import com.quandot.musicplayer.core.designsystem.theme.M3Motion
@@ -82,6 +89,13 @@ import com.quandot.musicplayer.core.designsystem.theme.systemSafeInsets
 
 // ═══ Constants ═══
 private const val CONTENT_MAX_WIDTH_DP = 560
+private const val CTA_ARROW_FADE_OUT_MS = 130
+private val CTA_ARROW_ENTER: EnterTransition =
+    fadeIn(tween(durationMillis = COLOR_ANIM_DURATION_MS, easing = M3Motion.StandardDecelerate)) +
+        expandHorizontally(animationSpec = WELCOME_SIZE_SPRING, expandFrom = Alignment.Start)
+private val CTA_ARROW_EXIT: ExitTransition =
+    fadeOut(tween(durationMillis = CTA_ARROW_FADE_OUT_MS, easing = M3Motion.StandardAccelerate)) +
+        shrinkHorizontally(animationSpec = WELCOME_SIZE_SPRING, shrinkTowards = Alignment.Start)
 
 // ═══ Welcome Screen ═══
 @Composable
@@ -97,7 +111,6 @@ fun WelcomeScreen(
     onConfirmOpenSettings: () -> Unit,
     onDismissSettingsDialog: () -> Unit,
     modifier: Modifier = Modifier,
-    onRequestNotificationPermission: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val layout = rememberAdaptiveLayoutInfo()
@@ -239,19 +252,6 @@ fun WelcomeScreen(
                             }
                         }
                     }
-
-                    if (isAndroid13Plus) {
-                        OptionalNotificationPermissionCard(
-                            icon = Icons.Rounded.Notifications,
-                            title = stringResource(R.string.welcome_perm_notif_title),
-                            description = stringResource(R.string.welcome_perm_notif_desc),
-                            optionalBadge = stringResource(R.string.welcome_perm_notif_optional),
-                            isGranted = permissionState.notificationsGranted,
-                            grantLabel = stringResource(R.string.welcome_perm_grant),
-                            grantedLabel = stringResource(R.string.welcome_perm_granted),
-                            onGrantClick = onRequestNotificationPermission,
-                        )
-                    }
                 }
             }
         }
@@ -352,13 +352,19 @@ fun WelcomeScreen(
                             fontWeight = FontWeight.Bold,
                             colorProvider = { startTextColorState.value }
                         )
-                        if (canStart) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            AnimatedTintIcon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                tintProvider = { startTextColorState.value },
-                                modifier = Modifier.size(20.dp)
-                            )
+                        AnimatedVisibility(
+                            visible = canStart,
+                            enter = if (animationsEnabled) CTA_ARROW_ENTER else EnterTransition.None,
+                            exit = if (animationsEnabled) CTA_ARROW_EXIT else ExitTransition.None,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                AnimatedTintIcon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                    tintProvider = { startTextColorState.value },
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }

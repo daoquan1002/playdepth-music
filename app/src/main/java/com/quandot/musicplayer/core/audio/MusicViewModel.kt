@@ -143,12 +143,16 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
             exceptionHandler = exceptionHandler,
             songsByIdProvider = { library.songsByIdMap.value },
             minAudioDurationSecProvider = { library.minAudioDurationSec.value },
+            currentSongProvider = { playback.currentSong.value },
             onRefreshLibraryFromDbCache = { useDbAlbums, preloadArtwork, allowRestore ->
                 library.refreshLibraryFromDbCache(useDbAlbums, preloadArtwork, allowRestore)
             },
             onPlaySong = { song, queue, source -> playback.playSong(song, queue, source) },
+            onPlayAll = { songs, startIndex, source -> playback.playAll(songs, startIndex, source) },
+            onShuffleAll = { songs, source -> playback.shuffleAll(songs, source) },
             onPlayNext = { song -> playback.playNext(song) },
             onAddToQueue = { song -> playback.addToQueue(song) },
+            onAddSongsToQueue = { songs, source -> playback.addSongsToQueue(songs, source) },
             onSongEnriched = { enriched ->
                 library.updateEnrichedSongInCatalog(enriched)
                 playback.updateEnrichedSongInState(enriched)
@@ -294,6 +298,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
         playback.shuffleAll(songs, sourceName)
     fun playNext(song: Song) = playback.playNext(song)
     fun addToQueue(song: Song) = playback.addToQueue(song)
+    fun addSongsToQueue(songs: List<Song>, sourceName: String? = null): Int =
+        playback.addSongsToQueue(songs, sourceName)
     fun removeFromQueue(index: Int) = playback.removeFromQueue(index)
     fun removeFromQueue(song: Song) = playback.removeFromQueue(song)
     fun reorderQueue(fromIndex: Int, toIndex: Int) = playback.reorderQueue(fromIndex, toIndex)
@@ -316,7 +322,7 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun setKeepScreenOnMode(mode: KeepScreenOnMode) = playback.setKeepScreenOnMode(mode)
 
     // ═══ Library, Playlists & History Actions ═══
-    fun onPermissionGranted() = library.onPermissionGranted()
+    fun onPermissionGranted(allowAutoScan: Boolean = false) = library.onPermissionGranted(allowAutoScan)
     fun cancelLibraryScan() = library.cancelLibraryScan()
     fun loadMusic(
         forceRescan: Boolean = false,
@@ -339,6 +345,8 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     fun renamePlaylist(playlistId: Long, newName: String) = library.renamePlaylist(playlistId, newName)
     fun addSongToPlaylist(playlistId: Long, songId: Long) = library.addSongToPlaylist(playlistId, songId)
     fun removeSongFromPlaylist(playlistId: Long, songId: Long) = library.removeSongFromPlaylist(playlistId, songId)
+    suspend fun updatePlaylistSongs(playlistId: Long, orderedSongIds: List<Long>): Boolean =
+        library.updatePlaylistSongs(playlistId, orderedSongIds)
     fun clearPlaybackHistory() = library.clearPlaybackHistory()
     fun removeSongFromPlaybackHistory(songId: Long) = library.removeSongFromPlaybackHistory(songId)
     suspend fun getSongsForPlaylist(playlistId: Long): List<Song> = library.getSongsForPlaylist(playlistId)
@@ -498,6 +506,21 @@ class MusicViewModel(application: Application) : AndroidViewModel(application) {
     ) = webDav.playWebDavTrack(account, entry, folderEntries, folderDisplayName)
     fun playWebDavEntryNext(account: WebDavAccount, entry: WebDavEntry) = webDav.playWebDavEntryNext(account, entry)
     fun addWebDavEntryToQueue(account: WebDavAccount, entry: WebDavEntry) = webDav.addWebDavEntryToQueue(account, entry)
+    fun playAllWebDavEntries(
+        account: WebDavAccount,
+        folderEntries: List<WebDavEntry>,
+        folderDisplayName: String,
+    ) = webDav.playAllWebDavEntries(account, folderEntries, folderDisplayName)
+    fun shuffleWebDavEntries(
+        account: WebDavAccount,
+        folderEntries: List<WebDavEntry>,
+        folderDisplayName: String,
+    ) = webDav.shuffleWebDavEntries(account, folderEntries, folderDisplayName)
+    fun addWebDavEntriesToQueue(
+        account: WebDavAccount,
+        folderEntries: List<WebDavEntry>,
+        folderDisplayName: String,
+    ): Int = webDav.addWebDavEntriesToQueue(account, folderEntries, folderDisplayName)
     fun setWebDavCacheAutoCleanEnabled(enabled: Boolean) = webDav.setWebDavCacheAutoCleanEnabled(enabled)
     fun setWebDavCacheMaxSizeMb(limitMb: Int) = webDav.setWebDavCacheMaxSizeMb(limitMb)
     fun refreshWebDavOfflineCacheSize() = webDav.refreshWebDavOfflineCacheSize()

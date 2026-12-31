@@ -121,6 +121,8 @@
     <string name="playlist_delete_title">재생목록을 삭제할까요?</string>
     <string name="playlist_delete_msg">"%1$s" 재생목록을 삭제하시겠습니까? 기기에 저장된 곡 파일은 삭제되지 않습니다.</string>
     <string name="playlist_removed_song_toast">재생목록에서 곡을 제거했습니다</string>
+    <string name="playlist_edit_done">편집 완료</string>
+    <string name="playlist_saved_toast">재생목록 변경사항이 저장되었습니다</string>
 
     <!-- Song Actions & Dialogs -->
     <string name="song_action_play_now">지금 재생</string>
@@ -391,8 +393,6 @@
     <string name="settings_cat_library_title">라이브러리 관리</string>
     <string name="settings_cat_debug_title">디버깅</string>
     <string name="settings_cat_backup_title">백업 &amp; 복원</string>
-    <string name="settings_backup_section_title">데이터 백업 &amp; 복원</string>
-    <string name="settings_backup_info">앱 설정, 이퀄라이저(DSP) 프로필 및 사용자 지정 구성, 가사 번역 및 BYOK API 키, WebDAV 서버 및 비밀번호, 사용자 지정 배경화면, 재생목록, 즐겨찾기, 재생 기록이 포함됩니다.</string>
     <string name="settings_backup_create_title">백업 파일 만들기</string>
     <string name="settings_backup_restore_title">백업에서 복원</string>
     <string name="toast_backup_saved">백업이 성공적으로 저장되었습니다</string>
@@ -468,12 +468,6 @@
     </plurals>
     <plurals name="folder_count">
         <item quantity="other">폴더 %1$d개</item>
-    </plurals>
-    <plurals name="playlist_count">
-        <item quantity="other">재생목록 %1$d개</item>
-    </plurals>
-    <plurals name="favorite_count">
-        <item quantity="other">즐겨찾기 %1$d개</item>
     </plurals>
     <plurals name="album_card_subtitle">
         <item quantity="other">%1$s • %2$d곡</item>
@@ -681,15 +675,6 @@
     <string name="dsp_device_switch_back">%1$s 사용</string>
 
     <!-- Playback Options Sub-Page -->
-    <string name="settings_playback_bypassed_note">Bit-Perfect / DSD 재생 시 바이패스됨</string>
-    <string name="settings_pb_card_playback_title">전환 &amp; 재생</string>
-    <string name="settings_pb_gapless_title">갭리스 재생</string>
-    <string name="settings_pb_gapless_desc">연속된 트랙을 끊김 없이 매끄럽게 재생합니다.</string>
-    <string name="settings_pb_fade_play_pause_title">재생 / 일시정지 페이드</string>
-    <string name="settings_pb_fade_play_pause_desc">팝 노이즈를 방지하기 위해 짧은 볼륨 페이드(약 200 ms)를 적용합니다.</string>
-    <string name="settings_pb_skip_silence_title">무음 건너뛰기</string>
-    <string name="settings_pb_skip_silence_desc">트랙 사이 또는 곡 내부의 무음 구간을 자동으로 건너뜁니다.</string>
-
     <string name="settings_pb_card_queue_title">대기열 &amp; 제어</string>
     <string name="settings_pb_restore_title">재생 세션 복원</string>
     <string name="settings_pb_restore_off">끄기</string>
@@ -743,17 +728,10 @@
     <string name="song_action_remove_history">재생 기록에서 삭제</string>
     <string name="lyrics_attribution_provider">가사 제공: %1$s</string>
     <string name="lyrics_attribution_submitter">정리: %1$s</string>
-    <string name="toast_backup_restored_summary">백업 복원됨 (%1$s)</string>
-    <string name="toast_backup_restored_eq_item">이퀄라이저</string>
+    <string name="toast_backup_restored_summary">백업 복원됨</string>
     <string name="toast_backup_error_empty">선택한 백업 파일이 비어 있습니다</string>
     <string name="toast_backup_error_invalid">잘못되었거나 지원되지 않는 백업 파일입니다</string>
     <string name="toast_backup_error_corrupt">백업 파일이 손상되었거나 읽을 수 없습니다</string>
-    <plurals name="webdav_account_count">
-        <item quantity="other">WebDAV 서버 %1$d개</item>
-    </plurals>
-    <plurals name="lyrics_byok_key_count">
-        <item quantity="other">API 키 %1$d개</item>
-    </plurals>
 
     <!-- Listening History Play Count -->
     <string name="sort_option_most_played">가장 많이 들은 순</string>
@@ -762,9 +740,6 @@
         <item quantity="other">%d회 재생</item>
     </plurals>
 
-    <string name="welcome_perm_notif_title">재생 알림</string>
-    <string name="welcome_perm_notif_desc">백그라운드에서 음악이 재생될 때 알림창과 잠금 화면에 재생 컨트롤을 표시합니다.</string>
-    <string name="welcome_perm_notif_optional">선택 사항</string>
 
     <!-- Bluetooth A2DP Codec Control & LDAC Auto-Match -->
     <string name="bt_perm_grant_btn">권한 허용</string>
@@ -772,25 +747,11 @@
     <string name="bt_connected_device_title">연결된 기기</string>
     <string name="bt_settings_card_title">Bluetooth 설정</string>
     <string name="bt_auto_card_title">Auto-Match</string>
-    <string name="bt_device_none">연결된 Bluetooth 기기가 없습니다</string>
     <string name="bt_device_battery">배터리 %d%%</string>
-    <string name="bt_device_volume">미디어 음량 %1$d / %2$d</string>
-    <string name="bt_refresh">새로고침</string>
-    <string name="bt_diag_card_title">진단</string>
-    <string name="bt_diag_access_rw">읽기 / 쓰기</string>
-    <string name="bt_diag_access_ro">읽기 전용</string>
-    <string name="bt_diag_access_none">사용 불가</string>
-    <string name="bt_diag_switching">적용 및 확인 중…</string>
-    <string name="bt_result_applied">적용됨 (확인됨)</string>
-    <string name="bt_result_partial">되돌려짐 / 일부 적용: %s</string>
-    <string name="bt_result_restricted">시스템에서 차단됨: %s</string>
-    <string name="bt_result_failed">실패: %s</string>
-    <string name="bt_manual_card_title">수동 코덱 제어</string>
     <string name="bt_manual_codec">오디오 코덱</string>
     <string name="bt_manual_sample_rate">오디오 샘플 레이트</string>
     <string name="bt_manual_bit_depth">오디오 비트 심도</string>
     <string name="bt_manual_channel_mode">오디오 채널 모드</string>
-    <string name="bt_manual_ldac_quality">LDAC 재생 품질</string>
     <string name="bt_manual_playback_quality">재생 품질</string>
     <string name="bt_quality_high">고음질 (%s)</string>
     <string name="bt_quality_mid">균형 (%s)</string>
@@ -807,9 +768,7 @@
     <string name="bt_auto_bits_policy_title">비트 심도 정책</string>
     <string name="bt_policy_exact">정확히 일치 (16→16, 24→24, 32→32)</string>
     <string name="bt_policy_cap_24">최대 24비트 (권장)</string>
-    <string name="bt_policy_min_24">최소 24비트 (DSP 헤드룸)</string>
     <string name="bt_policy_min_32">최소 32-bit (DSP 여유)</string>
-    <string name="bt_auto_ldac_quality_title">선호 LDAC 품질</string>
     <string name="bt_auto_preferred_quality_title">선호 재생 품질</string>
     <string name="bt_auto_force_stereo_title">스테레오 강제</string>
     <string name="bt_auto_force_stereo_desc">헤드셋이 지원하는 경우 항상 스테레오 요청</string>
@@ -833,4 +792,11 @@
     <string name="webdav_ssl_reconfirm_badge">SSL 확인</string>
     <string name="webdav_ssl_pin_required_hint">연결 테스트 또는 저장으로 서버 인증서를 확인하고 고정하세요.</string>
     <string name="webdav_ssl_pinned_status">고정된 인증서: %1$s</string>
+
+    <!-- Notification Channels -->
+    <string name="notification_channel_now_playing">지금 재생 중</string>
+    <string name="action_add_list_to_queue">목록을 대기열에 추가</string>
+    <plurals name="toast_added_songs_to_queue">
+        <item quantity="other">대기열에 %1$d곡을 추가했습니다</item>
+    </plurals>
 </resources>

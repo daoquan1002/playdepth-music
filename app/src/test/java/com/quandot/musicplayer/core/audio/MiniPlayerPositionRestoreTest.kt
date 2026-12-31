@@ -306,6 +306,22 @@ class MiniPlayerPositionRestoreTest {
                 playbackState = Player.STATE_BUFFERING,
             ),
         )
+        assertFalse(
+            shouldKeepOptimisticPlayingDuringBuffering(
+                playing = false,
+                playWhenReady = true,
+                playbackState = Player.STATE_BUFFERING,
+                playbackSuppressionReason = Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS,
+            ),
+        )
+        assertFalse(
+            shouldKeepOptimisticPlayingDuringBuffering(
+                playing = false,
+                playWhenReady = true,
+                playbackState = Player.STATE_BUFFERING,
+                playbackSuppressionReason = Player.PLAYBACK_SUPPRESSION_REASON_UNSUITABLE_AUDIO_OUTPUT,
+            ),
+        )
     }
 
     @Test

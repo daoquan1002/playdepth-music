@@ -97,4 +97,61 @@ class ArtworkCenterColorSamplerTest {
         val sample = ArtworkCenterColorSampler.sampleCenterFromPixels(pixels, size, size)
         assertTrue("< 1% chromatic noise on gray cover should remain Monochrome", sample.isMonochrome)
     }
+
+    @Test
+    fun coolSilverMotherboardCoverAppliesMonochrome() {
+        val size = 64
+        val brightWhite = 0xFFF2F4F8.toInt()
+        val coolSilver = 0xFFDCE0EB.toInt()
+        val silverShadow = 0xFFC9D0E2.toInt()
+        val tinyRedDot = 0xFFE11D48.toInt()
+        val pixels = IntArray(size * size) { idx ->
+            when {
+                idx < 10 -> tinyRedDot
+                (idx % 3) == 0 -> silverShadow
+                (idx % 2) == 0 -> coolSilver
+                else -> brightWhite
+            }
+        }
+
+        val sample = ArtworkCenterColorSampler.sampleCenterFromPixels(pixels, size, size)
+        assertTrue("Expected near-neutral cool silver cover to resolve to Monochrome", sample.isMonochrome)
+    }
+
+    @Test
+    fun sparseCrimsonOnCoolTintedSilverPaperStillSelectsCrimson() {
+        val size = 64
+        val coolPaper = 0xFFDCE0EB.toInt()
+        val crimsonAccent = 0xFF9E1B24.toInt()
+        val pixels = IntArray(size * size) { idx ->
+            val x = idx % size
+            val y = idx / size
+            if ((y == 44) || ((x == 52) && (y in 12..58))) crimsonAccent else coolPaper
+        }
+
+        val sample = ArtworkCenterColorSampler.sampleCenterFromPixels(pixels, size, size)
+        assertFalse("Crimson accent >= 1% on cool-tinted silver paper should win", sample.isMonochrome)
+        val lch = FloatArray(3)
+        argbToOklch(sample.seedArgb, lch)
+        assertTrue("Expected crimson hue (~10..45 or 340..360), got ${lch[2]}", (lch[2] <= 45f) || (lch[2] >= 340f))
+    }
+
+    @Test
+    fun backdropAwareScorePrefersVibrantSubjectOverDullSinkingBackground() {
+        val size = 64
+        val dullSlateTeal = 0xFF28424A.toInt()
+        val vividOrange = 0xFFF97316.toInt()
+        val pixels = IntArray(size * size) { idx ->
+            val x = idx % size
+            val y = idx / size
+            if ((x in 18..46) && (y in 18..46)) vividOrange else dullSlateTeal
+        }
+        val edges = ArtworkEdgeColorSampler.extractFourEdgeColorsFromPixels(pixels, size, size)
+
+        val sample = ArtworkCenterColorSampler.sampleCenterFromPixels(pixels, size, size, edgePalette = edges)
+        assertFalse(sample.isMonochrome)
+        val lch = FloatArray(3)
+        argbToOklch(sample.seedArgb, lch)
+        assertTrue("Expected orange hue (~30..75) over dull teal backdrop, got ${lch[2]}", lch[2] in 30f..75f)
+    }
 }

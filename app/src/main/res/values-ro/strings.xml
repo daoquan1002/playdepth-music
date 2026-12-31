@@ -120,6 +120,8 @@
     <string name="playlist_delete_title">Ștergi playlistul?</string>
     <string name="playlist_delete_msg">Sigur dorești să ștergi „%1$s”? Melodiile de pe dispozitiv nu vor fi șterse.</string>
     <string name="playlist_removed_song_toast">Melodie eliminată din playlist</string>
+    <string name="playlist_edit_done">Termină editarea</string>
+    <string name="playlist_saved_toast">Modificările playlistului au fost salvate</string>
 
     <!-- Song Actions & Dialogs -->
     <string name="song_action_play_now">Redă acum</string>
@@ -390,8 +392,6 @@
     <string name="settings_cat_library_title">Gestionarea bibliotecii</string>
     <string name="settings_cat_debug_title">Depanare</string>
     <string name="settings_cat_backup_title">Backup &amp; Restaurare</string>
-    <string name="settings_backup_section_title">Backup &amp; Restaurare date</string>
-    <string name="settings_backup_info">Include setările aplicației, profilurile egalizatorului (DSP) și configurațiile personalizate, traducerea versurilor și cheile API BYOK, serverele și parolele WebDAV, fundalul personalizat, playlisturile, favoritele și istoricul de ascultare.</string>
     <string name="settings_backup_create_title">Creează fișier de backup</string>
     <string name="settings_backup_restore_title">Restaurează din backup</string>
     <string name="toast_backup_saved">Backup salvat cu succes</string>
@@ -473,16 +473,6 @@
         <item quantity="one">%1$d folder</item>
         <item quantity="few">%1$d foldere</item>
         <item quantity="other">%1$d de foldere</item>
-    </plurals>
-    <plurals name="playlist_count">
-        <item quantity="one">%1$d playlist</item>
-        <item quantity="few">%1$d playlisturi</item>
-        <item quantity="other">%1$d de playlisturi</item>
-    </plurals>
-    <plurals name="favorite_count">
-        <item quantity="one">%1$d favorită</item>
-        <item quantity="few">%1$d favorite</item>
-        <item quantity="other">%1$d de favorite</item>
     </plurals>
     <plurals name="album_card_subtitle">
         <item quantity="one">%1$s • %2$d melodie</item>
@@ -710,15 +700,6 @@
     <string name="dsp_device_switch_back">Folosește %1$s</string>
 
     <!-- Playback Options Sub-Page -->
-    <string name="settings_playback_bypassed_note">Ocolit pentru Bit-Perfect / DSD</string>
-    <string name="settings_pb_card_playback_title">Tranziții și redare</string>
-    <string name="settings_pb_gapless_title">Redare fără pauze (Gapless)</string>
-    <string name="settings_pb_gapless_desc">Redă piesele consecutive continuu, fără întreruperi.</string>
-    <string name="settings_pb_fade_play_pause_title">Atenuare la redare / pauză</string>
-    <string name="settings_pb_fade_play_pause_desc">Rampă scurtă de volum (~200 ms) pentru a preveni pocniturile audio.</string>
-    <string name="settings_pb_skip_silence_title">Omite liniștea</string>
-    <string name="settings_pb_skip_silence_desc">Elimină automat pasajele tăcute dintre sau din interiorul pieselor.</string>
-
     <string name="settings_pb_card_queue_title">Coadă și comenzi</string>
     <string name="settings_pb_restore_title">Restaurează sesiunea de redare</string>
     <string name="settings_pb_restore_off">Oprit</string>
@@ -772,21 +753,10 @@
     <string name="song_action_remove_history">Elimină din istoricul de ascultare</string>
     <string name="lyrics_attribution_provider">Versuri de la %1$s</string>
     <string name="lyrics_attribution_submitter">Îngrijit de %1$s</string>
-    <string name="toast_backup_restored_summary">Backup restaurat (%1$s)</string>
-    <string name="toast_backup_restored_eq_item">Egalizator</string>
+    <string name="toast_backup_restored_summary">Backup restaurat</string>
     <string name="toast_backup_error_empty">Fișierul de backup selectat este gol</string>
     <string name="toast_backup_error_invalid">Fișier de backup nevalid sau neacceptat</string>
     <string name="toast_backup_error_corrupt">Fișierul de backup este corupt sau ilizibil</string>
-    <plurals name="webdav_account_count">
-        <item quantity="one">%1$d server WebDAV</item>
-        <item quantity="few">%1$d servere WebDAV</item>
-        <item quantity="other">%1$d de servere WebDAV</item>
-    </plurals>
-    <plurals name="lyrics_byok_key_count">
-        <item quantity="one">%1$d cheie API</item>
-        <item quantity="few">%1$d chei API</item>
-        <item quantity="other">%1$d de chei API</item>
-    </plurals>
 
     <!-- Listening History Play Count -->
     <string name="sort_option_most_played">Cele mai ascultate</string>
@@ -797,9 +767,6 @@
         <item quantity="other">Ascultată de %d ori</item>
     </plurals>
 
-    <string name="welcome_perm_notif_title">Notificări de redare</string>
-    <string name="welcome_perm_notif_desc">Afișează comenzile de redare în bara de notificări și pe ecranul de blocare cât timp muzica rulează în fundal.</string>
-    <string name="welcome_perm_notif_optional">Opțional</string>
 
     <!-- Bluetooth A2DP Codec Control & LDAC Auto-Match -->
     <string name="bt_perm_grant_btn">Acordă permisiunea</string>
@@ -807,25 +774,11 @@
     <string name="bt_connected_device_title">Dispozitiv conectat</string>
     <string name="bt_settings_card_title">Setări Bluetooth</string>
     <string name="bt_auto_card_title">Auto-Match</string>
-    <string name="bt_device_none">Niciun dispozitiv Bluetooth conectat</string>
     <string name="bt_device_battery">Baterie %d%%</string>
-    <string name="bt_device_volume">Volum media %1$d / %2$d</string>
-    <string name="bt_refresh">Reîmprospătează</string>
-    <string name="bt_diag_card_title">Diagnosticare</string>
-    <string name="bt_diag_access_rw">Citire / Scriere</string>
-    <string name="bt_diag_access_ro">Doar citire</string>
-    <string name="bt_diag_access_none">Indisponibil</string>
-    <string name="bt_diag_switching">Se aplică și se verifică…</string>
-    <string name="bt_result_applied">Aplicat (verificat)</string>
-    <string name="bt_result_partial">Revenit / parțial: %s</string>
-    <string name="bt_result_restricted">Blocat de sistem: %s</string>
-    <string name="bt_result_failed">Eșuat: %s</string>
-    <string name="bt_manual_card_title">Control manual codec</string>
     <string name="bt_manual_codec">Codec audio</string>
     <string name="bt_manual_sample_rate">Rată de eșantionare audio</string>
     <string name="bt_manual_bit_depth">Adâncime de biți audio</string>
     <string name="bt_manual_channel_mode">Mod canal audio</string>
-    <string name="bt_manual_ldac_quality">Calitate redare LDAC</string>
     <string name="bt_manual_playback_quality">Calitate redare</string>
     <string name="bt_quality_high">Ridicată (%s)</string>
     <string name="bt_quality_mid">Echilibrată (%s)</string>
@@ -842,9 +795,7 @@
     <string name="bt_auto_bits_policy_title">Politică adâncime de biți</string>
     <string name="bt_policy_exact">Exact (16→16, 24→24, 32→32)</string>
     <string name="bt_policy_cap_24">Limită 24 biți (Recomandat)</string>
-    <string name="bt_policy_min_24">Minim 24 biți (Rezervă DSP)</string>
     <string name="bt_policy_min_32">Minim 32-bit (Rezervă DSP)</string>
-    <string name="bt_auto_ldac_quality_title">Calitate LDAC preferată</string>
     <string name="bt_auto_preferred_quality_title">Calitate redare preferată</string>
     <string name="bt_auto_force_stereo_title">Forțează stereo</string>
     <string name="bt_auto_force_stereo_desc">Solicită întotdeauna stereo când căștile permit</string>
@@ -868,4 +819,13 @@
     <string name="webdav_ssl_reconfirm_badge">Verifică SSL</string>
     <string name="webdav_ssl_pin_required_hint">Testează conexiunea sau salvează pentru a verifica și fixa certificatul.</string>
     <string name="webdav_ssl_pinned_status">Certificat fixat: %1$s</string>
+
+    <!-- Notification Channels -->
+    <string name="notification_channel_now_playing">Redare curentă</string>
+    <string name="action_add_list_to_queue">Adaugă lista în coadă</string>
+    <plurals name="toast_added_songs_to_queue">
+        <item quantity="one">S-a adăugat %1$d melodie în coadă</item>
+        <item quantity="few">S-au adăugat %1$d melodii în coadă</item>
+        <item quantity="other">S-au adăugat %1$d de melodii în coadă</item>
+    </plurals>
 </resources>

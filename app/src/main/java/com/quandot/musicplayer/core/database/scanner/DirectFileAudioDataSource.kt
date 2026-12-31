@@ -38,7 +38,8 @@ data class SafTraversalResult(
     val candidates: List<ScannedFileCandidate>,
     val anyTreeAccessible: Boolean,
     val allTreesFullyAccessible: Boolean = anyTreeAccessible,
-    val failedRoots: Set<String> = emptySet()
+    val failedRoots: Set<String> = emptySet(),
+    val playlistCandidates: List<ScannedPlaylistCandidate> = emptyList(),
 )
 
 // ═══ SAF Data Source ═══
@@ -58,6 +59,7 @@ class DirectFileAudioDataSource(private val context: Context) {
             )
         }
         val results = ArrayList<ScannedFileCandidate>(256)
+        val playlistResults = ArrayList<ScannedPlaylistCandidate>(16)
         val failedRoots = HashSet<String>()
         var anyAccessible = false
         var allFullyAccessible = true
@@ -67,7 +69,12 @@ class DirectFileAudioDataSource(private val context: Context) {
                 allFullyAccessible = false
                 continue
             }
-            val treeOutcome = traverseSafTree(treeUri = treeUri, out = results, failedRoots = failedRoots)
+            val treeOutcome = traverseSafTree(
+                treeUri = treeUri,
+                out = results,
+                outPlaylists = playlistResults,
+                failedRoots = failedRoots,
+            )
             if (treeOutcome.rootReadable) anyAccessible = true
             if (!treeOutcome.fullyAccessible) allFullyAccessible = false
         }
@@ -75,7 +82,8 @@ class DirectFileAudioDataSource(private val context: Context) {
             candidates = results,
             anyTreeAccessible = anyAccessible,
             allTreesFullyAccessible = allFullyAccessible,
-            failedRoots = failedRoots
+            failedRoots = failedRoots,
+            playlistCandidates = playlistResults,
         )
     }
 
@@ -85,6 +93,7 @@ class DirectFileAudioDataSource(private val context: Context) {
     private suspend fun traverseSafTree(
         treeUri: Uri,
         out: MutableList<ScannedFileCandidate>,
+        outPlaylists: MutableList<ScannedPlaylistCandidate>,
         failedRoots: MutableSet<String>
     ): TreeOutcome {
         val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
@@ -156,7 +165,9 @@ class DirectFileAudioDataSource(private val context: Context) {
                         }
 
                         val mimeLower = mime.lowercase(Locale.ROOT)
-                        if (!isSupportedAudioName(name) && mimeLower !in SUPPORTED_SAF_AUDIO_MIMES) continue
+                        val isAudio = isSupportedAudioName(name) || mimeLower in SUPPORTED_SAF_AUDIO_MIMES
+                        val isM3u = !isAudio && (isSupportedM3uName(name) || mimeLower in SUPPORTED_M3U_MIMES)
+                        if (!isAudio && !isM3u) continue
 
                         val hasSize = sizeCol >= 0 && !c.isNull(sizeCol)
                         var size = if (hasSize) c.getLong(sizeCol) else 0L
@@ -177,6 +188,22 @@ class DirectFileAudioDataSource(private val context: Context) {
                         if (hasSize && size <= 0L) continue
 
                         val lookupKey = resolvedFilePath.ifBlank { "saf://$docUri" }
+                        if (isM3u) {
+                            if (size > MAX_M3U_FILE_BYTES) continue
+                            outPlaylists.add(
+                                ScannedPlaylistCandidate(
+                                    lookupKey = lookupKey,
+                                    path = resolvedFilePath,
+                                    contentUri = docUri,
+                                    displayName = name,
+                                    fileSize = size,
+                                    dateModifiedSec = modSec,
+                                    dateAddedSec = modSec,
+                                    sourceTier = ScanSourceTier.SAF_DOCUMENT,
+                                ),
+                            )
+                            continue
+                        }
                         out.add(
                             ScannedFileCandidate(
                                 lookupKey = lookupKey,

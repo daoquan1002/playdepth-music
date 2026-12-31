@@ -138,6 +138,31 @@ internal fun shouldResetLyricsBrowseState(
     isPanelOpen: Boolean,
 ): Boolean = !wasPanelOpen && isPanelOpen
 
+internal fun isLyricsListNonScrollable(
+    totalItemsCount: Int,
+    hasVisibleItems: Boolean,
+    canScrollForward: Boolean,
+    canScrollBackward: Boolean,
+    viewportReady: Boolean = true,
+): Boolean = viewportReady && (totalItemsCount > 0) && hasVisibleItems && !canScrollForward && !canScrollBackward
+
+internal fun shouldShowOffscreenSyncButton(
+    autoScrollEnabled: Boolean,
+    isManualBrowsing: Boolean,
+    isPanelActive: Boolean,
+    hasInitialSnapped: Boolean,
+    viewportReady: Boolean,
+    hasVisibleItems: Boolean,
+    targetIndex: Int,
+    isTargetVisible: Boolean,
+): Boolean {
+    if (autoScrollEnabled || isManualBrowsing || !viewportReady || !hasVisibleItems || (targetIndex < 0)) {
+        return false
+    }
+    if (isPanelActive && !hasInitialSnapped) return false
+    return !isTargetVisible
+}
+
 // ═══ Synced Lyrics Container & Content Engine ═══
 @Composable
 internal fun SyncedLyricsList(
@@ -417,18 +442,42 @@ internal fun SyncedLyricsContent(
         if (isUserDragging) isManualBrowsing = true
     }
 
-    val showOffscreenSyncButton by remember(listState, activeStateHolder, autoScrollEnabled, isManualBrowsing) {
+    val showOffscreenSyncButton by remember(
+        listState,
+        activeStateHolder,
+        autoScrollEnabled,
+        isManualBrowsing,
+        isPanelActive,
+        viewportHeightPx,
+    ) {
         derivedStateOf {
-            if (autoScrollEnabled || isManualBrowsing) return@derivedStateOf false
             val (highlightIndex, anchorIndex) = activeStateHolder.value
             val target = if (anchorIndex >= 0) anchorIndex else highlightIndex
-            if (target < 0) return@derivedStateOf false
-            listState.layoutInfo.visibleItemsInfo.none { it.index == target }
+            val visibleItems = listState.layoutInfo.visibleItemsInfo
+            shouldShowOffscreenSyncButton(
+                autoScrollEnabled = autoScrollEnabled,
+                isManualBrowsing = isManualBrowsing,
+                isPanelActive = isPanelActive,
+                hasInitialSnapped = hasInitialSnapped,
+                viewportReady = viewportHeightPx > 0,
+                hasVisibleItems = visibleItems.isNotEmpty(),
+                targetIndex = target,
+                isTargetVisible = visibleItems.any { it.index == target },
+            )
         }
     }
 
-    val isListNonScrollable by remember(listState) {
-        derivedStateOf { !listState.canScrollForward && !listState.canScrollBackward }
+    val isListNonScrollable by remember(listState, viewportHeightPx) {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            isLyricsListNonScrollable(
+                totalItemsCount = info.totalItemsCount,
+                hasVisibleItems = info.visibleItemsInfo.isNotEmpty(),
+                canScrollForward = listState.canScrollForward,
+                canScrollBackward = listState.canScrollBackward,
+                viewportReady = viewportHeightPx > 0,
+            )
+        }
     }
 
     val showSyncButton = lyrics.lines.isNotEmpty() && (isManualBrowsing || showOffscreenSyncButton || isListNonScrollable)
@@ -507,7 +556,6 @@ internal fun SyncedLyricsContent(
                     val isFarJump = !isVisible && (abs(targetIdx - firstVisibleIdx) > FAR_JUMP_LINE_THRESHOLD)
 
                     if (!hasInitialSnapped || !allowSmoothScroll || isFarJump) {
-                        hasInitialSnapped = true
                         cancelScrollJob()
                         scrollVelocityPxPerSec = 0f
                         listState.scrollToItem(index = targetIdx, scrollOffset = desiredScrollOffset)
@@ -519,6 +567,7 @@ internal fun SyncedLyricsContent(
                         if ((landedDelta != null) && (abs(landedDelta) > 2f)) {
                             listState.scrollBy(landedDelta)
                         }
+                        hasInitialSnapped = true
                         return@collect
                     }
 

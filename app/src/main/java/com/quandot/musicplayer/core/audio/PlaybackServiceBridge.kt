@@ -42,6 +42,7 @@ private const val MAX_SUPPRESSED_STALE_MEDIA_IDS = 8
 private const val POST_TRANSITION_ZERO_HOLD_MS = 900L
 private const val POST_TRANSITION_ZERO_TOLERANCE_MS = 500L
 private const val SAME_TRACK_REPEAT_MIN_OLD_POS_MS = 1_000L
+private const val SAME_TRACK_REPEAT_MAX_ACTUAL_POS_MS = 1_500L
 private const val REPEAT_REWIND_DEDUP_MS = 350L
 private const val PENDING_PAUSE_GUARD_MS = 400L
 
@@ -50,7 +51,29 @@ internal fun shouldKeepOptimisticPlayingDuringBuffering(
     playing: Boolean,
     playWhenReady: Boolean,
     playbackState: Int,
-): Boolean = !playing && playWhenReady && (playbackState == Player.STATE_BUFFERING)
+    playbackSuppressionReason: Int = Player.PLAYBACK_SUPPRESSION_REASON_NONE,
+): Boolean = !playing &&
+    playWhenReady &&
+    (playbackState == Player.STATE_BUFFERING) &&
+    (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE)
+
+internal fun resolveControllerEffectivePlaying(
+    isPlaying: Boolean,
+    playWhenReady: Boolean,
+    playbackState: Int,
+    playbackSuppressionReason: Int,
+    isFadingOut: Boolean,
+    hasPendingPauseGuard: Boolean,
+): Boolean {
+    if (isFadingOut || hasPendingPauseGuard || !playWhenReady) return false
+    if (isPlaying) return true
+    return shouldKeepOptimisticPlayingDuringBuffering(
+        playing = false,
+        playWhenReady = true,
+        playbackState = playbackState,
+        playbackSuppressionReason = playbackSuppressionReason,
+    )
+}
 
 internal fun shouldPreservePositionOnRestoreTransition(
     reason: Int,
@@ -76,6 +99,42 @@ internal fun shouldAcceptControllerPositionUpdate(
     playbackState: Int,
     currentUiPosMs: Long,
 ): Boolean = !((controllerPosMs <= 0L) && (playbackState == Player.STATE_BUFFERING) && (currentUiPosMs > 0L))
+
+internal fun shouldAcceptAutoSameTrackRepeatRewind(
+    reason: Int,
+    oldMediaItemIndex: Int,
+    newMediaItemIndex: Int,
+    oldPositionMs: Long,
+    newPositionMs: Long,
+    nowElapsedMs: Long,
+    lastHandledElapsedMs: Long,
+    serviceAutoTransitionSeq: Long,
+    lastHandledAutoTransitionSeq: Long,
+    actualPositionMs: Long,
+    hasPendingPlaylistSync: Boolean = false,
+): Boolean {
+    if (reason != Player.DISCONTINUITY_REASON_AUTO_TRANSITION) return false
+    if (oldMediaItemIndex != newMediaItemIndex) return false
+    if ((oldPositionMs < SAME_TRACK_REPEAT_MIN_OLD_POS_MS) ||
+        (newPositionMs > POST_TRANSITION_ZERO_TOLERANCE_MS)
+    ) {
+        return false
+    }
+    if (serviceAutoTransitionSeq > 0L) {
+        if (serviceAutoTransitionSeq == lastHandledAutoTransitionSeq) return false
+    } else if ((nowElapsedMs - lastHandledElapsedMs) <= REPEAT_REWIND_DEDUP_MS) {
+        return false
+    }
+    if (hasPendingPlaylistSync && (actualPositionMs > POST_TRANSITION_ZERO_TOLERANCE_MS)) {
+        return false
+    }
+    return actualPositionMs <= SAME_TRACK_REPEAT_MAX_ACTUAL_POS_MS
+}
+
+internal fun shouldSkipAnchorSyncForMismatchedTrack(
+    expectedSongId: Long?,
+    controllerSongId: Long?,
+): Boolean = (expectedSongId != null) && (controllerSongId != null) && (controllerSongId != expectedSongId)
 
 internal fun shouldReleasePendingSeek(
     seekSeq: Long,
@@ -257,6 +316,9 @@ object PlaybackServiceGateway {
 
     fun resetLivePositionClock() = PlaybackService.resetLivePositionClock()
 
+    internal fun currentAutoTransitionDiscontinuitySeq(): Long =
+        PlaybackService.currentAutoTransitionDiscontinuitySeq()
+
     fun beginUserSeek(expectedSongId: Long?, targetMs: Long): Long =
         PlaybackService.beginUserSeek(expectedSongId, targetMs)
 
@@ -312,12 +374,17 @@ object PlaybackServiceGateway {
     fun insertIntoOriginalQueueSnapshot(anchorMediaId: String?, item: MediaItem, appendAtEnd: Boolean) =
         PlaybackService.insertIntoOriginalQueueSnapshot(anchorMediaId, item, appendAtEnd)
 
+    fun appendToOriginalQueueSnapshot(items: List<MediaItem>) =
+        PlaybackService.appendToOriginalQueueSnapshot(items)
+
     fun removeFromOriginalQueueSnapshot(mediaId: String) =
         PlaybackService.removeFromOriginalQueueSnapshot(mediaId)
 
     fun isOpenNowPlayingIntent(intent: Intent): Boolean =
         (intent.action == PlaybackService.ACTION_OPEN_NOW_PLAYING) ||
             intent.getBooleanExtra(PlaybackService.EXTRA_OPEN_NOW_PLAYING, false)
+
+    fun isServiceRunning(): Boolean = PlaybackService.isServiceRunning()
 }
 
 // ═══ Bridge Host Contract ═══
@@ -424,6 +491,7 @@ internal class PlaybackServiceBridge(
 
     private var wasAtNaturalEnd: Boolean = false
     private var lastRepeatRewindElapsedMs: Long = 0L
+    private var lastHandledAutoTransitionSeq: Long = 0L
 
     @Volatile
     var consecutivePlaybackErrors: Int = 0
@@ -514,6 +582,7 @@ internal class PlaybackServiceBridge(
         clearPendingPauseGuard()
         clearPausedRestoreLock()
         wasAtNaturalEnd = false
+        lastHandledAutoTransitionSeq = 0L
         lastObservedAnchorStale = true
     }
 
@@ -671,10 +740,23 @@ internal class PlaybackServiceBridge(
                 ensureConnected()
                 return
             }
-            if (unchanged && (!live.isPlaying || (syncJob?.isActive == true))) return
-            if (!shouldSyncUiPositionFromController(live.currentMediaItem != null, live.playbackState)) return
-            syncAnchorFromControllerIfReady(live)
-            if (live.isPlaying && !PlaybackServiceGateway.isFadingOut()) startAnchorSync()
+            val nowMs = SystemClock.elapsedRealtime()
+            val effectivePlaying = resolveControllerEffectivePlaying(
+                isPlaying = live.isPlaying,
+                playWhenReady = live.playWhenReady,
+                playbackState = live.playbackState,
+                playbackSuppressionReason = live.playbackSuppressionReason,
+                isFadingOut = PlaybackServiceGateway.isFadingOut(),
+                hasPendingPauseGuard = (pendingPauseGuardUntilMs > 0L) && (nowMs < pendingPauseGuardUntilMs),
+            )
+            if (pendingTrackMediaId == null) {
+                host.onPlayingChanged(effectivePlaying)
+            }
+            if (unchanged && (!effectivePlaying || (syncJob?.isActive == true))) return
+            if (shouldSyncUiPositionFromController(live.currentMediaItem != null, live.playbackState)) {
+                syncAnchorFromControllerIfReady(live)
+            }
+            if (effectivePlaying && !PlaybackServiceGateway.isFadingOut()) startAnchorSync() else stopAnchorSync()
         } else {
             if (unchanged) return
             controller?.let { live -> if (live.isPlaying) persistCurrentPositionToService(live) }
@@ -700,8 +782,16 @@ internal class PlaybackServiceBridge(
                 if ((live == null) ||
                     !live.playWhenReady ||
                     (live.playbackState == Player.STATE_IDLE) ||
-                    (live.playbackState == Player.STATE_ENDED)
+                    (live.playbackState == Player.STATE_ENDED) ||
+                    ((live.playbackState == Player.STATE_READY) &&
+                        !live.isPlaying &&
+                        !PlaybackServiceGateway.isFadingOut())
                 ) {
+                    if ((live == null) ||
+                        (!live.isPlaying && (!live.playWhenReady || (live.playbackState != Player.STATE_BUFFERING)))
+                    ) {
+                        host.onPlayingChanged(false)
+                    }
                     break
                 }
                 if (live.isPlaying && !PlaybackServiceGateway.isFadingOut()) {
@@ -742,6 +832,14 @@ internal class PlaybackServiceBridge(
                 }
                 if (anchor == null) return@collect
                 val live = controller ?: return@collect
+                if ((pendingTrackMediaId == null) &&
+                    !live.isPlaying &&
+                    !live.playWhenReady &&
+                    !anchor.effectiveIsPlaying
+                ) {
+                    host.onPlayingChanged(false)
+                    stopAnchorSync()
+                }
                 val shouldForward = shouldForwardAnchorUpdateToBridge(
                     hasPendingSeek = pendingSeekDeadlineMs > 0L,
                     previousMediaId = lastObservedAnchorMediaId,
@@ -828,6 +926,15 @@ internal class PlaybackServiceBridge(
             if (playWhenReady) {
                 clearPendingPauseGuard()
                 clearPausedRestoreLock()
+                return
+            }
+            clearPendingPauseGuard()
+            if (!live.isPlaying || PlaybackServiceGateway.isFadingOut()) {
+                host.onPlayingChanged(false)
+                stopAnchorSync()
+                if (shouldSyncUiPositionFromController(live.currentMediaItem != null, live.playbackState)) {
+                    syncAnchorFromControllerIfReady(live)
+                }
             }
         }
 
@@ -843,7 +950,13 @@ internal class PlaybackServiceBridge(
                 clearPausedRestoreLock()
             } else {
                 clearPendingPauseGuard()
-                if (shouldKeepOptimisticPlayingDuringBuffering(false, live.playWhenReady, live.playbackState)) {
+                if (shouldKeepOptimisticPlayingDuringBuffering(
+                        playing = false,
+                        playWhenReady = live.playWhenReady,
+                        playbackState = live.playbackState,
+                        playbackSuppressionReason = live.playbackSuppressionReason,
+                    )
+                ) {
                     return
                 }
             }
@@ -867,9 +980,31 @@ internal class PlaybackServiceBridge(
                     host.onPlayingChanged(false)
                     stopAnchorSync()
                 }
+                Player.STATE_BUFFERING -> {
+                    if (!live.isPlaying &&
+                        !shouldKeepOptimisticPlayingDuringBuffering(
+                            playing = false,
+                            playWhenReady = live.playWhenReady,
+                            playbackState = playbackState,
+                            playbackSuppressionReason = live.playbackSuppressionReason,
+                        )
+                    ) {
+                        clearPendingPauseGuard()
+                        host.onPlayingChanged(false)
+                        stopAnchorSync()
+                    }
+                }
                 Player.STATE_READY -> handleReadyState(live)
                 Player.STATE_ENDED -> handleEndedState(live)
                 else -> Unit
+            }
+        }
+
+        override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+            if ((playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) && !live.isPlaying) {
+                clearPendingPauseGuard()
+                host.onPlayingChanged(false)
+                stopAnchorSync()
             }
         }
 
@@ -953,12 +1088,16 @@ internal class PlaybackServiceBridge(
         reason: Int,
     ) {
         val now = SystemClock.elapsedRealtime()
+        val expectedSongId = host.currentSongValue?.id
+        val actualPosMs = resolveAccuratePositionMs(live, expectedSongId = expectedSongId)
+        val serviceAutoSeq = PlaybackServiceGateway.currentAutoTransitionDiscontinuitySeq()
         val isSingleTrackQueueLoop = (reason == Player.DISCONTINUITY_REASON_SEEK) &&
             (pendingSeekSeq <= 0L) &&
             (pendingTrackMediaId == null) &&
             wasAtNaturalEnd &&
             (host.onQueueEndMode == OnQueueEndMode.REPEAT_QUEUE) &&
             (newPosition.positionMs <= POST_TRANSITION_ZERO_TOLERANCE_MS) &&
+            (actualPosMs <= SAME_TRACK_REPEAT_MAX_ACTUAL_POS_MS) &&
             live.playWhenReady
         if (isSingleTrackQueueLoop) {
             wasAtNaturalEnd = false
@@ -968,17 +1107,31 @@ internal class PlaybackServiceBridge(
             host.onSameTrackRepeatRewind()
             return
         }
-        val isAutoSameTrackRepeat = (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) &&
-            (oldPosition.mediaItemIndex == newPosition.mediaItemIndex) &&
-            (oldPosition.positionMs >= SAME_TRACK_REPEAT_MIN_OLD_POS_MS) &&
-            (newPosition.positionMs <= POST_TRANSITION_ZERO_TOLERANCE_MS) &&
-            ((now - lastRepeatRewindElapsedMs) > REPEAT_REWIND_DEDUP_MS)
-        if (isAutoSameTrackRepeat) {
-            wasAtNaturalEnd = false
-            lastRepeatRewindElapsedMs = now
-            PlaybackServiceGateway.resetLivePositionClock()
-            armPendingSeek(0L, POST_TRANSITION_ZERO_HOLD_MS, isRestore = false)
-            host.onSameTrackRepeatRewind()
+        if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
+            val hasPendingPlaylistSync = host.isQueuePreparing || host.isControllerQueueDesynced
+            if (shouldAcceptAutoSameTrackRepeatRewind(
+                    reason = reason,
+                    oldMediaItemIndex = oldPosition.mediaItemIndex,
+                    newMediaItemIndex = newPosition.mediaItemIndex,
+                    oldPositionMs = oldPosition.positionMs,
+                    newPositionMs = newPosition.positionMs,
+                    nowElapsedMs = now,
+                    lastHandledElapsedMs = lastRepeatRewindElapsedMs,
+                    serviceAutoTransitionSeq = serviceAutoSeq,
+                    lastHandledAutoTransitionSeq = lastHandledAutoTransitionSeq,
+                    actualPositionMs = actualPosMs,
+                    hasPendingPlaylistSync = hasPendingPlaylistSync,
+                )
+            ) {
+                wasAtNaturalEnd = false
+                lastRepeatRewindElapsedMs = now
+                if (serviceAutoSeq > 0L) lastHandledAutoTransitionSeq = serviceAutoSeq
+                PlaybackServiceGateway.resetLivePositionClock()
+                armPendingSeek(0L, POST_TRANSITION_ZERO_HOLD_MS, isRestore = false)
+                host.onSameTrackRepeatRewind()
+            } else if ((serviceAutoSeq > 0L) && (actualPosMs > SAME_TRACK_REPEAT_MAX_ACTUAL_POS_MS)) {
+                lastHandledAutoTransitionSeq = serviceAutoSeq
+            }
             return
         }
         if ((reason == Player.DISCONTINUITY_REASON_SEEK) ||
@@ -1083,6 +1236,11 @@ internal class PlaybackServiceBridge(
         if ((reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) || isQueueEndAutoLoop) {
             lastRepeatRewindElapsedMs = nowMs
         }
+        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+            PlaybackServiceGateway.currentAutoTransitionDiscontinuitySeq()
+                .takeIf { it > 0L }
+                ?.let { lastHandledAutoTransitionSeq = it }
+        }
         host.recordSongPlayed(found.id)
         if (!wasOptimisticMatch) {
             PlaybackServiceGateway.resetLivePositionClock()
@@ -1113,16 +1271,20 @@ internal class PlaybackServiceBridge(
             ?: 0L
         val controllerPos = resolveAccuratePositionMs(live, expectedSongId = found.id)
         val isPausedLocked = isPausedRestoreLockActiveFor(found.id, live)
-        val holdActive = !isPausedLocked && (pendingSeekDeadlineMs > 0L) && !shouldReleasePendingSeek(
-            seekSeq = pendingSeekSeq,
-            playbackState = live.playbackState,
-            nowElapsedMs = SystemClock.elapsedRealtime(),
-            deadlineElapsedMs = pendingSeekDeadlineMs,
-            isRestore = isRestoreSeekHold,
-            candidatePosMs = controllerPos,
-            targetMs = pendingSeekTargetMs,
-            isSeekConfirmed = PlaybackServiceGateway.isUserSeekConfirmed(pendingSeekSeq),
-        )
+        val hasExplicitPendingHold = isRestoreSeekHold || (pendingSeekSeq > 0L) || (pendingSeekTargetMs > 0L)
+        val holdActive = !isPausedLocked &&
+            hasExplicitPendingHold &&
+            (pendingSeekDeadlineMs > 0L) &&
+            !shouldReleasePendingSeek(
+                seekSeq = pendingSeekSeq,
+                playbackState = live.playbackState,
+                nowElapsedMs = SystemClock.elapsedRealtime(),
+                deadlineElapsedMs = pendingSeekDeadlineMs,
+                isRestore = isRestoreSeekHold,
+                candidatePosMs = controllerPos,
+                targetMs = pendingSeekTargetMs,
+                isSeekConfirmed = PlaybackServiceGateway.isUserSeekConfirmed(pendingSeekSeq),
+            )
         val preservedPos = when {
             isPausedLocked -> pausedRestoreLockPositionMs
             holdActive && (pendingSeekTargetMs >= 0L) -> pendingSeekTargetMs
@@ -1158,6 +1320,8 @@ internal class PlaybackServiceBridge(
                 isFreshLiveClockAnchor(it.capturedRealtimeNanos, nowNanos, LIVE_ANCHOR_MAX_AGE_NS)
         }
         if (freshAnchor == null) {
+            val ctrlSongId = live.currentMediaItem?.mediaId?.substringBefore('#')?.toLongOrNull()
+            if (shouldSkipAnchorSyncForMismatchedTrack(expectedSongId, ctrlSongId)) return
             lastObservedAnchorStale = true
             PlaybackServiceGateway.requestLivePositionAnchorRefreshIfStale()
         } else {

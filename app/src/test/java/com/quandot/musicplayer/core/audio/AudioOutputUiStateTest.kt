@@ -1,6 +1,8 @@
 /** AudioOutputUiStateTest — Unit tests for USB DAC UI route, badge, DSP stage, and format projection. */
 package com.quandot.musicplayer.core.audio
 
+import android.media.AudioDeviceInfo
+import android.os.Build
 import com.quandot.musicplayer.core.model.EqMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -285,5 +287,55 @@ class AudioOutputUiStateTest {
         )
         assertEquals(EqMode.PARAMETRIC, peqUi.activeEqMode)
         assertEquals(listOf(ActiveDspStage.PEQ), peqUi.activeDspStages)
+    }
+
+    @Test
+    fun resolveBluetoothRouteStatus_respectsRoutedDeviceAndUsbDirectAcrossApiLevels() {
+        val mixedDevices = listOf(AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+
+        val api33WiredRouted = resolveBluetoothRouteStatus(
+            outputDeviceTypes = mixedDevices,
+            routedDeviceTypes = listOf(AudioDeviceInfo.TYPE_WIRED_HEADSET),
+            isUsbDirectReady = false,
+            sdkInt = Build.VERSION_CODES.TIRAMISU,
+        )
+        assertFalse(api33WiredRouted.isBluetoothOutputActive)
+        assertFalse(api33WiredRouted.isStrictA2dpActive)
+
+        val api33A2dpRouted = resolveBluetoothRouteStatus(
+            outputDeviceTypes = mixedDevices,
+            routedDeviceTypes = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
+            isUsbDirectReady = false,
+            sdkInt = Build.VERSION_CODES.TIRAMISU,
+        )
+        assertTrue(api33A2dpRouted.isBluetoothOutputActive)
+        assertTrue(api33A2dpRouted.isStrictA2dpActive)
+
+        val api33BleAudioRouted = resolveBluetoothRouteStatus(
+            outputDeviceTypes = listOf(AudioDeviceInfo.TYPE_BLE_HEADSET),
+            routedDeviceTypes = listOf(AudioDeviceInfo.TYPE_BLE_HEADSET),
+            isUsbDirectReady = false,
+            sdkInt = Build.VERSION_CODES.TIRAMISU,
+        )
+        assertTrue(api33BleAudioRouted.isBluetoothOutputActive)
+        assertFalse(api33BleAudioRouted.isStrictA2dpActive)
+
+        val api31WiredWinsOverIdleA2dp = resolveBluetoothRouteStatus(
+            outputDeviceTypes = mixedDevices,
+            routedDeviceTypes = null,
+            isUsbDirectReady = false,
+            sdkInt = Build.VERSION_CODES.S,
+        )
+        assertFalse(api31WiredWinsOverIdleA2dp.isBluetoothOutputActive)
+        assertFalse(api31WiredWinsOverIdleA2dp.isStrictA2dpActive)
+
+        val usbDirectBypass = resolveBluetoothRouteStatus(
+            outputDeviceTypes = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
+            routedDeviceTypes = listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP),
+            isUsbDirectReady = true,
+            sdkInt = Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+        )
+        assertFalse(usbDirectBypass.isBluetoothOutputActive)
+        assertFalse(usbDirectBypass.isStrictA2dpActive)
     }
 }

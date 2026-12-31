@@ -51,4 +51,33 @@ class DeviceScreenCornersTest {
         assertEquals(64f, resolved.bottomRight, 0.001f)
         assertEquals(0f, resolved.bottomLeft, 0.001f)
     }
+
+    @Test
+    fun resolveTransitionCornerRadiiPx_omitsBottomCornersWhenDisabledForHardwareAndFallback() {
+        val hardware = resolveTransitionCornerRadiiPx(
+            topLeft = 108,
+            topRight = 96,
+            bottomRight = 84,
+            bottomLeft = 84,
+            fallbackPx = 72f,
+            includeBottomCorners = false,
+        )
+        assertEquals(108f, hardware.topLeft, 0.001f)
+        assertEquals(96f, hardware.topRight, 0.001f)
+        assertEquals(0f, hardware.bottomRight, 0.001f)
+        assertEquals(0f, hardware.bottomLeft, 0.001f)
+
+        val fallback = resolveTransitionCornerRadiiPx(
+            topLeft = 0,
+            topRight = 0,
+            bottomRight = 0,
+            bottomLeft = 0,
+            fallbackPx = 72f,
+            includeBottomCorners = false,
+        )
+        assertEquals(72f, fallback.topLeft, 0.001f)
+        assertEquals(72f, fallback.topRight, 0.001f)
+        assertEquals(0f, fallback.bottomRight, 0.001f)
+        assertEquals(0f, fallback.bottomLeft, 0.001f)
+    }
 }

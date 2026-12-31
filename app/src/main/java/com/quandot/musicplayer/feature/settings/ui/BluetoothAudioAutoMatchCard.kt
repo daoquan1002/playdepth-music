@@ -56,6 +56,8 @@ import com.quandot.musicplayer.core.designsystem.theme.M3Motion
 
 // ═══ Constants ═══
 private val BT_PERMISSION_BUTTON_SHAPE = RoundedCornerShape(14.dp)
+private val BIT_DEPTH_LABELS = BtBitsPerSample.entries.map { it.displayLabel }
+private val CHANNEL_MODE_LABELS = BtChannelMode.entries.map { it.displayLabel }
 private val HI_RES_MANUAL_QUALITIES = listOf(
     LdacQuality.HIGH,
     LdacQuality.MID,
@@ -81,11 +83,12 @@ internal fun BluetoothCodecSettingsCard(
     val activeCap = current?.let { LdacFormatMatcher.pickBestCapability(caps, it.codecType, it) }
     val supportedCodecs = caps.map { it.codecType }.toSet()
     val hasInteractiveStatus = snapshot.canReadCodecStatus && current != null
+    val allowCapabilityFallback = activeCap == null && caps.isEmpty()
     val controlsEnabled = !uiState.isSwitching
     val isHiResCodec = current?.codecType?.isHiResAutoMatchCodec == true
     val hasMultipleBitDepths = (activeCap?.bitsPerSample?.size ?: 0) > 1
-    var showPolicyDialog by remember { mutableStateOf(false) }
-    var showQualityDialog by remember { mutableStateOf(false) }
+    var showPolicyDialog by remember(hasInteractiveStatus) { mutableStateOf(false) }
+    var showQualityDialog by remember(hasInteractiveStatus) { mutableStateOf(false) }
 
     SettingsSectionCard(
         title = stringResource(R.string.bt_settings_card_title),
@@ -136,7 +139,7 @@ internal fun BluetoothCodecSettingsCard(
                     BtOptionChip(
                         label = rate.displayLabel,
                         selected = current.sampleRate == rate,
-                        enabled = controlsEnabled && (activeCap == null || rate in activeCap.sampleRates),
+                        enabled = controlsEnabled && ((activeCap != null && rate in activeCap.sampleRates) || allowCapabilityFallback),
                         onClick = { onRequestSwitch(CodecSwitchRequest(sampleRate = rate)) },
                     )
                 }
@@ -151,15 +154,15 @@ internal fun BluetoothCodecSettingsCard(
             )
             Spacer(modifier = Modifier.height(8.dp))
             val enabledBitDepths = BtBitsPerSample.entries.map { bits ->
-                controlsEnabled && (activeCap == null || bits in activeCap.bitsPerSample)
+                controlsEnabled && ((activeCap != null && bits in activeCap.bitsPerSample) || allowCapabilityFallback)
             }
             SettingsSegmentedPill(
-                options = BtBitsPerSample.entries.map { it.displayLabel },
+                options = BIT_DEPTH_LABELS,
                 selectedIndex = BtBitsPerSample.entries.indexOf(current.bitsPerSample).coerceAtLeast(0),
                 enabledOptions = enabledBitDepths,
                 onSelect = { idx ->
                     val bits = BtBitsPerSample.entries[idx]
-                    val allowed = activeCap == null || bits in activeCap.bitsPerSample
+                    val allowed = (activeCap != null && bits in activeCap.bitsPerSample) || allowCapabilityFallback
                     if (controlsEnabled && allowed) {
                         onRequestSwitch(CodecSwitchRequest(bitsPerSample = bits))
                     }
@@ -175,15 +178,15 @@ internal fun BluetoothCodecSettingsCard(
             )
             Spacer(modifier = Modifier.height(8.dp))
             val enabledChannelModes = BtChannelMode.entries.map { ch ->
-                controlsEnabled && (activeCap == null || ch in activeCap.channelModes)
+                controlsEnabled && ((activeCap != null && ch in activeCap.channelModes) || allowCapabilityFallback)
             }
             SettingsSegmentedPill(
-                options = BtChannelMode.entries.map { it.displayLabel },
+                options = CHANNEL_MODE_LABELS,
                 selectedIndex = BtChannelMode.entries.indexOf(current.channelMode).coerceAtLeast(0),
                 enabledOptions = enabledChannelModes,
                 onSelect = { idx ->
                     val ch = BtChannelMode.entries[idx]
-                    val allowed = activeCap == null || ch in activeCap.channelModes
+                    val allowed = (activeCap != null && ch in activeCap.channelModes) || allowCapabilityFallback
                     if (controlsEnabled && allowed) {
                         onRequestSwitch(CodecSwitchRequest(channelMode = ch))
                     }
@@ -295,7 +298,7 @@ internal fun BluetoothCodecSettingsCard(
         }
     }
 
-    if (showPolicyDialog) {
+    if (showPolicyDialog && hasInteractiveStatus) {
         val policies = BitDepthMatchPolicy.entries
         SettingsSingleChoiceDialog(
             title = stringResource(R.string.bt_auto_bits_policy_title),

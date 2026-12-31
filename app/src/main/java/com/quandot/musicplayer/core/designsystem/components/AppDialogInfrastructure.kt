@@ -10,6 +10,7 @@ import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -101,8 +102,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -271,26 +270,26 @@ internal fun SyncDialogSystemBars(
 
     SideEffect {
         val dialogWindow = findDialogWindow(view.parent)
-        val needsSync = (dialogWindow != null) && (
-            (cache.window !== dialogWindow) ||
+        if (dialogWindow != null) {
+            val needsSync = (cache.window !== dialogWindow) ||
                 (cache.lightStatusBars != lightStatusBars) ||
                 (cache.lightNavigationBars != lightNavigationBars) ||
                 (cache.edgeToEdge != edgeToEdge) ||
                 (cache.clearWindowDim != clearWindowDim)
-            )
-        if (needsSync && dialogWindow != null) {
-            cache.window = dialogWindow
-            cache.lightStatusBars = lightStatusBars
-            cache.lightNavigationBars = lightNavigationBars
-            cache.edgeToEdge = edgeToEdge
-            cache.clearWindowDim = clearWindowDim
-            applyDialogWindowBars(
-                targetWindow = dialogWindow,
-                lightStatusBars = lightStatusBars,
-                lightNavigationBars = lightNavigationBars,
-                edgeToEdge = edgeToEdge,
-                clearWindowDim = clearWindowDim,
-            )
+            if (needsSync) {
+                cache.window = dialogWindow
+                cache.lightStatusBars = lightStatusBars
+                cache.lightNavigationBars = lightNavigationBars
+                cache.edgeToEdge = edgeToEdge
+                cache.clearWindowDim = clearWindowDim
+                applyDialogWindowBars(
+                    targetWindow = dialogWindow,
+                    lightStatusBars = lightStatusBars,
+                    lightNavigationBars = lightNavigationBars,
+                    edgeToEdge = edgeToEdge,
+                    clearWindowDim = clearWindowDim,
+                )
+            }
         }
         if (!view.isAttachedToWindow) {
             view.post {
@@ -342,6 +341,12 @@ internal class AppModalSheetController(
     internal fun settleOpen() {
         if (isDismissing) return
         animateToOpen(resetPredictiveBack = false)
+    }
+
+    internal fun snapDragAsync(deltaYPx: Float, sheetHeightPx: Float) {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            snapDragBy(deltaYPx, sheetHeightPx)
+        }
     }
 
     internal suspend fun snapDragBy(deltaYPx: Float, sheetHeightPx: Float) {
@@ -608,22 +613,17 @@ internal fun AppModalBottomSheet(
                         if (!controller.isDismissing) {
                             Modifier
                                 .pointerInput(controller) {
-                                    while (currentCoroutineContext().isActive) {
-                                        val down = awaitPointerEventScope {
-                                            awaitFirstDown(requireUnconsumed = false)
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        var lastChange = down
+                                        while (true) {
+                                            val event = awaitPointerEvent(PointerEventPass.Main)
+                                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                            lastChange = change
+                                            if (!change.pressed) break
                                         }
-                                        val up = awaitPointerEventScope {
-                                            var lastChange = down
-                                            while (true) {
-                                                val event = awaitPointerEvent(PointerEventPass.Main)
-                                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                                lastChange = change
-                                                if (!change.pressed) break
-                                            }
-                                            lastChange
-                                        }
-                                        if (!up.pressed && !up.isConsumed && !controller.isDismissing) {
-                                            val distance = (up.position - down.position).getDistance()
+                                        if (!lastChange.pressed && !lastChange.isConsumed && !controller.isDismissing) {
+                                            val distance = (lastChange.position - down.position).getDistance()
                                             if (distance < viewConfiguration.touchSlop) {
                                                 controller.dismiss()
                                             }
@@ -729,9 +729,9 @@ private fun Modifier.sheetDragDismiss(
     velocityThresholdPx,
 ) {
     val velocityTracker = VelocityTracker()
-    while (currentCoroutineContext().isActive) {
-        val down = awaitPointerEventScope { awaitFirstDown(requireUnconsumed = false) }
-        if (controller.isDismissing) continue
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        if (controller.isDismissing) return@awaitEachGesture
 
         val currentTranslationY = (1f - controller.progressAnim.value.coerceIn(0f, 1f)) * layoutState.heightPx
         val activeHandleBounds = layoutState.restingHandleBounds.translate(0f, currentTranslationY)
@@ -741,7 +741,7 @@ private fun Modifier.sheetDragDismiss(
             controller.allowGestureDismiss
         }
         controller.allowGestureDismiss = allowDown
-        if (!allowDown) continue
+        if (!allowDown) return@awaitEachGesture
 
         velocityTracker.resetTracking()
         velocityTracker.addPointerInputChange(down)
@@ -752,7 +752,7 @@ private fun Modifier.sheetDragDismiss(
         var dragging = false
 
         while (true) {
-            val event = awaitPointerEventScope { awaitPointerEvent(PointerEventPass.Main) }
+            val event = awaitPointerEvent(PointerEventPass.Main)
             val change = event.changes.firstOrNull { it.id == down.id } ?: break
             if (!change.pressed) break
             if (change.isConsumed) {
@@ -774,7 +774,7 @@ private fun Modifier.sheetDragDismiss(
 
             velocityTracker.addPointerInputChange(change)
             change.consume()
-            controller.snapDragBy(deltaY, layoutState.heightPx)
+            controller.snapDragAsync(deltaY, layoutState.heightPx)
         }
 
         if (dragging) {

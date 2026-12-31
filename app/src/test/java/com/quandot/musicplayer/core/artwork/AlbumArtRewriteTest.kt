@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -342,7 +343,7 @@ class AlbumArtRewriteTest {
             val gate = CompletableDeferred<Unit>()
 
             val jobs = List(5) {
-                async(Dispatchers.Default) {
+                async(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
                     pool.awaitOrCreate(key = "alb_1", scope = scope, onExternalCancel = null) {
                         executions.incrementAndGet()
                         gate.await()
@@ -394,7 +395,7 @@ class AlbumArtRewriteTest {
                 }
             }
             started.await()
-            val waiter2 = async(Dispatchers.Default) {
+            val waiter2 = async(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
                 pool.awaitOrCreate(key = "k1", scope = scope, onExternalCancel = "ext") {
                     "should_not_run"
                 }

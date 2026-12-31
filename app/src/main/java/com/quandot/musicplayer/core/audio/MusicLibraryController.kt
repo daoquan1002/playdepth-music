@@ -17,6 +17,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
@@ -306,7 +307,7 @@ internal class MusicLibraryController(
     }
 
     // ═══ Scanning & Hydration ═══
-    fun onPermissionGranted() = loadMusic()
+    fun onPermissionGranted(allowAutoScan: Boolean = false) = loadMusic(autoScan = allowAutoScan)
 
     fun cancelLibraryScan() {
         scanGeneration.incrementAndGet()
@@ -321,6 +322,7 @@ internal class MusicLibraryController(
         clearArtCache: Boolean = false,
         silent: Boolean = false,
         fullMetadataRefresh: Boolean = false,
+        autoScan: Boolean = false,
     ) {
         val explicitTrigger = forceRescan || clearArtCache || fullMetadataRefresh
         if (!explicitTrigger && (hasCompletedInitialSync || (libraryScanJob?.isActive == true))) return
@@ -338,7 +340,7 @@ internal class MusicLibraryController(
                 initialScanDone = true
                 prefs.edit { putBoolean(PREF_INITIAL_LIBRARY_SCAN_COMPLETED, true) }
             }
-            if (!explicitTrigger && initialScanDone) {
+            if (!explicitTrigger && !autoScan && initialScanDone) {
                 hasCompletedInitialSync = true
                 return@launch
             }
@@ -400,6 +402,8 @@ internal class MusicLibraryController(
                             null
                         },
                     )
+                } else if (result.playlistsChanged) {
+                    refreshPlaylists()
                 }
 
                 if (cloudAccountsToSync.isNotEmpty()) {
@@ -552,6 +556,19 @@ internal class MusicLibraryController(
                     if (currentSongIdProvider() == songId) onCurrentSongLikedChanged(false)
                 }
                 _playlists.value = repository.getAllPlaylists()
+            }
+        }
+    }
+
+    suspend fun updatePlaylistSongs(playlistId: Long, orderedSongIds: List<Long>): Boolean {
+        if ((playlistId == MusicDbHelper.FAVORITES_PLAYLIST_ID) || (playlistId == MusicDbHelper.HISTORY_PLAYLIST_ID)) {
+            return false
+        }
+        return withContext(NonCancellable) {
+            playlistMutex.withLock {
+                val updated = repository.replacePlaylistSongs(playlistId, orderedSongIds)
+                if (updated) _playlists.value = repository.getAllPlaylists()
+                updated
             }
         }
     }

@@ -429,18 +429,16 @@ internal fun applyAmoledOverrides(
 @Composable
 internal fun <T> StateFlow<T>.collectWhenActive(active: Boolean): State<T> {
     val state = remember(this) { mutableStateOf(value) }
-    val wasActiveRef = remember(this) { booleanArrayOf(false) }
-    if (!active) {
-        wasActiveRef[0] = false
-        return state
-    }
-    if (!wasActiveRef[0]) {
-        wasActiveRef[0] = true
-        val latest = value
-        if (state.value != latest) {
-            state.value = latest
+    val isActiveSync = remember(this, active) {
+        if (active) {
+            val latest = value
+            if (state.value != latest) {
+                state.value = latest
+            }
         }
+        active
     }
+    if (!isActiveSync) return state
 
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(this, lifecycleOwner) {
@@ -464,18 +462,16 @@ internal fun <T, R> StateFlow<T>.collectMappedWhenActive(
     mapper: (T) -> R,
 ): State<R> {
     val state = remember(this, mapper) { mutableStateOf(mapper(value)) }
-    val wasActiveRef = remember(this, mapper) { booleanArrayOf(false) }
-    if (!active) {
-        wasActiveRef[0] = false
-        return state
-    }
-    if (!wasActiveRef[0]) {
-        wasActiveRef[0] = true
-        val latest = mapper(value)
-        if (state.value != latest) {
-            state.value = latest
+    val isActiveSync = remember(this, mapper, active) {
+        if (active) {
+            val latest = mapper(value)
+            if (state.value != latest) {
+                state.value = latest
+            }
         }
+        active
     }
+    if (!isActiveSync) return state
 
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(this, mapper, lifecycleOwner) {

@@ -13,8 +13,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
+import com.quandot.musicplayer.core.bluetooth.KEY_AUTO_MATCH_ENABLED
+import com.quandot.musicplayer.core.bluetooth.KEY_AUTO_SWITCH_TO_LDAC
+import com.quandot.musicplayer.core.bluetooth.KEY_BIT_DEPTH_POLICY
+import com.quandot.musicplayer.core.bluetooth.KEY_BT_WARMUP_MS
+import com.quandot.musicplayer.core.bluetooth.KEY_FORCE_STEREO
+import com.quandot.musicplayer.core.bluetooth.KEY_KEEP_CONFIG_ENABLED
+import com.quandot.musicplayer.core.bluetooth.KEY_MATCH_BIT_DEPTH
+import com.quandot.musicplayer.core.bluetooth.KEY_MATCH_SAMPLE_RATE
+import com.quandot.musicplayer.core.bluetooth.KEY_PREFERRED_LDAC_QUALITY
 import com.quandot.musicplayer.core.common.BackupErrorKind
 import com.quandot.musicplayer.core.common.BackupFormatException
+import com.quandot.musicplayer.core.database.resolveRestoredQueueStartIndex
+
+import com.quandot.musicplayer.core.bluetooth.model.BitDepthMatchPolicy
+import com.quandot.musicplayer.core.bluetooth.model.DEFAULT_BT_WARMUP_MS
+import com.quandot.musicplayer.core.bluetooth.model.LdacAutoMatchSettings
+import com.quandot.musicplayer.core.bluetooth.model.LdacQuality
 
 // ═══ Contract & Bug-Fix Tests ═══
 class MusicViewModelRewriteContractsTest {
@@ -194,5 +209,84 @@ class MusicViewModelRewriteContractsTest {
         assertEquals(0L, clampSeekTargetMs(-500L, 10_000L))
         assertEquals(9_200L, clampSeekTargetMs(9_999L, 10_000L))
         assertEquals(1_500L, clampSeekTargetMs(2_000L, 1_500L))
+    }
+
+    @Test
+    fun parseBluetoothBackupSettings_parsesAllFieldsAndSanitizesInvalidValues() {
+        val values = mapOf<String, Any?>(
+            KEY_AUTO_MATCH_ENABLED to true,
+            KEY_MATCH_SAMPLE_RATE to false,
+            KEY_MATCH_BIT_DEPTH to true,
+            KEY_BIT_DEPTH_POLICY to "EXACT",
+            KEY_PREFERRED_LDAC_QUALITY to "HIGH",
+            KEY_FORCE_STEREO to false,
+            KEY_BT_WARMUP_MS to 2000,
+            KEY_KEEP_CONFIG_ENABLED to true,
+            KEY_AUTO_SWITCH_TO_LDAC to true,
+        )
+        val (restored, hasAny) = parseBluetoothBackupSettings(
+            hasKey = values::containsKey,
+            getBool = { k, fb -> (values[k] as? Boolean) ?: fb },
+            getInt = { k, fb -> (values[k] as? Int) ?: fb },
+            getString = { k, fb -> (values[k] as? String) ?: fb },
+        )
+        assertTrue(hasAny)
+        assertTrue(restored.autoMatchEnabled)
+        assertFalse(restored.matchSampleRate)
+        assertTrue(restored.matchBitDepth)
+        assertEquals(BitDepthMatchPolicy.EXACT, restored.bitDepthPolicy)
+        assertEquals(LdacQuality.HIGH, restored.preferredLdacQuality)
+        assertFalse(restored.forceStereo)
+        assertEquals(2000, restored.warmUpMs)
+        assertTrue(restored.keepConfigEnabled)
+        assertTrue(restored.autoSwitchToLdac)
+
+        val invalidValues = mapOf<String, Any?>(
+            KEY_BIT_DEPTH_POLICY to "MINIMUM_24_BIT",
+            KEY_PREFERRED_LDAC_QUALITY to "UNKNOWN_QUALITY",
+            KEY_BT_WARMUP_MS to 9999,
+        )
+        val (sanitized, sanitizedAny) = parseBluetoothBackupSettings(
+            hasKey = invalidValues::containsKey,
+            getBool = { k, fb -> (invalidValues[k] as? Boolean) ?: fb },
+            getInt = { k, fb -> (invalidValues[k] as? Int) ?: fb },
+            getString = { k, fb -> (invalidValues[k] as? String) ?: fb },
+            base = LdacAutoMatchSettings(preferredLdacQuality = LdacQuality.MID),
+        )
+        assertTrue(sanitizedAny)
+        assertEquals(BitDepthMatchPolicy.MINIMUM_32_BIT, sanitized.bitDepthPolicy)
+        assertEquals(LdacQuality.MID, sanitized.preferredLdacQuality)
+        assertEquals(DEFAULT_BT_WARMUP_MS, sanitized.warmUpMs)
+
+        val empty = emptyMap<String, Any?>()
+        val (_, emptyPresent) = parseBluetoothBackupSettings(
+            hasKey = empty::containsKey,
+            getBool = { _, fb -> fb },
+            getInt = { _, fb -> fb },
+            getString = { _, fb -> fb },
+        )
+        assertFalse(emptyPresent)
+    }
+
+    @Test
+    fun resolveStrippedBackupDisplayName_stripsForcedSuffixesOnly() {
+        assertEquals(
+            "PlayDepth_Backup_20261229_143000.backup",
+            resolveStrippedBackupDisplayName("PlayDepth_Backup_20261229_143000.backup.bin"),
+        )
+        assertEquals(
+            "PlayDepth_Backup_20261229_143000.backup",
+            resolveStrippedBackupDisplayName("PlayDepth_Backup_20261229_143000.backup.json"),
+        )
+        assertNull(resolveStrippedBackupDisplayName("PlayDepth_Backup_20261229_143000.backup"))
+        assertNull(resolveStrippedBackupDisplayName("legacy_backup.json"))
+    }
+
+    @Test
+    fun resolveRestoredQueueStartIndex_prefersClosestMatchedSongIdThenClamps() {
+        assertEquals(0, resolveRestoredQueueStartIndex(emptyList(), targetSongId = 10L, savedIndex = 3))
+        assertEquals(4, resolveRestoredQueueStartIndex(listOf(1L, 5L, 9L, 8L, 5L), targetSongId = 5L, savedIndex = 3))
+        assertEquals(1, resolveRestoredQueueStartIndex(listOf(1L, 5L, 9L, 5L), targetSongId = 5L, savedIndex = 0))
+        assertEquals(2, resolveRestoredQueueStartIndex(listOf(1L, 2L, 3L), targetSongId = 99L, savedIndex = 10))
     }
 }

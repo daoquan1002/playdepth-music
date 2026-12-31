@@ -193,6 +193,17 @@ private:
 
     void promoteRealtimeThreadPriority();
     void applyIsoThreadAffinity(bool gotSchedFifo);
+    void pumpPcmMicroFadeOrSilence(
+        uint8_t* dst,
+        size_t packetBytes,
+        size_t frameBytes,
+        int channels,
+        int subslot,
+        OutputTransportMode outMode,
+        bool isDsdWire,
+        bool isSwMuted,
+        uint8_t& dopMarkerNext
+    ) noexcept;
     void streamingLoop();
 
     // ─── Subsystems ───

@@ -121,6 +121,8 @@
     <string name="playlist_delete_title">प्लेलिस्ट हटाएं?</string>
     <string name="playlist_delete_msg">क्या आप वाकई "%1$s" को हटाना चाहते हैं? आपके डिवाइस से गाने नहीं हटाए जाएंगे।</string>
     <string name="playlist_removed_song_toast">गाना प्लेलिस्ट से हटाया गया</string>
+    <string name="playlist_edit_done">संपादन पूरा करें</string>
+    <string name="playlist_saved_toast">प्लेलिस्ट के बदलाव सहेजे गए</string>
 
     <!-- Song Actions & Dialogs -->
     <string name="song_action_play_now">अभी चलाएं</string>
@@ -391,8 +393,6 @@
     <string name="settings_cat_library_title">लाइब्रेरी प्रबंधन</string>
     <string name="settings_cat_debug_title">डीबगिंग</string>
     <string name="settings_cat_backup_title">बैकअप और रीस्टोर</string>
-    <string name="settings_backup_section_title">डेटा बैकअप और रीस्टोर</string>
-    <string name="settings_backup_info">इसमें ऐप सेटिंग्स, इक्वलाइज़र (DSP) प्रोफ़ाइल और कस्टम कॉन्फ़िगरेशन, गीत अनुवाद और BYOK API कुंजियाँ, WebDAV सर्वर और पासवर्ड, कस्टम वॉलपेपर, प्लेलिस्ट, पसंदीदा और सुनने का इतिहास शामिल हैं।</string>
     <string name="settings_backup_create_title">बैकअप फ़ाइल बनाएं</string>
     <string name="settings_backup_restore_title">बैकअप से रीस्टोर करें</string>
     <string name="toast_backup_saved">बैकअप सफलतापूर्वक सहेजा गया</string>
@@ -471,14 +471,6 @@
     <plurals name="folder_count">
         <item quantity="one">%1$d फ़ोल्डर</item>
         <item quantity="other">%1$d फ़ोल्डर</item>
-    </plurals>
-    <plurals name="playlist_count">
-        <item quantity="one">%1$d प्लेलिस्ट</item>
-        <item quantity="other">%1$d प्लेलिस्ट</item>
-    </plurals>
-    <plurals name="favorite_count">
-        <item quantity="one">%1$d पसंदीदा</item>
-        <item quantity="other">%1$d पसंदीदा</item>
     </plurals>
     <plurals name="album_card_subtitle">
         <item quantity="one">%1$s • %2$d गाना</item>
@@ -696,15 +688,6 @@
     <string name="dsp_device_switch_back">%1$s उपयोग करें</string>
 
     <!-- Playback Options Sub-Page -->
-    <string name="settings_playback_bypassed_note">Bit-Perfect / DSD के लिए बायपास</string>
-    <string name="settings_pb_card_playback_title">ट्रांज़िशन और प्लेबैक</string>
-    <string name="settings_pb_gapless_title">गैपलेस प्लेबैक</string>
-    <string name="settings_pb_gapless_desc">लगातार ट्रैक को बिना किसी रुकावट के सुचारु रूप से चलाएँ।</string>
-    <string name="settings_pb_fade_play_pause_title">प्ले / पॉज़ पर फ़ेड</string>
-    <string name="settings_pb_fade_play_pause_desc">ऑडियो पॉप रोकने के लिए छोटा वॉल्यूम रैंप (~200 ms)।</string>
-    <string name="settings_pb_skip_silence_title">मौन छोड़ें</string>
-    <string name="settings_pb_skip_silence_desc">ट्रैक के बीच या अंदर के शांत हिस्सों को स्वतः ट्रिम करें।</string>
-
     <string name="settings_pb_card_queue_title">कतार और नियंत्रण</string>
     <string name="settings_pb_restore_title">प्लेबैक सत्र पुनर्स्थापित करें</string>
     <string name="settings_pb_restore_off">बंद</string>
@@ -758,19 +741,10 @@
     <string name="song_action_remove_history">सुनने के इतिहास से हटाएँ</string>
     <string name="lyrics_attribution_provider">%1$s से बोल</string>
     <string name="lyrics_attribution_submitter">%1$s द्वारा संकलित</string>
-    <string name="toast_backup_restored_summary">बैकअप पुनर्स्थापित किया गया (%1$s)</string>
-    <string name="toast_backup_restored_eq_item">इक्वलाइज़र</string>
+    <string name="toast_backup_restored_summary">बैकअप पुनर्स्थापित किया गया</string>
     <string name="toast_backup_error_empty">चयनित बैकअप फ़ाइल खाली है</string>
     <string name="toast_backup_error_invalid">अमान्य या असमर्थित बैकअप फ़ाइल</string>
     <string name="toast_backup_error_corrupt">बैकअप फ़ाइल क्षतिग्रस्त है या पढ़ी नहीं जा सकती</string>
-    <plurals name="webdav_account_count">
-        <item quantity="one">%1$d WebDAV सर्वर</item>
-        <item quantity="other">%1$d WebDAV सर्वर</item>
-    </plurals>
-    <plurals name="lyrics_byok_key_count">
-        <item quantity="one">%1$d API कुंजी</item>
-        <item quantity="other">%1$d API कुंजियाँ</item>
-    </plurals>
 
     <!-- Listening History Play Count -->
     <string name="sort_option_most_played">सबसे ज़्यादा सुनी गई</string>
@@ -780,9 +754,6 @@
         <item quantity="other">%d बार सुना गया</item>
     </plurals>
 
-    <string name="welcome_perm_notif_title">प्लेबैक सूचनाएँ</string>
-    <string name="welcome_perm_notif_desc">जब संगीत बैकग्राउंड में बज रहा हो तो सूचना पैनल और लॉक स्क्रीन पर प्लेबैक नियंत्रण दिखाता है।</string>
-    <string name="welcome_perm_notif_optional">वैकल्पिक</string>
 
     <!-- Bluetooth A2DP Codec Control & LDAC Auto-Match -->
     <string name="bt_perm_grant_btn">अनुमति दें</string>
@@ -790,25 +761,11 @@
     <string name="bt_connected_device_title">कनेक्ट किया गया डिवाइस</string>
     <string name="bt_settings_card_title">Bluetooth सेटिंग्स</string>
     <string name="bt_auto_card_title">Auto-Match</string>
-    <string name="bt_device_none">कोई Bluetooth डिवाइस कनेक्ट नहीं है</string>
     <string name="bt_device_battery">बैटरी %d%%</string>
-    <string name="bt_device_volume">मीडिया वॉल्यूम %1$d / %2$d</string>
-    <string name="bt_refresh">रिफ्रेश करें</string>
-    <string name="bt_diag_card_title">डायग्नोस्टिक्स</string>
-    <string name="bt_diag_access_rw">पढ़ना / लिखना</string>
-    <string name="bt_diag_access_ro">केवल पढ़ना</string>
-    <string name="bt_diag_access_none">अनुपलब्ध</string>
-    <string name="bt_diag_switching">लागू किया जा रहा है और सत्यापित हो रहा है…</string>
-    <string name="bt_result_applied">लागू किया गया (सत्यापित)</string>
-    <string name="bt_result_partial">वापस हुआ / आंशिक: %s</string>
-    <string name="bt_result_restricted">सिस्टम द्वारा अवरुद्ध: %s</string>
-    <string name="bt_result_failed">विफल: %s</string>
-    <string name="bt_manual_card_title">मैन्युअल कोडेक नियंत्रण</string>
     <string name="bt_manual_codec">ऑडियो कोडेक</string>
     <string name="bt_manual_sample_rate">ऑडियो सैंपल रेट</string>
     <string name="bt_manual_bit_depth">ऑडियो बिट-डेप्थ</string>
     <string name="bt_manual_channel_mode">ऑडियो चैनल मोड</string>
-    <string name="bt_manual_ldac_quality">LDAC प्लेबैक गुणवत्ता</string>
     <string name="bt_manual_playback_quality">प्लेबैक गुणवत्ता</string>
     <string name="bt_quality_high">उच्च (%s)</string>
     <string name="bt_quality_mid">संतुलित (%s)</string>
@@ -825,9 +782,7 @@
     <string name="bt_auto_bits_policy_title">बिट-डेप्थ नीति</string>
     <string name="bt_policy_exact">सटीक (16→16, 24→24, 32→32)</string>
     <string name="bt_policy_cap_24">24-बिट तक सीमित (अनुशंसित)</string>
-    <string name="bt_policy_min_24">न्यूनतम 24-बिट (DSP हेडरूम)</string>
     <string name="bt_policy_min_32">न्यूनतम 32-bit (DSP मार्जिन)</string>
-    <string name="bt_auto_ldac_quality_title">पसंदीदा LDAC गुणवत्ता</string>
     <string name="bt_auto_preferred_quality_title">पसंदीदा प्लेबैक गुणवत्ता</string>
     <string name="bt_auto_force_stereo_title">स्टीरियो लागू करें</string>
     <string name="bt_auto_force_stereo_desc">जब हेडसेट समर्थन करे तो हमेशा स्टीरियो का अनुरोध करें</string>
@@ -851,4 +806,12 @@
     <string name="webdav_ssl_reconfirm_badge">SSL जांचें</string>
     <string name="webdav_ssl_pin_required_hint">प्रमाणपत्र जांचने और पिन करने के लिए कनेक्शन टेस्ट करें या सहेजें।</string>
     <string name="webdav_ssl_pinned_status">पिन किया गया प्रमाणपत्र: %1$s</string>
+
+    <!-- Notification Channels -->
+    <string name="notification_channel_now_playing">अभी चल रहा है</string>
+    <string name="action_add_list_to_queue">सूची को कतार में जोड़ें</string>
+    <plurals name="toast_added_songs_to_queue">
+        <item quantity="one">%1$d गाना कतार में जोड़ा गया</item>
+        <item quantity="other">%1$d गाने कतार में जोड़े गए</item>
+    </plurals>
 </resources>

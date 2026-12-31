@@ -121,6 +121,8 @@
     <string name="playlist_delete_title">プレイリストを削除しますか？</string>
     <string name="playlist_delete_msg">「%1$s」を削除してもよろしいですか？デバイス上の曲ファイルは削除されません。</string>
     <string name="playlist_removed_song_toast">プレイリストから曲を削除しました</string>
+    <string name="playlist_edit_done">編集を完了</string>
+    <string name="playlist_saved_toast">プレイリストの変更を保存しました</string>
 
     <!-- Song Actions & Dialogs -->
     <string name="song_action_play_now">今すぐ再生</string>
@@ -391,8 +393,6 @@
     <string name="settings_cat_library_title">ライブラリ管理</string>
     <string name="settings_cat_debug_title">デバッグ</string>
     <string name="settings_cat_backup_title">バックアップ &amp; 復元</string>
-    <string name="settings_backup_section_title">データのバックアップ &amp; 復元</string>
-    <string name="settings_backup_info">アプリ設定、イコライザー (DSP) プロファイルとカスタム構成、歌詞翻訳と BYOK API キー、WebDAV サーバーとパスワード、カスタム壁紙、プレイリスト、お気に入り、再生履歴が含まれます。</string>
     <string name="settings_backup_create_title">バックアップファイルを作成</string>
     <string name="settings_backup_restore_title">バックアップから復元</string>
     <string name="toast_backup_saved">バックアップを保存しました</string>
@@ -468,12 +468,6 @@
     </plurals>
     <plurals name="folder_count">
         <item quantity="other">%1$d個のフォルダー</item>
-    </plurals>
-    <plurals name="playlist_count">
-        <item quantity="other">%1$d個のプレイリスト</item>
-    </plurals>
-    <plurals name="favorite_count">
-        <item quantity="other">%1$d件のお気に入り</item>
     </plurals>
     <plurals name="album_card_subtitle">
         <item quantity="other">%1$s • %2$d曲</item>
@@ -681,15 +675,6 @@
     <string name="dsp_device_switch_back">%1$s を使用</string>
 
     <!-- Playback Options Sub-Page -->
-    <string name="settings_playback_bypassed_note">Bit-Perfect / DSD 再生時はバイパスされます</string>
-    <string name="settings_pb_card_playback_title">トランジション &amp; 再生</string>
-    <string name="settings_pb_gapless_title">ギャップレス再生</string>
-    <string name="settings_pb_gapless_desc">連続したトラックを途切れなくシームレスに再生します。</string>
-    <string name="settings_pb_fade_play_pause_title">再生／一時停止時のフェード</string>
-    <string name="settings_pb_fade_play_pause_desc">ポップノイズを防ぐため短い音量ランプ（約 200 ms）を適用します。</string>
-    <string name="settings_pb_skip_silence_title">無音スキップ</string>
-    <string name="settings_pb_skip_silence_desc">トラック間や曲中の無音区間を自動的にスキップします。</string>
-
     <string name="settings_pb_card_queue_title">キュー &amp; コントロール</string>
     <string name="settings_pb_restore_title">再生セッションの復元</string>
     <string name="settings_pb_restore_off">オフ</string>
@@ -743,17 +728,10 @@
     <string name="song_action_remove_history">再生履歴から削除</string>
     <string name="lyrics_attribution_provider">歌詞提供: %1$s</string>
     <string name="lyrics_attribution_submitter">編集: %1$s</string>
-    <string name="toast_backup_restored_summary">バックアップを復元しました (%1$s)</string>
-    <string name="toast_backup_restored_eq_item">イコライザー</string>
+    <string name="toast_backup_restored_summary">バックアップを復元しました</string>
     <string name="toast_backup_error_empty">選択したバックアップファイルは空です</string>
     <string name="toast_backup_error_invalid">無効または未対応のバックアップファイルです</string>
     <string name="toast_backup_error_corrupt">バックアップファイルが破損しているか読み取れません</string>
-    <plurals name="webdav_account_count">
-        <item quantity="other">%1$d 個の WebDAV サーバー</item>
-    </plurals>
-    <plurals name="lyrics_byok_key_count">
-        <item quantity="other">%1$d 個の API キー</item>
-    </plurals>
 
     <!-- Listening History Play Count -->
     <string name="sort_option_most_played">再生回数が多い順</string>
@@ -762,9 +740,6 @@
         <item quantity="other">%d回再生</item>
     </plurals>
 
-    <string name="welcome_perm_notif_title">再生通知</string>
-    <string name="welcome_perm_notif_desc">バックグラウンド再生中に通知領域とロック画面へ再生コントロールを表示します。</string>
-    <string name="welcome_perm_notif_optional">任意</string>
 
     <!-- Bluetooth A2DP Codec Control & LDAC Auto-Match -->
     <string name="bt_perm_grant_btn">権限を許可</string>
@@ -772,25 +747,11 @@
     <string name="bt_connected_device_title">接続中のデバイス</string>
     <string name="bt_settings_card_title">Bluetooth 設定</string>
     <string name="bt_auto_card_title">Auto-Match</string>
-    <string name="bt_device_none">Bluetoothデバイスが接続されていません</string>
     <string name="bt_device_battery">バッテリー %d%%</string>
-    <string name="bt_device_volume">メディア音量 %1$d / %2$d</string>
-    <string name="bt_refresh">更新</string>
-    <string name="bt_diag_card_title">診断</string>
-    <string name="bt_diag_access_rw">読み取り / 書き込み</string>
-    <string name="bt_diag_access_ro">読み取り専用</string>
-    <string name="bt_diag_access_none">利用不可</string>
-    <string name="bt_diag_switching">適用して確認中…</string>
-    <string name="bt_result_applied">適用済み（確認済み）</string>
-    <string name="bt_result_partial">差し戻し / 一部のみ: %s</string>
-    <string name="bt_result_restricted">システムによりブロック: %s</string>
-    <string name="bt_result_failed">失敗: %s</string>
-    <string name="bt_manual_card_title">手動コーデック設定</string>
     <string name="bt_manual_codec">オーディオコーデック</string>
     <string name="bt_manual_sample_rate">サンプルレート</string>
     <string name="bt_manual_bit_depth">ビット深度</string>
     <string name="bt_manual_channel_mode">チャンネルモード</string>
-    <string name="bt_manual_ldac_quality">LDAC 再生品質</string>
     <string name="bt_manual_playback_quality">再生品質</string>
     <string name="bt_quality_high">高音質 (%s)</string>
     <string name="bt_quality_mid">バランス (%s)</string>
@@ -807,9 +768,7 @@
     <string name="bt_auto_bits_policy_title">ビット深度ポリシー</string>
     <string name="bt_policy_exact">完全一致（16→16、24→24、32→32）</string>
     <string name="bt_policy_cap_24">24-bit 上限（推奨）</string>
-    <string name="bt_policy_min_24">24-bit 以上（DSP ヘッドルーム）</string>
     <string name="bt_policy_min_32">最小32-bit（DSPヘッドルーム）</string>
-    <string name="bt_auto_ldac_quality_title">優先 LDAC 品質</string>
     <string name="bt_auto_preferred_quality_title">優先再生品質</string>
     <string name="bt_auto_force_stereo_title">ステレオを強制</string>
     <string name="bt_auto_force_stereo_desc">ヘッドセットが対応している場合は常にステレオを要求</string>
@@ -833,4 +792,11 @@
     <string name="webdav_ssl_reconfirm_badge">SSL確認</string>
     <string name="webdav_ssl_pin_required_hint">接続テストまたは保存で証明書を確認・ピン留めします。</string>
     <string name="webdav_ssl_pinned_status">ピン留め済み証明書: %1$s</string>
+
+    <!-- Notification Channels -->
+    <string name="notification_channel_now_playing">再生中</string>
+    <string name="action_add_list_to_queue">リストをキューに追加</string>
+    <plurals name="toast_added_songs_to_queue">
+        <item quantity="other">%1$d曲をキューに追加しました</item>
+    </plurals>
 </resources>

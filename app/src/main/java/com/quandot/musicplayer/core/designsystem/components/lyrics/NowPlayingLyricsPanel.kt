@@ -177,6 +177,14 @@ fun NowPlayingLyricsPanel(
         mutableStateOf(initialEnhanced)
     }
     var isLoading by remember(song.id, reloadNonce, lyricsCacheVersion) { mutableStateOf(initialCached == null) }
+    var scriptAnalysisEntry by remember(
+        song.id,
+        lyricsCacheVersion,
+        enhancementConfig.targetLanguage,
+        enhancementConfig.keepPinyinDiacritics,
+    ) {
+        mutableStateOf<Pair<LyricDocument, ScriptAnalysisResult>?>(null)
+    }
 
     LaunchedEffect(isActive, song.id, song.path, reloadNonce, lyricsCacheVersion, fetchOptions) {
         if (!isActive) return@LaunchedEffect
@@ -217,8 +225,34 @@ fun NowPlayingLyricsPanel(
                         ?: resolvedBase
                 else -> resolvedBase
             }
-            if (shouldForce && (resolvedBase != null) && (resolvedBase.source == LyricSource.LRCLIB_REMOTE)) {
+            val detectedScript = if ((resolvedBase != null) && !resolvedBase.isEmpty && !resolvedBase.isInstrumental) {
+                val targetLang = LyricsEnhancementCoordinator.resolveTargetLanguage(enhancementConfig.targetLanguage, context)
+                val uiLang = LyricsEnhancementCoordinator.resolveAppUiLanguage(context)
+                LyricsScriptDetector.detect(
+                    lines = resolvedBase.lines,
+                    targetLang = targetLang,
+                    keepPinyinDiacritics = enhancementConfig.keepPinyinDiacritics,
+                    uiLang = uiLang,
+                )
+            } else {
+                null
+            }
+            val didResetModeForRemote = shouldForce && (resolvedBase != null) && (resolvedBase.source == LyricSource.LRCLIB_REMOTE)
+            if (didResetModeForRemote) {
                 enhancementCoordinator.setDisplayMode(null, song.id)
+            }
+            if ((resolvedBase != null) && (detectedScript != null)) {
+                scriptAnalysisEntry = resolvedBase to detectedScript
+            }
+            val canPreEnhance = shouldPrestartLyricsEnhancement(
+                resolvedBase = resolvedBase,
+                resolvedEnhanced = resolvedEnhanced,
+                detectedScript = detectedScript,
+                preferredMode = if (didResetModeForRemote) defaultDisplayMode else displayMode,
+                enhancementConfig = enhancementConfig,
+            )
+            if (canPreEnhance) {
+                isEnhancing = true
             }
             baseLyrics = resolvedBase
             enhancedLyrics = resolvedEnhanced
@@ -233,14 +267,6 @@ fun NowPlayingLyricsPanel(
         }
     }
 
-    var scriptAnalysis by remember(
-        song.id,
-        baseLyrics,
-        enhancementConfig.targetLanguage,
-        enhancementConfig.keepPinyinDiacritics,
-    ) {
-        mutableStateOf<ScriptAnalysisResult?>(null)
-    }
     LaunchedEffect(
         isActive,
         song.id,
@@ -251,18 +277,22 @@ fun NowPlayingLyricsPanel(
         if (!isActive) return@LaunchedEffect
         val doc = baseLyrics
         if ((doc == null) || doc.isEmpty || doc.isInstrumental) {
-            scriptAnalysis = null
+            scriptAnalysisEntry = null
             return@LaunchedEffect
         }
+        if (scriptAnalysisEntry?.first === doc) return@LaunchedEffect
         val targetLang = LyricsEnhancementCoordinator.resolveTargetLanguage(enhancementConfig.targetLanguage, context)
         val uiLang = LyricsEnhancementCoordinator.resolveAppUiLanguage(context)
-        scriptAnalysis = LyricsScriptDetector.detect(
+        val detected = LyricsScriptDetector.detect(
             lines = doc.lines,
             targetLang = targetLang,
             keepPinyinDiacritics = enhancementConfig.keepPinyinDiacritics,
             uiLang = uiLang,
         )
+        scriptAnalysisEntry = doc to detected
     }
+
+    val scriptAnalysis = scriptAnalysisEntry?.takeIf { it.first === baseLyrics }?.second
 
     val currentDoc = enhancedLyrics ?: baseLyrics
     val canTransliterate = (currentDoc?.hasAnyTransliteration == true) ||
@@ -566,6 +596,30 @@ internal fun LyricsEnhancementToolbar(
             )
         }
     }
+}
+
+internal fun shouldPrestartLyricsEnhancement(
+    resolvedBase: LyricDocument?,
+    resolvedEnhanced: LyricDocument?,
+    detectedScript: ScriptAnalysisResult?,
+    preferredMode: LyricsDisplayMode,
+    enhancementConfig: LyricsEnhancementConfig,
+): Boolean {
+    if ((resolvedBase == null) || resolvedBase.isEmpty || resolvedBase.isInstrumental) return false
+    if (resolvedEnhanced !== resolvedBase) return false
+    val canTr = resolvedBase.hasAnyTransliteration ||
+        (detectedScript?.let { it.supportsOfflineIcu || it.requiresOnlineTransliteration } == true)
+    val canTl = resolvedBase.hasAnyTranslation || (detectedScript?.let { !it.skipEnhancement } == true)
+    val effectiveMode = resolveEffectiveDisplayMode(
+        preferred = preferredMode,
+        canTransliterate = canTr,
+        canTranslate = canTl,
+        allowTranslationFallback = enhancementConfig.autoTranslate,
+    )
+    val wantsAnyForMode = (effectiveMode == LyricsDisplayMode.WITH_TRANSLITERATION) ||
+        (effectiveMode == LyricsDisplayMode.WITH_TRANSLATION) ||
+        (effectiveMode == LyricsDisplayMode.FULL)
+    return enhancementConfig.isAnyEnhancementEnabled || wantsAnyForMode
 }
 
 internal fun resolveEffectiveDisplayMode(

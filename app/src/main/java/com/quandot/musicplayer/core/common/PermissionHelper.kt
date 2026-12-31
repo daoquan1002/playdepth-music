@@ -2,6 +2,7 @@
 package com.quandot.musicplayer.core.common
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -25,6 +26,7 @@ private const val PREF_LIBRARY_SCAN_MODE = "library_scan_mode"
 private const val SAF_DISPLAY_NAME_CACHE_MAX = 256
 private const val PREF_SAF_SCAN_URIS = "saf_scan_uris"
 private const val PREF_NOTIFICATION_PERMISSION_PROMPTED = "notification_permission_prompted"
+private const val PREF_NEARBY_DEVICES_PERMISSION_PROMPTED = "nearby_devices_permission_prompted"
 
 // ═══ Models & Steps ═══
 enum class LibraryScanMode(val prefValue: String) {
@@ -54,7 +56,6 @@ data class StoragePermissionStatus(
 data class WelcomePermissionState(
     val storage: StoragePermissionStatus,
     val safFolderUris: List<String> = emptyList(),
-    val notificationsGranted: Boolean = true,
 ) {
     /** Folder mode requires >= 1 persisted SAF folder; Default mode requires audio permission. */
     val allRequiredGranted: Boolean
@@ -225,6 +226,46 @@ object PermissionHelper {
         alreadyPrompted: Boolean,
     ): Boolean = (sdkInt >= Build.VERSION_CODES.TIRAMISU) && !granted && !alreadyPrompted
 
+    @SuppressLint("InlinedApi")
+    fun hasNearbyDevicesPermission(context: Context): Boolean =
+        (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) ||
+            (isGranted(context, Manifest.permission.BLUETOOTH_CONNECT) &&
+                isGranted(context, Manifest.permission.BLUETOOTH_SCAN))
+
+    fun hasPromptedNearbyDevicesPermission(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(PREF_NEARBY_DEVICES_PERMISSION_PROMPTED, false)
+
+    fun markNearbyDevicesPermissionPrompted(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit { putBoolean(PREF_NEARBY_DEVICES_PERMISSION_PROMPTED, true) }
+    }
+
+    fun shouldPromptNearbyDevicesPermission(
+        sdkInt: Int,
+        granted: Boolean,
+        alreadyPrompted: Boolean,
+    ): Boolean = (sdkInt >= Build.VERSION_CODES.S) && !granted && !alreadyPrompted
+
+    @SuppressLint("InlinedApi")
+    fun resolvePostWelcomeRuntimePermissions(
+        sdkInt: Int,
+        notificationsGranted: Boolean,
+        notificationsPrompted: Boolean,
+        nearbyDevicesGranted: Boolean,
+        nearbyDevicesPrompted: Boolean,
+    ): Array<String> {
+        val permissions = ArrayList<String>(3)
+        if (shouldPromptNotificationPermission(sdkInt, notificationsGranted, notificationsPrompted)) {
+            permissions += Manifest.permission.POST_NOTIFICATIONS
+        }
+        if (shouldPromptNearbyDevicesPermission(sdkInt, nearbyDevicesGranted, nearbyDevicesPrompted)) {
+            permissions += Manifest.permission.BLUETOOTH_CONNECT
+            permissions += Manifest.permission.BLUETOOTH_SCAN
+        }
+        return permissions.toTypedArray()
+    }
+
     fun canEnterMainActivity(context: Context): Boolean =
         isWelcomeCompleted(context) && hasAllRequiredPermissions(context)
 
@@ -240,7 +281,6 @@ object PermissionHelper {
                 hasPersistedSafFolders = safUris.isNotEmpty()
             ),
             safFolderUris = safUris,
-            notificationsGranted = hasNotificationPermission(context),
         )
     }
 

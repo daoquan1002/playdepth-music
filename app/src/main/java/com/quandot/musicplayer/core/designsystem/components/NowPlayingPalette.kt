@@ -27,7 +27,7 @@ import com.quandot.musicplayer.core.designsystem.color.relativeLuminance
 
 // ═══ Backdrop Rendering Constants ═══
 internal const val AMBIENT_LUMINANCE_THRESHOLD: Double = 0.45
-internal const val PORTRAIT_UNCLAMPED_LUMINANCE_THRESHOLD: Double = 0.45
+internal const val PORTRAIT_UNCLAMPED_LUMINANCE_THRESHOLD: Double = 0.46
 internal const val LANDSCAPE_VERT_WASH_ALPHA: Float = 0.40f
 internal const val LANDSCAPE_VERT_TOP_STOP: Float = 0.36f
 internal const val LANDSCAPE_VERT_BOTTOM_STOP: Float = 0.64f

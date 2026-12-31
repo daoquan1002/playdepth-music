@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import androidx.core.net.toUri
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
@@ -34,6 +35,7 @@ import com.quandot.musicplayer.core.common.LibraryScanMode
 import com.quandot.musicplayer.core.common.PDLog
 import com.quandot.musicplayer.core.common.PerfTrace
 import com.quandot.musicplayer.core.common.isUnknownAlbumName
+import com.quandot.musicplayer.core.database.M3uSyncDbOp
 import com.quandot.musicplayer.core.database.MusicDbHelper
 import com.quandot.musicplayer.core.model.Album
 import com.quandot.musicplayer.core.model.LibraryScanState
@@ -152,18 +154,24 @@ class HybridLibraryScanner(
 
                 val tier1Result: MediaStoreQueryResult
                 val tier2Candidates: List<ScannedFileCandidate>
+                val tier2PlaylistCandidates: List<ScannedPlaylistCandidate>
                 val discoverySucceeded: Boolean
+                val playlistDiscoverySucceeded: Boolean
                 when (config.scanMode) {
                     LibraryScanMode.FOLDER_SAF -> {
                         val safResult = directFileSource.traverseSafTrees(config.safTreeUris)
                         tier1Result = MediaStoreQueryResult(emptyList(), safResult.anyTreeAccessible, safResult.allTreesFullyAccessible, safResult.failedRoots)
                         tier2Candidates = safResult.candidates
+                        tier2PlaylistCandidates = safResult.playlistCandidates
                         discoverySucceeded = safResult.anyTreeAccessible
+                        playlistDiscoverySucceeded = safResult.anyTreeAccessible && safResult.allTreesFullyAccessible
                     }
                     LibraryScanMode.DEFAULT_MEDIASTORE -> {
                         tier1Result = mediaStoreSource.queryAllVolumes(config.minDurationMs, normalizedCustomScan)
                         tier2Candidates = emptyList()
+                        tier2PlaylistCandidates = emptyList()
                         discoverySucceeded = tier1Result.querySucceeded
+                        playlistDiscoverySucceeded = tier1Result.playlistQuerySucceeded
                     }
                 }
                 currentCoroutineContext().ensureActive()
@@ -249,11 +257,20 @@ class HybridLibraryScanner(
                 currentCoroutineContext().ensureActive()
                 val finalSongs = db.getAllSongs()
                 val finalAlbums = extractAlbums(finalSongs)
-                if ((addedCount > 0) || (updatedCount > 0) || deleteIds.isNotEmpty() || !db.hasCachedAlbums()) db.syncAlbumsFromSongs(finalAlbums)
+                val audioDelta = (addedCount > 0) || (updatedCount > 0) || deleteIds.isNotEmpty()
+                if (audioDelta || !db.hasCachedAlbums()) db.syncAlbumsFromSongs(finalAlbums)
+
+                val playlistsChanged = syncM3uPlaylists(
+                    tier1Playlists = tier1Result.playlistCandidates,
+                    tier2Playlists = tier2PlaylistCandidates,
+                    finalSongs = finalSongs,
+                    audioDelta = audioDelta,
+                    canPruneMissing = playlistDiscoverySucceeded,
+                )
 
                 val elapsedMs = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(0L)
                 if (emitCompleted && (activeScanToken.get() == myToken)) _scanState.value = LibraryScanState.Completed(addedCount, updatedCount, deleteIds.size, elapsedMs)
-                ScanDeltaResult(finalSongs, finalAlbums, addedCount, updatedCount, deleteIds.size, delta.unchangedKeys.size, affectedAlbumKeys, addedOrUpdatedAlbumKeys, elapsedMs)
+                ScanDeltaResult(finalSongs, finalAlbums, addedCount, updatedCount, deleteIds.size, delta.unchangedKeys.size, affectedAlbumKeys, addedOrUpdatedAlbumKeys, elapsedMs, playlistsChanged)
             } catch (ce: CancellationException) {
                 if (activeScanToken.get() == myToken) _scanState.value = LibraryScanState.Idle
                 throw ce
@@ -423,4 +440,101 @@ class HybridLibraryScanner(
         songId = song.id, albumId = song.albumId, albumName = song.album,
         albumArtist = song.albumArtist.ifBlank { song.artist }, songPath = song.path, contentUriStr = song.contentUri.toString(),
     )
+
+    // ═══ M3U Playlist Discovery Sync ═══
+    private suspend fun syncM3uPlaylists(
+        tier1Playlists: List<ScannedPlaylistCandidate>,
+        tier2Playlists: List<ScannedPlaylistCandidate>,
+        finalSongs: List<Song>,
+        audioDelta: Boolean,
+        canPruneMissing: Boolean,
+    ): Boolean {
+        val mergedByKey = LinkedHashMap<String, ScannedPlaylistCandidate>(tier1Playlists.size + tier2Playlists.size)
+        for (c in tier1Playlists) if (c.lookupKey.isNotBlank()) mergedByKey[c.lookupKey.lowercase(Locale.ROOT)] = c
+        for (c in tier2Playlists) if (c.lookupKey.isNotBlank()) mergedByKey.putIfAbsent(c.lookupKey.lowercase(Locale.ROOT), c)
+
+        val existingRecords = db.getM3uPlaylistSyncRecords()
+        if (mergedByKey.isEmpty() && existingRecords.isEmpty()) return false
+
+        val existingByKey = existingRecords.associateBy { it.sourceKey.lowercase(Locale.ROOT) }
+        val matcher by lazy(LazyThreadSafetyMode.NONE) { M3uSongMatcher.fromSongs(finalSongs) }
+        val operations = ArrayList<M3uSyncDbOp>()
+
+        for ((normKey, candidate) in mergedByKey) {
+            currentCoroutineContext().ensureActive()
+            val existing = existingByKey[normKey]
+            if (canSkipReadingM3uCandidate(existing, candidate.fileSize, candidate.dateModifiedSec, audioDelta)) {
+                continue
+            }
+            val rawBytes = readM3uCandidateBytes(candidate) ?: continue
+            val parsed = parseM3uBytes(
+                rawBytes = rawBytes,
+                fileDisplayName = candidate.displayName.ifBlank { File(candidate.path).name },
+                preferUtf8 = true,
+            )
+            val matchedSongIds = matcher.matchEntries(parsed.entries, candidate.path)
+            val existingSongIds = if ((existing != null) && !existing.userModified && !existing.userDeleted) {
+                db.getPlaylistSongIds(existing.id)
+            } else {
+                emptyList()
+            }
+            when (decideM3uSyncAction(existing, parsed.title, parsed.contentHash, matchedSongIds, existingSongIds)) {
+                M3uSyncAction.CREATE -> operations.add(
+                    M3uSyncDbOp.Create(
+                        name = parsed.title,
+                        sourceKey = candidate.lookupKey,
+                        sourceModifiedSec = candidate.dateModifiedSec,
+                        sourceSize = candidate.fileSize,
+                        sourceHash = parsed.contentHash,
+                        songIds = matchedSongIds,
+                    ),
+                )
+                M3uSyncAction.UPDATE -> if (existing != null) {
+                    operations.add(
+                        M3uSyncDbOp.Update(
+                            playlistId = existing.id,
+                            name = parsed.title,
+                            sourceModifiedSec = candidate.dateModifiedSec,
+                            sourceSize = candidate.fileSize,
+                            sourceHash = parsed.contentHash,
+                            songIds = matchedSongIds,
+                        ),
+                    )
+                }
+                M3uSyncAction.DELETE -> if (existing != null) {
+                    operations.add(M3uSyncDbOp.Delete(existing.id))
+                }
+                M3uSyncAction.NO_OP -> Unit
+            }
+        }
+
+        val missingRecords = existingRecords.filter { !mergedByKey.containsKey(it.sourceKey.lowercase(Locale.ROOT)) }
+        return db.applyM3uPlaylistSync(operations, missingRecords, canPruneMissing)
+    }
+
+    private fun readM3uCandidateBytes(candidate: ScannedPlaylistCandidate): ByteArray? {
+        candidate.contentUri?.let { uri ->
+            val streamBytes = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(8_192)
+                    var total = 0
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read <= 0) break
+                        total += read
+                        if (total > MAX_M3U_FILE_BYTES) return null
+                        out.write(buf, 0, read)
+                    }
+                    out.toByteArray()
+                }
+            }.getOrNull()
+            if (streamBytes != null) return streamBytes
+        }
+        val path = candidate.path.takeIf { it.isNotBlank() } ?: return null
+        return runCatching {
+            val file = File(path)
+            if (file.isFile && file.canRead() && (file.length() <= MAX_M3U_FILE_BYTES)) file.readBytes() else null
+        }.getOrNull()
+    }
 }

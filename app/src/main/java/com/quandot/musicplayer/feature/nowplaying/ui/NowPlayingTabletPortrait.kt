@@ -257,6 +257,7 @@ internal fun TabletPortraitNowPlaying(
                             palette.copy(
                                 primaryContentColor = visuals.lyricsPrimaryColor,
                                 secondaryContentColor = visuals.lyricsSecondaryColor,
+                                accentColor = visuals.lyricsAccentColor,
                             )
                         } else {
                             palette
@@ -278,7 +279,7 @@ internal fun TabletPortraitNowPlaying(
                                 edgeFadeBottomColor = lyricsEdgeFadeBottomColor,
                                 onLyricsCacheUpdated = {},
                                 lyricsBackState = lyricsBackState,
-                                panelModifier = Modifier.padding(horizontal = 4.dp),
+                                modifier = Modifier.padding(horizontal = 4.dp),
                             ) {
                                 val p = slotState.lyricsProgressState.value.coerceIn(0f, 1f)
                                 if (p <= SLOT_VISIBILITY_EPSILON) {

@@ -44,7 +44,9 @@ private const val SAVE_PROFILE_SETTLE_MS = 1_400L
 private const val STARTUP_ITERATIONS = 2
 private const val JOURNEY_ITERATIONS = 2
 private const val MAX_SCROLL_SEARCH_STEPS = 5
-private const val MAX_TAB_SCROLL_STEPS = 6
+private const val MAX_TAB_SCROLL_STEPS = 8
+private const val TAB_DRAG_STEPS = 48
+private const val TAB_FAST_RESET_STEPS = 18
 
 private val DESC_SETTINGS = listOf("Cài đặt", "Settings")
 private val DESC_EQUALIZER = listOf("Bộ chỉnh âm", "Equalizer")
@@ -74,6 +76,25 @@ private val TAB_YEARS_LABELS = listOf("Năm", "Years")
 private val TAB_FOLDERS_LABELS = listOf("Thư mục", "Folders")
 private val TAB_FILES_LABELS = listOf("Tệp", "Files")
 private val TAB_PLAYLISTS_LABELS = listOf("Danh sách phát", "Playlists")
+private val FILES_ROOT_LABELS = listOf("Trên thiết bị này", "On this device")
+private val FILES_VOLUME_LABELS = listOf(
+    "Bộ nhớ trong",
+    "Internal storage",
+    "Thẻ nhớ",
+    "SD card",
+    "SD Card",
+    "USB OTG",
+)
+private val PLAYLIST_SYSTEM_LABELS = listOf(
+    "Bài hát yêu thích",
+    "Favorite songs",
+    "Lịch sử nghe",
+    "Listening history",
+    "Yêu thích",
+    "Favorites",
+    "Lịch sử",
+    "History",
+)
 
 private val ALL_TAB_PATTERN: Pattern = Pattern.compile(
     "^(?:Bài hát|Songs|Album|Albums|Nghệ sĩ|Artists|Thể loại|Genres|Năm|Years|" +
@@ -123,7 +144,9 @@ class BaselineProfileGenerator {
         ) { device ->
             waitForLibraryReady(device)
             collapseNowPlayingIfOpen(device)
-            selectLibraryTab(device, TAB_SONGS_LABELS, scrollToStart = true)
+            check(selectLibraryTab(device, TAB_SONGS_LABELS, scrollToStart = true)) {
+                "Failed to select initial Songs tab."
+            }
 
             flingScreenDown(device)
             flingScreenUp(device)
@@ -141,19 +164,27 @@ class BaselineProfileGenerator {
                 TAB_PLAYLISTS_LABELS,
             )
             for (tabLabels in secondaryTabs) {
-                if (!selectLibraryTab(device, tabLabels, scrollToStart = false)) continue
+                check(selectLibraryTab(device, tabLabels, scrollToStart = false)) {
+                    "Failed to select library tab '${tabLabels.first()}'."
+                }
                 flingScreenDown(device)
                 flingScreenUp(device)
                 if (tabLabels === TAB_PLAYLISTS_LABELS) {
                     exerciseCreatePlaylistDialog(device)
                 } else if (tabLabels === TAB_FILES_LABELS) {
                     exerciseFilesVolumeDrillIn(device)
-                } else if (tabLabels === TAB_ALBUMS_LABELS || tabLabels === TAB_ARTISTS_LABELS) {
+                } else if (
+                    tabLabels === TAB_ALBUMS_LABELS ||
+                    tabLabels === TAB_ARTISTS_LABELS ||
+                    tabLabels === TAB_GENRES_LABELS
+                ) {
                     exerciseSortMenuPreviewOnly(device)
                 }
             }
 
-            selectLibraryTab(device, TAB_SONGS_LABELS, scrollToStart = true)
+            check(selectLibraryTab(device, TAB_SONGS_LABELS, scrollToStart = true)) {
+                "Failed to return to Songs tab before library search."
+            }
             exerciseLibrarySearch(device)
         }
     }
@@ -167,7 +198,9 @@ class BaselineProfileGenerator {
         ) { device ->
             waitForLibraryReady(device)
             collapseNowPlayingIfOpen(device)
-            selectLibraryTab(device, TAB_SONGS_LABELS, scrollToStart = true)
+            check(selectLibraryTab(device, TAB_SONGS_LABELS, scrollToStart = true)) {
+                "Failed to select initial Songs tab."
+            }
 
             exerciseSongActionSheetAndInfo(device)
 
@@ -180,11 +213,21 @@ class BaselineProfileGenerator {
                 TAB_PLAYLISTS_LABELS,
             )
             for (tabLabels in detailTabs) {
-                if (!selectLibraryTab(device, tabLabels, scrollToStart = false)) continue
-                val opened = if (tabLabels === TAB_PLAYLISTS_LABELS) {
+                check(selectLibraryTab(device, tabLabels, scrollToStart = false)) {
+                    "Failed to select detail tab '${tabLabels.first()}'."
+                }
+                val isPlaylistTab = tabLabels === TAB_PLAYLISTS_LABELS
+                waitForLibraryTabContentReady(device, isPlaylistTab)
+                val expectDetail = isPlaylistTab || hasClickableContentItem(device, minYRatio = 0.24f)
+                val opened = if (isPlaylistTab) {
                     openFirstPlaylistDetailItem(device)
                 } else {
                     openFirstLibraryDetailItem(device)
+                }
+                if (expectDetail) {
+                    check(opened) {
+                        "Failed to open detail screen from tab '${tabLabels.first()}'."
+                    }
                 }
                 if (!opened) continue
                 SystemClock.sleep(STEP_SETTLE_MS)
@@ -350,6 +393,10 @@ class BaselineProfileGenerator {
     }
 
     private fun grantRuntimePermissions() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            execShell("pm grant $targetPackage ${Manifest.permission.BLUETOOTH_CONNECT}")
+            execShell("pm grant $targetPackage ${Manifest.permission.BLUETOOTH_SCAN}")
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             execShell("pm grant $targetPackage ${Manifest.permission.READ_MEDIA_AUDIO}")
             execShell("pm grant $targetPackage ${Manifest.permission.READ_MEDIA_IMAGES}")
@@ -479,19 +526,93 @@ class BaselineProfileGenerator {
     private fun exerciseFilesVolumeDrillIn(device: UiDevice) {
         val volumeTarget = findOnScreenByTextStartsWithAny(
             device,
-            listOf("Bộ nhớ trong", "Internal storage", "Thẻ SD", "SD card"),
-            SHORT_FIND_TIMEOUT_MS,
+            FILES_VOLUME_LABELS,
+            FIND_TIMEOUT_MS,
         )
-        val entered = if (volumeTarget != null) {
+        val enteredVolume = if (volumeTarget != null) {
             safeClick(volumeTarget)
         } else {
-            clickFirstContentItem(device)
+            clickFirstContentItem(device, minYRatio = 0.22f)
         }
-        if (!entered) return
-        SystemClock.sleep(STEP_SETTLE_MS)
+        if (!enteredVolume) return
+        if (!waitForFilesBreadcrumbBar(device)) return
+
         scrollScreenDown(device)
         scrollScreenUp(device)
-        navigateBackToLibrary(device)
+
+        if (clickFirstFilesDirectoryCard(device)) {
+            SystemClock.sleep(STEP_SETTLE_MS)
+            scrollScreenDown(device)
+            scrollScreenUp(device)
+            exerciseSortMenuPreviewOnly(device)
+            if (clickFirstFilesDirectoryCard(device)) {
+                SystemClock.sleep(STEP_SETTLE_MS)
+                scrollScreenDown(device)
+                scrollScreenUp(device)
+            }
+        }
+
+        exitFilesBrowserToRoot(device)
+    }
+
+    private fun waitForFilesBreadcrumbBar(device: UiDevice): Boolean {
+        val deadline = SystemClock.uptimeMillis() + FIND_TIMEOUT_MS
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (findFilesBreadcrumbBackButton(device) != null) return true
+            SystemClock.sleep(70L)
+        }
+        return false
+    }
+
+    private fun findFilesBreadcrumbBackButton(device: UiDevice): UiObject2? {
+        val minY = (device.displayHeight * 0.14f).toInt()
+        val maxY = (device.displayHeight * 0.34f).toInt()
+        val maxX = (device.displayWidth * 0.28f).toInt()
+        return DESC_BACK.flatMap { desc -> device.findObjects(By.desc(desc)) }
+            .firstOrNull { obj ->
+                val b = safeVisibleBounds(obj) ?: return@firstOrNull false
+                (b.left >= 0) && (b.left < maxX) && (b.top in minY..maxY) && (b.width() > 0) && (b.height() > 0)
+            }
+    }
+
+    private fun clickFirstFilesDirectoryCard(device: UiDevice): Boolean {
+        val breadcrumbTopLimit = findFilesBreadcrumbBackButton(device)
+            ?.let { safeVisibleBounds(it)?.bottom?.plus(12) }
+            ?: (device.displayHeight * 0.26f).toInt()
+        val maxY = (device.displayHeight * 0.80f).toInt()
+        val minWidth = (device.displayWidth * 0.45f).toInt()
+        val maxCenterX = (device.displayWidth * 0.80f).toInt()
+        val card = device.findObjects(By.clickable(true))
+            .firstOrNull { obj ->
+                val b = safeVisibleBounds(obj) ?: return@firstOrNull false
+                (b.top >= breadcrumbTopLimit) &&
+                    (b.bottom <= maxY) &&
+                    (b.width() >= minWidth) &&
+                    (b.height() >= 80) &&
+                    (b.centerX() < maxCenterX) &&
+                    !hasDescendantWithAnyDesc(obj, DESC_MORE)
+            } ?: return false
+        if (!safeClick(card)) return false
+        device.waitForIdle(IDLE_TIMEOUT_MS)
+        return true
+    }
+
+    private fun hasDescendantWithAnyDesc(container: UiObject2, descriptions: List<String>): Boolean =
+        descriptions.any { desc ->
+            runCatching { container.findObject(By.desc(desc)) != null }.getOrDefault(false)
+        }
+
+    private fun exitFilesBrowserToRoot(device: UiDevice) {
+        repeat(5) {
+            if (findOnScreenByTextStartsWithAny(device, FILES_ROOT_LABELS, SHORT_FIND_TIMEOUT_MS) != null) return
+            val backBtn = findFilesBreadcrumbBackButton(device)
+            val acted = if (backBtn != null) safeClick(backBtn) else false
+            if (!acted) {
+                device.pressBack()
+            }
+            device.waitForIdle(IDLE_TIMEOUT_MS)
+            SystemClock.sleep(STEP_SETTLE_MS)
+        }
     }
 
     private fun exerciseSongActionSheetAndInfo(device: UiDevice) {
@@ -527,63 +648,101 @@ class BaselineProfileGenerator {
         )
         if (scrollToStart) {
             repeat(3) {
-                swipeTabStrip(device, swipeLeft = false)
+                swipeTabStrip(device, swipeLeft = false, fast = true)
             }
         }
-        findSafeTabObject(device, pattern)?.let { tab ->
-            if (safeClick(tab)) {
-                device.waitForIdle(IDLE_TIMEOUT_MS)
-                SystemClock.sleep(STEP_SETTLE_MS)
-                return true
-            }
-        }
+        if (clickVisibleTab(device, pattern)) return true
+
+        val primarySwipeLeft = !scrollToStart
         repeat(MAX_TAB_SCROLL_STEPS) {
-            swipeTabStrip(device, swipeLeft = !scrollToStart)
-            findSafeTabObject(device, pattern)?.let { tab ->
-                if (safeClick(tab)) {
-                    device.waitForIdle(IDLE_TIMEOUT_MS)
-                    SystemClock.sleep(STEP_SETTLE_MS)
-                    return true
-                }
+            swipeTabStrip(device, swipeLeft = primarySwipeLeft, fast = false)
+            if (clickVisibleTab(device, pattern)) return true
+        }
+
+        if (!scrollToStart) {
+            repeat(4) {
+                swipeTabStrip(device, swipeLeft = false, fast = true)
+            }
+            if (clickVisibleTab(device, pattern)) return true
+            repeat(MAX_TAB_SCROLL_STEPS + 2) {
+                swipeTabStrip(device, swipeLeft = true, fast = false)
+                if (clickVisibleTab(device, pattern)) return true
             }
         }
         return false
     }
 
-    private fun swipeTabStrip(device: UiDevice, swipeLeft: Boolean) {
+    private fun clickVisibleTab(device: UiDevice, pattern: Pattern): Boolean {
+        val tab = findSafeTabObject(device, pattern) ?: return false
+        val clickTarget = runCatching { tab.parent?.takeIf { it.isClickable } }.getOrNull() ?: tab
+        if (!safeClick(clickTarget)) return false
+        device.waitForIdle(IDLE_TIMEOUT_MS)
+        SystemClock.sleep(STEP_SETTLE_MS)
+        return true
+    }
+
+    private fun swipeTabStrip(device: UiDevice, swipeLeft: Boolean, fast: Boolean) {
         val tabY = resolveTabStripY(device)
-        val startX = if (swipeLeft) (device.displayWidth * 0.82f).toInt() else (device.displayWidth * 0.18f).toInt()
-        val endX = if (swipeLeft) (device.displayWidth * 0.20f).toInt() else (device.displayWidth * 0.82f).toInt()
-        device.swipe(startX, tabY, endX, tabY, 16)
+        val startX = when {
+            fast && swipeLeft -> (device.displayWidth * 0.85f).toInt()
+            fast -> (device.displayWidth * 0.18f).toInt()
+            swipeLeft -> (device.displayWidth * 0.72f).toInt()
+            else -> (device.displayWidth * 0.28f).toInt()
+        }
+        val endX = when {
+            fast && swipeLeft -> (device.displayWidth * 0.18f).toInt()
+            fast -> (device.displayWidth * 0.85f).toInt()
+            swipeLeft -> (device.displayWidth * 0.36f).toInt()
+            else -> (device.displayWidth * 0.64f).toInt()
+        }
+        val steps = if (fast) TAB_FAST_RESET_STEPS else TAB_DRAG_STEPS
+        device.swipe(startX, tabY, endX, tabY, steps)
         device.waitForIdle(IDLE_TIMEOUT_MS)
         SystemClock.sleep(200L)
     }
 
     private fun resolveTabStripY(device: UiDevice): Int {
-        val maxY = (device.displayHeight * 0.26f).toInt()
+        val maxY = (device.displayHeight * 0.28f).toInt()
         val visibleTab = device.findObjects(By.text(ALL_TAB_PATTERN))
             .mapNotNull(::safeVisibleBounds)
-            .firstOrNull { b -> (b.top > 0) && (b.top < maxY) && (b.height() > 10) }
+            .firstOrNull { b -> (b.top > 0) && (b.bottom < maxY) && (b.height() > 10) }
         return visibleTab?.centerY() ?: (device.displayHeight * 0.14f).toInt()
     }
 
     private fun findSafeTabObject(device: UiDevice, pattern: Pattern): UiObject2? {
-        val maxY = (device.displayHeight * 0.26f).toInt()
-        val minCenterX = (device.displayWidth * 0.05f).toInt()
-        val maxCenterX = (device.displayWidth * 0.95f).toInt()
+        val maxY = (device.displayHeight * 0.28f).toInt()
+        val minCenterX = (device.displayWidth * 0.06f).toInt()
+        val maxCenterX = (device.displayWidth * 0.94f).toInt()
         return device.findObjects(By.text(pattern))
             .firstOrNull { obj ->
                 val b = safeVisibleBounds(obj) ?: return@firstOrNull false
-                (b.top < maxY) && (b.centerX() in minCenterX..maxCenterX)
+                (b.top > 0) &&
+                    (b.bottom < maxY) &&
+                    (b.width() >= 24) &&
+                    (b.centerX() in minCenterX..maxCenterX)
             }
     }
 
+    private fun waitForLibraryTabContentReady(device: UiDevice, isPlaylistTab: Boolean) {
+        val deadline = SystemClock.uptimeMillis() + FIND_TIMEOUT_MS
+        while (SystemClock.uptimeMillis() < deadline) {
+            val ready = if (isPlaylistTab) {
+                findOnScreenByTextStartsWithAny(device, PLAYLIST_SYSTEM_LABELS, 70L) != null ||
+                    hasClickableContentItem(device, minYRatio = 0.24f)
+            } else {
+                hasClickableContentItem(device, minYRatio = 0.24f)
+            }
+            if (ready) return
+            SystemClock.sleep(70L)
+        }
+    }
+
     private fun openFirstLibraryDetailItem(device: UiDevice): Boolean {
-        if (clickFirstContentItem(device)) {
+        if (clickFirstContentItem(device, minYRatio = 0.24f)) {
             SystemClock.sleep(STEP_SETTLE_MS)
             if (isOnLibraryDetailScreen(device)) return true
         }
-        val fallbackYs = listOf(0.27f, 0.34f, 0.42f)
+        val fallbackYs = listOf(0.28f, 0.34f, 0.42f)
         val tapX = (device.displayWidth * 0.28f).toInt()
         for (ratioY in fallbackYs) {
             device.click(tapX, (device.displayHeight * ratioY).toInt())
@@ -597,18 +756,17 @@ class BaselineProfileGenerator {
     private fun openFirstPlaylistDetailItem(device: UiDevice): Boolean {
         val systemPlaylist = findOnScreenByTextStartsWithAny(
             device,
-            listOf(
-                "Bài hát yêu thích", "Favorite songs",
-                "Lịch sử nghe", "Listening history",
-                "Yêu thích", "Favorites",
-                "Lịch sử", "History",
-            ),
+            PLAYLIST_SYSTEM_LABELS,
             FIND_TIMEOUT_MS,
         )
-        if ((systemPlaylist != null) && safeClick(systemPlaylist)) {
-            device.waitForIdle(IDLE_TIMEOUT_MS)
-            SystemClock.sleep(STEP_SETTLE_MS)
-            if (isOnLibraryDetailScreen(device)) return true
+        if (systemPlaylist != null) {
+            val clickTarget = runCatching { systemPlaylist.parent?.takeIf { it.isClickable } }.getOrNull()
+                ?: systemPlaylist
+            if (safeClick(clickTarget)) {
+                device.waitForIdle(IDLE_TIMEOUT_MS)
+                SystemClock.sleep(STEP_SETTLE_MS)
+                if (isOnLibraryDetailScreen(device)) return true
+            }
         }
         return openFirstLibraryDetailItem(device)
     }
@@ -616,12 +774,22 @@ class BaselineProfileGenerator {
     private fun isOnLibraryDetailScreen(device: UiDevice): Boolean =
         findTopLeftBackButton(device) != null
 
-    private fun clickFirstContentItem(device: UiDevice): Boolean {
-        val minY = (device.displayHeight * 0.20f).toInt()
+    private fun hasClickableContentItem(device: UiDevice, minYRatio: Float = 0.20f): Boolean =
+        findFirstClickableContentItem(device, minYRatio) != null
+
+    private fun clickFirstContentItem(device: UiDevice, minYRatio: Float = 0.20f): Boolean {
+        val candidate = findFirstClickableContentItem(device, minYRatio) ?: return false
+        if (!safeClick(candidate)) return false
+        device.waitForIdle(IDLE_TIMEOUT_MS)
+        return true
+    }
+
+    private fun findFirstClickableContentItem(device: UiDevice, minYRatio: Float): UiObject2? {
+        val minY = (device.displayHeight * minYRatio).toInt()
         val maxY = (device.displayHeight * 0.78f).toInt()
         val minWidth = (device.displayWidth * 0.32f).toInt()
         val maxCenterX = (device.displayWidth * 0.80f).toInt()
-        val candidate = device.findObjects(By.clickable(true))
+        return device.findObjects(By.clickable(true))
             .firstOrNull { obj ->
                 val b = safeVisibleBounds(obj) ?: return@firstOrNull false
                 (b.top >= minY) &&
@@ -629,10 +797,7 @@ class BaselineProfileGenerator {
                     (b.width() >= minWidth) &&
                     (b.height() >= 80) &&
                     (b.centerX() < maxCenterX)
-            } ?: return false
-        if (!safeClick(candidate)) return false
-        device.waitForIdle(IDLE_TIMEOUT_MS)
-        return true
+            }
     }
 
     // ═══ Playback & Now Playing Helpers ═══

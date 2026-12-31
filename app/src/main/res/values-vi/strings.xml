@@ -122,6 +122,8 @@
     <string name="playlist_delete_title">Xóa danh sách phát?</string>
     <string name="playlist_delete_msg">Bạn có chắc muốn xóa "%1$s"? Các bài hát trên thiết bị vẫn được giữ nguyên.</string>
     <string name="playlist_removed_song_toast">Đã xóa bài hát khỏi danh sách</string>
+    <string name="playlist_edit_done">Hoàn tất chỉnh sửa</string>
+    <string name="playlist_saved_toast">Đã lưu thay đổi danh sách phát</string>
     <string name="history_clear_title">Xóa lịch sử nghe?</string>
     <string name="history_clear_msg">Bạn có chắc muốn xóa toàn bộ lịch sử nghe? Các bài hát trên thiết bị vẫn được giữ nguyên.</string>
     <string name="history_cleared_toast">Đã xóa lịch sử nghe</string>
@@ -399,13 +401,10 @@
     <string name="settings_cat_library_title">Quản lý thư viện</string>
     <string name="settings_cat_debug_title">Gỡ lỗi</string>
     <string name="settings_cat_backup_title">Sao lưu và khôi phục</string>
-    <string name="settings_backup_section_title">Sao lưu &amp; Khôi phục dữ liệu</string>
-    <string name="settings_backup_info">Bao gồm cài đặt ứng dụng, bộ chỉnh âm (Equalizer / DSP) và cấu hình tùy chỉnh, cấu hình dịch/phiên âm lời và khóa API BYOK, máy chủ và mật khẩu WebDAV, hình nền, danh sách phát tự tạo, bài hát yêu thích và lịch sử nghe nhạc.</string>
     <string name="settings_backup_create_title">Tạo bản sao lưu</string>
     <string name="settings_backup_restore_title">Khôi phục từ bản sao lưu</string>
     <string name="toast_backup_saved">Đã lưu tệp sao lưu thành công</string>
-    <string name="toast_backup_restored_summary">Đã khôi phục dữ liệu (%1$s)</string>
-    <string name="toast_backup_restored_eq_item">Bộ chỉnh âm</string>
+    <string name="toast_backup_restored_summary">Đã khôi phục dữ liệu</string>
     <string name="toast_backup_error">Lỗi sao lưu / khôi phục: %1$s</string>
     <string name="toast_backup_error_empty">Tệp sao lưu trống</string>
     <string name="toast_backup_error_invalid">Tệp sao lưu không hợp lệ hoặc không được hỗ trợ</string>
@@ -481,18 +480,6 @@
     </plurals>
     <plurals name="folder_count">
         <item quantity="other">%1$d thư mục</item>
-    </plurals>
-    <plurals name="playlist_count">
-        <item quantity="other">%1$d danh sách phát</item>
-    </plurals>
-    <plurals name="favorite_count">
-        <item quantity="other">%1$d bài yêu thích</item>
-    </plurals>
-    <plurals name="webdav_account_count">
-        <item quantity="other">%1$d máy chủ WebDAV</item>
-    </plurals>
-    <plurals name="lyrics_byok_key_count">
-        <item quantity="other">%1$d khóa API</item>
     </plurals>
     <plurals name="album_card_subtitle">
         <item quantity="other">%1$s • %2$d bài</item>
@@ -700,15 +687,6 @@
     <string name="dsp_device_switch_back">Về %1$s</string>
 
     <!-- Playback Options Sub-Page -->
-    <string name="settings_playback_bypassed_note">Không áp dụng cho Bit-perfect / DSD</string>
-    <string name="settings_pb_card_playback_title">Chuyển bài &amp; Phát nhạc</string>
-    <string name="settings_pb_gapless_title">Phát liền mạch (Gapless)</string>
-    <string name="settings_pb_gapless_desc">Chuyển bài liên tiếp mượt mà, không khoảng ngắt.</string>
-    <string name="settings_pb_fade_play_pause_title">Làm mượt khi Phát / Tạm dừng</string>
-    <string name="settings_pb_fade_play_pause_desc">Tăng/giảm âm lượng ngắn (~200 ms) tránh tiếng bụp.</string>
-    <string name="settings_pb_skip_silence_title">Bỏ qua khoảng lặng</string>
-    <string name="settings_pb_skip_silence_desc">Tự động bỏ qua các đoạn im lặng kéo dài trong bài.</string>
-
     <string name="settings_pb_card_queue_title">Hàng đợi &amp; Điều khiển</string>
     <string name="settings_pb_restore_title">Khôi phục phiên nghe khi mở ứng dụng</string>
     <string name="settings_pb_restore_off">Tắt</string>
@@ -769,25 +747,11 @@
     <string name="bt_connected_device_title">Thiết bị đang kết nối</string>
     <string name="bt_settings_card_title">Cài đặt Bluetooth</string>
     <string name="bt_auto_card_title">Auto-Match</string>
-    <string name="bt_device_none">Chưa có thiết bị Bluetooth nào kết nối</string>
     <string name="bt_device_battery">Pin %d%%</string>
-    <string name="bt_device_volume">Âm lượng media %1$d / %2$d</string>
-    <string name="bt_refresh">Làm mới</string>
-    <string name="bt_diag_card_title">Chẩn đoán</string>
-    <string name="bt_diag_access_rw">Đọc / Ghi</string>
-    <string name="bt_diag_access_ro">Chỉ đọc</string>
-    <string name="bt_diag_access_none">Không khả dụng</string>
-    <string name="bt_diag_switching">Đang áp dụng &amp; xác minh…</string>
-    <string name="bt_result_applied">Đã áp dụng (đã xác minh)</string>
-    <string name="bt_result_partial">Bị trả về / một phần: %s</string>
-    <string name="bt_result_restricted">Bị hệ thống chặn: %s</string>
-    <string name="bt_result_failed">Lỗi: %s</string>
-    <string name="bt_manual_card_title">Điều khiển bộ giải mã thủ công</string>
     <string name="bt_manual_codec">Bộ giải mã âm thanh</string>
     <string name="bt_manual_sample_rate">Tỷ lệ mẫu âm thanh</string>
     <string name="bt_manual_bit_depth">Bit-Depth âm thanh</string>
     <string name="bt_manual_channel_mode">Chế độ kênh âm thanh</string>
-    <string name="bt_manual_ldac_quality">Chất lượng phát lại LDAC</string>
     <string name="bt_manual_playback_quality">Chất lượng phát</string>
     <string name="bt_quality_high">Cao (%s)</string>
     <string name="bt_quality_mid">Cân bằng (%s)</string>
@@ -804,9 +768,7 @@
     <string name="bt_auto_bits_policy_title">Chính sách Bit-Depth</string>
     <string name="bt_policy_exact">Giữ đúng gốc (16→16, 24→24, 32→32)</string>
     <string name="bt_policy_cap_24">Giới hạn 24-bit (Khuyến nghị)</string>
-    <string name="bt_policy_min_24">Tối thiểu 24-bit (Headroom DSP)</string>
     <string name="bt_policy_min_32">Tối thiểu 32-bit (Dự phòng DSP)</string>
-    <string name="bt_auto_ldac_quality_title">Chất lượng LDAC ưu tiên</string>
     <string name="bt_auto_preferred_quality_title">Chất lượng phát ưu tiên</string>
     <string name="bt_auto_force_stereo_title">Ép Stereo</string>
     <string name="bt_auto_force_stereo_desc">Luôn yêu cầu Stereo nếu tai nghe hỗ trợ</string>
@@ -816,9 +778,6 @@
     <string name="bt_auto_warmup_desc">Phát khoảng lặng số trong lúc đổi bộ giải mã để không bị mất phần đầu của bài hát</string>
     <string name="bt_auto_keep_config_title">Ép cấu hình</string>
     <string name="bt_auto_keep_config_desc">Thử khôi phục cấu hình vừa áp dụng nếu hệ điều hành tự đổi (giới hạn số lần thử)</string>
-    <string name="welcome_perm_notif_title">Thông báo phát nhạc</string>
-    <string name="welcome_perm_notif_desc">Hiển thị điều khiển phát nhạc trên thanh thông báo và màn hình khóa khi phát nhạc nền.</string>
-    <string name="welcome_perm_notif_optional">Tùy chọn</string>
 
     <!-- WebDAV TOFU SSL Pinning -->
     <string name="webdav_ssl_pin_title">Tin cậy chứng chỉ máy chủ?</string>
@@ -833,4 +792,11 @@
     <string name="webdav_ssl_reconfirm_badge">Xác minh SSL</string>
     <string name="webdav_ssl_pin_required_hint">Kiểm tra kết nối hoặc lưu để xác minh và ghim chứng chỉ máy chủ.</string>
     <string name="webdav_ssl_pinned_status">Chứng chỉ đã ghim: %1$s</string>
+
+    <!-- Notification Channels -->
+    <string name="notification_channel_now_playing">Đang phát</string>
+    <string name="action_add_list_to_queue">Thêm danh sách phát vào hàng đợi</string>
+    <plurals name="toast_added_songs_to_queue">
+        <item quantity="other">Đã thêm %1$d bài hát vào hàng đợi</item>
+    </plurals>
 </resources>

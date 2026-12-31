@@ -2,6 +2,7 @@
 package com.quandot.musicplayer.feature.library.ui
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,7 +21,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -30,9 +33,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +51,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.artwork.ArtResolutionBucket
@@ -68,7 +74,9 @@ import com.quandot.musicplayer.core.designsystem.components.ArtistAvatarImage
 import com.quandot.musicplayer.core.designsystem.components.CircleIconButton
 import com.quandot.musicplayer.core.designsystem.components.LazyListArtPrefetchEffect
 import com.quandot.musicplayer.core.designsystem.components.appDialogWidth
+import com.quandot.musicplayer.core.designsystem.components.moveDraftListItem
 import com.quandot.musicplayer.core.designsystem.components.noRippleClickable
+import com.quandot.musicplayer.core.designsystem.components.removeSongFromDraftList
 import com.quandot.musicplayer.core.designsystem.theme.LocalScreenVisible
 import com.quandot.musicplayer.core.designsystem.theme.ThemedArtworkIcon
 import com.quandot.musicplayer.core.designsystem.theme.collectWhenActive
@@ -460,18 +468,33 @@ fun PlaylistDetailScreen(
     val favoriteSongIds by viewModel.favoriteSongIds.collectWhenActive(isScreenVisible)
     val isHistory = playlist.id == MusicDbHelper.HISTORY_PLAYLIST_ID
     val isFavorites = playlist.isSystem && !isHistory
+    val canEditPlaylist = !playlist.isSystem
+    val coroutineScope = rememberCoroutineScope()
 
     var playlistSongs by remember(playlist.id) { mutableStateOf<List<Song>>(emptyList()) }
     var historyPlayCounts by remember(playlist.id) { mutableStateOf<Map<Long, Int>>(emptyMap()) }
     var isResolved by remember(playlist.id) { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+    var isEditing by remember(playlist.id) { mutableStateOf(false) }
+    var draftSongs by remember(playlist.id) { mutableStateOf<List<Song>>(emptyList()) }
+    var isSavingEdit by remember(playlist.id) { mutableStateOf(false) }
+    var sortResetTrigger by remember(playlist.id) { mutableIntStateOf(0) }
+
+    BackHandler(enabled = canEditPlaylist && isEditing) {
+        if (!isSavingEdit) {
+            isEditing = false
+            draftSongs = emptyList()
+        }
+    }
 
     LaunchedEffect(
         playlist.id,
         if (isHistory) 0 else playlist.songCount,
         if (isFavorites) favoriteSongIds else emptySet(),
         allSongs,
+        isEditing,
     ) {
+        if (isEditing) return@LaunchedEffect
         playlistSongs = viewModel.getSongsForPlaylist(playlist.id)
         if (isHistory) {
             historyPlayCounts = viewModel.getHistoryPlayCounts()
@@ -479,13 +502,28 @@ fun PlaylistDetailScreen(
         isResolved = true
     }
 
-    val displaySongCount = if (isResolved) playlistSongs.size else playlist.songCount
+    val displayedSongs = if (isEditing) draftSongs else playlistSongs
+    val displaySongCount = when {
+        isEditing -> draftSongs.size
+        isResolved -> playlistSongs.size
+        else -> playlist.songCount
+    }
     val displayPlaylistName = localizedPlaylistName(playlist.name, playlist.isSystem, playlist.id)
+    val onEffectiveBackClick: () -> Unit = {
+        if (canEditPlaylist && isEditing) {
+            if (!isSavingEdit) {
+                isEditing = false
+                draftSongs = emptyList()
+            }
+        } else {
+            onBackClick()
+        }
+    }
 
     SubDetailScaffold(
         title = displayPlaylistName,
-        onBackClick = onBackClick,
-        songs = playlistSongs,
+        onBackClick = onEffectiveBackClick,
+        songs = displayedSongs,
         viewModel = viewModel,
         availableSortOptions = if (isHistory) HISTORY_SORT_OPTIONS else PLAYLIST_SORT_OPTIONS,
         defaultSortOption = if (isHistory) SongSortOption.RECENTLY_PLAYED else SongSortOption.PLAYLIST_ORDER,
@@ -526,11 +564,73 @@ fun PlaylistDetailScreen(
             )
         },
         topBarActions = {
-            if (!playlist.isSystem || isHistory) {
+            if (canEditPlaylist) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CircleIconButton(
+                        onClick = {
+                            if (isSavingEdit) return@CircleIconButton
+                            if (!isEditing) {
+                                draftSongs = playlistSongs
+                                isEditing = true
+                            } else {
+                                val originalIds = playlistSongs.map(Song::id)
+                                val editedIds = draftSongs.map(Song::id)
+                                if (editedIds == originalIds) {
+                                    isEditing = false
+                                    draftSongs = emptyList()
+                                } else {
+                                    isSavingEdit = true
+                                    val savedSnapshot = draftSongs
+                                    coroutineScope.launch {
+                                        val saved = viewModel.updatePlaylistSongs(playlist.id, editedIds)
+                                        isSavingEdit = false
+                                        if (saved) {
+                                            playlistSongs = savedSnapshot
+                                            sortResetTrigger++
+                                            Toast.makeText(
+                                                context,
+                                                resources.getString(R.string.playlist_saved_toast),
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                        isEditing = false
+                                        draftSongs = emptyList()
+                                    }
+                                }
+                            }
+                        },
+                        icon = if (isEditing) Icons.Default.Check else Icons.Default.Edit,
+                        contentDescription = stringResource(
+                            if (isEditing) R.string.playlist_edit_done else R.string.action_edit,
+                        ),
+                        enabled = !isSavingEdit && (isEditing || isResolved),
+                        containerColor = if (isEditing) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainer
+                        },
+                        contentColor = if (isEditing) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    )
+                    CircleIconButton(
+                        onClick = { showDeleteConfirmDialog = true },
+                        icon = Icons.Default.DeleteOutline,
+                        contentDescription = stringResource(R.string.action_delete),
+                        enabled = !isEditing && !isSavingEdit,
+                        contentColor = MaterialTheme.colorScheme.error,
+                    )
+                }
+            } else if (isHistory) {
                 CircleIconButton(
                     onClick = { showDeleteConfirmDialog = true },
                     icon = Icons.Default.DeleteOutline,
-                    contentDescription = stringResource(if (isHistory) R.string.action_clear else R.string.action_delete),
+                    contentDescription = stringResource(R.string.action_clear),
                     contentColor = MaterialTheme.colorScheme.error,
                 )
             }
@@ -549,6 +649,14 @@ fun PlaylistDetailScreen(
         },
         removeSongLabel = if (isHistory) stringResource(R.string.song_action_remove_history) else null,
         playCounts = if (isHistory) historyPlayCounts else null,
+        isEditing = isEditing,
+        onMoveEditingSong = { fromIdx, toIdx ->
+            draftSongs = moveDraftListItem(draftSongs, fromIdx, toIdx)
+        },
+        onRemoveEditingSong = { songToRemove ->
+            draftSongs = removeSongFromDraftList(draftSongs, songToRemove.id)
+        },
+        sortResetTrigger = sortResetTrigger,
         modifier = modifier,
     )
 

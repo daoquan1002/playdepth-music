@@ -242,6 +242,7 @@ internal fun NowPlayingPortraitContent(
     val lyricsBgArgb = visuals.lyricsBgArgb
     val lyricsPrimaryColor = visuals.lyricsPrimaryColor
     val lyricsSecondaryColor = visuals.lyricsSecondaryColor
+    val lyricsAccentColor = visuals.lyricsAccentColor
 
     val horizontalPad = if (isCompactHeight) 20.dp else 24.dp
     val portraitQueueOuterPad = (horizontalPad - if (isCompactHeight) 16.dp else 18.dp).coerceAtLeast(4.dp)
@@ -373,6 +374,7 @@ internal fun NowPlayingPortraitContent(
                     palette.copy(
                         primaryContentColor = lyricsPrimaryColor,
                         secondaryContentColor = lyricsSecondaryColor,
+                        accentColor = lyricsAccentColor,
                     )
                 } else {
                     palette
@@ -579,7 +581,7 @@ private fun PortraitOverlaySlots(
                 edgeFadeTopColor = edgeFadeColor,
                 edgeFadeBottomColor = edgeFadeColor,
                 lyricsBackState = lyricsBackState,
-                panelModifier = Modifier
+                modifier = Modifier
                     .then(if (isModernStyle) Modifier.windowInsetsPadding(paneHorizontalInsets()) else Modifier)
                     .padding(horizontal = horizontalPad),
             ) {
@@ -614,7 +616,7 @@ private fun PortraitOverlaySlots(
                 edgeFadeBottomColor = edgeFadeColor,
                 queueBackState = queueBackState,
                 viewModel = viewModel,
-                panelModifier = Modifier
+                modifier = Modifier
                     .then(if (isModernStyle) Modifier.windowInsetsPadding(paneHorizontalInsets()) else Modifier)
                     .padding(horizontal = portraitQueueOuterPad),
             ) {

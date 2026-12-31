@@ -78,6 +78,7 @@ internal class PlaybackSessionPlayer(
     private val outputController: PlaybackOutputController,
     private val usbSink: UsbDacAudioSink,
     private val sourceFormatRenderers: List<SourceFormatTrackingAudioRenderer>,
+    private val onShuffleModeChangedInSession: () -> Unit = {},
 ) : ForwardingPlayer(wrappedExo) {
 
     private val listeners = CopyOnWriteArrayList<Player.Listener>()
@@ -211,6 +212,7 @@ internal class PlaybackSessionPlayer(
     override fun play() {
         if (!controlManager.requestAudioFocus()) return
         outputController.reanchorIfPendingBeforePlay(wrappedExo)
+        usbSink.clearDirectAttachSafetyPause()
         usbSink.releaseUnplugSuppression()
         controlManager.performFadeInPlay(wrappedExo)
     }
@@ -239,6 +241,7 @@ internal class PlaybackSessionPlayer(
 
     override fun setShuffleModeEnabled(shuffleModeEnabled: Boolean) {
         if (controlManager.setPhysicalShuffleInService(wrappedExo, shuffleModeEnabled)) {
+            onShuffleModeChangedInSession()
             dispatchSessionEvent(EVENT_SHUFFLE_MODE_ENABLED_CHANGED) {
                 it.onShuffleModeEnabledChanged(shuffleModeEnabled)
             }
@@ -271,14 +274,14 @@ internal class PlaybackSessionPlayer(
 
     // ═══ Seek & Opus Decoder Re-Init Guard ═══
     override fun seekTo(positionMs: Long) {
-        outputController.clearResumeAnchor()
+        prepareForUserSeekOrSkip()
         PlaybackService.onPlaybackThreadSeekDispatched(currentMediaItem?.mediaId, positionMs)
         if (positionMs <= 0L) markOpusDecoderReinit()
         super.seekTo(positionMs)
     }
 
     override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
-        outputController.clearResumeAnchor()
+        prepareForUserSeekOrSkip()
         val targetMediaId = if (mediaItemIndex in 0 until mediaItemCount) {
             getMediaItemAt(mediaItemIndex).mediaId
         } else {
@@ -290,40 +293,40 @@ internal class PlaybackSessionPlayer(
     }
 
     override fun seekToDefaultPosition() {
-        outputController.clearResumeAnchor()
+        prepareForUserSeekOrSkip()
         PlaybackService.resetLivePositionClock()
         markOpusDecoderReinit()
         super.seekToDefaultPosition()
     }
 
     override fun seekToDefaultPosition(mediaItemIndex: Int) {
-        outputController.clearResumeAnchor()
+        prepareForUserSeekOrSkip()
         PlaybackService.resetLivePositionClock()
         if (mediaItemIndex == currentMediaItemIndex) markOpusDecoderReinit()
         super.seekToDefaultPosition(mediaItemIndex)
     }
 
     override fun seekToPrevious() {
-        outputController.clearResumeAnchor()
+        prepareForUserSeekOrSkip()
         PlaybackService.resetLivePositionClock()
         if (currentPosition > maxSeekToPreviousPosition) markOpusDecoderReinit()
         super.seekToPrevious()
     }
 
     override fun seekToPreviousMediaItem() {
-        outputController.clearResumeAnchor()
+        prepareForUserSeekOrSkip()
         PlaybackService.resetLivePositionClock()
         super.seekToPreviousMediaItem()
     }
 
     override fun seekToNext() {
-        outputController.clearResumeAnchor()
+        prepareForUserSeekOrSkip()
         PlaybackService.resetLivePositionClock()
         super.seekToNext()
     }
 
     override fun seekToNextMediaItem() {
-        outputController.clearResumeAnchor()
+        prepareForUserSeekOrSkip()
         PlaybackService.resetLivePositionClock()
         super.seekToNextMediaItem()
     }
@@ -504,6 +507,11 @@ internal class PlaybackSessionPlayer(
             notify(l)
             l.onEvents(this, events)
         }
+    }
+
+    private fun prepareForUserSeekOrSkip() {
+        outputController.clearResumeAnchor()
+        usbSink.releaseUnplugSuppression()
     }
 
     private fun markOpusDecoderReinit() {

@@ -1,8 +1,7 @@
-/** MusicLibraryScreen — Main library shell, morphing search header, scanning banner, and tab container. */
+/** MusicLibraryScreen — Main library shell, morphing search header, and tab container. */
 package com.quandot.musicplayer.feature.library.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,7 +32,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.GraphicEq
@@ -65,7 +63,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
@@ -82,7 +79,6 @@ import com.quandot.musicplayer.core.common.PDLog
 import com.quandot.musicplayer.core.common.isUnknownArtistName
 import com.quandot.musicplayer.core.designsystem.components.AsyncResourceImage
 import com.quandot.musicplayer.core.designsystem.components.CircleBackButton
-import com.quandot.musicplayer.core.designsystem.components.ExpressiveLoadingIndicator
 import com.quandot.musicplayer.core.designsystem.components.ProvideNoRipple
 import com.quandot.musicplayer.core.designsystem.components.SongActionBottomSheet
 import com.quandot.musicplayer.core.designsystem.components.SongInfoDialog
@@ -105,11 +101,11 @@ import com.quandot.musicplayer.core.model.Album
 import com.quandot.musicplayer.core.model.Artist
 import com.quandot.musicplayer.core.model.Folder
 import com.quandot.musicplayer.core.model.Genre
-import com.quandot.musicplayer.core.model.LibraryScanState
 import com.quandot.musicplayer.core.model.Playlist
 import com.quandot.musicplayer.core.model.Song
 import com.quandot.musicplayer.core.model.YearGroup
 import com.quandot.musicplayer.feature.library.ui.components.LibraryHeaderIconButton
+import com.quandot.musicplayer.feature.library.ui.components.LibraryRescanHeaderButton
 import com.quandot.musicplayer.feature.library.ui.components.LibraryTabsRow
 
 // ═══ Constants & Keep-Alive Slot ═══
@@ -211,7 +207,6 @@ fun MusicLibraryScreen(
         val isGridView by viewModel.isLibraryGridView.collectWhenActive(isActiveOnTop)
         val isDspActive by viewModel.isAudiophileDspActive.collectWhenActive(isActiveOnTop)
         val isScanning by viewModel.isScanning.collectWhenActive(isActiveOnTop)
-        val scanState by viewModel.scanState.collectWhenActive(isActiveOnTop)
         var isSearchActive by rememberSaveable { mutableStateOf(false) }
         var selectedSongForAction by remember { mutableStateOf<Song?>(null) }
         var infoDialogSong by remember { mutableStateOf<Song?>(null) }
@@ -431,14 +426,6 @@ fun MusicLibraryScreen(
 
             Spacer(modifier = Modifier.height(sectionGap))
 
-            LibraryScanningBanner(
-                isScanning = isScanning,
-                scanState = scanState,
-                animationsEnabled = animationsEnabled,
-                layout = layout,
-                sectionGap = sectionGap,
-            )
-
             val baseBottomPadding = LocalBottomContentPadding.current
             val imeInsets = WindowInsets.ime
             val searchImeInsets = remember(imeInsets, baseBottomPadding) {
@@ -547,7 +534,7 @@ fun MusicLibraryScreen(
     }
 }
 
-// ═══ Header, Search Morph & Scanning Banner ═══
+// ═══ Header & Search Morph ═══
 @Composable
 internal fun LibrarySearchHeaderMorph(
     layout: AdaptiveLayoutInfo,
@@ -631,11 +618,9 @@ internal fun LibrarySearchHeaderMorph(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    LibraryHeaderIconButton(
+                    LibraryRescanHeaderButton(
+                        isScanning = isScanning,
                         onClick = onRescan,
-                        enabled = !isScanning,
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = stringResource(R.string.home_rescan),
                     )
 
                     LibraryHeaderIconButton(
@@ -754,59 +739,6 @@ internal fun LibrarySearchHeaderMorph(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-internal fun LibraryScanningBanner(
-    isScanning: Boolean,
-    scanState: LibraryScanState,
-    animationsEnabled: Boolean,
-    layout: AdaptiveLayoutInfo,
-    sectionGap: Dp,
-) {
-    AnimatedVisibility(
-        visible = isScanning,
-        enter = M3Motion.expandableEnter(animationsEnabled),
-        exit = M3Motion.expandableExit(animationsEnabled),
-    ) {
-        val scanningLabel = when (val state = scanState) {
-            is LibraryScanState.Scanning -> when {
-                state.totalCount > 0 && state.currentFolder.isNotBlank() -> stringResource(
-                    R.string.settings_rescan_progress_folder,
-                    state.scannedCount,
-                    state.totalCount,
-                    state.currentFolder,
-                )
-                state.totalCount > 0 -> pluralStringResource(
-                    R.plurals.settings_rescan_progress,
-                    state.totalCount,
-                    state.scannedCount,
-                    state.totalCount,
-                )
-                else -> stringResource(R.string.home_scanning)
-            }
-            else -> stringResource(R.string.home_scanning)
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(paneHorizontalInsets())
-                .padding(horizontal = layout.horizontalPadding)
-                .padding(bottom = sectionGap),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            ExpressiveLoadingIndicator(modifier = Modifier.size(26.dp))
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = scanningLabel,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }

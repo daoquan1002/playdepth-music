@@ -195,3 +195,21 @@ internal fun okLabDistance(a: OkLabColor, b: OkLabColor): Float {
     val db = a.b - b.b
     return sqrt((dl * dl) + (da * da) + (db * db))
 }
+
+/** Alpha-composites an ARGB foreground over an opaque ARGB background in sRGB space. */
+internal fun blendArgbOver(fgArgb: Int, bgArgb: Int): Int {
+    val alpha = ((fgArgb ushr 24) and 0xFF) / 255f
+    if (alpha >= 1f) return fgArgb or (0xFF shl 24)
+    if (alpha <= 0f) return bgArgb or (0xFF shl 24)
+    val inv = 1f - alpha
+    val r = ((((fgArgb ushr 16) and 0xFF) * alpha) + (((bgArgb ushr 16) and 0xFF) * inv))
+        .roundToInt()
+        .coerceIn(0, 255)
+    val g = ((((fgArgb ushr 8) and 0xFF) * alpha) + (((bgArgb ushr 8) and 0xFF) * inv))
+        .roundToInt()
+        .coerceIn(0, 255)
+    val b = (((fgArgb and 0xFF) * alpha) + ((bgArgb and 0xFF) * inv))
+        .roundToInt()
+        .coerceIn(0, 255)
+    return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+}

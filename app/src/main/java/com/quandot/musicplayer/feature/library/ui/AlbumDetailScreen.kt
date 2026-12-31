@@ -1,6 +1,9 @@
 /** AlbumDetailScreen — Album tracklist view with centered hero artwork and adaptive layouts. */
 package com.quandot.musicplayer.feature.library.ui
 
+import androidx.compose.animation.Animatable as ColorAnimatable
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,8 +34,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -42,6 +45,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,32 +56,55 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.quandot.musicplayer.R
+import com.quandot.musicplayer.core.artwork.AlbumArtManager
 import com.quandot.musicplayer.core.artwork.ArtResolutionBucket
 import com.quandot.musicplayer.core.artwork.toAlbumArtRequest
 import com.quandot.musicplayer.core.audio.MusicViewModel
 import com.quandot.musicplayer.core.common.AppDispatchers
+import com.quandot.musicplayer.core.designsystem.color.AlbumBackdropColorPalette
+import com.quandot.musicplayer.core.designsystem.color.AlbumColorExtractor
+import com.quandot.musicplayer.core.designsystem.color.AlbumColorPaletteCache
+import com.quandot.musicplayer.core.designsystem.color.MonetSchemeBundle
+import com.quandot.musicplayer.core.designsystem.color.buildAlbumColorKey
+import com.quandot.musicplayer.core.designsystem.color.resolveAndCacheAlbumColorPalette
 import com.quandot.musicplayer.core.designsystem.components.CircleBackButton
 import com.quandot.musicplayer.core.designsystem.components.CircleIconButton
 import com.quandot.musicplayer.core.designsystem.components.FastDropdownMenu
 import com.quandot.musicplayer.core.designsystem.components.FastDropdownMenuItem
 import com.quandot.musicplayer.core.designsystem.components.LazyListArtPrefetchEffect
 import com.quandot.musicplayer.core.designsystem.components.LibraryFastScroller
+import com.quandot.musicplayer.core.designsystem.components.LocalAlbumArtCacheVersion
+import com.quandot.musicplayer.core.designsystem.components.LocalAlbumArtManager
 import com.quandot.musicplayer.core.designsystem.components.LocalFastScrollingState
 import com.quandot.musicplayer.core.designsystem.components.NoRippleSurface
 import com.quandot.musicplayer.core.designsystem.components.SongActionBottomSheet
 import com.quandot.musicplayer.core.designsystem.components.SongInfoDialog
 import com.quandot.musicplayer.core.designsystem.components.rememberIsFastScrolling
+import com.quandot.musicplayer.feature.library.domain.localizedLabel
+import com.quandot.musicplayer.feature.nowplaying.ui.buildColorSchemeNowPlayingPalette
+import com.quandot.musicplayer.feature.nowplaying.ui.rememberMonetFallbackSpec
 import com.quandot.musicplayer.core.designsystem.theme.AppWallpaperSurface
+import com.quandot.musicplayer.core.designsystem.theme.LocalAmoledMode
+import com.quandot.musicplayer.core.designsystem.theme.LocalAppColorTheme
 import com.quandot.musicplayer.core.designsystem.theme.LocalBottomContentPadding
+import com.quandot.musicplayer.core.designsystem.theme.LocalIsDarkTheme
+import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
 import com.quandot.musicplayer.core.designsystem.theme.LocalScreenVisible
+import com.quandot.musicplayer.core.designsystem.theme.M3Motion
+import com.quandot.musicplayer.core.designsystem.theme.applyAmoledOverrides
 import com.quandot.musicplayer.core.designsystem.theme.collectWhenActive
 import com.quandot.musicplayer.core.designsystem.theme.paneContentPadding
 import com.quandot.musicplayer.core.designsystem.theme.paneHorizontalInsets
@@ -87,7 +114,6 @@ import com.quandot.musicplayer.core.designsystem.theme.rememberAdaptiveLayoutInf
 import com.quandot.musicplayer.core.model.Album
 import com.quandot.musicplayer.core.model.AlbumSortOption
 import com.quandot.musicplayer.core.model.Song
-import com.quandot.musicplayer.feature.library.domain.localizedLabel
 
 // ═══ Constants & Processed State ═══
 internal const val ALBUM_SYNC_FILTER_THRESHOLD = 250
@@ -96,7 +122,82 @@ internal const val ALBUM_HEADER_WEIGHT_COMPACT = 0.42f
 
 internal const val ALBUM_LIST_WEIGHT_COMPACT = 0.58f
 
+internal const val ALBUM_SURFACE_TRANSITION_MS = 220
+
+internal const val ALBUM_ENTRY_FADE_MS = 220
+
+internal const val ALBUM_ENTRY_PALETTE_WAIT_MS = 110L
+
 internal val ALBUM_SORT_MENU_SHAPE = RoundedCornerShape(20.dp)
+
+@Immutable
+internal data class AlbumDetailClassicTheme(
+    val colorScheme: ColorScheme,
+    val surfaceColor: Color,
+    val primaryInk: Color,
+    val secondaryInk: Color,
+    val chipContainerColor: Color,
+    val chipContentColor: Color,
+    val dividerColor: Color,
+    val coverBorderColor: Color,
+    val currentBadgeContainerColor: Color,
+    val currentBadgeContentColor: Color,
+)
+
+internal fun resolveAlbumDetailClassicTheme(
+    monet: MonetSchemeBundle?,
+    fallbackColorScheme: ColorScheme,
+    isDarkTheme: Boolean,
+    amoledMode: Boolean,
+): AlbumDetailClassicTheme {
+    val modalColorScheme = monet?.let { bundle ->
+        val base = if (isDarkTheme) bundle.darkScheme else bundle.lightScheme
+        applyAmoledOverrides(base, isDarkTheme, amoledMode)
+    }
+    val activeScheme = modalColorScheme ?: fallbackColorScheme
+    val useSecondarySurface = !amoledMode
+    val surfaceColor = if (useSecondarySurface) {
+        activeScheme.secondaryContainer
+    } else {
+        activeScheme.surface
+    }
+    val classicPalette = buildColorSchemeNowPlayingPalette(
+        colorScheme = activeScheme,
+        isDarkMonochrome = (monet?.isMonochrome == true) && isDarkTheme,
+        isDarkTheme = isDarkTheme,
+        useSecondarySurface = useSecondarySurface,
+        isAmoled = amoledMode,
+    )
+    return AlbumDetailClassicTheme(
+        colorScheme = activeScheme,
+        surfaceColor = surfaceColor,
+        primaryInk = classicPalette.primaryContentColor,
+        secondaryInk = classicPalette.secondaryContentColor,
+        chipContainerColor = classicPalette.chipContainerColor,
+        chipContentColor = classicPalette.chipContentColor,
+        dividerColor = if (useSecondarySurface) {
+            activeScheme.onSecondaryContainer.copy(alpha = 0.16f)
+        } else {
+            activeScheme.surfaceVariant.copy(alpha = 0.4f)
+        },
+        coverBorderColor = (if (useSecondarySurface) activeScheme.onSecondaryContainer else activeScheme.outlineVariant)
+            .copy(alpha = 0.24f),
+        currentBadgeContainerColor = if (useSecondarySurface) activeScheme.primary else activeScheme.primaryContainer,
+        currentBadgeContentColor = if (useSecondarySurface) activeScheme.onPrimary else activeScheme.onPrimaryContainer,
+    )
+}
+
+internal fun resolveAlbumDetailInitialSurfaceColor(
+    hasCompletedEntryFade: Boolean,
+    resolvedSurfaceColor: Color,
+    hostSurfaceColor: Color,
+): Color = if (hasCompletedEntryFade) resolvedSurfaceColor else hostSurfaceColor
+
+internal fun shouldUseImmediateAlbumEntryReveal(
+    animateEntryFade: Boolean,
+    animationsEnabled: Boolean,
+    hasResolvedPalette: Boolean,
+): Boolean = !animateEntryFade || !animationsEnabled || hasResolvedPalette
 
 @Immutable
 internal data class AlbumFilterMeta(
@@ -124,6 +225,7 @@ fun AlbumDetailScreen(
     viewModel: MusicViewModel,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    animateEntryFade: Boolean = true,
     onArtistClick: ((String) -> Unit)? = null,
 ) {
     val isScreenVisible = LocalScreenVisible.current
@@ -174,6 +276,139 @@ fun AlbumDetailScreen(
     val bottomPadding = LocalBottomContentPadding.current
     val moreDesc = stringResource(R.string.action_more)
 
+    val appContext = LocalContext.current.applicationContext
+    val artManager = LocalAlbumArtManager.current ?: remember(appContext) { AlbumArtManager.getInstance(appContext) }
+    val artCacheVersion = LocalAlbumArtCacheVersion.current?.value ?: 0L
+    val colorTheme = LocalAppColorTheme.current
+    val isDarkTheme = LocalIsDarkTheme.current
+    val amoledMode = LocalAmoledMode.current
+    val animationsEnabled = LocalMotionConfig.current.value.animationsEnabled
+    val monetFallback = rememberMonetFallbackSpec(colorTheme, isDarkTheme)
+    val monetSignature = monetFallback?.signature ?: 0
+
+    val artRequest = remember(
+        album.id,
+        album.title,
+        album.artist,
+        album.albumArtUri,
+        album.sampleSongPath,
+        album.sampleSongUri,
+    ) {
+        album.toAlbumArtRequest()
+    }
+    val albumColorKey = buildAlbumColorKey(artCacheVersion, artRequest.albumKey, colorTheme, monetSignature)
+    val syncAlbumPalette = remember(albumColorKey, artManager, artRequest, colorTheme, monetFallback) {
+        AlbumColorPaletteCache.get(albumColorKey) ?: if (artManager.isKnownMissing(artRequest.albumKey)) {
+            AlbumColorExtractor.fromEmptyCover(colorTheme, monetFallback).also {
+                AlbumColorPaletteCache.put(albumColorKey, it)
+            }
+        } else {
+            null
+        }
+    }
+    var asyncAlbumPalette by remember(albumColorKey) { mutableStateOf<AlbumBackdropColorPalette?>(null) }
+    val resolvedAlbumPalette = syncAlbumPalette ?: asyncAlbumPalette
+    val hostColorScheme = MaterialTheme.colorScheme
+    val albumTheme = remember(resolvedAlbumPalette, hostColorScheme, isDarkTheme, amoledMode) {
+        resolveAlbumDetailClassicTheme(
+            monet = resolvedAlbumPalette?.monet,
+            fallbackColorScheme = hostColorScheme,
+            isDarkTheme = isDarkTheme,
+            amoledMode = amoledMode,
+        )
+    }
+
+    var hasCompletedEntryFade by rememberSaveable(album.id) {
+        mutableStateOf(!animateEntryFade || !animationsEnabled)
+    }
+    var canRevealEntry by remember(album.id) {
+        mutableStateOf(
+            hasCompletedEntryFade || shouldUseImmediateAlbumEntryReveal(
+                animateEntryFade = animateEntryFade,
+                animationsEnabled = animationsEnabled,
+                hasResolvedPalette = resolvedAlbumPalette != null,
+            ),
+        )
+    }
+
+    LaunchedEffect(albumColorKey, artManager, artRequest, colorTheme, monetFallback, syncAlbumPalette) {
+        if (syncAlbumPalette != null) {
+            canRevealEntry = true
+            return@LaunchedEffect
+        }
+        val timeoutJob = if (!canRevealEntry) {
+            launch {
+                delay(ALBUM_ENTRY_PALETTE_WAIT_MS.milliseconds)
+                canRevealEntry = true
+            }
+        } else {
+            null
+        }
+        val loaded = resolveAndCacheAlbumColorPalette(
+            artManager = artManager,
+            request = artRequest,
+            cacheVersion = artCacheVersion,
+            colorTheme = colorTheme,
+            monetFallback = monetFallback,
+        )
+        timeoutJob?.cancel()
+        asyncAlbumPalette = loaded
+        canRevealEntry = true
+    }
+
+    val surfaceColorAnim = remember(album.id) {
+        ColorAnimatable(
+            resolveAlbumDetailInitialSurfaceColor(
+                hasCompletedEntryFade = hasCompletedEntryFade,
+                resolvedSurfaceColor = albumTheme.surfaceColor,
+                hostSurfaceColor = hostColorScheme.surface,
+            ),
+        )
+    }
+    val contentAlphaAnim = remember(album.id) {
+        Animatable(if (hasCompletedEntryFade) 1f else 0f)
+    }
+
+    LaunchedEffect(canRevealEntry, animationsEnabled) {
+        if (!animationsEnabled) {
+            contentAlphaAnim.snapTo(1f)
+            hasCompletedEntryFade = true
+            return@LaunchedEffect
+        }
+        if (!canRevealEntry) return@LaunchedEffect
+        if (contentAlphaAnim.value < 1f) {
+            contentAlphaAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = ALBUM_ENTRY_FADE_MS,
+                    easing = M3Motion.StandardDecelerate,
+                ),
+            )
+        }
+        hasCompletedEntryFade = true
+    }
+
+    LaunchedEffect(canRevealEntry, albumTheme.surfaceColor, animationsEnabled) {
+        val targetSurfaceColor = albumTheme.surfaceColor
+        if (!animationsEnabled) {
+            surfaceColorAnim.snapTo(targetSurfaceColor)
+            return@LaunchedEffect
+        }
+        if (!canRevealEntry) return@LaunchedEffect
+        if (surfaceColorAnim.value != targetSurfaceColor) {
+            surfaceColorAnim.animateTo(
+                targetValue = targetSurfaceColor,
+                animationSpec = tween(
+                    durationMillis = ALBUM_SURFACE_TRANSITION_MS,
+                    easing = M3Motion.StandardDecelerate,
+                ),
+            )
+        }
+    }
+
+    val surfaceColorProvider = remember(surfaceColorAnim) { { surfaceColorAnim.value } }
+    val contentAlphaProvider = remember(contentAlphaAnim) { { contentAlphaAnim.value } }
+
     val albumSortControl: @Composable (Boolean) -> Unit = { iconOnly ->
         Box {
             if (iconOnly) {
@@ -181,17 +416,18 @@ fun AlbumDetailScreen(
                     onClick = { showSortMenu = true },
                     icon = Icons.AutoMirrored.Filled.Sort,
                     contentDescription = stringResource(R.string.action_sort),
+                    containerColor = albumTheme.chipContainerColor,
                     contentColor = if (sortOption != defaultSortOption) {
                         MaterialTheme.colorScheme.primary
                     } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                        albumTheme.secondaryInk
                     },
                 )
             } else {
                 NoRippleSurface(
                     onClick = { showSortMenu = true },
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    color = albumTheme.chipContainerColor,
                     modifier = Modifier.height(40.dp),
                 ) {
                     Row(
@@ -205,14 +441,14 @@ fun AlbumDetailScreen(
                             tint = if (sortOption != defaultSortOption) {
                                 MaterialTheme.colorScheme.primary
                             } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                                albumTheme.secondaryInk
                             },
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
                             text = sortOption.localizedLabel(),
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = albumTheme.chipContentColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -271,6 +507,7 @@ fun AlbumDetailScreen(
             isCompactHeight = layout.isCompactHeight,
             isLandscapePane = isLandscapePane,
             isTablet = isTablet,
+            albumTheme = albumTheme,
             viewModel = viewModel,
             onArtistClick = onArtistClick,
         )
@@ -302,74 +539,90 @@ fun AlbumDetailScreen(
                 moreDesc = moreDesc,
                 constrainWidth = constrainWidth,
                 maxListContentWidth = layout.maxListContentWidth,
+                albumTheme = albumTheme,
                 onSongClick = onPlayTrack,
                 onMoreClick = onShowMoreAction,
             )
         }
     }
 
-    CompositionLocalProvider(LocalFastScrollingState provides isFastScrolling) {
-        LazyListArtPrefetchEffect(
-            listState = listState,
-            itemCount = sortedSongs.size,
-            bucket = ArtResolutionBucket.THUMBNAIL,
-            itemIndexOffset = if (layout.useDetailSplitPane) 0 else 1,
-            requestAtIndex = { idx -> sortedSongs.getOrNull(idx)?.toAlbumArtRequest() },
-        )
-        when {
-            layout.useDetailSplitPane -> AlbumDetailSplitPane(
+    MaterialTheme(
+        colorScheme = albumTheme.colorScheme,
+        typography = MaterialTheme.typography,
+        shapes = MaterialTheme.shapes,
+    ) {
+        CompositionLocalProvider(LocalFastScrollingState provides isFastScrolling) {
+            LazyListArtPrefetchEffect(
                 listState = listState,
-                horizontalPadding = layout.horizontalPadding,
-                bottomPadding = bottomPadding,
-                isTablet = layout.isTabletOrExpanded,
-                modifier = modifier,
-                onBackClick = onBackClick,
-                albumSortControl = albumSortControl,
-                albumCenteredHero = albumCenteredHero,
-                songListItems = songListItems,
+                itemCount = sortedSongs.size,
+                bucket = ArtResolutionBucket.THUMBNAIL,
+                itemIndexOffset = if (layout.useDetailSplitPane) 0 else 1,
+                requestAtIndex = { idx -> sortedSongs.getOrNull(idx)?.toAlbumArtRequest() },
             )
-            layout.isTabletOrExpanded -> AlbumDetailTabletPane(
-                listState = listState,
-                horizontalPadding = layout.horizontalPadding,
-                bottomPadding = bottomPadding,
-                maxListContentWidth = layout.maxListContentWidth,
-                modifier = modifier,
-                onBackClick = onBackClick,
-                albumSortControl = albumSortControl,
-                albumCenteredHero = albumCenteredHero,
-                songListItems = songListItems,
-            )
-            else -> AlbumDetailPhonePane(
-                listState = listState,
-                horizontalPadding = layout.horizontalPadding,
-                bottomPadding = bottomPadding,
-                modifier = modifier,
-                onBackClick = onBackClick,
-                albumSortControl = albumSortControl,
-                albumCenteredHero = albumCenteredHero,
-                songListItems = songListItems,
+            when {
+                layout.useDetailSplitPane -> AlbumDetailSplitPane(
+                    listState = listState,
+                    horizontalPadding = layout.horizontalPadding,
+                    bottomPadding = bottomPadding,
+                    isTablet = layout.isTabletOrExpanded,
+                    albumTheme = albumTheme,
+                    surfaceColorProvider = surfaceColorProvider,
+                    contentAlphaProvider = contentAlphaProvider,
+                    modifier = modifier,
+                    onBackClick = onBackClick,
+                    albumSortControl = albumSortControl,
+                    albumCenteredHero = albumCenteredHero,
+                    songListItems = songListItems,
+                )
+                layout.isTabletOrExpanded -> AlbumDetailTabletPane(
+                    listState = listState,
+                    horizontalPadding = layout.horizontalPadding,
+                    bottomPadding = bottomPadding,
+                    maxListContentWidth = layout.maxListContentWidth,
+                    albumTheme = albumTheme,
+                    surfaceColorProvider = surfaceColorProvider,
+                    contentAlphaProvider = contentAlphaProvider,
+                    modifier = modifier,
+                    onBackClick = onBackClick,
+                    albumSortControl = albumSortControl,
+                    albumCenteredHero = albumCenteredHero,
+                    songListItems = songListItems,
+                )
+                else -> AlbumDetailPhonePane(
+                    listState = listState,
+                    horizontalPadding = layout.horizontalPadding,
+                    bottomPadding = bottomPadding,
+                    albumTheme = albumTheme,
+                    surfaceColorProvider = surfaceColorProvider,
+                    contentAlphaProvider = contentAlphaProvider,
+                    modifier = modifier,
+                    onBackClick = onBackClick,
+                    albumSortControl = albumSortControl,
+                    albumCenteredHero = albumCenteredHero,
+                    songListItems = songListItems,
+                )
+            }
+        }
+
+        selectedSongForAction?.let { actionSong ->
+            SongActionBottomSheet(
+                song = actionSong,
+                viewModel = viewModel,
+                onDismissRequest = { selectedSongForAction = null },
+                onNavigateToArtist = onArtistClick?.let { cb ->
+                    { artistName ->
+                        selectedSongForAction = null
+                        cb(artistName)
+                    }
+                },
+                onShowSongInfo = { infoDialogSong = it },
             )
         }
-    }
 
-    selectedSongForAction?.let { actionSong ->
-        SongActionBottomSheet(
-            song = actionSong,
-            viewModel = viewModel,
-            onDismissRequest = { selectedSongForAction = null },
-            onNavigateToArtist = onArtistClick?.let { cb ->
-                { artistName ->
-                    selectedSongForAction = null
-                    cb(artistName)
-                }
-            },
-            onShowSongInfo = { infoDialogSong = it },
-        )
-    }
-
-    infoDialogSong?.let { targetSong ->
-        SongInfoDialog(song = targetSong) {
-            infoDialogSong = null
+        infoDialogSong?.let { targetSong ->
+            SongInfoDialog(song = targetSong) {
+                infoDialogSong = null
+            }
         }
     }
 }
@@ -381,6 +634,9 @@ private fun AlbumDetailSplitPane(
     horizontalPadding: Dp,
     bottomPadding: Dp,
     isTablet: Boolean,
+    albumTheme: AlbumDetailClassicTheme,
+    surfaceColorProvider: () -> Color,
+    contentAlphaProvider: () -> Float,
     modifier: Modifier,
     onBackClick: () -> Unit,
     albumSortControl: @Composable (Boolean) -> Unit,
@@ -391,10 +647,11 @@ private fun AlbumDetailSplitPane(
     val horizontalSafePadding = paneHorizontalInsets().asPaddingValues()
     val leftSafeStart = horizontalSafePadding.calculateStartPadding(layoutDir)
     val rightSafeEnd = horizontalSafePadding.calculateEndPadding(layoutDir)
-    AppWallpaperSurface(modifier = modifier.fillMaxSize()) {
+    AppWallpaperSurface(baseColorProvider = surfaceColorProvider, modifier = modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer { alpha = contentAlphaProvider() }
                 .windowInsetsPadding(paneTopInsets()),
         ) {
             Column(
@@ -415,7 +672,11 @@ private fun AlbumDetailSplitPane(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CircleBackButton(onClick = onBackClick)
+                    CircleBackButton(
+                        onClick = onBackClick,
+                        containerColor = albumTheme.chipContainerColor,
+                        contentColor = albumTheme.chipContentColor,
+                    )
                     albumSortControl(!isTablet)
                 }
                 albumCenteredHero(true, isTablet)
@@ -457,16 +718,20 @@ internal fun AlbumDetailTabletPane(
     horizontalPadding: Dp,
     bottomPadding: Dp,
     maxListContentWidth: Dp,
+    albumTheme: AlbumDetailClassicTheme,
+    surfaceColorProvider: () -> Color,
+    contentAlphaProvider: () -> Float,
     modifier: Modifier,
     onBackClick: () -> Unit,
     albumSortControl: @Composable (Boolean) -> Unit,
     albumCenteredHero: @Composable (Boolean, Boolean) -> Unit,
     songListItems: LazyListScope.(Boolean) -> Unit,
 ) {
-    AppWallpaperSurface(modifier = modifier.fillMaxSize()) {
+    AppWallpaperSurface(baseColorProvider = surfaceColorProvider, modifier = modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .graphicsLayer { alpha = contentAlphaProvider() }
                 .windowInsetsPadding(paneTopInsets()),
         ) {
             LazyColumn(
@@ -492,16 +757,15 @@ internal fun AlbumDetailTabletPane(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            CircleBackButton(onClick = onBackClick)
+                            CircleBackButton(
+                                onClick = onBackClick,
+                                containerColor = albumTheme.chipContainerColor,
+                                contentColor = albumTheme.chipContentColor,
+                            )
                             albumSortControl(false)
                         }
 
                         albumCenteredHero(false, true)
-
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                            modifier = Modifier.padding(bottom = 6.dp),
-                        )
                     }
                 }
 
@@ -524,13 +788,16 @@ internal fun AlbumDetailPhonePane(
     listState: LazyListState,
     horizontalPadding: Dp,
     bottomPadding: Dp,
+    albumTheme: AlbumDetailClassicTheme,
+    surfaceColorProvider: () -> Color,
+    contentAlphaProvider: () -> Float,
     modifier: Modifier,
     onBackClick: () -> Unit,
     albumSortControl: @Composable (Boolean) -> Unit,
     albumCenteredHero: @Composable (Boolean, Boolean) -> Unit,
     songListItems: LazyListScope.(Boolean) -> Unit,
 ) {
-    AppWallpaperSurface(modifier = modifier.fillMaxSize()) {
+    AppWallpaperSurface(baseColorProvider = surfaceColorProvider, modifier = modifier.fillMaxSize()) {
         Scaffold(
             topBar = {
                 TopAppBar(
@@ -538,6 +805,8 @@ internal fun AlbumDetailPhonePane(
                     navigationIcon = {
                         CircleBackButton(
                             onClick = onBackClick,
+                            containerColor = albumTheme.chipContainerColor,
+                            contentColor = albumTheme.chipContentColor,
                             modifier = Modifier.padding(start = 12.dp),
                         )
                     },
@@ -555,7 +824,9 @@ internal fun AlbumDetailPhonePane(
             },
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             containerColor = Color.Transparent,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = contentAlphaProvider() },
         ) { innerPadding ->
             Box(
                 modifier = Modifier
@@ -573,14 +844,7 @@ internal fun AlbumDetailPhonePane(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     item(key = "album_phone_hero", contentType = "album_header") {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            albumCenteredHero(false, false)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                                modifier = Modifier.padding(bottom = 6.dp),
-                            )
-                        }
+                        albumCenteredHero(false, false)
                     }
                     songListItems(false)
                 }

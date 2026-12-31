@@ -22,12 +22,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -63,8 +62,6 @@ import com.quandot.musicplayer.core.designsystem.theme.LocalIsMotionTransitionin
 import com.quandot.musicplayer.core.designsystem.theme.LocalScreenVisible
 import com.quandot.musicplayer.core.designsystem.theme.LocalUiRenderCapabilities
 import com.quandot.musicplayer.core.model.Song
-
-private const val TABLET_FAVORITE_HEART_HEX = 0xFFF5576CL
 
 // ═══ Shared Tablet Sub-components ═══
 
@@ -374,6 +371,10 @@ internal fun TabletFloatingControlsRow(
 
             IconButton(
                 onClick = onToggleLike,
+                colors = IconButtonDefaults.iconButtonColors(
+                    containerColor = if (isLiked) palette.activePillContainerColor else Color.Transparent,
+                    contentColor = if (isLiked) palette.accentColor else palette.secondaryContentColor,
+                ),
                 modifier = Modifier.size(pillHeight),
             ) {
                 NowPlayingFavoriteHeartIcon(

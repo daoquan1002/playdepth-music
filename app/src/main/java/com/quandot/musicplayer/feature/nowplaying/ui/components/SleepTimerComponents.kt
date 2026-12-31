@@ -11,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -27,6 +28,7 @@ import com.quandot.musicplayer.core.audio.MusicViewModel
 // ═══ Timer Constants ═══
 internal const val DEFAULT_OFFSET_MINUTES: Int = 30
 internal const val SLEEP_TIMER_END_OF_TRACK: Int = -1
+internal const val SECONDS_PER_HOUR: Long = 3_600L
 
 // ═══ Active Banner Composable ═══
 
@@ -116,6 +118,13 @@ internal data class ShutoffPreview(
     val isTomorrow: Boolean,
 )
 
+/** Visual display state for the player sleep timer utility button. */
+@Immutable
+internal data class SleepTimerButtonDisplay(
+    val isActive: Boolean,
+    val countdownLabel: String? = null,
+)
+
 /**
  * Calculates hours and minutes until target [selectedHour]:[selectedMinute] shutoff time.
  */
@@ -147,12 +156,48 @@ internal fun computeShutoffPreview(selectedHour: Int, selectedMinute: Int): Shut
  */
 internal fun formatSleepCountdown(remainingSec: Long): String {
     val safeSec = remainingSec.coerceAtLeast(0L)
-    val hours = safeSec / 3600L
-    val mins = (safeSec % 3600L) / 60L
+    val hours = safeSec / SECONDS_PER_HOUR
+    val mins = (safeSec % SECONDS_PER_HOUR) / 60L
     val secs = safeSec % 60L
     return if (hours > 0L) {
         String.format(Locale.US, "%d:%02d:%02d", hours, mins, secs)
     } else {
         String.format(Locale.US, "%02d:%02d", mins, secs)
     }
+}
+
+/**
+ * Formats [remainingSec] as `MM:ss` when strictly under 1 hour (`1..3599` seconds), or `null`
+ * when inactive or `>= 1` hour (`H:MM:ss`).
+ */
+internal fun formatSleepButtonCountdown(remainingSec: Long): String? =
+    if ((remainingSec > 0L) && (remainingSec < SECONDS_PER_HOUR)) {
+        formatSleepCountdown(remainingSec)
+    } else {
+        null
+    }
+
+/**
+ * Maps countdown [remainingSec] to the player sleep timer button state, suppressing `H:MM:ss`
+ * text while at least 1 hour remains so only the active icon is shown until minutes and seconds.
+ */
+internal fun resolveRemainingSleepTimerDisplay(remainingSec: Long): SleepTimerButtonDisplay = when {
+    remainingSec >= SECONDS_PER_HOUR -> SleepTimerButtonDisplay(isActive = true)
+    remainingSec > 0L -> SleepTimerButtonDisplay(
+        isActive = true,
+        countdownLabel = formatSleepButtonCountdown(remainingSec),
+    )
+    else -> SleepTimerButtonDisplay(isActive = false)
+}
+
+/**
+ * Resolves the player sleep timer button display state from [activeMinutes] and [remainingSec].
+ */
+internal fun resolveSleepTimerButtonDisplay(
+    activeMinutes: Int,
+    remainingSec: Long,
+): SleepTimerButtonDisplay = when {
+    activeMinutes == SLEEP_TIMER_END_OF_TRACK -> SleepTimerButtonDisplay(isActive = true)
+    activeMinutes > 0 -> resolveRemainingSleepTimerDisplay(remainingSec)
+    else -> SleepTimerButtonDisplay(isActive = false)
 }

@@ -10,5 +10,6 @@ interface CodecControlBackend {
     suspend fun readSnapshot(): BluetoothAudioSnapshot
     suspend fun applyCodecConfig(target: BluetoothCodecConfigSnapshot): CodecSwitchResult
     fun resetWriteCapability() {}
+    fun onAdapterDisabled() {}
     fun release()
 }

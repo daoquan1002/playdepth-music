@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.media3.common.Player
 import kotlin.math.abs
 
 import com.quandot.musicplayer.core.audio.PlaybackServiceGateway
@@ -44,10 +45,13 @@ internal fun resolveValidatedLiveAnchorFraction(
     durationMs: Long,
     flowFraction: Float,
     hasPendingUserSeek: Boolean,
+    isLiveAnchorBuffering: Boolean = false,
 ): Float? {
     if ((livePosMs == null) || (durationMs <= 0L) || hasPendingUserSeek) return null
+    val safeFlow = sanitizeSeekbarFraction(flowFraction)
+    if (isLiveAnchorBuffering && (livePosMs <= 0L) && (safeFlow > 0f)) return null
     val liveFrac = (livePosMs.coerceIn(0L, durationMs).toDouble() / durationMs.toDouble()).toFloat().coerceIn(0f, 1f)
-    if (abs(liveFrac - sanitizeSeekbarFraction(flowFraction)) > MAX_LIVE_TO_FLOW_DRIFT_FRAC) return null
+    if (abs(liveFrac - safeFlow) > MAX_LIVE_TO_FLOW_DRIFT_FRAC) return null
     return liveFrac
 }
 
@@ -204,6 +208,8 @@ internal fun rememberVsyncSmoothProgress(
                     val activeDur = latestDurationMs.value
                     val flowFrac = progressState.value
                     val warmingUp = PlaybackServiceGateway.isHardwareOutputWarmingUp()
+                    val isAnchorBuffering =
+                        PlaybackServiceGateway.peekLiveClockAnchor()?.playbackState == Player.STATE_BUFFERING
                     val livePosMs = if (!warmingUp && (activeSongId > 0L)) {
                         PlaybackServiceGateway.getLivePlayerPositionMsForSong(activeSongId)
                     } else {
@@ -215,6 +221,7 @@ internal fun rememberVsyncSmoothProgress(
                         durationMs = activeDur,
                         flowFraction = flowFrac,
                         hasPendingUserSeek = pendingSeek,
+                        isLiveAnchorBuffering = isAnchorBuffering,
                     )
                     if ((livePosMs == null) && !warmingUp && !pendingSeek) {
                         PlaybackServiceGateway.requestLivePositionAnchorRefreshIfStale()

@@ -80,9 +80,26 @@ fun AppWallpaperSurface(
     baseColor: Color = MaterialTheme.colorScheme.surface,
     content: @Composable BoxScope.() -> Unit
 ) {
+    AppWallpaperSurface(
+        modifier = modifier,
+        baseColorProvider = { baseColor },
+        content = content,
+    )
+}
+
+/**
+ * Opaque Material 3 surface layered with [AppWallpaperBackdrop] evaluating [baseColorProvider]
+ * strictly in the draw phase so animated surface color changes never trigger recomposition.
+ */
+@Composable
+fun AppWallpaperSurface(
+    baseColorProvider: () -> Color,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
     Box(
         modifier = modifier.drawBehind {
-            drawRect(color = baseColor)
+            drawRect(color = baseColorProvider())
         }
     ) {
         AppWallpaperBackdrop(modifier = Modifier.fillMaxSize())

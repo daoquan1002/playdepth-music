@@ -17,6 +17,9 @@ val SUPPORTED_AUDIO_EXTENSIONS: Set<String> = setOf(
     "ape", "wv", "dsf", "dff", "aiff", "aif", "aifc", "wma"
 )
 
+/** Playlist file extensions supported by the M3U scanner across both scan modes. */
+val SUPPORTED_M3U_EXTENSIONS: Set<String> = setOf("m3u", "m3u8")
+
 const val DEFAULT_MIN_DURATION_MS: Long = 10_000L
 const val SYNTHETIC_SONG_ID_FLAG: Long = 0x40000000L
 const val SYNTHETIC_SONG_ID_BIT: Long = SYNTHETIC_SONG_ID_FLAG shl 30
@@ -80,6 +83,17 @@ data class ScannedFileCandidate(
     val sourceTier: ScanSourceTier = ScanSourceTier.MEDIA_STORE
 )
 
+data class ScannedPlaylistCandidate(
+    val lookupKey: String,
+    val path: String,
+    val contentUri: Uri? = null,
+    val displayName: String,
+    val fileSize: Long,
+    val dateModifiedSec: Long,
+    val dateAddedSec: Long,
+    val sourceTier: ScanSourceTier,
+)
+
 /**
  * Combined tag and Hi-Res technical metadata extracted in a single file open by
  * [AudioMetadataParser].
@@ -140,7 +154,8 @@ data class ScanDeltaResult(
     val unchangedCount: Int,
     val affectedAlbumKeys: Set<String>,
     val newlyAddedOrUpdatedAlbumKeys: Set<String>,
-    val durationMs: Long
+    val durationMs: Long,
+    val playlistsChanged: Boolean = false
 )
 
 // ═══ Path & Extension Helpers ═══
@@ -161,6 +176,12 @@ fun isSupportedAudioName(nameOrPath: String?): Boolean {
     if (dot < 0 || dot >= nameOrPath.length - 1) return false
     val ext = nameOrPath.substring(dot + 1).lowercase(Locale.ROOT)
     return ext in SUPPORTED_AUDIO_EXTENSIONS
+}
+
+fun isSupportedM3uName(nameOrPath: String?): Boolean {
+    if (nameOrPath.isNullOrBlank()) return false
+    val ext = extractExtensionLower(nameOrPath)
+    return ext in SUPPORTED_M3U_EXTENSIONS
 }
 
 fun extractExtensionLower(nameOrPath: String?): String {

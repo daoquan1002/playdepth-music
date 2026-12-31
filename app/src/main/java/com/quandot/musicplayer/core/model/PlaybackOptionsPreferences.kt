@@ -229,13 +229,13 @@ fun isWiredOrUsbOutputType(deviceType: Int): Boolean =
         (deviceType == AudioDeviceInfo.TYPE_USB_HEADSET) ||
         (deviceType == AudioDeviceInfo.TYPE_USB_DEVICE)
 
-fun isBluetoothOutputType(deviceType: Int): Boolean =
+fun isBluetoothOutputType(deviceType: Int, sdkInt: Int = Build.VERSION.SDK_INT): Boolean =
     (deviceType == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) ||
         (deviceType == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) ||
-        ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) &&
+        ((sdkInt >= Build.VERSION_CODES.S) &&
             ((deviceType == AudioDeviceInfo.TYPE_BLE_HEADSET) ||
                 (deviceType == AudioDeviceInfo.TYPE_BLE_SPEAKER))) ||
-        ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) &&
+        ((sdkInt >= Build.VERSION_CODES.TIRAMISU) &&
             (deviceType == AudioDeviceInfo.TYPE_BLE_BROADCAST))
 
 /**

@@ -15,6 +15,8 @@ import androidx.media3.exoplayer.analytics.PlayerId
 import androidx.media3.exoplayer.audio.AudioOffloadSupport
 import androidx.media3.exoplayer.audio.AudioOutputProvider
 import androidx.media3.exoplayer.audio.AudioSink
+import com.quandot.musicplayer.core.common.AppLogManager
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -389,6 +391,120 @@ class UsbDacRewriteTest {
         assertFalse(sink.isEnded())
 
         sink.release()
+    }
+
+    @Test
+    fun usbOutputPolicy_distinguishesPhysicalDisconnectAndSuppressesUsbDirectAutoPlay() {
+        assertTrue(
+            shouldPauseOnUsbDirectExit(
+                exitedUsbDirect = true,
+                directEnabled = true,
+                pauseOnDisconnect = true,
+            ),
+        )
+        assertFalse(
+            shouldPauseOnUsbDirectExit(
+                exitedUsbDirect = true,
+                directEnabled = false,
+                pauseOnDisconnect = true,
+            ),
+        )
+        assertFalse(
+            shouldPauseOnUsbDirectExit(
+                exitedUsbDirect = true,
+                directEnabled = true,
+                pauseOnDisconnect = false,
+            ),
+        )
+        assertFalse(
+            shouldPauseOnUsbDirectExit(
+                exitedUsbDirect = false,
+                directEnabled = true,
+                pauseOnDisconnect = true,
+            ),
+        )
+
+        assertTrue(
+            shouldSuppressAutoPlayOnUsbConnect(
+                isUsbAdded = true,
+                directEnabled = true,
+                nowElapsedMs = 10_000L,
+                lastSafetyPauseElapsedMs = 0L,
+            ),
+        )
+        assertFalse(
+            shouldSuppressAutoPlayOnUsbConnect(
+                isUsbAdded = true,
+                directEnabled = false,
+                nowElapsedMs = 10_000L,
+                lastSafetyPauseElapsedMs = 0L,
+            ),
+        )
+        assertTrue(
+            shouldSuppressAutoPlayOnUsbConnect(
+                isUsbAdded = false,
+                directEnabled = true,
+                nowElapsedMs = 10_000L,
+                lastSafetyPauseElapsedMs = 8_500L,
+            ),
+        )
+        assertFalse(
+            shouldSuppressAutoPlayOnUsbConnect(
+                isUsbAdded = false,
+                directEnabled = true,
+                nowElapsedMs = 15_000L,
+                lastSafetyPauseElapsedMs = 8_500L,
+            ),
+        )
+    }
+
+    @Test
+    fun audioSink_attachSafetyPause_resetsOnDirectSwitchPlayAndClear() {
+        val sink = UsbDacAudioSink(FakeAudioSink())
+        assertFalse(sink.suppressDirectSwitchForSafetyPause)
+
+        sink.armDirectAttachSafetyPause()
+        assertTrue(sink.suppressDirectSwitchForSafetyPause)
+        sink.resetForUsbDirectSwitch()
+        assertFalse(sink.suppressDirectSwitchForSafetyPause)
+
+        sink.armDirectAttachSafetyPause()
+        sink.play()
+        assertFalse(sink.suppressDirectSwitchForSafetyPause)
+
+        sink.armDirectAttachSafetyPause()
+        sink.clearDirectAttachSafetyPause()
+        assertFalse(sink.suppressDirectSwitchForSafetyPause)
+        sink.release()
+    }
+
+    @Test
+    fun appLogManager_formatDspFlags_decodesAllFifteenBitmasks() {
+        assertEquals("NONE", AppLogManager.formatDspFlags(UsbDacNative.DSP_FLAG_NONE))
+        val expected = listOf(
+            UsbDacNative.DSP_FLAG_RESAMPLER to "RESAMPLER",
+            UsbDacNative.DSP_FLAG_DITHER_TPDF to "DITHER_TPDF",
+            UsbDacNative.DSP_FLAG_DSD_TO_PCM to "DSD_TO_PCM",
+            UsbDacNative.DSP_FLAG_CHANNEL_DOWNMIX to "CHANNEL_DOWNMIX",
+            UsbDacNative.DSP_FLAG_CHANNEL_MONO_TO_STEREO to "MONO_TO_STEREO",
+            UsbDacNative.DSP_FLAG_SW_VOLUME to "SW_VOLUME",
+            UsbDacNative.DSP_FLAG_DOP_PACKING to "DOP_PACKING",
+            UsbDacNative.DSP_FLAG_ZERO_PADDING to "ZERO_PADDING",
+            UsbDacNative.DSP_FLAG_FLOAT_TO_PCM to "FLOAT_TO_PCM",
+            UsbDacNative.DSP_FLAG_PEQ to "PEQ",
+            UsbDacNative.DSP_FLAG_CROSSFEED to "CROSSFEED",
+            UsbDacNative.DSP_FLAG_STEREO_TOOLS to "STEREO_TOOLS",
+            UsbDacNative.DSP_FLAG_LIMITER to "LIMITER",
+            UsbDacNative.DSP_FLAG_COMPRESSOR to "COMPRESSOR",
+            UsbDacNative.DSP_FLAG_SURROUND to "SURROUND",
+        )
+        var combined = 0
+        for ((flag, name) in expected) {
+            assertEquals(name, AppLogManager.formatDspFlags(flag))
+            combined = combined or flag
+        }
+        assertEquals(expected.joinToString("|") { it.second }, AppLogManager.formatDspFlags(combined))
+        assertEquals("UNKNOWN(0x4000)", AppLogManager.formatDspFlags(1 shl 14))
     }
 
     // ═══ Test Fakes ═══

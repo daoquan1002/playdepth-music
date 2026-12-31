@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,17 +44,22 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -75,6 +81,7 @@ internal val THUMB_WIDTH_IDLE = 6.dp
 internal val THUMB_WIDTH_DRAGGING = 8.dp
 internal val THUMB_TRAILING_PADDING = 4.dp
 internal val TOUCH_STRIP_WIDTH = 24.dp
+internal val THUMB_GRAB_SLOP = 16.dp
 internal val BUBBLE_SIZE = 62.dp
 internal val BUBBLE_END_OFFSET = 28.dp
 internal val BUBBLE_SAFE_PAD_H = 20.dp
@@ -237,6 +244,10 @@ fun LibraryFastScroller(
     listState: LazyListState? = null,
     gridState: LazyGridState? = null,
     bottomPadding: Dp = LocalBottomContentPadding.current,
+    thumbColor: Color = MaterialTheme.colorScheme.primary,
+    applyEndWindowInsets: Boolean = true,
+    enabled: Boolean = true,
+    thumbOnlyTouchTarget: Boolean = false,
     getBubbleText: ((index: Int) -> String)? = null,
 ) {
     val totalItems by remember(listState, gridState) {
@@ -313,9 +324,9 @@ fun LibraryFastScroller(
 
     val thumbColorState = animateColorAsState(
         targetValue = if (isDragging) {
-            MaterialTheme.colorScheme.primary
+            thumbColor
         } else {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+            thumbColor.copy(alpha = thumbColor.alpha * 0.72f)
         },
         animationSpec = M3Motion.effectTween(
             durationMillis = 120,
@@ -375,12 +386,23 @@ fun LibraryFastScroller(
         }
     }
 
+    val trackInsetsModifier = if (applyEndWindowInsets) {
+        Modifier.windowInsetsPadding(paneHorizontalInsets().only(WindowInsetsSides.End))
+    } else {
+        Modifier
+    }
+    val trackWidth = if (hasBubbleProvider) {
+        BUBBLE_SIZE + BUBBLE_END_OFFSET + BUBBLE_SAFE_PAD_H + 16.dp
+    } else {
+        TOUCH_STRIP_WIDTH
+    }
+
     Box(
         modifier = modifier
-            .windowInsetsPadding(paneHorizontalInsets().only(WindowInsetsSides.End))
+            .then(trackInsetsModifier)
             .padding(top = 4.dp, bottom = bottomPadding + 4.dp)
             .fillMaxHeight()
-            .width(BUBBLE_SIZE + BUBBLE_END_OFFSET + BUBBLE_SAFE_PAD_H + 16.dp)
+            .width(trackWidth)
             .onSizeChanged { size ->
                 trackHeightPx = size.height.toFloat().coerceAtLeast(1f)
             },
@@ -400,29 +422,99 @@ fun LibraryFastScroller(
             )
         }
 
-        val thumbGrabSlopPx = remember(density) { with(density) { 16.dp.toPx() } }
+        val thumbGrabSlopPx = remember(density) { with(density) { THUMB_GRAB_SLOP.toPx() } }
 
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .width(TOUCH_STRIP_WIDTH)
-                .fillMaxHeight()
-                .pointerInput(listState, gridState, scrollChannel) {
+                .padding(end = THUMB_TRAILING_PADDING)
+                .width(THUMB_WIDTH_DRAGGING)
+                .height(THUMB_HEIGHT)
+                .graphicsLayer {
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                    alpha = thumbAlphaState.value
+                    val fraction = if (isDragging) dragFraction else passiveFractionState.value
+                    val usableTrackPx = (trackHeightPx - thumbHeightPx).coerceAtLeast(0f)
+                    translationY = fraction.coerceIn(0f, 1f) * usableTrackPx
+                }
+                .drawBehind {
+                    if ((size.width <= 0.5f) || (size.height <= 0.5f)) return@drawBehind
+                    val wPx = thumbWidthState.value.toPx().coerceIn(minOf(1f, size.width), size.width)
+                    val radius = wPx / 2f
+                    val leftX = if (layoutDirection == LayoutDirection.Rtl) 0f else size.width - wPx
+                    drawRoundRect(
+                        color = thumbColorState.value,
+                        topLeft = Offset(leftX, 0f),
+                        size = Size(wPx, size.height),
+                        cornerRadius = CornerRadius(radius, radius),
+                    )
+                },
+        )
+
+        val isTouchActive = (enabled && isThumbVisible) || isDragging
+        if (isTouchActive) {
+            val touchCoordsRef = remember { arrayOfNulls<LayoutCoordinates>(1) }
+            val touchBoxTopPxRef = remember { intArrayOf(0) }
+            val currentThumbOnly by rememberUpdatedState(thumbOnlyTouchTarget)
+            val touchTargetModifier = if (thumbOnlyTouchTarget) {
+                val touchWindowHeightDp = remember(density, trackHeightPx, thumbHeightPx, thumbGrabSlopPx) {
+                    val windowPx = (thumbHeightPx + (thumbGrabSlopPx * 2f)).coerceAtMost(trackHeightPx)
+                    with(density) { windowPx.toDp() }
+                }
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .width(TOUCH_STRIP_WIDTH)
+                    .height(touchWindowHeightDp)
+                    .offset {
+                        val topPx = if (isDragging) {
+                            touchBoxTopPxRef[0]
+                        } else {
+                            computeThumbTouchWindow(
+                                fraction = passiveFractionState.value,
+                                trackHeightPx = trackHeightPx,
+                                thumbHeightPx = thumbHeightPx,
+                                grabSlopPx = thumbGrabSlopPx,
+                            ).topPx.also { touchBoxTopPxRef[0] = it }
+                        }
+                        IntOffset(0, topPx)
+                    }
+                    .onPlaced { touchCoordsRef[0] = it }
+            } else {
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .width(TOUCH_STRIP_WIDTH)
+                    .fillMaxHeight()
+            }
+
+            Box(
+                modifier = touchTargetModifier.pointerInput(listState, gridState, scrollChannel) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         if (!isThumbVisible) return@awaitEachGesture
 
-                        fun dispatchTouchY(y: Float) {
+                        fun toTrackY(localY: Float): Float {
+                            if (!currentThumbOnly) return localY
+                            val boxTopY = touchCoordsRef[0]
+                                ?.takeIf { it.isAttached }
+                                ?.positionInParent()
+                                ?.y
+                                ?: touchBoxTopPxRef[0].toFloat()
+                            return boxTopY + localY
+                        }
+
+                        fun dispatchTouchY(trackY: Float) {
                             val usableTrackPx = (trackHeightPx - thumbHeightPx).coerceAtLeast(1f)
-                            val fraction = ((y - (thumbHeightPx / 2f)) / usableTrackPx).coerceIn(0f, 1f)
+                            val fraction = ((trackY - (thumbHeightPx / 2f)) / usableTrackPx).coerceIn(0f, 1f)
                             dragFraction = fraction
                             scrollChannel.trySend(fraction)
                         }
 
+                        val downTrackY = toTrackY(down.position.y)
                         val usableTrackPx = (trackHeightPx - thumbHeightPx).coerceAtLeast(0f)
                         val thumbTop = passiveFractionState.value.coerceIn(0f, 1f) * usableTrackPx
                         val thumbBottom = thumbTop + thumbHeightPx
-                        val hitThumbDirectly = down.position.y in (thumbTop - thumbGrabSlopPx)..(thumbBottom + thumbGrabSlopPx)
+                        val hitThumbDirectly = currentThumbOnly ||
+                            (downTrackY in (thumbTop - thumbGrabSlopPx)..(thumbBottom + thumbGrabSlopPx))
 
                         var engaged = false
                         try {
@@ -430,7 +522,7 @@ fun LibraryFastScroller(
                                 engaged = true
                                 isDragging = true
                                 isThumbVisible = true
-                                dispatchTouchY(down.position.y)
+                                dispatchTouchY(downTrackY)
                                 down.consume()
                             }
 
@@ -440,8 +532,9 @@ fun LibraryFastScroller(
                                     ?: event.changes.firstOrNull()
                                     ?: break
                                 if (!change.pressed) break
+                                val currentTrackY = toTrackY(change.position.y)
                                 if (!engaged) {
-                                    if (abs(change.position.y - down.position.y) > viewConfiguration.touchSlop) {
+                                    if (abs(currentTrackY - downTrackY) > viewConfiguration.touchSlop) {
                                         engaged = true
                                         isDragging = true
                                         isThumbVisible = true
@@ -449,7 +542,7 @@ fun LibraryFastScroller(
                                         continue
                                     }
                                 }
-                                dispatchTouchY(change.position.y)
+                                dispatchTouchY(currentTrackY)
                                 change.consume()
                             }
                         } finally {
@@ -459,32 +552,6 @@ fun LibraryFastScroller(
                         }
                     }
                 },
-        ) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(end = THUMB_TRAILING_PADDING)
-                    .width(THUMB_WIDTH_DRAGGING)
-                    .height(THUMB_HEIGHT)
-                    .graphicsLayer {
-                        compositingStrategy = CompositingStrategy.ModulateAlpha
-                        alpha = thumbAlphaState.value
-                        val fraction = if (isDragging) dragFraction else passiveFractionState.value
-                        val usableTrackPx = (trackHeightPx - thumbHeightPx).coerceAtLeast(0f)
-                        translationY = fraction.coerceIn(0f, 1f) * usableTrackPx
-                    }
-                    .drawBehind {
-                        if ((size.width <= 0.5f) || (size.height <= 0.5f)) return@drawBehind
-                        val wPx = thumbWidthState.value.toPx().coerceIn(minOf(1f, size.width), size.width)
-                        val radius = wPx / 2f
-                        val leftX = if (layoutDirection == LayoutDirection.Rtl) 0f else size.width - wPx
-                        drawRoundRect(
-                            color = thumbColorState.value,
-                            topLeft = Offset(leftX, 0f),
-                            size = Size(wPx, size.height),
-                            cornerRadius = CornerRadius(radius, radius),
-                        )
-                    },
             )
         }
     }

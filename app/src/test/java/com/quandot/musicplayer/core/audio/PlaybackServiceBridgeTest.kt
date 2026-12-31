@@ -420,4 +420,257 @@ class PlaybackServiceBridgeTest {
         assertEquals(listOf("repeat", "restore", "seek"), log)
         assertTrue(queue.isEmpty)
     }
+
+    @Test
+    fun resolveControllerEffectivePlaying_andTogglePauseGuard_handleBufferingAndPausedTransitions() {
+        assertFalse(
+            resolveControllerEffectivePlaying(
+                isPlaying = false,
+                playWhenReady = false,
+                playbackState = Player.STATE_BUFFERING,
+                playbackSuppressionReason = Player.PLAYBACK_SUPPRESSION_REASON_NONE,
+                isFadingOut = false,
+                hasPendingPauseGuard = false,
+            ),
+        )
+        assertTrue(
+            resolveControllerEffectivePlaying(
+                isPlaying = false,
+                playWhenReady = true,
+                playbackState = Player.STATE_BUFFERING,
+                playbackSuppressionReason = Player.PLAYBACK_SUPPRESSION_REASON_NONE,
+                isFadingOut = false,
+                hasPendingPauseGuard = false,
+            ),
+        )
+        assertFalse(
+            resolveControllerEffectivePlaying(
+                isPlaying = false,
+                playWhenReady = true,
+                playbackState = Player.STATE_BUFFERING,
+                playbackSuppressionReason = Player.PLAYBACK_SUPPRESSION_REASON_UNSUITABLE_AUDIO_OUTPUT,
+                isFadingOut = false,
+                hasPendingPauseGuard = false,
+            ),
+        )
+        assertFalse(
+            resolveControllerEffectivePlaying(
+                isPlaying = true,
+                playWhenReady = true,
+                playbackState = Player.STATE_READY,
+                playbackSuppressionReason = Player.PLAYBACK_SUPPRESSION_REASON_NONE,
+                isFadingOut = true,
+                hasPendingPauseGuard = false,
+            ),
+        )
+        assertFalse(
+            resolveControllerEffectivePlaying(
+                isPlaying = true,
+                playWhenReady = true,
+                playbackState = Player.STATE_READY,
+                playbackSuppressionReason = Player.PLAYBACK_SUPPRESSION_REASON_NONE,
+                isFadingOut = false,
+                hasPendingPauseGuard = true,
+            ),
+        )
+        assertFalse(
+            resolveControllerEffectivePlaying(
+                isPlaying = true,
+                playWhenReady = false,
+                playbackState = Player.STATE_READY,
+                playbackSuppressionReason = Player.PLAYBACK_SUPPRESSION_REASON_NONE,
+                isFadingOut = false,
+                hasPendingPauseGuard = false,
+            ),
+        )
+
+        assertTrue(
+            shouldPauseOnTogglePlayPause(
+                isPlaying = true,
+                playWhenReady = true,
+                playbackState = Player.STATE_READY,
+                isFadingOut = false,
+            ),
+        )
+        assertTrue(
+            shouldPauseOnTogglePlayPause(
+                isPlaying = false,
+                playWhenReady = true,
+                playbackState = Player.STATE_BUFFERING,
+                isFadingOut = false,
+            ),
+        )
+        assertFalse(
+            shouldPauseOnTogglePlayPause(
+                isPlaying = false,
+                playWhenReady = true,
+                playbackState = Player.STATE_IDLE,
+                isFadingOut = false,
+            ),
+        )
+        assertFalse(
+            shouldPauseOnTogglePlayPause(
+                isPlaying = false,
+                playWhenReady = true,
+                playbackState = Player.STATE_ENDED,
+                isFadingOut = false,
+            ),
+        )
+        assertFalse(
+            shouldPauseOnTogglePlayPause(
+                isPlaying = true,
+                playWhenReady = true,
+                playbackState = Player.STATE_READY,
+                isFadingOut = true,
+            ),
+        )
+    }
+
+    @Test
+    fun shouldAcceptAutoSameTrackRepeatRewind_acceptsRealRepeatAndBlocksStaleShuffleReplays() {
+        assertTrue(
+            shouldAcceptAutoSameTrackRepeatRewind(
+                reason = Player.DISCONTINUITY_REASON_AUTO_TRANSITION,
+                oldMediaItemIndex = 0,
+                newMediaItemIndex = 0,
+                oldPositionMs = 180_000L,
+                newPositionMs = 0L,
+                nowElapsedMs = 1_000L,
+                lastHandledElapsedMs = 0L,
+                serviceAutoTransitionSeq = 1L,
+                lastHandledAutoTransitionSeq = 0L,
+                actualPositionMs = 20L,
+                hasPendingPlaylistSync = false,
+            ),
+        )
+
+        assertFalse(
+            shouldAcceptAutoSameTrackRepeatRewind(
+                reason = Player.DISCONTINUITY_REASON_AUTO_TRANSITION,
+                oldMediaItemIndex = 0,
+                newMediaItemIndex = 0,
+                oldPositionMs = 180_000L,
+                newPositionMs = 0L,
+                nowElapsedMs = 1_450L,
+                lastHandledElapsedMs = 1_000L,
+                serviceAutoTransitionSeq = 1L,
+                lastHandledAutoTransitionSeq = 1L,
+                actualPositionMs = 450L,
+                hasPendingPlaylistSync = true,
+            ),
+        )
+        assertFalse(
+            shouldAcceptAutoSameTrackRepeatRewind(
+                reason = Player.DISCONTINUITY_REASON_AUTO_TRANSITION,
+                oldMediaItemIndex = 0,
+                newMediaItemIndex = 0,
+                oldPositionMs = 180_000L,
+                newPositionMs = 0L,
+                nowElapsedMs = 16_000L,
+                lastHandledElapsedMs = 1_000L,
+                serviceAutoTransitionSeq = 1L,
+                lastHandledAutoTransitionSeq = 1L,
+                actualPositionMs = 15_000L,
+                hasPendingPlaylistSync = false,
+            ),
+        )
+        assertFalse(
+            shouldAcceptAutoSameTrackRepeatRewind(
+                reason = Player.DISCONTINUITY_REASON_AUTO_TRANSITION,
+                oldMediaItemIndex = 0,
+                newMediaItemIndex = 0,
+                oldPositionMs = 180_000L,
+                newPositionMs = 0L,
+                nowElapsedMs = 10_000L,
+                lastHandledElapsedMs = 0L,
+                serviceAutoTransitionSeq = 1L,
+                lastHandledAutoTransitionSeq = 0L,
+                actualPositionMs = 8_000L,
+                hasPendingPlaylistSync = false,
+            ),
+        )
+        assertFalse(
+            shouldAcceptAutoSameTrackRepeatRewind(
+                reason = Player.DISCONTINUITY_REASON_AUTO_TRANSITION,
+                oldMediaItemIndex = 0,
+                newMediaItemIndex = 0,
+                oldPositionMs = 180_000L,
+                newPositionMs = 0L,
+                nowElapsedMs = 2_000L,
+                lastHandledElapsedMs = 0L,
+                serviceAutoTransitionSeq = 2L,
+                lastHandledAutoTransitionSeq = 1L,
+                actualPositionMs = 700L,
+                hasPendingPlaylistSync = true,
+            ),
+        )
+        assertTrue(
+            shouldAcceptAutoSameTrackRepeatRewind(
+                reason = Player.DISCONTINUITY_REASON_AUTO_TRANSITION,
+                oldMediaItemIndex = 0,
+                newMediaItemIndex = 0,
+                oldPositionMs = 180_000L,
+                newPositionMs = 0L,
+                nowElapsedMs = 2_000L,
+                lastHandledElapsedMs = 0L,
+                serviceAutoTransitionSeq = 2L,
+                lastHandledAutoTransitionSeq = 1L,
+                actualPositionMs = 50L,
+                hasPendingPlaylistSync = true,
+            ),
+        )
+        assertFalse(
+            shouldAcceptAutoSameTrackRepeatRewind(
+                reason = Player.DISCONTINUITY_REASON_AUTO_TRANSITION,
+                oldMediaItemIndex = 2,
+                newMediaItemIndex = 0,
+                oldPositionMs = 180_000L,
+                newPositionMs = 0L,
+                nowElapsedMs = 3_000L,
+                lastHandledElapsedMs = 0L,
+                serviceAutoTransitionSeq = 3L,
+                lastHandledAutoTransitionSeq = 2L,
+                actualPositionMs = 10L,
+                hasPendingPlaylistSync = false,
+            ),
+        )
+        assertFalse(
+            shouldAcceptAutoSameTrackRepeatRewind(
+                reason = Player.DISCONTINUITY_REASON_AUTO_TRANSITION,
+                oldMediaItemIndex = 0,
+                newMediaItemIndex = 0,
+                oldPositionMs = 180_000L,
+                newPositionMs = 0L,
+                nowElapsedMs = 1_200L,
+                lastHandledElapsedMs = 1_000L,
+                serviceAutoTransitionSeq = 0L,
+                lastHandledAutoTransitionSeq = 0L,
+                actualPositionMs = 200L,
+                hasPendingPlaylistSync = false,
+            ),
+        )
+        assertTrue(
+            shouldAcceptAutoSameTrackRepeatRewind(
+                reason = Player.DISCONTINUITY_REASON_AUTO_TRANSITION,
+                oldMediaItemIndex = 0,
+                newMediaItemIndex = 0,
+                oldPositionMs = 180_000L,
+                newPositionMs = 0L,
+                nowElapsedMs = 2_000L,
+                lastHandledElapsedMs = 1_000L,
+                serviceAutoTransitionSeq = 0L,
+                lastHandledAutoTransitionSeq = 0L,
+                actualPositionMs = 200L,
+                hasPendingPlaylistSync = false,
+            ),
+        )
+    }
+
+    @Test
+    fun shouldSkipAnchorSyncForMismatchedTrack_blocksZeroSentinelOnlyOnConfirmedMismatch() {
+        assertTrue(shouldSkipAnchorSyncForMismatchedTrack(expectedSongId = 42L, controllerSongId = 99L))
+        assertFalse(shouldSkipAnchorSyncForMismatchedTrack(expectedSongId = 42L, controllerSongId = 42L))
+        assertFalse(shouldSkipAnchorSyncForMismatchedTrack(expectedSongId = null, controllerSongId = 99L))
+        assertFalse(shouldSkipAnchorSyncForMismatchedTrack(expectedSongId = 42L, controllerSongId = null))
+    }
 }

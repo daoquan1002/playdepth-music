@@ -119,6 +119,16 @@
             </intent-filter>
         </receiver>
 
+        <!-- Synchronizes the playback NotificationChannel name immediately on system or per-app locale changes -->
+        <receiver
+            android:name=".core.audio.LocaleChangedReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

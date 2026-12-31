@@ -70,11 +70,10 @@ import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.designsystem.components.NowPlayingPalette
 import com.quandot.musicplayer.core.designsystem.theme.LocalMotionConfig
 import com.quandot.musicplayer.core.designsystem.theme.M3Motion
+import com.quandot.musicplayer.core.designsystem.theme.collectMappedWhenActive
 import com.quandot.musicplayer.core.designsystem.theme.collectWhenActive
 
 // ═══ Constants & Shapes ═══
-internal const val FAVORITE_HEART_HEX: Long = 0xFFF5576CL
-
 internal val SLEEP_TIMER_PILL_SHAPE = RoundedCornerShape(50)
 internal val STANDARD_TRANSPORT_BAR_MAX_WIDTH = 328.dp
 internal val COMPACT_TRANSPORT_BAR_MAX_WIDTH = 288.dp
@@ -305,6 +304,10 @@ internal fun NowPlayingUtilityButtons(
                 if (showModeLabels) {
                     IconButton(
                         onClick = onToggleLike,
+                        colors = IconButtonDefaults.iconButtonColors(
+                            containerColor = if (isLiked) palette.activePillContainerColor else Color.Transparent,
+                            contentColor = if (isLiked) palette.accentColor else palette.secondaryContentColor,
+                        ),
                         modifier = Modifier.size(buttonSize),
                     ) {
                         NowPlayingFavoriteHeartIcon(isLiked = isLiked, palette = palette)
@@ -432,6 +435,7 @@ internal fun UtilityHeartChipButton(
         ),
         label = "UtilityHeartActive",
     )
+    val iconVector = if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -439,15 +443,15 @@ internal fun UtilityHeartChipButton(
             .clip(SLEEP_TIMER_PILL_SHAPE)
             .drawBehind {
                 val frac = likedFractionState.value
-                drawRect(color = lerp(palette.chipContainerColor, palette.activePillContainerColor, frac))
+                drawRect(color = lerp(palette.chipContainerColor, palette.playButtonContainerColor, frac))
             }
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        NowPlayingFavoriteHeartIcon(
-            isLiked = isLiked,
-            palette = palette,
-            inactiveTint = palette.chipContentColor,
+        Icon(
+            painter = rememberVectorPainter(iconVector),
+            tint = { lerp(palette.chipContentColor, palette.playButtonContentColor, likedFractionState.value) },
+            contentDescription = stringResource(R.string.cd_favorite),
             modifier = Modifier.size(iconSize),
         )
     }
@@ -458,32 +462,15 @@ internal fun NowPlayingFavoriteHeartIcon(
     isLiked: Boolean,
     palette: NowPlayingPalette,
     modifier: Modifier = Modifier,
+    activeTint: Color = palette.accentColor,
     inactiveTint: Color = palette.secondaryContentColor,
 ) {
-    val description = stringResource(R.string.cd_favorite)
-    if (!isLiked) {
-        Icon(
-            imageVector = Icons.Default.FavoriteBorder,
-            contentDescription = description,
-            tint = inactiveTint,
-            modifier = modifier,
-        )
-        return
-    }
-    Box(contentAlignment = Alignment.Center) {
-        Icon(
-            imageVector = Icons.Default.Favorite,
-            contentDescription = description,
-            tint = Color(FAVORITE_HEART_HEX),
-            modifier = modifier,
-        )
-        Icon(
-            imageVector = Icons.Default.FavoriteBorder,
-            contentDescription = null,
-            tint = palette.primaryContentColor.copy(alpha = 0.88f),
-            modifier = modifier,
-        )
-    }
+    Icon(
+        imageVector = if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+        contentDescription = stringResource(R.string.cd_favorite),
+        tint = if (isLiked) activeTint else inactiveTint,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -502,45 +489,54 @@ internal fun SleepTimerUtilityControl(
     sleepTimerMinutesFlow: StateFlow<Int>? = null,
 ) {
     val activeMinutes = sleepTimerMinutesFlow?.collectWhenActive(isActive)?.value ?: sleepTimerMinutes
-    if ((activeMinutes > 0) && (sleepTimerRemainingSecFlow != null)) {
-        val remainingSec by sleepTimerRemainingSecFlow.collectWhenActive(isActive)
-        if (remainingSec > 0L) {
-            val activeContent = if (fillChipWidth) palette.playButtonContentColor else palette.accentColor
-            val activeContainer = if (fillChipWidth) palette.playButtonContainerColor else palette.activePillContainerColor
-            CompositionLocalProvider(LocalContentColor provides activeContent) {
-                Row(
-                    modifier = Modifier
-                        .then(if (fillChipWidth) Modifier.fillMaxWidth() else Modifier)
-                        .height(pillHeight)
-                        .clip(SLEEP_TIMER_PILL_SHAPE)
-                        .background(activeContainer)
-                        .clickable(role = Role.Button, onClick = onShowSleepTimer)
-                        .padding(horizontal = pillHorizontalPadding),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Timer,
-                        contentDescription = stringResource(R.string.cd_sleep_timer),
-                        modifier = Modifier.size(pillIconSize),
-                    )
-                    Text(
-                        text = formatSleepCountdown(remainingSec),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
+    val buttonDisplay = if ((activeMinutes > 0) && (sleepTimerRemainingSecFlow != null)) {
+        sleepTimerRemainingSecFlow.collectMappedWhenActive(
+            active = isActive,
+            mapper = ::resolveRemainingSleepTimerDisplay,
+        ).value
+    } else {
+        resolveSleepTimerButtonDisplay(
+            activeMinutes = activeMinutes,
+            remainingSec = 0L,
+        )
+    }
+    val countdownText = buttonDisplay.countdownLabel
+    if (countdownText != null) {
+        val activeContent = if (fillChipWidth) palette.playButtonContentColor else palette.accentColor
+        val activeContainer = if (fillChipWidth) palette.playButtonContainerColor else palette.activePillContainerColor
+        CompositionLocalProvider(LocalContentColor provides activeContent) {
+            Row(
+                modifier = Modifier
+                    .then(if (fillChipWidth) Modifier.fillMaxWidth() else Modifier)
+                    .height(pillHeight)
+                    .clip(SLEEP_TIMER_PILL_SHAPE)
+                    .background(activeContainer)
+                    .clickable(role = Role.Button, onClick = onShowSleepTimer)
+                    .padding(horizontal = pillHorizontalPadding),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Timer,
+                    contentDescription = stringResource(R.string.cd_sleep_timer),
+                    modifier = Modifier.size(pillIconSize),
+                )
+                Text(
+                    text = countdownText,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
-            return
         }
+        return
     }
 
-    val isEndOfTrackActive = activeMinutes == -1
+    val isTimerActive = buttonDisplay.isActive
     if (fillChipWidth) {
-        val containerColor = if (isEndOfTrackActive) palette.playButtonContainerColor else palette.chipContainerColor
-        val iconTint = if (isEndOfTrackActive) palette.playButtonContentColor else palette.chipContentColor
+        val containerColor = if (isTimerActive) palette.playButtonContainerColor else palette.chipContainerColor
+        val iconTint = if (isTimerActive) palette.playButtonContentColor else palette.chipContentColor
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -562,15 +558,15 @@ internal fun SleepTimerUtilityControl(
     IconButton(
         onClick = onShowSleepTimer,
         colors = IconButtonDefaults.iconButtonColors(
-            containerColor = if (isEndOfTrackActive) palette.activePillContainerColor else Color.Transparent,
-            contentColor = if (isEndOfTrackActive) palette.accentColor else palette.secondaryContentColor,
+            containerColor = if (isTimerActive) palette.activePillContainerColor else Color.Transparent,
+            contentColor = if (isTimerActive) palette.accentColor else palette.secondaryContentColor,
         ),
         modifier = Modifier.size(buttonSize),
     ) {
         Icon(
             imageVector = Icons.Outlined.Timer,
             contentDescription = stringResource(R.string.cd_sleep_timer),
-            tint = if (isEndOfTrackActive) palette.accentColor else palette.secondaryContentColor,
+            tint = if (isTimerActive) palette.accentColor else palette.secondaryContentColor,
             modifier = Modifier.size(buttonIconSize),
         )
     }

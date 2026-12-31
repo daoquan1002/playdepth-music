@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -50,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -89,18 +91,27 @@ import com.quandot.musicplayer.feature.library.domain.buildDirectoryLevel
 import com.quandot.musicplayer.feature.library.domain.buildStorageVolumes
 import com.quandot.musicplayer.feature.library.domain.localizedLabel
 import com.quandot.musicplayer.feature.library.domain.searchDirectoryLevel
+import com.quandot.musicplayer.feature.library.ui.components.CollectionPlaybackActionBar
 import com.quandot.musicplayer.feature.library.ui.components.EmptyLibraryMessage
 import com.quandot.musicplayer.feature.library.ui.components.FOLDER_ACTION_BTN_SHAPE
 import com.quandot.musicplayer.feature.library.ui.components.FOLDER_SORT_MENU_SHAPE
 import com.quandot.musicplayer.feature.library.ui.components.FolderBreadcrumbChip
 import com.quandot.musicplayer.feature.library.ui.components.WebDavBrowserView
+import com.quandot.musicplayer.feature.library.ui.components.showAddedSongsToQueueToast
 
 // ═══ Constants & State Contracts ═══
+private const val FOLDER_SYNC_FILTER_THRESHOLD = 250
+
 internal val CLOUD_MANAGE_SHAPE = RoundedCornerShape(8.dp)
 
 internal data class StorageVolumesUiState(
     val volumes: List<StorageVolumeNode> = emptyList(),
     val hasLoaded: Boolean = false,
+)
+
+private data class ResolvedDirectoryLevel(
+    val path: String,
+    val content: DirectoryLevelContent,
 )
 
 /**
@@ -279,15 +290,11 @@ internal fun FoldersListView(
     var fileSortMode by rememberSaveable { mutableStateOf(FileBrowserSortMode.DEFAULT) }
     var showFileSortMenu by remember { mutableStateOf(false) }
 
-    val currentDirLevelState = remember { mutableStateOf<DirectoryLevelContent?>(null) }
-    LaunchedEffect(isActiveOnTop, currentBrowsePath, activeVolume, songs, folders, fileSortMode, searchQuery) {
-        if (activeVolume == null || currentBrowsePath.isBlank()) {
-            currentDirLevelState.value = null
-            return@LaunchedEffect
-        }
-        if (!isActiveOnTop && currentDirLevelState.value != null) return@LaunchedEffect
-        currentDirLevelState.value = withContext(AppDispatchers.backgroundWorker) {
-            if (searchQuery.isNotBlank()) {
+    val syncDirLevel = remember(currentBrowsePath, activeVolume, songs, folders, fileSortMode, searchQuery) {
+        if (activeVolume == null || currentBrowsePath.isBlank() || songs.size > FOLDER_SYNC_FILTER_THRESHOLD) {
+            null
+        } else {
+            val content = if (searchQuery.isNotBlank()) {
                 searchDirectoryLevel(
                     currentPath = currentBrowsePath,
                     songs = songs,
@@ -303,11 +310,42 @@ internal fun FoldersListView(
                     sortMode = fileSortMode,
                 )
             }
+            ResolvedDirectoryLevel(currentBrowsePath, content)
         }
     }
-    val currentDirLevel = currentDirLevelState.value
+    var asyncDirLevel by remember { mutableStateOf<ResolvedDirectoryLevel?>(null) }
+    LaunchedEffect(isActiveOnTop, currentBrowsePath, activeVolume, songs, folders, fileSortMode, searchQuery, syncDirLevel) {
+        if (syncDirLevel != null || activeVolume == null || currentBrowsePath.isBlank()) {
+            asyncDirLevel = null
+            return@LaunchedEffect
+        }
+        if (!isActiveOnTop && asyncDirLevel?.path == currentBrowsePath) return@LaunchedEffect
+        val targetPath = currentBrowsePath
+        val resolved = withContext(AppDispatchers.backgroundWorker) {
+            if (searchQuery.isNotBlank()) {
+                searchDirectoryLevel(
+                    currentPath = targetPath,
+                    songs = songs,
+                    folders = folders,
+                    query = searchQuery,
+                    sortMode = fileSortMode,
+                )
+            } else {
+                buildDirectoryLevel(
+                    currentPath = targetPath,
+                    songs = songs,
+                    folders = folders,
+                    sortMode = fileSortMode,
+                )
+            }
+        }
+        asyncDirLevel = ResolvedDirectoryLevel(targetPath, resolved)
+    }
+    val currentDirLevel = syncDirLevel?.content ?: asyncDirLevel?.takeIf { it.path == currentBrowsePath }?.content
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
+    val context = LocalContext.current
+    val resources = LocalResources.current
 
     Column(
         modifier = Modifier
@@ -348,6 +386,33 @@ internal fun FoldersListView(
                 onShowSortMenu = { showFileSortMenu = it },
                 onSelectSortMode = { fileSortMode = it },
             )
+            Spacer(modifier = Modifier.height(if (layout.isLandscape) 10.dp else 12.dp))
+            if (viewModel != null && currentDirLevel != null && currentDirLevel.directSongs.isNotEmpty()) {
+                val directSongs = currentDirLevel.directSongs
+                val folderLabel = currentBrowsePath.substringAfterLast('/').ifBlank { activeVolume.displayName }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(paneHorizontalInsets())
+                        .padding(horizontal = layout.horizontalPadding),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CollectionPlaybackActionBar(
+                        onAddAllToQueue = {
+                            val addedCount = viewModel.addSongsToQueue(directSongs, sourceName = folderLabel)
+                            showAddedSongsToQueueToast(context, resources, addedCount)
+                        },
+                        onPlayAll = { viewModel.playAll(directSongs, sourceName = folderLabel) },
+                        onShuffleAll = { viewModel.shuffleAll(directSongs, sourceName = folderLabel) },
+                        buttonHeight = if (layout.isLandscape) 38.dp else 42.dp,
+                        buttonSpacing = if (layout.isLandscape) 8.dp else 10.dp,
+                        modifier = Modifier
+                            .then(if (layout.isTabletOrExpanded) Modifier.widthIn(max = layout.maxListContentWidth) else Modifier)
+                            .fillMaxWidth(),
+                    )
+                }
+                Spacer(modifier = Modifier.height(if (layout.isLandscape) 10.dp else 12.dp))
+            }
         }
         val pathScrollStates = remember { mutableMapOf<String, LazyListState>() }
         val activeListState = remember(currentBrowsePath) {
@@ -596,5 +661,4 @@ internal fun FoldersBreadcrumbHeader(
             }
         }
     }
-    Spacer(modifier = Modifier.height(if (layout.isLandscape) 10.dp else 14.dp))
 }

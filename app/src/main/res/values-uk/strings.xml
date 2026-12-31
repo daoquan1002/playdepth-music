@@ -121,6 +121,8 @@
     <string name="playlist_delete_title">Видалити плейлист?</string>
     <string name="playlist_delete_msg">Ви впевнені, що хочете видалити «%1$s»? Файли на пристрої видалені не будуть.</string>
     <string name="playlist_removed_song_toast">Трек видалено з плейлиста</string>
+    <string name="playlist_edit_done">Завершити редагування</string>
+    <string name="playlist_saved_toast">Зміни плейлиста збережено</string>
 
     <!-- Song Actions & Dialogs -->
     <string name="song_action_play_now">Відтворити зараз</string>
@@ -391,8 +393,6 @@
     <string name="settings_cat_library_title">Керування медіатекою</string>
     <string name="settings_cat_debug_title">Налагодження</string>
     <string name="settings_cat_backup_title">Резервне копіювання</string>
-    <string name="settings_backup_section_title">Резервне копіювання та відновлення</string>
-    <string name="settings_backup_info">Включає налаштування застосунку, профілі еквалайзера (DSP) і власні конфігурації, переклад текстів і API-ключі BYOK, сервери та паролі WebDAV, власні шпалери, плейлисти, улюблені та історію прослуховування.</string>
     <string name="settings_backup_create_title">Створити резервну копію</string>
     <string name="settings_backup_restore_title">Відновити з копії</string>
     <string name="toast_backup_saved">Резервну копію успішно збережено</string>
@@ -477,18 +477,6 @@
         <item quantity="few">%1$d папки</item>
         <item quantity="many">%1$d папок</item>
         <item quantity="other">%1$d папок</item>
-    </plurals>
-    <plurals name="playlist_count">
-        <item quantity="one">%1$d плейлист</item>
-        <item quantity="few">%1$d плейлисти</item>
-        <item quantity="many">%1$d плейлистів</item>
-        <item quantity="other">%1$d плейлистів</item>
-    </plurals>
-    <plurals name="favorite_count">
-        <item quantity="one">%1$d улюблений</item>
-        <item quantity="few">%1$d улюблених</item>
-        <item quantity="many">%1$d улюблених</item>
-        <item quantity="other">%1$d улюблених</item>
     </plurals>
     <plurals name="album_card_subtitle">
         <item quantity="one">%1$s • %2$d трек</item>
@@ -726,15 +714,6 @@
     <string name="dsp_device_switch_back">Використовувати %1$s</string>
 
     <!-- Playback Options Sub-Page -->
-    <string name="settings_playback_bypassed_note">В обхід для Bit-Perfect / DSD</string>
-    <string name="settings_pb_card_playback_title">Переходи та відтворення</string>
-    <string name="settings_pb_gapless_title">Безперервне відтворення (Gapless)</string>
-    <string name="settings_pb_gapless_desc">Відтворення треків поспіль без пауз.</string>
-    <string name="settings_pb_fade_play_pause_title">Плавний старт і пауза</string>
-    <string name="settings_pb_fade_play_pause_desc">Коротка зміна гучності (~200 мс) для усунення клацань.</string>
-    <string name="settings_pb_skip_silence_title">Пропуск тиші</string>
-    <string name="settings_pb_skip_silence_desc">Автоматично обрізати тихі ділянки між треками або всередині них.</string>
-
     <string name="settings_pb_card_queue_title">Черга та керування</string>
     <string name="settings_pb_restore_title">Відновлення сеансу</string>
     <string name="settings_pb_restore_off">Вимк.</string>
@@ -788,23 +767,10 @@
     <string name="song_action_remove_history">Видалити з історії прослуховування</string>
     <string name="lyrics_attribution_provider">Текст пісні від %1$s</string>
     <string name="lyrics_attribution_submitter">Підготовлено %1$s</string>
-    <string name="toast_backup_restored_summary">Копію відновлено (%1$s)</string>
-    <string name="toast_backup_restored_eq_item">Еквалайзер</string>
+    <string name="toast_backup_restored_summary">Копію відновлено</string>
     <string name="toast_backup_error_empty">Вибраний файл резервної копії порожній</string>
     <string name="toast_backup_error_invalid">Недійсний або непідтримуваний файл резервної копії</string>
     <string name="toast_backup_error_corrupt">Файл резервної копії пошкоджено або не вдається прочитати</string>
-    <plurals name="webdav_account_count">
-        <item quantity="one">%1$d сервер WebDAV</item>
-        <item quantity="few">%1$d сервери WebDAV</item>
-        <item quantity="many">%1$d серверів WebDAV</item>
-        <item quantity="other">%1$d сервера WebDAV</item>
-    </plurals>
-    <plurals name="lyrics_byok_key_count">
-        <item quantity="one">%1$d API-ключ</item>
-        <item quantity="few">%1$d API-ключі</item>
-        <item quantity="many">%1$d API-ключів</item>
-        <item quantity="other">%1$d API-ключа</item>
-    </plurals>
 
     <!-- Listening History Play Count -->
     <string name="sort_option_most_played">Найчастіше слухані</string>
@@ -816,9 +782,6 @@
         <item quantity="other">Прослухано %d разів</item>
     </plurals>
 
-    <string name="welcome_perm_notif_title">Сповіщення про відтворення</string>
-    <string name="welcome_perm_notif_desc">Показує елементи керування відтворенням у панелі сповіщень і на екрані блокування під час фонового програвання.</string>
-    <string name="welcome_perm_notif_optional">Необов\'язково</string>
 
     <!-- Bluetooth A2DP Codec Control & LDAC Auto-Match -->
     <string name="bt_perm_grant_btn">Надати дозвіл</string>
@@ -826,25 +789,11 @@
     <string name="bt_connected_device_title">Підключений пристрій</string>
     <string name="bt_settings_card_title">Налаштування Bluetooth</string>
     <string name="bt_auto_card_title">Auto-Match</string>
-    <string name="bt_device_none">Пристрій Bluetooth не підключено</string>
     <string name="bt_device_battery">Заряд %d%%</string>
-    <string name="bt_device_volume">Гучність медіа %1$d / %2$d</string>
-    <string name="bt_refresh">Оновити</string>
-    <string name="bt_diag_card_title">Діагностика</string>
-    <string name="bt_diag_access_rw">Читання / Запис</string>
-    <string name="bt_diag_access_ro">Лише читання</string>
-    <string name="bt_diag_access_none">Недоступно</string>
-    <string name="bt_diag_switching">Застосування та перевірка…</string>
-    <string name="bt_result_applied">Застосовано (перевірено)</string>
-    <string name="bt_result_partial">Скинуто / частково: %s</string>
-    <string name="bt_result_restricted">Заблоковано системою: %s</string>
-    <string name="bt_result_failed">Помилка: %s</string>
-    <string name="bt_manual_card_title">Ручне керування кодеком</string>
     <string name="bt_manual_codec">Аудіокодек</string>
     <string name="bt_manual_sample_rate">Частота дискретизації</string>
     <string name="bt_manual_bit_depth">Розрядність аудіо</string>
     <string name="bt_manual_channel_mode">Режим каналів аудіо</string>
-    <string name="bt_manual_ldac_quality">Якість відтворення LDAC</string>
     <string name="bt_manual_playback_quality">Якість відтворення</string>
     <string name="bt_quality_high">Висока (%s)</string>
     <string name="bt_quality_mid">Збалансована (%s)</string>
@@ -861,9 +810,7 @@
     <string name="bt_auto_bits_policy_title">Політика розрядності</string>
     <string name="bt_policy_exact">Точно (16→16, 24→24, 32→32)</string>
     <string name="bt_policy_cap_24">Не вище 24 біт (Рекомендовано)</string>
-    <string name="bt_policy_min_24">Мінімум 24 біт (Запас DSP)</string>
     <string name="bt_policy_min_32">Мінімум 32-bit (Запас DSP)</string>
-    <string name="bt_auto_ldac_quality_title">Бажана якість LDAC</string>
     <string name="bt_auto_preferred_quality_title">Бажана якість відтворення</string>
     <string name="bt_auto_force_stereo_title">Примусове стерео</string>
     <string name="bt_auto_force_stereo_desc">Завжди запитувати стерео, якщо гарнітура його підтримує</string>
@@ -887,4 +834,14 @@
     <string name="webdav_ssl_reconfirm_badge">Перевірити SSL</string>
     <string name="webdav_ssl_pin_required_hint">Перевірте з’єднання або збережіть, щоб закріпити сертифікат.</string>
     <string name="webdav_ssl_pinned_status">Закріплений сертифікат: %1$s</string>
+
+    <!-- Notification Channels -->
+    <string name="notification_channel_now_playing">Зараз грає</string>
+    <string name="action_add_list_to_queue">Додати список до черги</string>
+    <plurals name="toast_added_songs_to_queue">
+        <item quantity="one">До черги додано %1$d трек</item>
+        <item quantity="few">До черги додано %1$d треки</item>
+        <item quantity="many">До черги додано %1$d треків</item>
+        <item quantity="other">До черги додано %1$d треків</item>
+    </plurals>
 </resources>

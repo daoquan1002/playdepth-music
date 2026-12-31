@@ -30,12 +30,14 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
@@ -92,7 +94,7 @@ private const val DISABLED_ICON_ALPHA = 0.4f
 private const val PLACEHOLDER_ICON_ALPHA = 0.6f
 private const val MINI_MARQUEE_REPEAT_DELAY_MS = 2000
 private const val MINI_MARQUEE_INITIAL_DELAY_MS = 1200
-private const val MINI_COLOR_TRANSITION_MS = 280
+private const val MINI_COLOR_TRANSITION_MS = 320
 private const val MINI_PROGRESS_VISIBILITY_FADE_MS = 220
 private const val MINI_PROGRESS_FILL_ALPHA = 0.50f
 private const val MINI_PROGRESS_MIN_DRAW_FRAC = 0.0005f
@@ -128,6 +130,31 @@ private class MiniPlayerFrozenSlot(
     var isPlaying: Boolean = initialPlaying
 }
 
+@Immutable
+data class MiniPlayerColorPalette(
+    val cardBgColor: Color,
+    val borderColor: Color,
+    val progressFillColor: Color,
+    val primaryInkColor: Color,
+    val secondaryInkColor: Color,
+    val placeholderBgColor: Color,
+    val placeholderInkColor: Color,
+)
+
+internal fun defaultMiniPlayerColorPalette(
+    colorScheme: ColorScheme,
+    isDarkTheme: Boolean,
+): MiniPlayerColorPalette = MiniPlayerColorPalette(
+    cardBgColor = colorScheme.surfaceContainerHigh,
+    borderColor = colorScheme.outlineVariant.copy(alpha = 0.45f),
+    progressFillColor = (if (isDarkTheme) colorScheme.primaryContainer else colorScheme.primaryFixedDim)
+        .copy(alpha = MINI_PROGRESS_FILL_ALPHA),
+    primaryInkColor = colorScheme.onSurface,
+    secondaryInkColor = colorScheme.onSurfaceVariant,
+    placeholderBgColor = colorScheme.surfaceContainerHighest,
+    placeholderInkColor = colorScheme.onSurfaceVariant.copy(alpha = PLACEHOLDER_ICON_ALPHA),
+)
+
 // ═══ Docked MiniPlayer Composable ═══
 
 /**
@@ -149,6 +176,7 @@ fun MiniPlayer(
     isActive: Boolean = true,
     showPreviousButton: Boolean = false,
     contentWindowInsets: WindowInsets = WindowInsets(0, 0, 0, 0),
+    colorPalette: MiniPlayerColorPalette? = null,
 ) {
     val frozenSlot = remember { MiniPlayerFrozenSlot(song, isPlaying) }
     val activeSong = if (isActive) song else frozenSlot.song
@@ -251,6 +279,7 @@ fun MiniPlayer(
 
     val colorScheme = MaterialTheme.colorScheme
     val isDarkTheme = LocalIsDarkTheme.current
+    val targetPalette = colorPalette ?: defaultMiniPlayerColorPalette(colorScheme, isDarkTheme)
     val animateColors = isActive && animationsEnabled
     val colorAnimSpec: AnimationSpec<Color> = remember(animateColors) {
         if (animateColors) {
@@ -259,11 +288,9 @@ fun MiniPlayer(
             snap()
         }
     }
-    val cardBgColorState = animateColorAsState(colorScheme.surfaceContainerHigh, colorAnimSpec, "MiniCardBg")
-    val borderColorState = animateColorAsState(colorScheme.outlineVariant.copy(alpha = 0.45f), colorAnimSpec, "MiniBorder")
-    val progressFillTarget = (if (isDarkTheme) colorScheme.primaryContainer else colorScheme.primaryFixedDim)
-        .copy(alpha = MINI_PROGRESS_FILL_ALPHA)
-    val progressFillColorState = animateColorAsState(progressFillTarget, colorAnimSpec, "MiniProgressFill")
+    val cardBgColorState = animateColorAsState(targetPalette.cardBgColor, colorAnimSpec, "MiniCardBg")
+    val borderColorState = animateColorAsState(targetPalette.borderColor, colorAnimSpec, "MiniBorder")
+    val progressFillColorState = animateColorAsState(targetPalette.progressFillColor, colorAnimSpec, "MiniProgressFill")
     val progressVisibilityAlphaState = animateFloatAsState(
         targetValue = resolveMiniPlayerProgressAlphaTarget(
             hasSong = hasSong,
@@ -277,16 +304,40 @@ fun MiniPlayer(
         ),
         label = "MiniProgressVisibility",
     )
-    val primaryInkColor by animateColorAsState(colorScheme.onSurface, colorAnimSpec, "MiniPrimaryInk")
-    val secondaryInkColor by animateColorAsState(colorScheme.onSurfaceVariant, colorAnimSpec, "MiniSecondaryInk")
+    val primaryInkColorState = animateColorAsState(targetPalette.primaryInkColor, colorAnimSpec, "MiniPrimaryInk")
+    val secondaryInkColorState = animateColorAsState(targetPalette.secondaryInkColor, colorAnimSpec, "MiniSecondaryInk")
+    val primaryInkColor = primaryInkColorState.value
+    val secondaryInkColor = secondaryInkColorState.value
+    val placeholderBgColor by animateColorAsState(targetPalette.placeholderBgColor, colorAnimSpec, "MiniPlaceholderBg")
+    val placeholderInkColor by animateColorAsState(targetPalette.placeholderInkColor, colorAnimSpec, "MiniPlaceholderInk")
+    val latestTargetPalette = rememberUpdatedState(targetPalette)
     val isProgressVisibilityFading by remember(progressVisibilityAlphaState) {
         derivedStateOf {
             val alpha = progressVisibilityAlphaState.value
             (alpha > MINI_PROGRESS_MIN_DRAW_ALPHA) && (alpha < MINI_PROGRESS_FULL_ALPHA)
         }
     }
-    val shouldRunHighFrameRate = isProgressActive &&
-        (smoothProgressState.isSmoothingEnabled || isRewindingState.value || isProgressVisibilityFading)
+    val isColorFading by remember(
+        cardBgColorState,
+        borderColorState,
+        progressFillColorState,
+        primaryInkColorState,
+        secondaryInkColorState,
+        latestTargetPalette,
+    ) {
+        derivedStateOf {
+            val target = latestTargetPalette.value
+            (cardBgColorState.value != target.cardBgColor) ||
+                (borderColorState.value != target.borderColor) ||
+                (progressFillColorState.value != target.progressFillColor) ||
+                (primaryInkColorState.value != target.primaryInkColor) ||
+                (secondaryInkColorState.value != target.secondaryInkColor)
+        }
+    }
+    val shouldRunHighFrameRate = isActive && isUiForeground && isScreenVisible && (
+        (hasSong && (smoothProgressState.isSmoothingEnabled || isRewindingState.value || isProgressVisibilityFading)) ||
+            isColorFading
+    )
 
     val density = LocalDensity.current
     val expandThresholdPx = remember(density) { with(density) { MINI_EXPAND_THRESHOLD_DP.toPx() } }
@@ -375,7 +426,11 @@ fun MiniPlayer(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            MiniPlayerArtwork(song = activeSong)
+            MiniPlayerArtwork(
+                song = activeSong,
+                placeholderBgColor = placeholderBgColor,
+                placeholderInkColor = placeholderInkColor,
+            )
 
             if (activeSong != null) {
                 MiniPlayerMetadata(
@@ -409,7 +464,11 @@ fun MiniPlayer(
 // ═══ Sub-components ═══
 
 @Composable
-private fun MiniPlayerArtwork(song: Song?) {
+private fun MiniPlayerArtwork(
+    song: Song?,
+    placeholderBgColor: Color,
+    placeholderInkColor: Color,
+) {
     if (song != null) {
         AlbumArtImage(
             song = song,
@@ -421,17 +480,16 @@ private fun MiniPlayerArtwork(song: Song?) {
         )
         return
     }
-    val colorScheme = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.size(48.dp),
         shape = MINI_ART_SHAPE,
-        color = colorScheme.surfaceContainerHighest,
+        color = placeholderBgColor,
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = Icons.Default.MusicNote,
                 contentDescription = null,
-                tint = colorScheme.onSurfaceVariant.copy(alpha = PLACEHOLDER_ICON_ALPHA),
+                tint = placeholderInkColor,
                 modifier = Modifier.size(24.dp),
             )
         }

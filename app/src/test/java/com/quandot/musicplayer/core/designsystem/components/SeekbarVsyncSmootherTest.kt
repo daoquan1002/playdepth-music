@@ -48,6 +48,52 @@ class SeekbarVsyncSmootherTest {
     }
 
     @Test
+    fun resolveValidatedLiveAnchorFraction_rejectsBufferingZeroWhenFlowHasProgressed() {
+        assertNull(
+            resolveValidatedLiveAnchorFraction(
+                livePosMs = 0L,
+                durationMs = 100_000L,
+                flowFraction = 0.04f,
+                hasPendingUserSeek = false,
+                isLiveAnchorBuffering = true,
+            ),
+        )
+        assertEquals(
+            0f,
+            resolveValidatedLiveAnchorFraction(
+                livePosMs = 0L,
+                durationMs = 100_000L,
+                flowFraction = 0.0f,
+                hasPendingUserSeek = false,
+                isLiveAnchorBuffering = true,
+            ) ?: -1f,
+            1e-6f,
+        )
+        assertEquals(
+            0f,
+            resolveValidatedLiveAnchorFraction(
+                livePosMs = 0L,
+                durationMs = 100_000L,
+                flowFraction = 0.04f,
+                hasPendingUserSeek = false,
+                isLiveAnchorBuffering = false,
+            ) ?: -1f,
+            1e-6f,
+        )
+        assertEquals(
+            0.04f,
+            resolveValidatedLiveAnchorFraction(
+                livePosMs = 4_000L,
+                durationMs = 100_000L,
+                flowFraction = 0.04f,
+                hasPendingUserSeek = false,
+                isLiveAnchorBuffering = true,
+            ) ?: -1f,
+            1e-6f,
+        )
+    }
+
+    @Test
     fun computeNextVsyncSeekbarFraction_snapsOnLargeJumpAndGuardsWarmup() {
         assertEquals(
             0.40f,

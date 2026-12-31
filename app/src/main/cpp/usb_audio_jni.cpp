@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstring>
 #include <jni.h>
+#include <limits>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -100,11 +101,16 @@ std::string sanitizeUtf8ForJni(const std::string& raw) {
     return out;
 }
 
+bool clearJniExceptionIfAny(JNIEnv* env) noexcept {
+    if (!env->ExceptionCheck()) return false;
+    env->ExceptionClear();
+    return true;
+}
+
 jstring makeSafeNewStringUtf(JNIEnv* env, const std::string& raw) {
     const std::string safe = sanitizeUtf8ForJni(raw);
     jstring s = env->NewStringUTF(safe.c_str());
-    if (!s || env->ExceptionCheck()) {
-        if (env->ExceptionCheck()) env->ExceptionClear();
+    if (clearJniExceptionIfAny(env) || !s) {
         return nullptr;
     }
     return s;
@@ -208,19 +214,26 @@ UserDspConfig buildUserDspConfigFromJni(
             jfloat freqBuf[AUDIOPHILE_MAX_PEQ_BANDS]{};
             jfloat gainBuf[AUDIOPHILE_MAX_PEQ_BANDS]{};
             jfloat qBuf[AUDIOPHILE_MAX_PEQ_BANDS]{};
+            bool regionOk = true;
+            auto checkCopy = [&]() -> bool {
+                regionOk = !clearJniExceptionIfAny(env);
+                return regionOk;
+            };
             env->GetBooleanArrayRegion(bandEnabled, 0, n, enBuf);
-            env->GetIntArrayRegion(bandTypes, 0, n, typeBuf);
-            env->GetFloatArrayRegion(bandFreqs, 0, n, freqBuf);
-            env->GetFloatArrayRegion(bandGains, 0, n, gainBuf);
-            env->GetFloatArrayRegion(bandQs, 0, n, qBuf);
+            if (checkCopy()) env->GetIntArrayRegion(bandTypes, 0, n, typeBuf);
+            if (regionOk && checkCopy()) env->GetFloatArrayRegion(bandFreqs, 0, n, freqBuf);
+            if (regionOk && checkCopy()) env->GetFloatArrayRegion(bandGains, 0, n, gainBuf);
+            if (regionOk && checkCopy()) env->GetFloatArrayRegion(bandQs, 0, n, qBuf);
 
-            for (jsize i = 0; i < n; ++i) {
-                auto& b = cfg.bands[static_cast<size_t>(i)];
-                b.enabled = (enBuf[i] == JNI_TRUE);
-                b.type = sanitizePeqFilterType(typeBuf[i]);
-                b.freqHz = sanitizeFinite(static_cast<float>(freqBuf[i]), 10.0f, 384000.0f, 1000.0f);
-                b.gainDb = sanitizeFinite(static_cast<float>(gainBuf[i]), -18.0f, 18.0f, 0.0f);
-                b.q = sanitizeFinite(static_cast<float>(qBuf[i]), 0.10f, 18.0f, 1.41f);
+            if (regionOk && checkCopy()) {
+                for (jsize i = 0; i < n; ++i) {
+                    auto& b = cfg.bands[static_cast<size_t>(i)];
+                    b.enabled = (enBuf[i] == JNI_TRUE);
+                    b.type = sanitizePeqFilterType(typeBuf[i]);
+                    b.freqHz = sanitizeFinite(static_cast<float>(freqBuf[i]), 10.0f, 384000.0f, 1000.0f);
+                    b.gainDb = sanitizeFinite(static_cast<float>(gainBuf[i]), -18.0f, 18.0f, 0.0f);
+                    b.q = sanitizeFinite(static_cast<float>(qBuf[i]), 0.10f, 18.0f, 1.41f);
+                }
             }
         }
     }
@@ -272,16 +285,18 @@ jintArray makeIntArray(JNIEnv* env, const int* values, size_t count) {
             if (env->ExceptionCheck()) env->ExceptionClear();
             return gEmptyIntArray;
         }
-        if (env->ExceptionCheck()) env->ExceptionClear();
+        if (clearJniExceptionIfAny(env)) {
+            return nullptr;
+        }
         jintArray empty = env->NewIntArray(0);
-        if (!empty || env->ExceptionCheck()) {
+        if (clearJniExceptionIfAny(env) || !empty) {
             return nullptr;
         }
         return empty;
     }
     if (count > 0 && values != nullptr) {
         env->SetIntArrayRegion(arr, 0, static_cast<jsize>(count), reinterpret_cast<const jint*>(values));
-        if (env->ExceptionCheck()) env->ExceptionClear();
+        clearJniExceptionIfAny(env);
     }
     return arr;
 }
@@ -392,9 +407,10 @@ Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeAttach(
         return JNI_FALSE;
     }
 
+    constexpr jsize MAX_RAW_DESCRIPTOR_BYTES = 65536;
     const jsize len = env->GetArrayLength(rawDescriptors);
-    if (len <= 0) {
-        PD_LOGE(PD_TAG_JNI_BRIDGE, "JNI_ATTACH_REJECT | reason=empty_desc fd=%d", fd);
+    if (len <= 0 || len > MAX_RAW_DESCRIPTOR_BYTES) {
+        PD_LOGE(PD_TAG_JNI_BRIDGE, "JNI_ATTACH_REJECT | reason=invalid_desc_len fd=%d len=%d", fd, static_cast<int>(len));
         return JNI_FALSE;
     }
 
@@ -402,7 +418,7 @@ Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeAttach(
     if (devicePath != nullptr) {
         const char* chars = env->GetStringUTFChars(devicePath, nullptr);
         if (chars == nullptr) {
-            if (env->ExceptionCheck()) env->ExceptionClear();
+            clearJniExceptionIfAny(env);
             PD_LOGE(PD_TAG_JNI_BRIDGE, "JNI_ATTACH_REJECT | reason=path_utf_fail fd=%d", fd);
             return JNI_FALSE;
         }
@@ -410,19 +426,19 @@ Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeAttach(
         env->ReleaseStringUTFChars(devicePath, chars);
     }
 
-    jbyte* bytes = env->GetByteArrayElements(rawDescriptors, nullptr);
-    if (!bytes) {
-        PD_LOGE(PD_TAG_JNI_BRIDGE, "JNI_ATTACH_REJECT | reason=array_pin_fail fd=%d len=%d", fd, static_cast<int>(len));
+    std::vector<uint8_t> rawBuf(static_cast<size_t>(len));
+    env->GetByteArrayRegion(rawDescriptors, 0, len, reinterpret_cast<jbyte*>(rawBuf.data()));
+    if (clearJniExceptionIfAny(env)) {
+        PD_LOGE(PD_TAG_JNI_BRIDGE, "JNI_ATTACH_REJECT | reason=array_region_fail fd=%d len=%d", fd, static_cast<int>(len));
         return JNI_FALSE;
     }
 
     const bool ok = gDriver.attachDevice(
         static_cast<int>(fd),
         pathStr,
-        reinterpret_cast<const uint8_t*>(bytes),
-        static_cast<size_t>(len)
+        rawBuf.data(),
+        rawBuf.size()
     );
-    env->ReleaseByteArrayElements(rawDescriptors, bytes, JNI_ABORT);
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -550,16 +566,27 @@ Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeWritePcmArray(
     const jsize arrLen = env->GetArrayLength(byteArray);
     if (static_cast<jlong>(offset) + static_cast<jlong>(size) > static_cast<jlong>(arrLen)) return 0;
 
-    jbyte* ptr = env->GetByteArrayElements(byteArray, nullptr);
-    if (!ptr) return 0;
+    constexpr jint PCM_ARRAY_CHUNK_BYTES = 15360;
+    uint8_t scratch[PCM_ARRAY_CHUNK_BYTES];
+    const auto enc = static_cast<AudioInputEncoding>(encoding);
+    jint curOffset = offset;
+    jint remaining = size;
+    jint totalWritten = 0;
 
-    const int written = gDriver.writeAudio(
-        reinterpret_cast<const uint8_t*>(ptr) + offset,
-        static_cast<int>(size),
-        static_cast<AudioInputEncoding>(encoding)
-    );
-    env->ReleaseByteArrayElements(byteArray, ptr, JNI_ABORT);
-    return static_cast<jint>(written);
+    while (remaining > 0) {
+        const jint chunk = std::min(remaining, PCM_ARRAY_CHUNK_BYTES);
+        env->GetByteArrayRegion(byteArray, curOffset, chunk, reinterpret_cast<jbyte*>(scratch));
+        if (clearJniExceptionIfAny(env)) break;
+
+        const int written = gDriver.writeAudio(scratch, static_cast<int>(chunk), enc);
+        if (written <= 0) break;
+
+        totalWritten += static_cast<jint>(written);
+        if (written < static_cast<int>(chunk)) break;
+        curOffset += static_cast<jint>(written);
+        remaining -= static_cast<jint>(written);
+    }
+    return totalWritten;
 }
 
 JNIEXPORT jint JNICALL
@@ -571,7 +598,11 @@ Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeConvertFloatToPcm(
         jint sampleCount,
         jint targetEncoding,
         jobject dstDirectBuffer) {
-    if (!srcDirectBuffer || !dstDirectBuffer || srcOffset < 0 || sampleCount <= 0) return 0;
+    constexpr jint MAX_FLOAT_CONVERT_SAMPLES = std::numeric_limits<jint>::max() / 4;
+    if (!srcDirectBuffer || !dstDirectBuffer || srcOffset < 0 ||
+        sampleCount <= 0 || sampleCount > MAX_FLOAT_CONVERT_SAMPLES) {
+        return 0;
+    }
     const auto enc = static_cast<AudioInputEncoding>(targetEncoding);
     int outBytesPerSample = 0;
     switch (enc) {
@@ -956,8 +987,10 @@ Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeReadReactiveSnapshot(
     if (kind == REACTIVE_SNAPSHOT_PCM) {
         scratch[REACTIVE_PCM_TAP_WINDOW] = static_cast<float>(effectiveRate);
         env->SetFloatArrayRegion(outData, 0, static_cast<jsize>(REACTIVE_PCM_TAP_WINDOW + 1u), scratch);
+        if (clearJniExceptionIfAny(env)) return REACTIVE_SNAPSHOT_NONE;
     } else if (kind == REACTIVE_SNAPSHOT_DSD) {
         env->SetFloatArrayRegion(outData, 0, 3, scratch);
+        if (clearJniExceptionIfAny(env)) return REACTIVE_SNAPSHOT_NONE;
     }
     return static_cast<jint>(kind);
 }
@@ -994,16 +1027,16 @@ Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeDrainLogs(JNIEnv* env
     }
 
     jobjectArray arr = env->NewObjectArray(static_cast<jsize>(logs.size()), strCls, gEmptyString);
-    if (!arr || env->ExceptionCheck()) {
+    if (clearJniExceptionIfAny(env) || !arr) {
+        if (arr) env->DeleteLocalRef(arr);
         if (gEmptyStringArray) {
-            if (env->ExceptionCheck()) env->ExceptionClear();
             if (localStrCls) env->DeleteLocalRef(localStrCls);
             return gEmptyStringArray;
         }
-        if (env->ExceptionCheck()) env->ExceptionClear();
         jobjectArray empty = env->NewObjectArray(0, strCls, nullptr);
         if (localStrCls) env->DeleteLocalRef(localStrCls);
-        if (!empty || env->ExceptionCheck()) {
+        if (clearJniExceptionIfAny(env) || !empty) {
+            if (empty) env->DeleteLocalRef(empty);
             return nullptr;
         }
         return empty;
@@ -1016,16 +1049,17 @@ Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeDrainLogs(JNIEnv* env
         jstring s = makeSafeNewStringUtf(env, logs[i]);
         if (s) {
             env->SetObjectArrayElement(arr, static_cast<jsize>(i), s);
-            if (env->ExceptionCheck()) env->ExceptionClear();
+            clearJniExceptionIfAny(env);
             env->DeleteLocalRef(s);
         } else if (!gEmptyString) {
             jstring empty = env->NewStringUTF("");
-            if (!empty || env->ExceptionCheck()) {
+            if (clearJniExceptionIfAny(env) || !empty) {
+                if (empty) env->DeleteLocalRef(empty);
                 env->DeleteLocalRef(arr);
                 return gEmptyStringArray;
             }
             env->SetObjectArrayElement(arr, static_cast<jsize>(i), empty);
-            if (env->ExceptionCheck()) env->ExceptionClear();
+            clearJniExceptionIfAny(env);
             env->DeleteLocalRef(empty);
         }
     }
@@ -1039,7 +1073,8 @@ Java_com_quandot_musicplayer_core_audio_UsbDacNative_nativeGetDiagnosticsSummary
     if (result) return result;
     if (gEmptyString) return gEmptyString;
     jstring empty = env->NewStringUTF("");
-    if (!empty || env->ExceptionCheck()) {
+    if (clearJniExceptionIfAny(env) || !empty) {
+        if (empty) env->DeleteLocalRef(empty);
         return nullptr;
     }
     return empty;

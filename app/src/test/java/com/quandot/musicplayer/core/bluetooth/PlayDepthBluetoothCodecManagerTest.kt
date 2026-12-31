@@ -1,8 +1,10 @@
 package com.quandot.musicplayer.core.bluetooth
 
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothProfile
 import com.quandot.musicplayer.core.bluetooth.backend.CodecControlBackend
 import com.quandot.musicplayer.core.bluetooth.hiddenapi.BluetoothHiddenApiBridge
+import com.quandot.musicplayer.core.common.AppLogManager
 import com.quandot.musicplayer.core.bluetooth.model.BT_WARMUP_OPTIONS_MS
 import com.quandot.musicplayer.core.bluetooth.model.BluetoothAudioSnapshot
 import com.quandot.musicplayer.core.bluetooth.model.BluetoothCodecCapability
@@ -38,8 +40,11 @@ class PlayDepthBluetoothCodecManagerTest {
         initialConfig: BluetoothCodecConfigSnapshot,
     ) : CodecControlBackend {
         var currentConfig: BluetoothCodecConfigSnapshot = initialConfig
+        var deviceAddress: String = "AA:BB:CC:DD:EE:FF"
+        var deviceName: String = "FiiO BTR11"
         var applyCount: Int = 0
         var resetWriteCount: Int = 0
+        var adapterDisabledCount: Int = 0
         var nextResult: (suspend (BluetoothCodecConfigSnapshot) -> CodecSwitchResult)? = null
 
         private val ldacCap = BluetoothCodecCapability(
@@ -50,7 +55,7 @@ class PlayDepthBluetoothCodecManagerTest {
         )
 
         override suspend fun readSnapshot(): BluetoothAudioSnapshot = BluetoothAudioSnapshot(
-            device = ConnectedA2dpDeviceSnapshot(name = "FiiO BTR11", address = "AA:BB:CC:DD:EE:FF"),
+            device = ConnectedA2dpDeviceSnapshot(name = deviceName, address = deviceAddress),
             currentConfig = currentConfig,
             selectableCapabilities = listOf(ldacCap),
             readSource = ReadSource.A2DP_HIDDEN_API,
@@ -69,6 +74,10 @@ class PlayDepthBluetoothCodecManagerTest {
 
         override fun resetWriteCapability() {
             resetWriteCount += 1
+        }
+
+        override fun onAdapterDisabled() {
+            adapterDisabledCount += 1
         }
 
         override fun release() = Unit
@@ -342,5 +351,188 @@ class PlayDepthBluetoothCodecManagerTest {
         controller.onA2dpEvent(BluetoothA2dpEvent.ConnectionStateChanged(BluetoothProfile.STATE_DISCONNECTED))
         assertEquals(2, backend.resetWriteCount)
         controller.close()
+    }
+
+    @Test
+    fun `keep config clears stale target on disconnect, device change, adapter off, and reverted switch`() = runBlocking {
+        var fakeTime = 10_000L
+        val backend = FakeBackend(ldac441())
+        val controller = BluetoothCodecController(
+            backend = backend,
+            dispatcher = Dispatchers.Unconfined,
+            nowMs = { fakeTime },
+            keepConfigCooldownMs = 1_000L,
+            postInternalSwitchGuardMs = 500L,
+            initialSettings = LdacAutoMatchSettings(keepConfigEnabled = true),
+        )
+        val req96 = CodecSwitchRequest(
+            codecType = BtCodecType.LDAC,
+            sampleRate = BtSampleRate.HZ_96000,
+            bitsPerSample = BtBitsPerSample.BITS_24,
+            channelMode = BtChannelMode.STEREO,
+            ldacQuality = LdacQuality.HIGH,
+        )
+
+        assertTrue(controller.applyRequest(req96, isUserInitiated = true, isKeepConfigRetry = false) is CodecSwitchResult.Applied)
+        assertEquals(1, backend.applyCount)
+
+        fakeTime += 200L
+        backend.currentConfig = ldac441()
+        controller.onA2dpEvent(BluetoothA2dpEvent.CodecConfigChanged)
+        assertEquals(1, backend.applyCount)
+
+        fakeTime += 2_000L
+        controller.onA2dpEvent(BluetoothA2dpEvent.ConnectionStateChanged(BluetoothProfile.STATE_DISCONNECTED))
+        controller.onA2dpEvent(BluetoothA2dpEvent.CodecConfigChanged)
+        assertEquals(1, backend.applyCount)
+
+        assertTrue(controller.applyRequest(req96, isUserInitiated = true, isKeepConfigRetry = false) is CodecSwitchResult.Applied)
+        assertEquals(2, backend.applyCount)
+        fakeTime += 2_000L
+        controller.onA2dpEvent(BluetoothA2dpEvent.ActiveDeviceChanged)
+        backend.currentConfig = ldac441()
+        controller.onA2dpEvent(BluetoothA2dpEvent.CodecConfigChanged)
+        assertEquals(2, backend.applyCount)
+
+        assertTrue(controller.applyRequest(req96, isUserInitiated = true, isKeepConfigRetry = false) is CodecSwitchResult.Applied)
+        assertEquals(3, backend.applyCount)
+        fakeTime += 2_000L
+        controller.onA2dpEvent(BluetoothA2dpEvent.AdapterStateChanged(BluetoothAdapter.STATE_OFF))
+        assertEquals(1, backend.adapterDisabledCount)
+        backend.currentConfig = ldac441()
+        controller.onA2dpEvent(BluetoothA2dpEvent.CodecConfigChanged)
+        assertEquals(3, backend.applyCount)
+
+        assertTrue(controller.applyRequest(req96, isUserInitiated = true, isKeepConfigRetry = false) is CodecSwitchResult.Applied)
+        assertEquals(4, backend.applyCount)
+        backend.nextResult = { target ->
+            CodecSwitchResult.PartiallyAppliedOrReverted(target, ldac441(), "Reverted")
+        }
+        val reverted = controller.applyRequest(
+            CodecSwitchRequest(codecType = BtCodecType.LDAC, sampleRate = BtSampleRate.HZ_48000),
+            isUserInitiated = false,
+            isKeepConfigRetry = false,
+        )
+        assertTrue(reverted is CodecSwitchResult.PartiallyAppliedOrReverted)
+        assertEquals(5, backend.applyCount)
+        fakeTime += 2_000L
+        backend.nextResult = null
+        backend.currentConfig = ldac441()
+        controller.onA2dpEvent(BluetoothA2dpEvent.CodecConfigChanged)
+        assertEquals(5, backend.applyCount)
+        controller.close()
+    }
+
+    @Test
+    fun `keep config aborts retries on RestrictedBySystem`() = runBlocking {
+        var fakeTime = 10_000L
+        val backend = FakeBackend(ldac441())
+        val controller = BluetoothCodecController(
+            backend = backend,
+            dispatcher = Dispatchers.Unconfined,
+            nowMs = { fakeTime },
+            keepConfigCooldownMs = 1_000L,
+            keepConfigMaxRetries = 3,
+            postInternalSwitchGuardMs = 500L,
+            initialSettings = LdacAutoMatchSettings(keepConfigEnabled = true),
+        )
+        val req96 = CodecSwitchRequest(codecType = BtCodecType.LDAC, sampleRate = BtSampleRate.HZ_96000)
+        assertTrue(controller.applyRequest(req96, isUserInitiated = true, isKeepConfigRetry = false) is CodecSwitchResult.Applied)
+
+        backend.nextResult = { target -> CodecSwitchResult.RestrictedBySystem(target, "Restricted") }
+        backend.currentConfig = ldac441()
+        fakeTime += 2_000L
+        controller.onA2dpEvent(BluetoothA2dpEvent.CodecConfigChanged)
+        assertEquals(2, backend.applyCount)
+
+        fakeTime += 2_000L
+        controller.onA2dpEvent(BluetoothA2dpEvent.CodecConfigChanged)
+        assertEquals(2, backend.applyCount)
+        controller.close()
+    }
+
+    @Test
+    fun `rapid manual switches coalesce to final request`() = runBlocking {
+        val deferredFirst = CompletableDeferred<CodecSwitchResult>()
+        val backend = FakeBackend(ldac441()).apply {
+            nextResult = { target ->
+                if (target.sampleRate == BtSampleRate.HZ_96000) {
+                    deferredFirst.await()
+                } else {
+                    currentConfig = target
+                    CodecSwitchResult.Applied(target)
+                }
+            }
+        }
+        val controller = BluetoothCodecController(
+            backend = backend,
+            dispatcher = Dispatchers.Default,
+        )
+
+        controller.requestManualSwitch(CodecSwitchRequest(codecType = BtCodecType.LDAC, sampleRate = BtSampleRate.HZ_96000))
+        delay(20L)
+        controller.requestManualSwitch(CodecSwitchRequest(codecType = BtCodecType.LDAC, sampleRate = BtSampleRate.HZ_88200))
+        controller.requestManualSwitch(CodecSwitchRequest(codecType = BtCodecType.LDAC, sampleRate = BtSampleRate.HZ_48000))
+        deferredFirst.complete(CodecSwitchResult.Applied(ldac441().copy(sampleRate = BtSampleRate.HZ_96000)))
+        delay(120L)
+
+        assertEquals(BtSampleRate.HZ_48000, backend.currentConfig.sampleRate)
+        assertFalse(controller.uiState.value.isSwitching)
+        controller.close()
+    }
+
+    @Test
+    fun `classifyCodecType prioritizes extName and LHDC discovery over LC3 or OPUS raw ids`() {
+        val baseTable = mapOf(
+            BtCodecType.SBC to 0,
+            BtCodecType.AAC to 1,
+            BtCodecType.APTX to 2,
+            BtCodecType.APTX_HD to 3,
+            BtCodecType.LDAC to 4,
+        )
+        assertEquals(
+            BtCodecType.LHDC,
+            BluetoothHiddenApiBridge.classifyCodecType(
+                rawType = 5,
+                extId = null,
+                extName = "LHDC V3",
+                codecTypeToRaw = baseTable,
+            ),
+        )
+        assertEquals(
+            BtCodecType.LHDC,
+            BluetoothHiddenApiBridge.classifyCodecType(
+                rawType = 6,
+                extId = null,
+                extName = null,
+                codecTypeToRaw = baseTable,
+                lhdcRawTypes = setOf(6),
+            ),
+        )
+        assertEquals(
+            BtCodecType.APTX,
+            BluetoothHiddenApiBridge.classifyCodecType(
+                rawType = 5,
+                extId = 1005L,
+                extName = "aptX Adaptive",
+                codecTypeToRaw = baseTable + (BtCodecType.LC3 to 5),
+            ),
+        )
+        assertEquals(
+            BtCodecType.LC3,
+            BluetoothHiddenApiBridge.classifyCodecType(
+                rawType = 5,
+                extId = null,
+                extName = null,
+                codecTypeToRaw = baseTable + (BtCodecType.LC3 to 5),
+            ),
+        )
+    }
+
+    @Test
+    fun `maskBluetoothAddress redacts middle octets for diagnostics`() {
+        assertEquals("AA:BB:**:**:EE:FF", AppLogManager.maskBluetoothAddress("AA:BB:CC:DD:EE:FF"))
+        assertEquals("none", AppLogManager.maskBluetoothAddress(" "))
+        assertEquals("12****78", AppLogManager.maskBluetoothAddress("12345678"))
     }
 }

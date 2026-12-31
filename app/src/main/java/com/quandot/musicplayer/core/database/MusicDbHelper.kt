@@ -63,7 +63,7 @@ class MusicDbHelper private constructor(context: Context) :
             }
 
         const val DATABASE_NAME = "soopidoo_music.db"
-        const val DATABASE_VERSION = 12
+        const val DATABASE_VERSION = 13
         internal const val PLAYBACK_HISTORY_MAX_ROWS = 5_000
         internal const val PLAYBACK_HISTORY_PRUNE_INTERVAL = 50
         const val DB_BATCH_SIZE = 150
@@ -112,11 +112,23 @@ class MusicDbHelper private constructor(context: Context) :
         const val COL_PLAYLIST_NAME = "name"
         const val COL_PLAYLIST_IS_SYSTEM = "is_system"
         const val COL_PLAYLIST_CREATED_AT = "created_at"
+        const val COL_PLAYLIST_SOURCE_TYPE = "source_type"
+        const val COL_PLAYLIST_SOURCE_KEY = "source_key"
+        const val COL_PLAYLIST_SOURCE_MODIFIED_SEC = "source_modified_sec"
+        const val COL_PLAYLIST_SOURCE_SIZE = "source_size"
+        const val COL_PLAYLIST_SOURCE_HASH = "source_hash"
+        const val COL_PLAYLIST_USER_MODIFIED = "user_modified"
+        const val COL_PLAYLIST_USER_DELETED = "user_deleted"
+
+        const val PLAYLIST_SOURCE_SYSTEM = "system"
+        const val PLAYLIST_SOURCE_CUSTOM = "custom"
+        const val PLAYLIST_SOURCE_M3U = "m3u"
 
         const val TABLE_PLAYLIST_SONGS = "playlist_songs"
         const val COL_PS_PLAYLIST_ID = "playlist_id"
         const val COL_PS_SONG_ID = "song_id"
         const val COL_PS_ADDED_AT = "added_at"
+        const val COL_PS_POSITION = "position"
 
         const val FAVORITES_PLAYLIST_ID = 1L
         const val FAVORITES_PLAYLIST_NAME = "Bài hát yêu thích"
@@ -152,7 +164,14 @@ class MusicDbHelper private constructor(context: Context) :
                 $COL_PLAYLIST_ID INTEGER PRIMARY KEY AUTOINCREMENT,
                 $COL_PLAYLIST_NAME TEXT NOT NULL,
                 $COL_PLAYLIST_IS_SYSTEM INTEGER NOT NULL DEFAULT 0,
-                $COL_PLAYLIST_CREATED_AT INTEGER NOT NULL
+                $COL_PLAYLIST_CREATED_AT INTEGER NOT NULL,
+                $COL_PLAYLIST_SOURCE_TYPE TEXT NOT NULL DEFAULT '$PLAYLIST_SOURCE_CUSTOM',
+                $COL_PLAYLIST_SOURCE_KEY TEXT NOT NULL DEFAULT '',
+                $COL_PLAYLIST_SOURCE_MODIFIED_SEC INTEGER NOT NULL DEFAULT 0,
+                $COL_PLAYLIST_SOURCE_SIZE INTEGER NOT NULL DEFAULT 0,
+                $COL_PLAYLIST_SOURCE_HASH TEXT NOT NULL DEFAULT '',
+                $COL_PLAYLIST_USER_MODIFIED INTEGER NOT NULL DEFAULT 0,
+                $COL_PLAYLIST_USER_DELETED INTEGER NOT NULL DEFAULT 0
             )
         """.trimIndent()
 
@@ -161,6 +180,7 @@ class MusicDbHelper private constructor(context: Context) :
                 $COL_PS_PLAYLIST_ID INTEGER NOT NULL,
                 $COL_PS_SONG_ID INTEGER NOT NULL,
                 $COL_PS_ADDED_AT INTEGER NOT NULL,
+                $COL_PS_POSITION INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY ($COL_PS_PLAYLIST_ID, $COL_PS_SONG_ID)
             )
         """.trimIndent()
@@ -224,6 +244,7 @@ class MusicDbHelper private constructor(context: Context) :
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_history_played_at ON $TABLE_PLAYBACK_HISTORY ($COL_HISTORY_PLAYED_AT DESC)")
         createPlaylistTables(db)
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_ps_pid_added ON $TABLE_PLAYLIST_SONGS ($COL_PS_PLAYLIST_ID, $COL_PS_ADDED_AT DESC, $COL_PS_SONG_ID)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_ps_pid_pos_added ON $TABLE_PLAYLIST_SONGS ($COL_PS_PLAYLIST_ID, $COL_PS_POSITION ASC, $COL_PS_ADDED_AT DESC, $COL_PS_SONG_ID)")
         db.execSQL(CREATE_QUEUE_SQL)
         createPlaybackQueueBlobTable(db)
         createLyricEnhancementsTable(db)
@@ -247,6 +268,7 @@ class MusicDbHelper private constructor(context: Context) :
         if (oldVersion < 10) db.execSQL(CREATE_QUEUE_SQL)
         if (oldVersion < 11) createLyricEnhancementsTable(db)
         if (oldVersion < 12) createPlaybackQueueBlobTable(db)
+        if (oldVersion < 13) upgradePlaylistsToV13(db)
     }
 
     override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -257,12 +279,73 @@ class MusicDbHelper private constructor(context: Context) :
         db.execSQL(CREATE_PLAYLISTS_SQL)
         db.execSQL(CREATE_PLAYLIST_SONGS_SQL)
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_ps_sid ON $TABLE_PLAYLIST_SONGS ($COL_PS_SONG_ID)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_playlists_source_key ON $TABLE_PLAYLISTS ($COL_PLAYLIST_SOURCE_KEY)")
         db.execSQL(
             """
-            INSERT OR IGNORE INTO $TABLE_PLAYLISTS ($COL_PLAYLIST_ID, $COL_PLAYLIST_NAME, $COL_PLAYLIST_IS_SYSTEM, $COL_PLAYLIST_CREATED_AT)
-            VALUES ($FAVORITES_PLAYLIST_ID, '$FAVORITES_PLAYLIST_NAME', 1, ${System.currentTimeMillis()})
+            INSERT OR IGNORE INTO $TABLE_PLAYLISTS ($COL_PLAYLIST_ID, $COL_PLAYLIST_NAME, $COL_PLAYLIST_IS_SYSTEM, $COL_PLAYLIST_CREATED_AT, $COL_PLAYLIST_SOURCE_TYPE)
+            VALUES ($FAVORITES_PLAYLIST_ID, '$FAVORITES_PLAYLIST_NAME', 1, ${System.currentTimeMillis()}, '$PLAYLIST_SOURCE_SYSTEM')
             """.trimIndent(),
         )
+    }
+
+    private fun upgradePlaylistsToV13(db: SQLiteDatabase) {
+        val playlistCols = queryTableColumns(db, TABLE_PLAYLISTS)
+        if (playlistCols.isNotEmpty()) {
+            listOf(
+                COL_PLAYLIST_SOURCE_TYPE to "$COL_PLAYLIST_SOURCE_TYPE TEXT NOT NULL DEFAULT '$PLAYLIST_SOURCE_CUSTOM'",
+                COL_PLAYLIST_SOURCE_KEY to "$COL_PLAYLIST_SOURCE_KEY TEXT NOT NULL DEFAULT ''",
+                COL_PLAYLIST_SOURCE_MODIFIED_SEC to "$COL_PLAYLIST_SOURCE_MODIFIED_SEC INTEGER NOT NULL DEFAULT 0",
+                COL_PLAYLIST_SOURCE_SIZE to "$COL_PLAYLIST_SOURCE_SIZE INTEGER NOT NULL DEFAULT 0",
+                COL_PLAYLIST_SOURCE_HASH to "$COL_PLAYLIST_SOURCE_HASH TEXT NOT NULL DEFAULT ''",
+                COL_PLAYLIST_USER_MODIFIED to "$COL_PLAYLIST_USER_MODIFIED INTEGER NOT NULL DEFAULT 0",
+                COL_PLAYLIST_USER_DELETED to "$COL_PLAYLIST_USER_DELETED INTEGER NOT NULL DEFAULT 0",
+            ).forEach { (colName, colDef) ->
+                if (colName !in playlistCols) runCatching { db.execSQL("ALTER TABLE $TABLE_PLAYLISTS ADD COLUMN $colDef") }
+            }
+            runCatching {
+                db.execSQL("UPDATE $TABLE_PLAYLISTS SET $COL_PLAYLIST_SOURCE_TYPE = '$PLAYLIST_SOURCE_SYSTEM' WHERE $COL_PLAYLIST_IS_SYSTEM = 1")
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_playlists_source_key ON $TABLE_PLAYLISTS ($COL_PLAYLIST_SOURCE_KEY)")
+            }
+        }
+        val psCols = queryTableColumns(db, TABLE_PLAYLIST_SONGS)
+        if (psCols.isNotEmpty() && (COL_PS_POSITION !in psCols)) {
+            runCatching {
+                db.execSQL("ALTER TABLE $TABLE_PLAYLIST_SONGS ADD COLUMN $COL_PS_POSITION INTEGER NOT NULL DEFAULT 0")
+                val orderedRows = ArrayList<Triple<Long, Long, Int>>()
+                db.rawQuery(
+                    "SELECT $COL_PS_PLAYLIST_ID, $COL_PS_SONG_ID FROM $TABLE_PLAYLIST_SONGS ORDER BY $COL_PS_PLAYLIST_ID ASC, $COL_PS_ADDED_AT DESC",
+                    null,
+                ).use { c ->
+                    var currentPlId = Long.MIN_VALUE
+                    var nextPos = 0
+                    while (c.moveToNext()) {
+                        val plId = c.getLong(0)
+                        val songId = c.getLong(1)
+                        if (plId != currentPlId) {
+                            currentPlId = plId
+                            nextPos = 0
+                        }
+                        orderedRows.add(Triple(plId, songId, nextPos++))
+                    }
+                }
+                if (orderedRows.isNotEmpty()) {
+                    db.transaction(exclusive = false) {
+                        db.compileStatement(
+                            "UPDATE $TABLE_PLAYLIST_SONGS SET $COL_PS_POSITION = ? WHERE $COL_PS_PLAYLIST_ID = ? AND $COL_PS_SONG_ID = ?",
+                        ).use { stmt ->
+                            for ((plId, songId, pos) in orderedRows) {
+                                stmt.clearBindings()
+                                stmt.bindLong(1, pos.toLong())
+                                stmt.bindLong(2, plId)
+                                stmt.bindLong(3, songId)
+                                stmt.executeUpdateDelete()
+                            }
+                        }
+                    }
+                }
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_ps_pid_pos_added ON $TABLE_PLAYLIST_SONGS ($COL_PS_PLAYLIST_ID, $COL_PS_POSITION ASC, $COL_PS_ADDED_AT DESC, $COL_PS_SONG_ID)")
+            }
+        }
     }
 
     private fun createPlaybackQueueBlobTable(db: SQLiteDatabase) {
@@ -871,15 +954,27 @@ class MusicDbHelper private constructor(context: Context) :
     fun addSongToPlaylist(playlistId: Long, songId: Long): Boolean = dbAddSongToPlaylist(playlistId, songId)
     fun addSongsToPlaylist(playlistId: Long, songIds: List<Long>): Boolean = dbAddSongsToPlaylist(playlistId, songIds)
     fun removeSongFromPlaylist(playlistId: Long, songId: Long): Boolean = dbRemoveSongFromPlaylist(playlistId, songId)
+    fun replacePlaylistSongs(playlistId: Long, songIds: List<Long>): Boolean = dbReplacePlaylistSongs(playlistId, songIds)
+    internal fun getM3uPlaylistSyncRecords(): List<M3uPlaylistSyncRecord> = dbGetM3uPlaylistSyncRecords()
+    internal fun applyM3uPlaylistSync(
+        operations: List<M3uSyncDbOp>,
+        missingRecords: List<M3uPlaylistSyncRecord>,
+        canPruneMissing: Boolean,
+    ): Boolean = dbApplyM3uPlaylistSync(operations, missingRecords, canPruneMissing)
     fun getAllFavoriteSongIds(): Set<Long> = dbGetAllFavoriteSongIds()
     fun isSongFavorite(songId: Long): Boolean = dbIsSongFavorite(songId)
     fun toggleFavorite(songId: Long): Boolean = dbToggleFavorite(songId)
     fun deleteSongById(songId: Long) = dbDeleteSongById(songId)
-    fun exportUserDataJson(): JSONObject = dbExportUserDataJson()
+    fun exportUserDataJson(extraReferencedSongs: List<Song> = emptyList()): JSONObject =
+        dbExportUserDataJson(extraReferencedSongs)
     fun importUserDataJson(data: JSONObject): Pair<Int, Int> = dbImportUserDataJsonWithStats(data, emptyMap(), emptySet()).let { it.playlistsCount to it.favoritesCount }
     fun importUserDataJsonWithStats(
         data: JSONObject,
         webDavAccountIdRemap: Map<String, String> = emptyMap(),
         validRestoredWebDavAccountIds: Set<String> = emptySet(),
     ): BackupLibraryImportResult = dbImportUserDataJsonWithStats(data, webDavAccountIdRemap, validRestoredWebDavAccountIds)
+    internal fun resolveBackupPlaybackQueue(
+        queueObj: JSONObject,
+        webDavAccountIdRemap: Map<String, String> = emptyMap(),
+    ): BackupResolvedPlaybackQueue = dbResolveBackupPlaybackQueue(queueObj, webDavAccountIdRemap)
 }

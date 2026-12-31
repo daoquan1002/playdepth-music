@@ -23,7 +23,12 @@ import com.quandot.musicplayer.core.designsystem.theme.AppColorTheme
 import com.quandot.musicplayer.core.model.LyricDocument
 import com.quandot.musicplayer.core.model.LyricLine
 import com.quandot.musicplayer.core.model.LyricSource
+import com.quandot.musicplayer.feature.nowplaying.ui.components.SLEEP_TIMER_END_OF_TRACK
+import com.quandot.musicplayer.feature.nowplaying.ui.components.SleepTimerButtonDisplay
+import com.quandot.musicplayer.feature.nowplaying.ui.components.formatSleepButtonCountdown
+import com.quandot.musicplayer.feature.nowplaying.ui.components.formatSleepCountdown
 import com.quandot.musicplayer.feature.nowplaying.ui.components.resolveQuickSleepTimerTargetFormatted
+import com.quandot.musicplayer.feature.nowplaying.ui.components.resolveSleepTimerButtonDisplay
 import com.quandot.musicplayer.navigation.shouldSyncHudVolumeSlider
 
 // ═══ Unit Tests ═══
@@ -162,5 +167,42 @@ class PlaybackUiPerfHelpersTest {
             set(java.util.Calendar.MILLISECOND, 0)
         }
         assertEquals("00:05", resolveQuickSleepTimerTargetFormatted(minutes = 15, nowMs = cal.timeInMillis))
+    }
+
+    @Test
+    fun sleepTimerButtonDisplay_hidesHourCountdownAndShowsMmSsBelowOneHour() {
+        assertEquals("1:00:00", formatSleepCountdown(3_600L))
+        assertEquals("59:59", formatSleepCountdown(3_599L))
+
+        assertNull(formatSleepButtonCountdown(0L))
+        assertNull(formatSleepButtonCountdown(3_600L))
+        assertNull(formatSleepButtonCountdown(7_265L))
+        assertEquals("59:59", formatSleepButtonCountdown(3_599L))
+        assertEquals("00:01", formatSleepButtonCountdown(1L))
+
+        assertEquals(
+            SleepTimerButtonDisplay(isActive = false, countdownLabel = null),
+            resolveSleepTimerButtonDisplay(activeMinutes = 0, remainingSec = 0L),
+        )
+        assertEquals(
+            SleepTimerButtonDisplay(isActive = true, countdownLabel = null),
+            resolveSleepTimerButtonDisplay(activeMinutes = SLEEP_TIMER_END_OF_TRACK, remainingSec = 0L),
+        )
+        assertEquals(
+            SleepTimerButtonDisplay(isActive = true, countdownLabel = null),
+            resolveSleepTimerButtonDisplay(activeMinutes = 90, remainingSec = 5_400L),
+        )
+        assertEquals(
+            SleepTimerButtonDisplay(isActive = true, countdownLabel = null),
+            resolveSleepTimerButtonDisplay(activeMinutes = 60, remainingSec = 3_600L),
+        )
+        assertEquals(
+            SleepTimerButtonDisplay(isActive = true, countdownLabel = "59:59"),
+            resolveSleepTimerButtonDisplay(activeMinutes = 60, remainingSec = 3_599L),
+        )
+        assertEquals(
+            SleepTimerButtonDisplay(isActive = true, countdownLabel = "09:05"),
+            resolveSleepTimerButtonDisplay(activeMinutes = 10, remainingSec = 545L),
+        )
     }
 }

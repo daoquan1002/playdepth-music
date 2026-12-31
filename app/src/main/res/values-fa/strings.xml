@@ -121,6 +121,8 @@
     <string name="playlist_delete_title">حذف لیست پخش؟</string>
     <string name="playlist_delete_msg">آیا مطمئن هستید که می‌خواهید «%1$s» را حذف کنید؟ آهنگ‌های موجود در دستگاه شما حذف نخواهند شد.</string>
     <string name="playlist_removed_song_toast">آهنگ از لیست پخش حذف شد</string>
+    <string name="playlist_edit_done">پایان ویرایش</string>
+    <string name="playlist_saved_toast">تغییرات لیست پخش ذخیره شد</string>
 
     <!-- Song Actions & Dialogs -->
     <string name="song_action_play_now">پخش اکنون</string>
@@ -391,8 +393,6 @@
     <string name="settings_cat_library_title">مدیریت کتابخانه</string>
     <string name="settings_cat_debug_title">اشکال‌زدایی</string>
     <string name="settings_cat_backup_title">پشتیبان‌گیری و بازیابی</string>
-    <string name="settings_backup_section_title">پشتیبان‌گیری و بازیابی داده‌ها</string>
-    <string name="settings_backup_info">شامل تنظیمات برنامه، پروفایل‌های اکولایزر (DSP) و پیکربندی‌های سفارشی، ترجمه متن و کلیدهای API BYOK، سرورها و رمزهای عبور WebDAV، تصویر زمینه سفارشی، لیست‌های پخش، علاقه‌مندی‌ها و تاریخچه پخش.</string>
     <string name="settings_backup_create_title">ایجاد فایل پشتیبان</string>
     <string name="settings_backup_restore_title">بازیابی از نسخه پشتیبان</string>
     <string name="toast_backup_saved">نسخه پشتیبان با موفقیت ذخیره شد</string>
@@ -471,14 +471,6 @@
     <plurals name="folder_count">
         <item quantity="one">%1$d پوشه</item>
         <item quantity="other">%1$d پوشه</item>
-    </plurals>
-    <plurals name="playlist_count">
-        <item quantity="one">%1$d لیست پخش</item>
-        <item quantity="other">%1$d لیست پخش</item>
-    </plurals>
-    <plurals name="favorite_count">
-        <item quantity="one">%1$d مورد علاقه</item>
-        <item quantity="other">%1$d مورد علاقه</item>
     </plurals>
     <plurals name="album_card_subtitle">
         <item quantity="one">%1$s • %2$d آهنگ</item>
@@ -696,15 +688,6 @@
     <string name="dsp_device_switch_back">استفاده از %1$s</string>
 
     <!-- Playback Options Sub-Page -->
-    <string name="settings_playback_bypassed_note">در حالت Bit-Perfect / DSD دور زده می‌شود</string>
-    <string name="settings_pb_card_playback_title">انتقال‌ها و پخش</string>
-    <string name="settings_pb_gapless_title">پخش بدون وقفه</string>
-    <string name="settings_pb_gapless_desc">پخش پیوسته آهنگ‌های متوالی بدون فاصله سکوت.</string>
-    <string name="settings_pb_fade_play_pause_title">محوشدن هنگام پخش / مکث</string>
-    <string name="settings_pb_fade_play_pause_desc">تغییر کوتاه ولوم (~200 ms) برای جلوگیری از صدای تق.</string>
-    <string name="settings_pb_skip_silence_title">رد کردن سکوت</string>
-    <string name="settings_pb_skip_silence_desc">حذف خودکار بخش‌های ساکت بین یا داخل آهنگ‌ها.</string>
-
     <string name="settings_pb_card_queue_title">صف و کنترل‌ها</string>
     <string name="settings_pb_restore_title">بازیابی جلسه پخش</string>
     <string name="settings_pb_restore_off">خاموش</string>
@@ -758,19 +741,10 @@
     <string name="song_action_remove_history">حذف از تاریخچه پخش</string>
     <string name="lyrics_attribution_provider">متن آهنگ از %1$s</string>
     <string name="lyrics_attribution_submitter">گردآوری‌شده توسط %1$s</string>
-    <string name="toast_backup_restored_summary">نسخه پشتیبان بازیابی شد (%1$s)</string>
-    <string name="toast_backup_restored_eq_item">اکولایزر</string>
+    <string name="toast_backup_restored_summary">نسخه پشتیبان بازیابی شد</string>
     <string name="toast_backup_error_empty">فایل پشتیبان انتخاب‌شده خالی است</string>
     <string name="toast_backup_error_invalid">فایل پشتیبان نامعتبر یا پشتیبانی‌نشده است</string>
     <string name="toast_backup_error_corrupt">فایل پشتیبان خراب است یا خوانده نمی‌شود</string>
-    <plurals name="webdav_account_count">
-        <item quantity="one">%1$d سرور WebDAV</item>
-        <item quantity="other">%1$d سرور WebDAV</item>
-    </plurals>
-    <plurals name="lyrics_byok_key_count">
-        <item quantity="one">%1$d کلید API</item>
-        <item quantity="other">%1$d کلید API</item>
-    </plurals>
 
     <!-- Listening History Play Count -->
     <string name="sort_option_most_played">پرشنیده‌ترین</string>
@@ -780,9 +754,6 @@
         <item quantity="other">%d بار شنیده شده</item>
     </plurals>
 
-    <string name="welcome_perm_notif_title">اعلان‌های پخش</string>
-    <string name="welcome_perm_notif_desc">کنترل‌های پخش را هنگام پخش موسیقی در پس‌زمینه در نوار اعلان و صفحه قفل نمایش می‌دهد.</string>
-    <string name="welcome_perm_notif_optional">اختیاری</string>
 
     <!-- Bluetooth A2DP Codec Control & LDAC Auto-Match -->
     <string name="bt_perm_grant_btn">اعطای مجوز</string>
@@ -790,25 +761,11 @@
     <string name="bt_connected_device_title">دستگاه متصل</string>
     <string name="bt_settings_card_title">تنظیمات بلوتوث</string>
     <string name="bt_auto_card_title">Auto-Match</string>
-    <string name="bt_device_none">هیچ دستگاه بلوتوثی متصل نیست</string>
     <string name="bt_device_battery">باتری %d%%</string>
-    <string name="bt_device_volume">صدای رسانه %1$d / %2$d</string>
-    <string name="bt_refresh">تازه‌سازی</string>
-    <string name="bt_diag_card_title">عیب‌یابی</string>
-    <string name="bt_diag_access_rw">خواندن / نوشتن</string>
-    <string name="bt_diag_access_ro">فقط خواندنی</string>
-    <string name="bt_diag_access_none">ناموجود</string>
-    <string name="bt_diag_switching">در حال اعمال و بررسی…</string>
-    <string name="bt_result_applied">اعمال شد (تأیید شده)</string>
-    <string name="bt_result_partial">بازگردانده شده / جزئی: %s</string>
-    <string name="bt_result_restricted">مسدود شده توسط سیستم: %s</string>
-    <string name="bt_result_failed">ناموفق: %s</string>
-    <string name="bt_manual_card_title">کنترل دستی کدک</string>
     <string name="bt_manual_codec">کدک صدا</string>
     <string name="bt_manual_sample_rate">نرخ نمونه‌برداری صدا</string>
     <string name="bt_manual_bit_depth">عمق بیت صدا</string>
     <string name="bt_manual_channel_mode">حالت کانال صدا</string>
-    <string name="bt_manual_ldac_quality">کیفیت پخش LDAC</string>
     <string name="bt_manual_playback_quality">کیفیت پخش</string>
     <string name="bt_quality_high">بالا (%s)</string>
     <string name="bt_quality_mid">متعادل (%s)</string>
@@ -825,9 +782,7 @@
     <string name="bt_auto_bits_policy_title">سیاست عمق بیت</string>
     <string name="bt_policy_exact">دقیق (16→16، 24→24، 32→32)</string>
     <string name="bt_policy_cap_24">حداکثر 24 بیت (پیشنهادی)</string>
-    <string name="bt_policy_min_24">حداقل 24 بیت (فضای سر DSP)</string>
     <string name="bt_policy_min_32">حداقل 32-bit (فضای DSP)</string>
-    <string name="bt_auto_ldac_quality_title">کیفیت ترجیحی LDAC</string>
     <string name="bt_auto_preferred_quality_title">کیفیت پخش ترجیحی</string>
     <string name="bt_auto_force_stereo_title">اجبار استریو</string>
     <string name="bt_auto_force_stereo_desc">در صورت پشتیبانی هدست همیشه استریو درخواست شود</string>
@@ -851,4 +806,12 @@
     <string name="webdav_ssl_reconfirm_badge">بررسی SSL</string>
     <string name="webdav_ssl_pin_required_hint">برای بررسی و سنجاق کردن گواهی، اتصال را آزمایش یا ذخیره کنید.</string>
     <string name="webdav_ssl_pinned_status">گواهی سنجاق‌شده: %1$s</string>
+
+    <!-- Notification Channels -->
+    <string name="notification_channel_now_playing">در حال پخش</string>
+    <string name="action_add_list_to_queue">افزودن فهرست به صف پخش</string>
+    <plurals name="toast_added_songs_to_queue">
+        <item quantity="one">%1$d آهنگ به صف پخش اضافه شد</item>
+        <item quantity="other">%1$d آهنگ به صف پخش اضافه شد</item>
+    </plurals>
 </resources>

@@ -20,12 +20,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 
 import com.quandot.musicplayer.core.artwork.AlbumArtManager
+import com.quandot.musicplayer.core.artwork.AlbumArtRequest
 import com.quandot.musicplayer.core.artwork.ArtResolutionBucket
 import com.quandot.musicplayer.core.artwork.toAlbumArtRequest
 import com.quandot.musicplayer.core.common.AppDispatchers
 import com.quandot.musicplayer.core.designsystem.components.isLandscapeAmbientDark
 import com.quandot.musicplayer.core.designsystem.components.stabilizeEdgePaletteForLandscape
 
+import com.quandot.musicplayer.core.model.Album
 import com.quandot.musicplayer.core.model.Song
 import com.quandot.musicplayer.core.designsystem.theme.AppColorTheme
 import com.quandot.musicplayer.core.designsystem.theme.COBALT_DARK_COLOR_SCHEME
@@ -89,8 +91,35 @@ internal suspend fun resolveAndCacheAlbumColorPalette(
     cacheVersion: Long,
     colorTheme: AppColorTheme = AppColorTheme.DEFAULT,
     monetFallback: MonetFallbackPaletteSpec? = null,
+): AlbumBackdropColorPalette = resolveAndCacheAlbumColorPalette(
+    artManager = artManager,
+    request = song.toAlbumArtRequest(),
+    cacheVersion = cacheVersion,
+    colorTheme = colorTheme,
+    monetFallback = monetFallback,
+)
+
+internal suspend fun resolveAndCacheAlbumColorPalette(
+    artManager: AlbumArtManager,
+    album: Album,
+    cacheVersion: Long,
+    colorTheme: AppColorTheme = AppColorTheme.DEFAULT,
+    monetFallback: MonetFallbackPaletteSpec? = null,
+): AlbumBackdropColorPalette = resolveAndCacheAlbumColorPalette(
+    artManager = artManager,
+    request = album.toAlbumArtRequest(),
+    cacheVersion = cacheVersion,
+    colorTheme = colorTheme,
+    monetFallback = monetFallback,
+)
+
+internal suspend fun resolveAndCacheAlbumColorPalette(
+    artManager: AlbumArtManager,
+    request: AlbumArtRequest,
+    cacheVersion: Long,
+    colorTheme: AppColorTheme = AppColorTheme.DEFAULT,
+    monetFallback: MonetFallbackPaletteSpec? = null,
 ): AlbumBackdropColorPalette {
-    val request = song.toAlbumArtRequest()
     val key = buildAlbumColorKey(cacheVersion, request.albumKey, colorTheme, monetFallback?.signature ?: 0)
     AlbumColorPaletteCache.get(key)?.let { return it }
     if (artManager.isKnownMissing(request.albumKey)) {
@@ -313,7 +342,12 @@ internal object AlbumColorExtractor {
             shadow = shadow,
             swatches = swatches,
         )
-        val centerSample = ArtworkCenterColorSampler.sampleCenterFromPixels(pixels, width, height)
+        val centerSample = ArtworkCenterColorSampler.sampleCenterFromPixels(
+            pixels = pixels,
+            width = width,
+            height = height,
+            edgePalette = edges,
+        )
         val monet = generateMonetSchemeBundle(
             seedArgb = centerSample.seedArgb,
             forceMonochrome = centerSample.isMonochrome,
@@ -892,20 +926,29 @@ internal object AlbumColorExtractor {
                     ),
                     darkScheme = monetFallback.darkScheme,
                     lightScheme = monetFallback.lightScheme,
+                    secondaryPalette = MonetTonalPalette.fromHueAndChroma(
+                        hue = seedHct.hue,
+                        chroma = if (isMono) 0.0 else 16.0,
+                    ),
                 )
             }
             return generateMonetSchemeBundle(0xFF6750A4.toInt())
         }
         val isCobalt = colorTheme == AppColorTheme.COBALT
+        val primaryHue = if (isCobalt) 220.0 else 45.0
         return MonetSchemeBundle(
             seedArgb = seedArgb,
             isMonochrome = false,
             primaryPalette = MonetTonalPalette.fromHueAndChroma(
-                hue = if (isCobalt) 220.0 else 45.0,
+                hue = primaryHue,
                 chroma = 36.0,
             ),
             darkScheme = if (isCobalt) COBALT_DARK_COLOR_SCHEME else GOLD_DARK_COLOR_SCHEME,
             lightScheme = if (isCobalt) COBALT_LIGHT_COLOR_SCHEME else GOLD_LIGHT_COLOR_SCHEME,
+            secondaryPalette = MonetTonalPalette.fromHueAndChroma(
+                hue = primaryHue,
+                chroma = 16.0,
+            ),
         )
     }
 

@@ -6,6 +6,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.res.Configuration
+import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -29,9 +31,11 @@ import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -55,7 +59,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 import com.quandot.musicplayer.MainActivity
+import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.common.AppLogManager
+import com.quandot.musicplayer.core.common.LocaleUtils
 import com.quandot.musicplayer.core.common.PDLog
 import com.quandot.musicplayer.core.common.PerfTrace
 import com.quandot.musicplayer.core.database.SettingsPreferencesRepository
@@ -249,9 +255,16 @@ class PlaybackService : MediaLibraryService() {
     @Volatile
     private var serviceDestroyed = false
 
+    @Volatile
+    private var serviceStopping = false
+
+    private var lastMediaButtonState: Triple<Boolean, Int, String>? = null
+
     companion object {
         const val ACTION_SET_SLEEP_TIMER = "com.quandot.playdepth.music.ACTION_SET_SLEEP_TIMER"
         const val ACTION_SYNC_PLAYBACK_OPTIONS = "com.quandot.playdepth.music.ACTION_SYNC_PLAYBACK_OPTIONS"
+        const val ACTION_TOGGLE_SHUFFLE = "com.quandot.playdepth.music.ACTION_TOGGLE_SHUFFLE"
+        const val ACTION_TOGGLE_REPEAT = "com.quandot.playdepth.music.ACTION_TOGGLE_REPEAT"
         const val EXTRA_SLEEP_TIMER_MODE = "sleep_timer_mode"
         const val EXTRA_SLEEP_TIMER_TARGET_EPOCH_MS = "sleep_timer_target_epoch_ms"
         const val SLEEP_TIMER_END_OF_TRACK = -1
@@ -291,6 +304,7 @@ class PlaybackService : MediaLibraryService() {
 
         private val pendingBridgeState = PendingServiceBridgeState()
         private val userSeekSeqGenerator = AtomicLong(0L)
+        private val autoTransitionDiscontinuitySeq = AtomicLong(0L)
         private val liveAnchorRefreshPending = AtomicBoolean(false)
         private val lastAnchorRefreshRequestNanos = AtomicLong(0L)
         private val _liveClockAnchorFlow = MutableStateFlow<PlaybackClockAnchor?>(null)
@@ -307,6 +321,11 @@ class PlaybackService : MediaLibraryService() {
 
         @Volatile
         private var livePositionAnchor: PlaybackClockAnchor? = null
+
+        internal fun currentAutoTransitionDiscontinuitySeq(): Long = autoTransitionDiscontinuitySeq.get()
+
+        internal fun isServiceRunning(): Boolean =
+            activeInstance?.let { !it.serviceDestroyed && !it.serviceStopping } == true
 
         fun resetLivePositionClock() {
             livePositionAnchor = null
@@ -457,6 +476,15 @@ class PlaybackService : MediaLibraryService() {
             }
         }
 
+        fun onLocaleChanged() {
+            val svc = activeInstance ?: return
+            svc.mainHandler.post {
+                if (!svc.serviceDestroyed) {
+                    svc.refreshNotificationLocale()
+                }
+            }
+        }
+
         fun setSleepTimerDirect(modeOrSeconds: Long, targetEpochMs: Long) {
             val svc = activeInstance
             if (svc != null) {
@@ -569,6 +597,7 @@ class PlaybackService : MediaLibraryService() {
                 svc.postOnPlaybackIfNeeded {
                     controlManager?.syncExternalShuffleState(enabled, originalMediaItems)
                     if (changed) sessionPlayer?.notifyShuffleModeEnabledChanged(enabled)
+                    syncMediaButtonPreferences()
                 }
             } else {
                 pendingBridgeState.recordPhysicalShuffle(enabled, originalMediaItems)
@@ -582,6 +611,13 @@ class PlaybackService : MediaLibraryService() {
         ) {
             activeInstance?.postOnPlaybackIfNeeded {
                 controlManager?.insertIntoOriginalQueueSnapshot(anchorMediaId, item, appendAtEnd)
+            }
+        }
+
+        fun appendToOriginalQueueSnapshot(items: List<MediaItem>) {
+            if (items.isEmpty()) return
+            activeInstance?.postOnPlaybackIfNeeded {
+                controlManager?.appendToOriginalQueueSnapshot(items)
             }
         }
 
@@ -634,6 +670,15 @@ class PlaybackService : MediaLibraryService() {
     }
 
     // ═══ Service Lifecycle ═══
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleUtils.getLocalizedContext(newBase))
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        refreshNotificationLocale()
+    }
+
     override fun onCreate() {
         super.onCreate()
         PerfTrace.section("PD:Svc:OnCreate") {
@@ -647,6 +692,8 @@ class PlaybackService : MediaLibraryService() {
             val pendingShuffle = pendingBridgeState.consumePhysicalShuffle()
             val initialShuffle = pendingShuffle?.enabled ?: prefs.getBoolean(PS_PREF_IS_SHUFFLE, false)
             val initialRepeat = prefs.getInt(PS_PREF_REPEAT_MODE, Player.REPEAT_MODE_OFF)
+            serviceDestroyed = false
+            serviceStopping = false
             activeInstance = this
             _physicalShuffleEnabled.value = initialShuffle
 
@@ -758,6 +805,7 @@ class PlaybackService : MediaLibraryService() {
                     outputController = outCtrl,
                     usbSink = bundle.usbDacAudioSink,
                     sourceFormatRenderers = bundle.sourceFormatRenderers,
+                    onShuffleModeChangedInSession = { syncMediaButtonPreferences() },
                 ).also { sessionPlayer = it }
 
                 outCtrl.attachEngine(bundle, wrappedSessionPlayer)
@@ -775,12 +823,20 @@ class PlaybackService : MediaLibraryService() {
                         playbackOptions = PlaybackOptionsStore.loadSnapshot(prefs)
                         applyPlaybackOptionsLive()
                     },
+                    onResumptionStateApplied = { repeatMode, shuffleEnabled, originalItems ->
+                        bundle.player.repeatMode = repeatMode
+                        _physicalShuffleEnabled.value = shuffleEnabled
+                        ctrlMgr.syncExternalShuffleState(shuffleEnabled, originalItems.ifEmpty { null })
+                        syncMediaButtonPreferences()
+                    },
                     isServiceDestroyed = { serviceDestroyed },
                 ).also { sessionLibrary = it }
 
+                val initialButtons = buildMediaButtonPreferences(initialShuffle, initialRepeat)
                 mediaSession = MediaLibrarySession.Builder(this, wrappedSessionPlayer, libCallback)
                     .setSessionActivity(createSessionActivityPendingIntent())
                     .setBitmapLoader(notifMgr.createBitmapLoader())
+                    .setMediaButtonPreferences(initialButtons)
                     .build()
 
                 ctrlMgr.restorePendingSleepTimerIfNeeded()
@@ -882,6 +938,7 @@ class PlaybackService : MediaLibraryService() {
         _currentAudioFormat.value = null
         _isBluetoothOutputActive.value = false
         pendingUserSeek = null
+        autoTransitionDiscontinuitySeq.set(0L)
         liveAnchorRefreshPending.set(false)
         resetLivePositionClock()
         pendingBridgeState.clear()
@@ -938,6 +995,9 @@ class PlaybackService : MediaLibraryService() {
             newPosition: Player.PositionInfo,
             reason: Int,
         ) {
+            if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
+                autoTransitionDiscontinuitySeq.incrementAndGet()
+            }
             if ((reason == Player.DISCONTINUITY_REASON_SEEK) ||
                 (reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) ||
                 (reason == Player.DISCONTINUITY_REASON_SKIP) ||
@@ -961,7 +1021,10 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            engine?.player?.let(::refreshPlayerSnapshot)
+            engine?.player?.let { p ->
+                refreshPlayerSnapshot(p)
+                if (p.playbackState != Player.STATE_IDLE) sampleLivePlayerPositionMs(p)
+            }
             outCtrl.updateSilentKeepAlive()
             if (playWhenReady) {
                 if (!ctrlMgr.requestAudioFocus()) {
@@ -982,6 +1045,10 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+            engine?.player?.let { p ->
+                refreshPlayerSnapshot(p)
+                if (p.playbackState != Player.STATE_IDLE) sampleLivePlayerPositionMs(p)
+            }
             if (playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
                 PDLog.w(PDLog.PLAYBACK, "PLAYBACK_SUPPRESSED", "reason=$playbackSuppressionReason")
             }
@@ -1052,7 +1119,9 @@ class PlaybackService : MediaLibraryService() {
             if (shuffleModeEnabled) {
                 engine?.player?.let { p ->
                     p.shuffleModeEnabled = false
-                    ctrlMgr.setPhysicalShuffleInService(p, enabled = true)
+                    if (ctrlMgr.setPhysicalShuffleInService(p, enabled = true)) {
+                        syncMediaButtonPreferences()
+                    }
                 }
             }
         }
@@ -1088,6 +1157,7 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onRepeatModeChanged(repeatMode: Int) {
             prefs.edit { putInt(PS_PREF_REPEAT_MODE, repeatMode) }
+            syncMediaButtonPreferences()
             repeatSideEffectJob?.cancel()
             repeatSideEffectJob = serviceScope.launch(playbackDispatcher) {
                 delay(REPEAT_SIDE_EFFECT_DEBOUNCE_MS.milliseconds)
@@ -1231,6 +1301,53 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    private fun refreshNotificationLocale() {
+        if (serviceDestroyed) return
+        PlaybackNotificationChannelSync.sync(this, forceChannelLookup = true)
+        val notifMgr = notificationManager ?: return
+        setMediaNotificationProvider(notifMgr.createNotificationProvider())
+        postOnPlayback { syncMediaButtonPreferences(force = true) }
+        if (notifMgr.isForeground || playerSnapshot.isEligibleForForegroundService) {
+            triggerNotificationUpdateOnMain()
+        }
+    }
+
+    private fun buildMediaButtonPreferences(
+        shuffleEnabled: Boolean,
+        repeatMode: Int,
+    ): List<CommandButton> {
+        val localizedContext = LocaleUtils.getLocalizedContext(this)
+        val icons = resolveMediaSessionButtonIcons(shuffleEnabled, repeatMode)
+        val localeTag = LocaleUtils.getResolvedLocale(this).toLanguageTag()
+        lastMediaButtonState = Triple(shuffleEnabled, repeatMode, localeTag)
+        val shuffleButton = CommandButton.Builder(icons.shuffleIconConst)
+            .setSessionCommand(SessionCommand(ACTION_TOGGLE_SHUFFLE, Bundle.EMPTY))
+            .setCustomIconResId(icons.shuffleIconRes)
+            .setDisplayName(localizedContext.getString(R.string.cd_shuffle))
+            .setSlots(CommandButton.SLOT_OVERFLOW)
+            .setEnabled(true)
+            .build()
+        val repeatButton = CommandButton.Builder(icons.repeatIconConst)
+            .setSessionCommand(SessionCommand(ACTION_TOGGLE_REPEAT, Bundle.EMPTY))
+            .setCustomIconResId(icons.repeatIconRes)
+            .setDisplayName(localizedContext.getString(R.string.cd_repeat))
+            .setSlots(CommandButton.SLOT_OVERFLOW)
+            .setEnabled(true)
+            .build()
+        return listOf(shuffleButton, repeatButton)
+    }
+
+    private fun syncMediaButtonPreferences(force: Boolean = false) {
+        if (serviceDestroyed) return
+        val session = mediaSession ?: return
+        val shuffleEnabled = _physicalShuffleEnabled.value
+        val repeatMode = engine?.player?.repeatMode ?: Player.REPEAT_MODE_OFF
+        val localeTag = LocaleUtils.getResolvedLocale(this).toLanguageTag()
+        val nextState = Triple(shuffleEnabled, repeatMode, localeTag)
+        if (!force && (lastMediaButtonState == nextState)) return
+        session.setMediaButtonPreferences(buildMediaButtonPreferences(shuffleEnabled, repeatMode))
+    }
+
     private fun applyPlaybackOptionsLive() {
         engine?.usbDacAudioSink?.pauseOnUsbUnplug = playbackOptions.pauseOnDisconnect
         outputController?.syncDecoderAndOffloadPolicy()
@@ -1252,6 +1369,7 @@ class PlaybackService : MediaLibraryService() {
     )
 
     private fun stopServiceOnTaskRemoved(clearQueue: Boolean) {
+        serviceStopping = true
         removeNotificationOnly()
         runOnPlaybackBlocking(PLAYBACK_THREAD_TASK_REMOVED_TIMEOUT_MS) {
             val p = engine?.player

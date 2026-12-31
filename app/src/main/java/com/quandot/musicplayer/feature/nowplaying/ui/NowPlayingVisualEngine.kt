@@ -2,10 +2,10 @@
 package com.quandot.musicplayer.feature.nowplaying.ui
 
 import android.content.Context
-import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
@@ -22,11 +22,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.media3.common.Player
 import kotlin.math.abs
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
@@ -46,23 +48,40 @@ import com.quandot.musicplayer.core.designsystem.color.AlbumColorExtractor
 import com.quandot.musicplayer.core.designsystem.color.AlbumColorPaletteCache
 import com.quandot.musicplayer.core.designsystem.color.ArtworkEdgePalette
 import com.quandot.musicplayer.core.designsystem.color.FluidColorSet
+import com.quandot.musicplayer.core.designsystem.color.MONET_MIN_ACCENT_CONTRAST
+import com.quandot.musicplayer.core.designsystem.color.MONET_MIN_TEXT_CONTRAST
 import com.quandot.musicplayer.core.designsystem.color.MonetFallbackPaletteSpec
 import com.quandot.musicplayer.core.designsystem.color.MonetSchemeBundle
+import com.quandot.musicplayer.core.designsystem.color.MonetTonalPalette
+import com.quandot.musicplayer.core.designsystem.color.blendArgbOver
 import com.quandot.musicplayer.core.designsystem.color.buildAlbumColorKey
+import com.quandot.musicplayer.core.designsystem.color.contrastRatio
+import com.quandot.musicplayer.core.designsystem.color.generateMonetSchemeBundle
+import com.quandot.musicplayer.core.designsystem.color.hctFromArgb
 import com.quandot.musicplayer.core.designsystem.color.relativeLuminance
+import com.quandot.musicplayer.core.designsystem.color.resolveAndCacheAlbumColorPalette
 import com.quandot.musicplayer.core.designsystem.color.resolveAndCacheAlbumColorPaletteFromBitmap
 import com.quandot.musicplayer.core.designsystem.color.resolveContrastSafeAccent
+import com.quandot.musicplayer.core.designsystem.color.resolveContrastSafeActivePillContainer
+import com.quandot.musicplayer.core.designsystem.color.resolveContrastSafeChipColors
+import com.quandot.musicplayer.core.designsystem.color.resolveContrastSafeOnAccent
 import com.quandot.musicplayer.core.designsystem.components.EmptyCoverRasterCache
+import com.quandot.musicplayer.core.designsystem.components.LocalAlbumArtCacheVersion
+import com.quandot.musicplayer.core.designsystem.components.LocalAlbumArtManager
+import com.quandot.musicplayer.core.designsystem.components.MiniPlayerColorPalette
 import com.quandot.musicplayer.core.designsystem.components.NowPlayingPalette
 import com.quandot.musicplayer.core.designsystem.components.PORTRAIT_UNCLAMPED_LUMINANCE_THRESHOLD
 import com.quandot.musicplayer.core.designsystem.components.PortraitBackdropBitmapCache
 import com.quandot.musicplayer.core.designsystem.components.PortraitBackdropKey
+import com.quandot.musicplayer.core.designsystem.components.defaultMiniPlayerColorPalette
 import com.quandot.musicplayer.core.designsystem.components.getOrBakePortraitBackdropBitmap
 import com.quandot.musicplayer.core.designsystem.components.resolveEmptyCoverDrawableRes
 import com.quandot.musicplayer.core.designsystem.components.resolveUnifiedMonochromeInk
 import com.quandot.musicplayer.core.designsystem.components.sampleLandscapeBackdropArgb
 
 import com.quandot.musicplayer.core.designsystem.theme.AppColorTheme
+import com.quandot.musicplayer.core.designsystem.theme.LocalAmoledMode
+import com.quandot.musicplayer.core.designsystem.theme.LocalAppColorTheme
 import com.quandot.musicplayer.core.designsystem.theme.LocalIsDarkTheme
 import com.quandot.musicplayer.core.designsystem.theme.M3Motion
 import com.quandot.musicplayer.core.designsystem.theme.UiRenderCapabilities
@@ -77,12 +96,11 @@ internal const val DEFAULT_COVER_BOTTOM_FRACTION = 0.58f
 internal const val ART_PREFETCH_DELAY_MS = 120L
 internal const val ART_PREFETCH_AFTER_OPEN_MS = 350L
 internal const val TRACK_VISUAL_CROSSFADE_MS = 260
-internal const val SPAM_SKIP_WINDOW_MS = 450L
-internal const val SPAM_SKIP_COOLDOWN_MS = 600L
-internal const val SPAM_DECODE_DEBOUNCE_MS = 90L
 
 private const val COVER_FRACTION_QUANTIZE_STEPS = 200f
 private const val COVER_BOUNDS_JITTER_EPSILON = 0.002f
+private const val MINI_PROGRESS_MIN_BG_CONTRAST = 1.22
+private const val MINI_CLASSIC_AMOLED_FILL_ALPHA = 0.50f
 private val LIGHT_BG_PRIMARY_INK = Color(0xFF141416)
 private val DEFAULT_FULL_PROGRESS_STATE: State<Float> = mutableFloatStateOf(1f)
 
@@ -95,6 +113,24 @@ internal data class PortraitCoverBounds(
 )
 
 @Immutable
+data class NowPlayingSharedMiniThemeSnapshot(
+    val configKey: String,
+    val miniColors: MiniPlayerColorPalette,
+)
+
+@Stable
+class NowPlayingSharedColorBridge {
+    var snapshot by mutableStateOf<NowPlayingSharedMiniThemeSnapshot?>(null)
+        private set
+
+    fun publishIfChanged(next: NowPlayingSharedMiniThemeSnapshot) {
+        if (snapshot != next) {
+            snapshot = next
+        }
+    }
+}
+
+@Immutable
 internal data class NowPlayingVisualState(
     val edgePalette: ArtworkEdgePalette?,
     val extractedFluidPalette: FluidColorSet?,
@@ -105,6 +141,7 @@ internal data class NowPlayingVisualState(
     val landscapeHeroInk: LandscapeHeroInk,
     val lyricsPrimaryColor: Color,
     val lyricsSecondaryColor: Color,
+    val lyricsAccentColor: Color = palette.accentColor,
     val bakedPortraitBackdrop: ImageBitmap? = null,
     val modalColorScheme: ColorScheme? = null,
     val fromEdgePalette: ArtworkEdgePalette? = null,
@@ -114,6 +151,8 @@ internal data class NowPlayingVisualState(
     val fadeProgressState: State<Float> = DEFAULT_FULL_PROGRESS_STATE,
     val isVisualCrossfading: Boolean = false,
     val useSynchronizedArt: Boolean = false,
+    val miniThemeKey: String = "",
+    val miniPlayerColors: MiniPlayerColorPalette? = null,
 )
 
 private data class CommittedVisualBundle(
@@ -136,45 +175,6 @@ private data class VisualTransitionPair(
     val to: CommittedVisualBundle,
     val isCrossfading: Boolean,
 )
-
-private class TrackSkipSpamTracker {
-    var lastObservedSongKey: String? = null
-    var lastChangeElapsedMs: Long = -1L
-    var isRapidSkipping: Boolean = false
-
-    fun onSongObserved(songKey: String, nowElapsedMs: Long): Boolean {
-        if (lastObservedSongKey == null) {
-            lastObservedSongKey = songKey
-            lastChangeElapsedMs = nowElapsedMs
-            isRapidSkipping = false
-            return false
-        }
-        if (lastObservedSongKey == songKey) {
-            return isRapidSkipping
-        }
-        val elapsed = nowElapsedMs - lastChangeElapsedMs
-        lastObservedSongKey = songKey
-        lastChangeElapsedMs = nowElapsedMs
-        isRapidSkipping = resolveNextRapidSkipState(
-            elapsedSinceLastChangeMs = elapsed,
-            wasRapidSkip = isRapidSkipping,
-        )
-        return isRapidSkipping
-    }
-
-    fun clearIfCooldownElapsed(nowElapsedMs: Long) {
-        if (!isRapidSkipping) return
-        if ((nowElapsedMs - lastChangeElapsedMs) >= SPAM_SKIP_COOLDOWN_MS) {
-            isRapidSkipping = false
-        }
-    }
-
-    fun reset() {
-        lastObservedSongKey = null
-        lastChangeElapsedMs = -1L
-        isRapidSkipping = false
-    }
-}
 
 private class SysBarOverrideTracker {
     var initialized = false
@@ -282,27 +282,14 @@ internal fun resolveModernAccentScheme(
     )
 }
 
-internal fun resolveNextRapidSkipState(
-    elapsedSinceLastChangeMs: Long,
-    wasRapidSkip: Boolean,
-    spamWindowMs: Long = SPAM_SKIP_WINDOW_MS,
-    cooldownMs: Long = SPAM_SKIP_COOLDOWN_MS,
-): Boolean {
-    if (elapsedSinceLastChangeMs < 0L) return false
-    if (elapsedSinceLastChangeMs <= spamWindowMs) return true
-    return wasRapidSkip && (elapsedSinceLastChangeMs <= cooldownMs)
-}
-
 internal fun shouldBypassFadeForTrackChange(
     prevAlbumKey: String?,
     nextAlbumKey: String,
-    isRapidSkip: Boolean,
     animationsEnabled: Boolean,
     isScreenVisible: Boolean,
     isMotionTransitioning: Boolean,
 ): Boolean {
     if (!animationsEnabled || !isScreenVisible || isMotionTransitioning) return true
-    if (isRapidSkip) return true
     if (prevAlbumKey == null) return true
     return prevAlbumKey == nextAlbumKey
 }
@@ -392,7 +379,6 @@ internal fun rememberNowPlayingVisualState(
 
     var transitionPair by remember { mutableStateOf<VisualTransitionPair?>(null) }
     val fadeAnim = remember { Animatable(1f) }
-    val skipTracker = remember { TrackSkipSpamTracker() }
     val latestRequest by rememberUpdatedState(songArtRequest)
     val latestAnimationsEnabled by rememberUpdatedState(animationsEnabled)
     val latestScreenVisible by rememberUpdatedState(isScreenVisible)
@@ -423,19 +409,11 @@ internal fun rememberNowPlayingVisualState(
         if (!retainVisualState) {
             transitionPair = null
             fadeAnim.snapTo(1f)
-            skipTracker.reset()
             return@LaunchedEffect
         }
         if (!isSheetActive) return@LaunchedEffect
 
         val request = latestRequest
-        val nowElapsedMs = SystemClock.elapsedRealtime()
-        val isSpam = skipTracker.onSongObserved(songIdentityKey, nowElapsedMs)
-        val existingPair = transitionPair
-        if (isSpam && (existingPair != null) && existingPair.isCrossfading) {
-            fadeAnim.snapTo(1f)
-            transitionPair = VisualTransitionPair(from = null, to = existingPair.to, isCrossfading = false)
-        }
 
         val currentTo = transitionPair?.to
         val sameConfigSource = currentTo?.takeIf {
@@ -483,7 +461,6 @@ internal fun rememberNowPlayingVisualState(
                 isLandscape = isLandscape,
                 needsPortraitBake = needsPortraitBake,
                 coverBoundsTracker = coverBoundsTracker,
-                debounceBeforeDecode = isSpam,
             )
         }
 
@@ -491,7 +468,6 @@ internal fun rememberNowPlayingVisualState(
         val bypassFade = shouldBypassFadeForTrackChange(
             prevAlbumKey = prevBundle?.albumKey,
             nextAlbumKey = resolvedBundle.albumKey,
-            isRapidSkip = isSpam,
             animationsEnabled = latestAnimationsEnabled,
             isScreenVisible = latestScreenVisible,
             isMotionTransitioning = latestMotionTransitioning,
@@ -525,11 +501,6 @@ internal fun rememberNowPlayingVisualState(
                     )
                 }
             }
-        }
-
-        if (isSpam) {
-            delay(SPAM_SKIP_COOLDOWN_MS.milliseconds)
-            skipTracker.clearIfCooldownElapsed(SystemClock.elapsedRealtime())
         }
     }
 
@@ -671,17 +642,77 @@ internal fun rememberNowPlayingVisualState(
         if ((!isModernStyle && !isAudioFluidActive) || !hasAmbientColor || (topEdgeArgb == null)) {
             palette
         } else {
+            val topLum = relativeLuminance(topEdgeArgb)
             val isTopLight = landscapeIsDarkAmbient?.let { !it }
-                ?: (relativeLuminance(topEdgeArgb) > PORTRAIT_UNCLAMPED_LUMINANCE_THRESHOLD)
+                ?: (topLum > PORTRAIT_UNCLAMPED_LUMINANCE_THRESHOLD)
+            val isTopDark = !isTopLight
             val topInk = if (isTopLight) LIGHT_BG_PRIMARY_INK else Color.White
+            val topSecondaryAlpha = when {
+                isTopLight -> 0.72f
+                topLum > 0.16 -> 0.86f
+                else -> 0.76f
+            }
             val topScheme = monetBundle?.let {
                 if (isTopLight) it.lightScheme else it.darkScheme
             } ?: resolveModernAccentScheme(topInk, colorTheme, monetFallback)
+            val topSecondaryPalette = monetBundle?.secondaryPalette ?: run {
+                val secHct = hctFromArgb(topScheme.secondary.toArgb())
+                MonetTonalPalette.fromHueAndChroma(secHct.hue, secHct.chroma)
+            }
+            val (topBtnContainer, topBtnContent) = resolveContrastSafeChipColors(
+                containerPalette = topSecondaryPalette,
+                bgArgb = topEdgeArgb,
+                isDarkPolarity = isTopDark,
+                preferredContainer = topScheme.secondaryContainer,
+                preferredContent = topScheme.onSecondaryContainer,
+                preferredAlpha = 0.78f,
+            )
             palette.copy(
                 primaryContentColor = topInk,
-                secondaryContentColor = topInk.copy(alpha = if (isTopLight) 0.72f else 0.76f),
-                topBarButtonContainerColor = topScheme.secondaryContainer.copy(alpha = 0.78f),
-                topBarButtonContentColor = topScheme.onSecondaryContainer,
+                secondaryContentColor = topInk.copy(alpha = topSecondaryAlpha),
+                topBarButtonContainerColor = topBtnContainer,
+                topBarButtonContentColor = topBtnContent,
+            )
+        }
+    }
+
+    val hudMonetScheme = remember(
+        monetBundle,
+        amoledMode,
+    ) {
+        monetBundle?.let { applyAmoledOverrides(it.darkScheme, darkTheme = true, amoledMode = amoledMode) }
+    }
+    val darkHudFallbackScheme = remember(
+        isDarkTheme,
+        colorScheme,
+        colorTheme,
+        monetFallback,
+        amoledMode,
+    ) {
+        if (isDarkTheme) {
+            colorScheme
+        } else {
+            val baseDark = resolveModernAccentScheme(
+                primaryInk = Color.White,
+                colorTheme = colorTheme,
+                monetFallback = monetFallback,
+            )
+            applyAmoledOverrides(baseDark, darkTheme = true, amoledMode = amoledMode)
+        }
+    }
+    val darkHudClassicPalette = remember(
+        isDarkTheme,
+        classicPalette,
+        hudMonetScheme,
+        darkHudFallbackScheme,
+        monetBundle,
+    ) {
+        if (isDarkTheme && (hudMonetScheme == null)) {
+            classicPalette
+        } else {
+            buildColorSchemeNowPlayingPalette(
+                colorScheme = darkHudFallbackScheme,
+                isDarkMonochrome = monetBundle?.isMonochrome == true,
             )
         }
     }
@@ -691,10 +722,9 @@ internal fun rememberNowPlayingVisualState(
         isModernStyle,
         isAudioFluidActive,
         hasAmbientColor,
-        isDarkTheme,
-        colorScheme,
-        classicPalette,
-        modalColorScheme,
+        darkHudFallbackScheme,
+        darkHudClassicPalette,
+        hudMonetScheme,
         monetBundle,
         renderCaps,
     ) {
@@ -703,10 +733,10 @@ internal fun rememberNowPlayingVisualState(
             isModernStyle = isModernStyle,
             isAudioFluidActive = isAudioFluidActive,
             hasAmbientColor = hasAmbientColor,
-            isDarkTheme = isDarkTheme,
-            fallbackScheme = colorScheme,
-            classicPalette = classicPalette,
-            monetScheme = modalColorScheme,
+            isDarkTheme = true,
+            fallbackScheme = darkHudFallbackScheme,
+            classicPalette = darkHudClassicPalette,
+            monetScheme = hudMonetScheme,
             isMonochromeMonet = monetBundle?.isMonochrome == true,
             renderCaps = renderCaps,
         )
@@ -759,10 +789,62 @@ internal fun rememberNowPlayingVisualState(
             isLandscape = isLandscape,
         )
     }
+    val lyricsAccentColor = remember(
+        palette,
+        colorTheme,
+        monetBundle,
+        monetFallback,
+        isModernStyle,
+        isAudioFluidActive,
+        hasAmbientColor,
+        lyricsBgArgb,
+        isLandscape,
+    ) {
+        resolveLyricsAccentColor(
+            fallback = palette.accentColor,
+            colorTheme = colorTheme,
+            monet = monetBundle,
+            monetFallback = monetFallback,
+            isModernStyle = isModernStyle,
+            isAudioFluidActive = isAudioFluidActive,
+            hasAmbientColor = hasAmbientColor,
+            lyricsBgArgb = lyricsBgArgb,
+            isLandscape = isLandscape,
+        )
+    }
 
     val fromArtBitmap = committedFrom?.artBitmap
     val toArtBitmap = committedTo?.artBitmap
     val isCrossfading = effectivePair?.isCrossfading == true
+    val activeVisualSongColorKey = committedTo?.songColorKey ?: songColorKey
+    val miniThemeKey = buildNowPlayingMiniThemeKey(
+        songColorKey = activeVisualSongColorKey,
+        isModernStyle = isModernStyle,
+        isAudioFluidActive = isAudioFluidActive,
+        isLandscape = isLandscape,
+        isDarkTheme = isDarkTheme,
+        amoledMode = amoledMode,
+    )
+    val useAmbientMiniSurface = (isModernStyle || isAudioFluidActive) && hasAmbientColor && (controlsBgArgb != null)
+    val miniPlayerColors = remember(
+        useAmbientMiniSurface,
+        controlsBgArgb,
+        palette,
+        classicScheme,
+        classicPalette,
+        isDarkTheme,
+        amoledMode,
+    ) {
+        resolveMiniPlayerColorPaletteFromResolved(
+            useAmbientSurface = useAmbientMiniSurface,
+            controlsBgArgb = controlsBgArgb,
+            controlsPalette = palette,
+            classicScheme = classicScheme,
+            classicPalette = classicPalette,
+            isDarkTheme = isDarkTheme,
+            amoledMode = amoledMode,
+        )
+    }
 
     return remember(
         edgePalette,
@@ -774,6 +856,7 @@ internal fun rememberNowPlayingVisualState(
         landscapeHeroInk,
         lyricsPrimaryColor,
         lyricsSecondaryColor,
+        lyricsAccentColor,
         bakedPortraitBackdrop,
         modalColorScheme,
         fromEdgePalette,
@@ -782,6 +865,8 @@ internal fun rememberNowPlayingVisualState(
         toArtBitmap,
         fadeProgressState,
         isCrossfading,
+        miniThemeKey,
+        miniPlayerColors,
     ) {
         NowPlayingVisualState(
             edgePalette = edgePalette,
@@ -793,6 +878,7 @@ internal fun rememberNowPlayingVisualState(
             landscapeHeroInk = landscapeHeroInk,
             lyricsPrimaryColor = lyricsPrimaryColor,
             lyricsSecondaryColor = lyricsSecondaryColor,
+            lyricsAccentColor = lyricsAccentColor,
             bakedPortraitBackdrop = bakedPortraitBackdrop,
             modalColorScheme = modalColorScheme,
             fromEdgePalette = fromEdgePalette,
@@ -802,8 +888,382 @@ internal fun rememberNowPlayingVisualState(
             fadeProgressState = fadeProgressState,
             isVisualCrossfading = isCrossfading,
             useSynchronizedArt = true,
+            miniThemeKey = miniThemeKey,
+            miniPlayerColors = miniPlayerColors,
         )
     }
+}
+
+// ═══ Shared MiniPlayer Color Pipeline ═══
+
+internal fun buildNowPlayingMiniThemeKey(
+    songColorKey: String,
+    isModernStyle: Boolean,
+    isAudioFluidActive: Boolean,
+    isLandscape: Boolean,
+    isDarkTheme: Boolean,
+    amoledMode: Boolean,
+): String =
+    "$songColorKey|${if (isModernStyle) 1 else 0}|${if (isAudioFluidActive) 1 else 0}|" +
+        "${if (isLandscape) 1 else 0}|${if (isDarkTheme) 1 else 0}|${if (amoledMode) 1 else 0}"
+
+@Composable
+internal fun rememberSharedNowPlayingMiniColors(
+    song: Song?,
+    isActive: Boolean,
+    isModernStyle: Boolean,
+    isAudioReactiveBg: Boolean,
+    isLandscape: Boolean,
+    sharedBridge: NowPlayingSharedColorBridge? = null,
+): MiniPlayerColorPalette? {
+    val appContext = LocalContext.current.applicationContext
+    val artManager = LocalAlbumArtManager.current ?: remember(appContext) { AlbumArtManager.getInstance(appContext) }
+    val artCacheVersion = LocalAlbumArtCacheVersion.current?.value ?: 0L
+    val colorTheme = LocalAppColorTheme.current
+    val isDarkTheme = LocalIsDarkTheme.current
+    val amoledMode = LocalAmoledMode.current
+    val hostColorScheme = MaterialTheme.colorScheme
+    val monetFallback = rememberMonetFallbackSpec(colorTheme, isDarkTheme)
+    val monetSignature = monetFallback?.signature ?: 0
+    val isAudioFluidActive = isLandscape && isAudioReactiveBg
+
+    val songArtRequest = remember(
+        song?.id,
+        song?.albumId,
+        song?.album,
+        song?.albumArtist,
+        song?.artist,
+        song?.contentUri,
+        song?.albumArtUri,
+        song?.path,
+    ) {
+        song?.toAlbumArtRequest()
+    }
+    val songColorKey = songArtRequest?.let {
+        buildAlbumColorKey(artCacheVersion, it.albumKey, colorTheme, monetSignature)
+    }
+    val miniConfigKey = songColorKey?.let {
+        buildNowPlayingMiniThemeKey(
+            songColorKey = it,
+            isModernStyle = isModernStyle,
+            isAudioFluidActive = isAudioFluidActive,
+            isLandscape = isLandscape,
+            isDarkTheme = isDarkTheme,
+            amoledMode = amoledMode,
+        )
+    }
+
+    val bridgeSnapshot = if (miniConfigKey != null) {
+        sharedBridge?.snapshot?.takeIf { it.configKey == miniConfigKey }
+    } else {
+        null
+    }
+    val syncSnapshot = bridgeSnapshot ?: remember(
+        miniConfigKey,
+        songColorKey,
+        songArtRequest,
+        artManager,
+        isModernStyle,
+        isAudioFluidActive,
+        isLandscape,
+        isDarkTheme,
+        amoledMode,
+        colorTheme,
+        monetFallback,
+        hostColorScheme,
+    ) {
+        if (miniConfigKey == null) {
+            null
+        } else {
+            val cachedPalette = AlbumColorPaletteCache.get(songColorKey)
+                ?: if (artManager.isKnownMissing(songArtRequest.albumKey)) {
+                    AlbumColorExtractor.fromEmptyCover(colorTheme, monetFallback).also {
+                        AlbumColorPaletteCache.put(songColorKey, it)
+                    }
+                } else {
+                    null
+                }
+            cachedPalette?.let { palette ->
+                NowPlayingSharedMiniThemeSnapshot(
+                    configKey = miniConfigKey,
+                    miniColors = resolveMiniPlayerColorPalette(
+                        albumPalette = palette,
+                        isModernStyle = isModernStyle,
+                        isAudioFluidActive = isAudioFluidActive,
+                        isLandscape = isLandscape,
+                        isDarkTheme = isDarkTheme,
+                        amoledMode = amoledMode,
+                        colorTheme = colorTheme,
+                        monetFallback = monetFallback,
+                        hostColorScheme = hostColorScheme,
+                    ),
+                )
+            }
+        }
+    }
+
+    var asyncSnapshot by remember { mutableStateOf<NowPlayingSharedMiniThemeSnapshot?>(null) }
+    val latestArtRequest by rememberUpdatedState(songArtRequest)
+    val latestHostColorScheme by rememberUpdatedState(hostColorScheme)
+
+    LaunchedEffect(
+        miniConfigKey,
+        isActive,
+        artManager,
+        artCacheVersion,
+        colorTheme,
+        monetSignature,
+        isModernStyle,
+        isAudioFluidActive,
+        isLandscape,
+        isDarkTheme,
+        amoledMode,
+        syncSnapshot,
+    ) {
+        val targetKey = miniConfigKey
+        val targetRequest = latestArtRequest
+        if ((targetKey == null) || (targetRequest == null)) {
+            asyncSnapshot = null
+            return@LaunchedEffect
+        }
+        if (syncSnapshot != null) {
+            asyncSnapshot = syncSnapshot
+            return@LaunchedEffect
+        }
+        if (!isActive) return@LaunchedEffect
+        val albumPalette = resolveAndCacheAlbumColorPalette(
+            artManager = artManager,
+            request = targetRequest,
+            cacheVersion = artCacheVersion,
+            colorTheme = colorTheme,
+            monetFallback = monetFallback,
+        )
+        val resolved = NowPlayingSharedMiniThemeSnapshot(
+            configKey = targetKey,
+            miniColors = resolveMiniPlayerColorPalette(
+                albumPalette = albumPalette,
+                isModernStyle = isModernStyle,
+                isAudioFluidActive = isAudioFluidActive,
+                isLandscape = isLandscape,
+                isDarkTheme = isDarkTheme,
+                amoledMode = amoledMode,
+                colorTheme = colorTheme,
+                monetFallback = monetFallback,
+                hostColorScheme = latestHostColorScheme,
+            ),
+        )
+        asyncSnapshot = resolved
+        sharedBridge?.publishIfChanged(resolved)
+    }
+
+    if (song == null) return null
+    return (syncSnapshot ?: asyncSnapshot)?.miniColors
+}
+
+internal fun resolveMiniPlayerColorPalette(
+    albumPalette: AlbumBackdropColorPalette?,
+    isModernStyle: Boolean,
+    isAudioFluidActive: Boolean,
+    isLandscape: Boolean,
+    isDarkTheme: Boolean,
+    amoledMode: Boolean,
+    colorTheme: AppColorTheme,
+    monetFallback: MonetFallbackPaletteSpec?,
+    hostColorScheme: ColorScheme,
+): MiniPlayerColorPalette {
+    if (albumPalette == null) {
+        return defaultMiniPlayerColorPalette(hostColorScheme, isDarkTheme)
+    }
+    val monetBundle = albumPalette.monet
+    val modalColorScheme = applyAmoledOverrides(
+        baseScheme = if (isDarkTheme) monetBundle.darkScheme else monetBundle.lightScheme,
+        darkTheme = isDarkTheme,
+        amoledMode = amoledMode,
+    )
+    val classicPalette = buildColorSchemeNowPlayingPalette(
+        colorScheme = modalColorScheme,
+        isDarkMonochrome = monetBundle.isMonochrome && isDarkTheme,
+        isDarkTheme = isDarkTheme,
+        useSecondarySurface = !amoledMode,
+        isAmoled = amoledMode,
+    )
+    val useAmbient = isModernStyle || isAudioFluidActive
+    val edgePalette = if (isModernStyle) {
+        if (isLandscape) albumPalette.landscapeEdges else albumPalette.edges
+    } else {
+        null
+    }
+    val controlsBgArgb = when {
+        isAudioFluidActive -> albumPalette.fluid.bgArgb
+        !isModernStyle -> null
+        isLandscape -> sampleLandscapeBackdropArgb(edgePalette!!, xFraction = 0.72f, yFraction = 0.50f)
+        else -> edgePalette!!.bottomArgb
+    }
+    val landscapeIsDarkAmbient = when {
+        isAudioFluidActive -> true
+        isLandscape -> albumPalette.landscapeIsDarkAmbient
+        else -> null
+    }
+    val controlsPalette = resolveControlsPalette(
+        classicPalette = classicPalette,
+        colorTheme = colorTheme,
+        monet = monetBundle,
+        isModernStyle = isModernStyle,
+        isAudioFluidActive = isAudioFluidActive,
+        hasAmbientColor = useAmbient && (controlsBgArgb != null),
+        controlsBgArgb = controlsBgArgb,
+        landscapeIsDarkAmbient = landscapeIsDarkAmbient,
+        isLandscape = isLandscape,
+        monetFallback = monetFallback,
+    )
+    return resolveMiniPlayerColorPaletteFromResolved(
+        useAmbientSurface = useAmbient && (controlsBgArgb != null),
+        controlsBgArgb = controlsBgArgb,
+        controlsPalette = controlsPalette,
+        classicScheme = modalColorScheme,
+        classicPalette = classicPalette,
+        isDarkTheme = isDarkTheme,
+        amoledMode = amoledMode,
+    )
+}
+
+internal fun resolveMiniPlayerColorPaletteFromResolved(
+    useAmbientSurface: Boolean,
+    controlsBgArgb: Int?,
+    controlsPalette: NowPlayingPalette,
+    classicScheme: ColorScheme,
+    classicPalette: NowPlayingPalette,
+    isDarkTheme: Boolean,
+    amoledMode: Boolean,
+): MiniPlayerColorPalette {
+    if (useAmbientSurface && (controlsBgArgb != null)) {
+        val isLightBg = controlsPalette.primaryContentColor != Color.White
+        val borderAlpha = if (isLightBg) 0.12f else 0.18f
+        val fillAlpha = if (isLightBg) 0.20f else 0.26f
+        val progressFill = resolveMiniPlayerProgressFillColor(
+            cardBgArgb = controlsBgArgb,
+            primaryInkArgb = controlsPalette.primaryContentColor.toArgb(),
+            preferredFillColor = controlsPalette.accentColor.copy(alpha = fillAlpha),
+            fallbackFillColor = controlsPalette.activePillContainerColor,
+            fallbackContainerColor = controlsPalette.chipContainerColor,
+            isLightBg = isLightBg,
+        )
+        return MiniPlayerColorPalette(
+            cardBgColor = Color(controlsBgArgb),
+            borderColor = controlsPalette.primaryContentColor.copy(alpha = borderAlpha),
+            progressFillColor = progressFill,
+            primaryInkColor = controlsPalette.primaryContentColor,
+            secondaryInkColor = controlsPalette.secondaryContentColor,
+            placeholderBgColor = controlsPalette.chipContainerColor,
+            placeholderInkColor = controlsPalette.secondaryContentColor,
+        )
+    }
+
+    if (amoledMode) {
+        val cardBg = classicScheme.surfaceContainerHigh
+        val primaryInk = classicScheme.onSurface
+        val secondaryInk = classicScheme.onSurfaceVariant
+        val preferredFill = (if (isDarkTheme) classicScheme.primaryContainer else classicScheme.primaryFixedDim)
+            .copy(alpha = MINI_CLASSIC_AMOLED_FILL_ALPHA)
+        val progressFill = resolveMiniPlayerProgressFillColor(
+            cardBgArgb = cardBg.toArgb(),
+            primaryInkArgb = primaryInk.toArgb(),
+            preferredFillColor = preferredFill,
+            fallbackFillColor = classicScheme.primary.copy(alpha = 0.24f),
+            fallbackContainerColor = classicScheme.secondaryContainer.copy(alpha = 0.50f),
+            isLightBg = !isDarkTheme,
+        )
+        return MiniPlayerColorPalette(
+            cardBgColor = cardBg,
+            borderColor = classicScheme.outlineVariant.copy(alpha = 0.55f),
+            progressFillColor = progressFill,
+            primaryInkColor = primaryInk,
+            secondaryInkColor = secondaryInk,
+            placeholderBgColor = classicScheme.surfaceContainerHighest,
+            placeholderInkColor = secondaryInk.copy(alpha = 0.6f),
+        )
+    }
+
+    val cardBg = classicScheme.secondaryContainer
+    val primaryInk = classicPalette.primaryContentColor
+    val secondaryInk = classicPalette.secondaryContentColor
+    val progressFill = resolveMiniPlayerProgressFillColor(
+        cardBgArgb = cardBg.toArgb(),
+        primaryInkArgb = primaryInk.toArgb(),
+        preferredFillColor = classicScheme.primary.copy(alpha = if (isDarkTheme) 0.24f else 0.18f),
+        fallbackFillColor = classicScheme.primaryContainer.copy(alpha = 0.50f),
+        fallbackContainerColor = classicPalette.chipContainerColor,
+        isLightBg = !isDarkTheme,
+    )
+    return MiniPlayerColorPalette(
+        cardBgColor = cardBg,
+        borderColor = primaryInk.copy(alpha = if (isDarkTheme) 0.18f else 0.14f),
+        progressFillColor = progressFill,
+        primaryInkColor = primaryInk,
+        secondaryInkColor = secondaryInk,
+        placeholderBgColor = classicPalette.chipContainerColor,
+        placeholderInkColor = secondaryInk.copy(alpha = 0.6f),
+    )
+}
+
+internal fun resolveMiniPlayerProgressFillColor(
+    cardBgArgb: Int,
+    primaryInkArgb: Int,
+    preferredFillColor: Color,
+    fallbackFillColor: Color,
+    fallbackContainerColor: Color,
+    isLightBg: Boolean,
+): Color {
+    val bgContrast = contrastRatio(primaryInkArgb, cardBgArgb)
+    val requiredInkContrast = if (bgContrast >= MONET_MIN_TEXT_CONTRAST) {
+        MONET_MIN_TEXT_CONTRAST
+    } else {
+        (bgContrast - 0.15).coerceAtLeast(3.0)
+    }
+    val softPreferred = preferredFillColor.copy(
+        alpha = (preferredFillColor.alpha * 0.72f).coerceIn(0.12f, 0.36f),
+    )
+    val candidates = if (isLightBg) {
+        listOf(
+            preferredFillColor,
+            softPreferred,
+            fallbackFillColor,
+            fallbackContainerColor,
+            Color.Black.copy(alpha = 0.09f),
+            Color.Black.copy(alpha = 0.14f),
+        )
+    } else {
+        listOf(
+            preferredFillColor,
+            softPreferred,
+            fallbackFillColor,
+            fallbackContainerColor,
+            Color.Black.copy(alpha = 0.24f),
+            Color.Black.copy(alpha = 0.32f),
+            Color.White.copy(alpha = 0.16f),
+        )
+    }
+
+    var bestColor = preferredFillColor
+    var bestScore = -1.0
+    for (candidate in candidates) {
+        val composited = blendArgbOver(candidate.toArgb(), cardBgArgb)
+        val sepRatio = contrastRatio(composited, cardBgArgb)
+        val inkRatio = contrastRatio(primaryInkArgb, composited)
+        if ((sepRatio >= MINI_PROGRESS_MIN_BG_CONTRAST) && (inkRatio >= requiredInkContrast)) {
+            return candidate
+        }
+        val score = if (inkRatio >= requiredInkContrast) {
+            10.0 + sepRatio
+        } else {
+            inkRatio + min(sepRatio, MINI_PROGRESS_MIN_BG_CONTRAST)
+        }
+        if (score > bestScore) {
+            bestScore = score
+            bestColor = candidate
+        }
+    }
+    return bestColor
 }
 
 // ═══ Queue Neighbor Art & Palette Prefetch ═══
@@ -914,7 +1374,7 @@ internal fun NowPlayingNeighborPrefetchEffect(
 // ═══ Private Helpers ═══
 
 @Composable
-private fun rememberMonetFallbackSpec(
+internal fun rememberMonetFallbackSpec(
     colorTheme: AppColorTheme,
     isDarkTheme: Boolean,
 ): MonetFallbackPaletteSpec? {
@@ -1018,7 +1478,6 @@ private suspend fun resolveAsyncVisualBundle(
     isLandscape: Boolean,
     needsPortraitBake: Boolean,
     coverBoundsTracker: CoverBoundsTracker,
-    debounceBeforeDecode: Boolean,
 ): CommittedVisualBundle {
     val albumKey = request.albumKey
     var resolvedEntry: CachedArtEntry? = artManager.getFromL1(albumKey, ArtResolutionBucket.ULTRA_RES)
@@ -1030,9 +1489,6 @@ private suspend fun resolveAsyncVisualBundle(
         if (cardL1 != null) {
             resolvedEntry = cardL1
         } else {
-            if (debounceBeforeDecode) {
-                delay(SPAM_DECODE_DEBOUNCE_MS.milliseconds)
-            }
             val cardL2 = if (!artManager.isKnownMissing(albumKey)) {
                 artManager.loadEntryFromL2Only(request, ArtResolutionBucket.CARD)
             } else {
@@ -1188,6 +1644,7 @@ internal fun buildColorSchemeNowPlayingPalette(
     )
 }
 
+@Suppress("UNUSED_PARAMETER")
 internal fun resolveHudColors(
     isLandscape: Boolean,
     isModernStyle: Boolean,
@@ -1200,11 +1657,20 @@ internal fun resolveHudColors(
     renderCaps: UiRenderCapabilities,
     isAudioFluidActive: Boolean = false,
 ): LandscapeHudColors {
-    val activeScheme = monetScheme ?: fallbackScheme
-    val hudPalette = if (monetScheme != null) {
+    val candidateScheme = monetScheme ?: fallbackScheme
+    val needsDarkConversion = relativeLuminance(candidateScheme.surfaceContainerHigh.toArgb()) > 0.25
+    val activeScheme = if (needsDarkConversion) {
+        generateMonetSchemeBundle(
+            seedArgb = candidateScheme.primary.toArgb(),
+            forceMonochrome = isMonochromeMonet,
+        ).darkScheme
+    } else {
+        candidateScheme
+    }
+    val hudPalette = if ((monetScheme != null) || needsDarkConversion) {
         buildColorSchemeNowPlayingPalette(
-            colorScheme = monetScheme,
-            isDarkMonochrome = isMonochromeMonet && isDarkTheme,
+            colorScheme = activeScheme,
+            isDarkMonochrome = isMonochromeMonet,
         )
     } else {
         classicPalette
@@ -1215,7 +1681,7 @@ internal fun resolveHudColors(
             baseSurface = baseSurface,
             lightAlpha = 0.92f,
             darkAlpha = 0.88f,
-            isLightSurface = !isDarkTheme,
+            isLightSurface = false,
         )
     } else {
         baseSurface
@@ -1242,64 +1708,91 @@ internal fun resolveControlsPalette(
     if ((!isModernStyle && !isAudioFluidActive) || !hasAmbientColor || (controlsBgArgb == null)) return classicPalette
 
     val isLandscapeAmbient = isLandscape && (landscapeIsDarkAmbient != null)
+    val controlsLum = relativeLuminance(controlsBgArgb)
     val isLightBg = if (isLandscapeAmbient) {
         !landscapeIsDarkAmbient!!
     } else {
-        relativeLuminance(controlsBgArgb) > PORTRAIT_UNCLAMPED_LUMINANCE_THRESHOLD
+        controlsLum > PORTRAIT_UNCLAMPED_LUMINANCE_THRESHOLD
     }
     val (primaryInk, secondaryInk) = if (isLandscapeAmbient) {
         resolveUnifiedMonochromeInk(landscapeIsDarkAmbient!!)
     } else {
         val ink = if (isLightBg) LIGHT_BG_PRIMARY_INK else Color.White
-        ink to ink.copy(alpha = if (isLightBg) 0.72f else 0.76f)
+        val secondaryAlpha = when {
+            isLightBg -> 0.72f
+            controlsLum > 0.16 -> 0.86f
+            else -> 0.76f
+        }
+        ink to ink.copy(alpha = secondaryAlpha)
     }
 
     val isDarkPolarity = !isLightBg
-    if (monet != null) {
-        val accentScheme = if (isDarkPolarity) monet.darkScheme else monet.lightScheme
-        val safeAccent = resolveContrastSafeAccent(
-            primaryPalette = monet.primaryPalette,
-            isDarkPolarity = isDarkPolarity,
-            isMonochrome = monet.isMonochrome,
-            bgArgb = controlsBgArgb,
-        )
-        val activePillContainer = if (monet.isMonochrome && isDarkPolarity) {
-            accentScheme.secondaryContainer.copy(alpha = 0.65f)
-        } else {
-            accentScheme.primaryContainer.copy(alpha = 0.55f)
-        }
-        return NowPlayingPalette(
-            primaryContentColor = primaryInk,
-            secondaryContentColor = secondaryInk,
-            accentColor = safeAccent,
-            onAccentColor = accentScheme.onPrimary,
-            inactiveTrackColor = primaryInk.copy(alpha = if (isLightBg) 0.22f else 0.26f),
-            chipContainerColor = accentScheme.secondaryContainer.copy(alpha = 0.72f),
-            chipContentColor = accentScheme.onSecondaryContainer,
-            activePillContainerColor = activePillContainer,
-            playButtonContainerColor = accentScheme.primary,
-            playButtonContentColor = accentScheme.onPrimary,
-            seekbarActiveColor = safeAccent,
-            topBarButtonContainerColor = accentScheme.secondaryContainer.copy(alpha = 0.78f),
-            topBarButtonContentColor = accentScheme.onSecondaryContainer,
-        )
+    val activeScheme = if (monet != null) {
+        if (isDarkPolarity) monet.darkScheme else monet.lightScheme
+    } else {
+        resolveModernAccentScheme(primaryInk, colorTheme, monetFallback)
     }
+    val primaryPalette = monet?.primaryPalette ?: run {
+        val priHct = hctFromArgb(activeScheme.primary.toArgb())
+        MonetTonalPalette.fromHueAndChroma(priHct.hue, priHct.chroma)
+    }
+    val secondaryPalette = monet?.secondaryPalette ?: run {
+        val secHct = hctFromArgb(activeScheme.secondary.toArgb())
+        MonetTonalPalette.fromHueAndChroma(secHct.hue, secHct.chroma)
+    }
+    val isMonochromePalette = monet?.isMonochrome ?: false
 
-    val fallbackScheme = resolveModernAccentScheme(primaryInk, colorTheme, monetFallback)
+    val safeAccent = resolveContrastSafeAccent(
+        primaryPalette = primaryPalette,
+        isDarkPolarity = isDarkPolarity,
+        isMonochrome = isMonochromePalette,
+        bgArgb = controlsBgArgb,
+    )
+    val safeOnAccent = resolveContrastSafeOnAccent(
+        palette = primaryPalette,
+        containerColor = safeAccent,
+        preferredOnContainer = activeScheme.onPrimary,
+    )
+    val (chipContainer, chipContent) = resolveContrastSafeChipColors(
+        containerPalette = secondaryPalette,
+        bgArgb = controlsBgArgb,
+        isDarkPolarity = isDarkPolarity,
+        preferredContainer = activeScheme.secondaryContainer,
+        preferredContent = activeScheme.onSecondaryContainer,
+        preferredAlpha = 0.72f,
+    )
+    val (topBarContainer, topBarContent) = resolveContrastSafeChipColors(
+        containerPalette = secondaryPalette,
+        bgArgb = controlsBgArgb,
+        isDarkPolarity = isDarkPolarity,
+        preferredContainer = activeScheme.secondaryContainer,
+        preferredContent = activeScheme.onSecondaryContainer,
+        preferredAlpha = 0.78f,
+    )
+    val isDarkMono = isMonochromePalette && isDarkPolarity
+    val activePillContainer = resolveContrastSafeActivePillContainer(
+        containerPalette = secondaryPalette,
+        bgArgb = controlsBgArgb,
+        safeAccent = safeAccent,
+        isDarkPolarity = isDarkPolarity,
+        preferredContainer = if (isDarkMono) activeScheme.secondaryContainer else activeScheme.primaryContainer,
+        preferredAlpha = if (isDarkMono) 0.65f else 0.55f,
+    )
+
     return NowPlayingPalette(
         primaryContentColor = primaryInk,
         secondaryContentColor = secondaryInk,
-        accentColor = fallbackScheme.primary,
-        onAccentColor = fallbackScheme.onPrimary,
+        accentColor = safeAccent,
+        onAccentColor = safeOnAccent,
         inactiveTrackColor = primaryInk.copy(alpha = if (isLightBg) 0.22f else 0.26f),
-        chipContainerColor = fallbackScheme.secondaryContainer.copy(alpha = 0.72f),
-        chipContentColor = fallbackScheme.onSecondaryContainer,
-        activePillContainerColor = fallbackScheme.primaryContainer.copy(alpha = 0.55f),
-        playButtonContainerColor = fallbackScheme.primary,
-        playButtonContentColor = fallbackScheme.onPrimary,
-        seekbarActiveColor = fallbackScheme.primary,
-        topBarButtonContainerColor = fallbackScheme.secondaryContainer.copy(alpha = 0.78f),
-        topBarButtonContentColor = fallbackScheme.onSecondaryContainer,
+        chipContainerColor = chipContainer,
+        chipContentColor = chipContent,
+        activePillContainerColor = activePillContainer,
+        playButtonContainerColor = safeAccent,
+        playButtonContentColor = safeOnAccent,
+        seekbarActiveColor = safeAccent,
+        topBarButtonContainerColor = topBarContainer,
+        topBarButtonContentColor = topBarContent,
     )
 }
 
@@ -1339,4 +1832,36 @@ private fun resolveLyricsSecondaryColor(
     val isLight = relativeLuminance(lyricsBgArgb) > PORTRAIT_UNCLAMPED_LUMINANCE_THRESHOLD
     val primary = if (isLight) LIGHT_BG_PRIMARY_INK else Color.White
     return primary.copy(alpha = if (isLight) 0.72f else 0.76f)
+}
+
+internal fun resolveLyricsAccentColor(
+    fallback: Color,
+    colorTheme: AppColorTheme,
+    monet: MonetSchemeBundle?,
+    monetFallback: MonetFallbackPaletteSpec?,
+    isModernStyle: Boolean,
+    isAudioFluidActive: Boolean,
+    hasAmbientColor: Boolean,
+    lyricsBgArgb: Int?,
+    isLandscape: Boolean,
+): Color {
+    if ((!isModernStyle && !isAudioFluidActive) || !hasAmbientColor || (lyricsBgArgb == null) || isLandscape) {
+        return fallback
+    }
+    if (contrastRatio(fallback.toArgb(), lyricsBgArgb) >= MONET_MIN_ACCENT_CONTRAST) {
+        return fallback
+    }
+    val isLightBg = relativeLuminance(lyricsBgArgb) > PORTRAIT_UNCLAMPED_LUMINANCE_THRESHOLD
+    val primaryPalette = monet?.primaryPalette ?: run {
+        val ink = if (isLightBg) LIGHT_BG_PRIMARY_INK else Color.White
+        val scheme = resolveModernAccentScheme(ink, colorTheme, monetFallback)
+        val priHct = hctFromArgb(scheme.primary.toArgb())
+        MonetTonalPalette.fromHueAndChroma(priHct.hue, priHct.chroma)
+    }
+    return resolveContrastSafeAccent(
+        primaryPalette = primaryPalette,
+        isDarkPolarity = !isLightBg,
+        isMonochrome = monet?.isMonochrome == true,
+        bgArgb = lyricsBgArgb,
+    )
 }

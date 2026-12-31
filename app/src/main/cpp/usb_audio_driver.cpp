@@ -1512,6 +1512,10 @@ bool UsbAudioDriver::openStreamLocked(
 
 void UsbAudioDriver::closeStream() {
     PdScopedTrace trace("PD:CPP:CloseStream");
+    if (!streamOpen_.load(std::memory_order_acquire) &&
+        !deferredUnmuteArmed_.load(std::memory_order_acquire)) {
+        return;
+    }
     std::lock_guard<std::mutex> ctrlLock(controlMutex_);
     std::lock_guard<std::mutex> prodLock(producerMutex_);
     closeStreamLocked(false);
@@ -3192,6 +3196,55 @@ void UsbAudioDriver::applyIsoThreadAffinity(bool gotSchedFifo) {
     isoBigCoreCount_.store(0, std::memory_order_release);
 }
 
+void UsbAudioDriver::pumpPcmMicroFadeOrSilence(
+    uint8_t* dst,
+    size_t packetBytes,
+    size_t frameBytes,
+    int channels,
+    int subslot,
+    OutputTransportMode outMode,
+    bool isDsdWire,
+    bool isSwMuted,
+    uint8_t& dopMarkerNext
+) noexcept {
+    auto writeSilentRange = [&](uint8_t* ptr, size_t bytes) {
+        if (!isDsdWire) {
+            std::memset(ptr, 0, bytes);
+        } else {
+            fillFormatSilence(ptr, bytes, outMode, channels, subslot, dopMarkerNext);
+        }
+    };
+
+    int fadeOutRem = (!isDsdWire) ? fadeOutFramesRemaining_.load(std::memory_order_acquire) : 0;
+    if (fadeOutRem <= 0 || isSwMuted || prebuffering_.load(std::memory_order_acquire)) {
+        if (fadeOutRem > 0) {
+            fadeOutFramesRemaining_.store(0, std::memory_order_relaxed);
+        }
+        writeSilentRange(dst, packetBytes);
+        return;
+    }
+
+    const size_t maxFadeBytes = static_cast<size_t>(fadeOutRem) * frameBytes;
+    const size_t wantBytes = std::min(packetBytes, maxFadeBytes);
+    const size_t copied = ringBuffer_.readAligned(dst, wantBytes, frameBytes);
+    if (copied == 0) {
+        fadeOutFramesRemaining_.store(0, std::memory_order_relaxed);
+        writeSilentRange(dst, packetBytes);
+        return;
+    }
+
+    framesWritten_.fetch_add(static_cast<int64_t>(copied / frameBytes), std::memory_order_relaxed);
+    const int fadeTot = fadeOutFramesTotal_.load(std::memory_order_relaxed);
+    applyPcmMicroFade(dst, copied, channels, subslot, fadeTot, fadeOutRem, true);
+    fadeOutFramesRemaining_.store(fadeOutRem, std::memory_order_relaxed);
+    if (copied < packetBytes) {
+        writeSilentRange(dst + copied, packetBytes - copied);
+        if (copied < wantBytes) {
+            fadeOutFramesRemaining_.store(0, std::memory_order_relaxed);
+        }
+    }
+}
+
 void UsbAudioDriver::promoteRealtimeThreadPriority() {
     pthread_setname_np(pthread_self(), "UsbDacIsoThread");
 
@@ -3347,66 +3400,18 @@ void UsbAudioDriver::streamingLoop() {
                 }
                 if (warmRem > 0 || !isVolReady) {
                     writeSilence(dst, packetBytes);
-                } else if (isPaused) {
-                    int fadeOutRem = (!isDsdWire) ? fadeOutFramesRemaining_.load(std::memory_order_acquire) : 0;
-                    if (fadeOutRem > 0 && !isSwMuted && !prebuffering_.load(std::memory_order_acquire)) {
-                        const size_t maxFadeBytes = static_cast<size_t>(fadeOutRem) * frameBytes;
-                        const size_t wantBytes = std::min(packetBytes, maxFadeBytes);
-                        const size_t copied = ringBuffer_.readAligned(dst, wantBytes, frameBytes);
-                        if (copied > 0) {
-                            framesWritten_.fetch_add(
-                                static_cast<int64_t>(copied / frameBytes),
-                                std::memory_order_relaxed
-                            );
-                            const int fadeTot = fadeOutFramesTotal_.load(std::memory_order_relaxed);
-                            applyPcmMicroFade(dst, copied, channels, subslot, fadeTot, fadeOutRem, true);
-                            fadeOutFramesRemaining_.store(fadeOutRem, std::memory_order_relaxed);
-                            if (copied < packetBytes) {
-                                writeSilence(dst + copied, packetBytes - copied);
-                                if (copied < wantBytes) {
-                                    fadeOutFramesRemaining_.store(0, std::memory_order_relaxed);
-                                }
-                            }
-                        } else {
-                            fadeOutFramesRemaining_.store(0, std::memory_order_relaxed);
-                            writeSilence(dst, packetBytes);
-                        }
-                    } else {
-                        if (fadeOutRem > 0) {
-                            fadeOutFramesRemaining_.store(0, std::memory_order_relaxed);
-                        }
-                        writeSilence(dst, packetBytes);
-                    }
-                } else if (fadeOutForFlush_.load(std::memory_order_acquire)) {
-                    int fadeOutRem = (!isDsdWire) ? fadeOutFramesRemaining_.load(std::memory_order_acquire) : 0;
-                    if (fadeOutRem > 0 && !isSwMuted && !prebuffering_.load(std::memory_order_acquire)) {
-                        const size_t maxFadeBytes = static_cast<size_t>(fadeOutRem) * frameBytes;
-                        const size_t wantBytes = std::min(packetBytes, maxFadeBytes);
-                        const size_t copied = ringBuffer_.readAligned(dst, wantBytes, frameBytes);
-                        if (copied > 0) {
-                            framesWritten_.fetch_add(
-                                static_cast<int64_t>(copied / frameBytes),
-                                std::memory_order_relaxed
-                            );
-                            const int fadeTot = fadeOutFramesTotal_.load(std::memory_order_relaxed);
-                            applyPcmMicroFade(dst, copied, channels, subslot, fadeTot, fadeOutRem, true);
-                            fadeOutFramesRemaining_.store(fadeOutRem, std::memory_order_relaxed);
-                            if (copied < packetBytes) {
-                                writeSilence(dst + copied, packetBytes - copied);
-                                if (copied < wantBytes) {
-                                    fadeOutFramesRemaining_.store(0, std::memory_order_relaxed);
-                                }
-                            }
-                        } else {
-                            fadeOutFramesRemaining_.store(0, std::memory_order_relaxed);
-                            writeSilence(dst, packetBytes);
-                        }
-                    } else {
-                        if (fadeOutRem > 0) {
-                            fadeOutFramesRemaining_.store(0, std::memory_order_relaxed);
-                        }
-                        writeSilence(dst, packetBytes);
-                    }
+                } else if (isPaused || fadeOutForFlush_.load(std::memory_order_acquire)) {
+                    pumpPcmMicroFadeOrSilence(
+                        dst,
+                        packetBytes,
+                        frameBytes,
+                        channels,
+                        subslot,
+                        outMode,
+                        isDsdWire,
+                        isSwMuted,
+                        dopMarkerNext
+                    );
                 } else {
                     bool isPrebufferingNow = prebuffering_.load(std::memory_order_acquire);
                     if (isPrebufferingNow) {

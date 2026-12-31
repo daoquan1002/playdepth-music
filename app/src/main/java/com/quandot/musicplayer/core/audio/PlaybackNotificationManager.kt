@@ -62,6 +62,7 @@ import com.quandot.musicplayer.core.artwork.computeAlbumArtKey
 import com.quandot.musicplayer.core.artwork.computeTrackArtKey
 import com.quandot.musicplayer.core.artwork.isStandaloneTrackAlbum
 import com.quandot.musicplayer.core.common.AppDispatchers
+import com.quandot.musicplayer.core.common.LocaleUtils
 import com.quandot.musicplayer.core.database.scanner.SYNTHETIC_ANY_ID_MASK
 
 import com.quandot.musicplayer.core.designsystem.theme.AppColorTheme
@@ -150,11 +151,15 @@ internal class PlaybackNotificationManager(
 
     // ═══ Media3 Notification Provider & BitmapLoader ═══
     fun createNotificationProvider(): MediaNotification.Provider {
-        val baseProvider = DefaultMediaNotificationProvider.Builder(context)
+        PlaybackNotificationChannelSync.sync(context, forceChannelLookup = true)
+        val localizedContext = LocaleUtils.getLocalizedContext(context)
+        val baseProvider = DefaultMediaNotificationProvider.Builder(localizedContext)
+            .setChannelId(PLAYBACK_NOTIFICATION_CHANNEL_ID)
+            .setChannelName(R.string.notification_channel_now_playing)
             .build()
             .apply { setSmallIcon(R.drawable.ic_notification) }
         return ChronometerFreeMediaNotificationProvider(
-            context = context,
+            context = localizedContext,
             delegate = baseProvider,
             onNotificationPrepared = { prepared -> lastNotification = prepared },
         )

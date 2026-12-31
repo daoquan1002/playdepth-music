@@ -8,8 +8,10 @@ import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.session.CommandButton
 import java.util.Locale
 
+import com.quandot.musicplayer.R
 import com.quandot.musicplayer.core.database.scanner.computeStableSyntheticSongId
 
 import com.quandot.musicplayer.core.model.Song
@@ -71,6 +73,47 @@ internal data class InitialRestoredProgressSnapshot(
     val durationMs: Long,
     val progress: Float,
 )
+
+internal data class MediaSessionButtonIcons(
+    val shuffleIconRes: Int,
+    val shuffleIconConst: Int,
+    val repeatIconRes: Int,
+    val repeatIconConst: Int,
+)
+
+internal fun nextRepeatMode(currentMode: Int): Int = when (currentMode) {
+    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+    else -> Player.REPEAT_MODE_OFF
+}
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal fun resolveMediaSessionButtonIcons(
+    shuffleEnabled: Boolean,
+    repeatMode: Int,
+): MediaSessionButtonIcons {
+    val shuffleIconRes = if (shuffleEnabled) {
+        R.drawable.ic_shuffle_on
+    } else {
+        R.drawable.ic_shuffle
+    }
+    val shuffleIconConst = if (shuffleEnabled) {
+        CommandButton.ICON_SHUFFLE_ON
+    } else {
+        CommandButton.ICON_SHUFFLE_OFF
+    }
+    val (repeatIconRes, repeatIconConst) = when (repeatMode) {
+        Player.REPEAT_MODE_ONE -> R.drawable.ic_repeat_one to CommandButton.ICON_REPEAT_ONE
+        Player.REPEAT_MODE_ALL -> R.drawable.ic_repeat_all to CommandButton.ICON_REPEAT_ALL
+        else -> R.drawable.ic_repeat to CommandButton.ICON_REPEAT_OFF
+    }
+    return MediaSessionButtonIcons(
+        shuffleIconRes = shuffleIconRes,
+        shuffleIconConst = shuffleIconConst,
+        repeatIconRes = repeatIconRes,
+        repeatIconConst = repeatIconConst,
+    )
+}
 
 // ═══ MediaItem Mapping & Reconstruction ═══
 internal fun shouldRestorePlaybackState(
@@ -443,6 +486,82 @@ internal inline fun resolveSkipBaseIndex(
     return optimisticIndex.coerceIn(0, queueSize - 1)
 }
 
+internal fun resolveShuffleAnchorIndex(
+    queue: List<Song>,
+    liveMediaId: String?,
+    controllerIndex: Int,
+    optimisticIndex: Int,
+    currentSong: Song?,
+): Int = resolveGenericShuffleAnchorIndex(
+    queueSize = queue.size,
+    idAt = { queue[it].id },
+    instanceIdAt = { queue[it].instanceId },
+    liveMediaId = liveMediaId,
+    controllerIndex = controllerIndex,
+    optimisticIndex = optimisticIndex,
+    currentSongId = currentSong?.id,
+    currentInstanceId = currentSong?.instanceId ?: 0L,
+)
+
+internal inline fun resolveGenericShuffleAnchorIndex(
+    queueSize: Int,
+    idAt: (Int) -> Long,
+    instanceIdAt: (Int) -> Long,
+    liveMediaId: String?,
+    controllerIndex: Int,
+    optimisticIndex: Int,
+    currentSongId: Long?,
+    currentInstanceId: Long,
+): Int {
+    if (queueSize <= 0) return -1
+    if (!liveMediaId.isNullOrBlank()) {
+        val liveIdx = findLiveMediaIdIndexInQueue(
+            queueSize = queueSize,
+            idAt = idAt,
+            instanceIdAt = instanceIdAt,
+            liveMediaId = liveMediaId,
+            controllerIndex = controllerIndex,
+        )
+        if (liveIdx >= 0) return liveIdx
+    }
+    if (currentSongId != null) {
+        if (currentInstanceId > 0L) {
+            for (i in 0 until queueSize) {
+                if ((idAt(i) == currentSongId) && (instanceIdAt(i) == currentInstanceId)) return i
+            }
+        }
+        for (i in 0 until queueSize) {
+            if (idAt(i) == currentSongId) return i
+        }
+    }
+    return optimisticIndex.coerceIn(0, queueSize - 1)
+}
+
+internal inline fun findLiveMediaIdIndexInQueue(
+    queueSize: Int,
+    idAt: (Int) -> Long,
+    instanceIdAt: (Int) -> Long,
+    liveMediaId: String,
+    controllerIndex: Int,
+): Int {
+    val (liveSongId, liveInstId) = parseMediaIdParts(liveMediaId)
+    if (liveSongId == null) return -1
+    if (controllerIndex in 0 until queueSize) {
+        val instAtIdx = instanceIdAt(controllerIndex)
+        val matchesInst = (liveInstId <= 0L) || (instAtIdx <= 0L) || (instAtIdx == liveInstId)
+        if ((idAt(controllerIndex) == liveSongId) && matchesInst) return controllerIndex
+    }
+    if (liveInstId > 0L) {
+        for (i in 0 until queueSize) {
+            if ((idAt(i) == liveSongId) && (instanceIdAt(i) == liveInstId)) return i
+        }
+    }
+    for (i in 0 until queueSize) {
+        if (idAt(i) == liveSongId) return i
+    }
+    return -1
+}
+
 internal fun coalesceQueueMoves(moves: List<Pair<Int, Int>>): List<Pair<Int, Int>> {
     if (moves.isEmpty()) return emptyList()
     val result = ArrayList<Pair<Int, Int>>(moves.size)
@@ -616,6 +735,52 @@ internal fun <T> insertMediaIdOrderedItem(
     val mutable = items.toMutableList()
     if (anchorIdx >= 0) mutable.add(anchorIdx + 1, newItem) else mutable.add(newItem)
     return mutable
+}
+
+internal fun <T> appendMediaIdOrderedItems(
+    items: List<T>,
+    newItems: List<T>,
+): List<T> = if (newItems.isEmpty()) items else items + newItems
+
+internal data class GenericBatchQueueAppendResult<T>(
+    val queue: List<T>,
+    val originalQueue: List<T>,
+    val currentIndex: Int,
+    val currentItem: T?,
+    val wasEmpty: Boolean,
+)
+
+internal fun <T> resolveGenericBatchQueueAppend(
+    existingQueue: List<T>,
+    existingOriginalQueue: List<T>,
+    itemsToAdd: List<T>,
+    currentIndex: Int,
+    currentItem: T?,
+    isShuffleEnabled: Boolean,
+): GenericBatchQueueAppendResult<T> {
+    if (itemsToAdd.isEmpty()) {
+        return GenericBatchQueueAppendResult(
+            queue = existingQueue,
+            originalQueue = existingOriginalQueue,
+            currentIndex = currentIndex,
+            currentItem = currentItem,
+            wasEmpty = existingQueue.isEmpty(),
+        )
+    }
+    val wasEmpty = existingQueue.isEmpty()
+    val updatedQueue = existingQueue + itemsToAdd
+    val updatedOriginal = if (isShuffleEnabled) {
+        existingOriginalQueue + itemsToAdd
+    } else {
+        updatedQueue
+    }
+    return GenericBatchQueueAppendResult(
+        queue = updatedQueue,
+        originalQueue = updatedOriginal,
+        currentIndex = if (wasEmpty) 0 else currentIndex,
+        currentItem = if (wasEmpty) itemsToAdd.first() else currentItem,
+        wasEmpty = wasEmpty,
+    )
 }
 
 internal fun <T> removeMediaIdOrderedItem(

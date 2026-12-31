@@ -131,4 +131,48 @@ class BtCodecWarmUpEngineTest {
         assertEquals(BtWarmUpAction.COMPLETE_AND_PASS_REAL, engine.nextAction(6_000L))
         assertFalse(engine.isWarmingUp)
     }
+
+    @Test
+    fun `gapless transition from ACTIVE_SHIFTED preserves monotonic wire PTS and accumulates shift`() {
+        val engine = BtCodecWarmUpEngine(safetyTimeoutMs = 3_000L)
+        engine.beginWarmUp(
+            anchorPtsUs = 0L,
+            sampleRateHz = 44_100,
+            frameBytes = 4,
+            warmUpMs = 20,
+            generation = 1L,
+            nowMs = 1_000L,
+        )
+        val chunk1 = engine.computeSilenceChunkBytes()
+        engine.onSilenceConsumed(consumedBytes = chunk1, fullyDrained = true)
+        val shift1 = engine.currentSilencePtsUs()
+        assertTrue(shift1 > 0L)
+        engine.markSwitchCompleted(generation = 1L)
+        assertEquals(BtWarmUpAction.COMPLETE_AND_PASS_REAL, engine.nextAction(1_020L))
+        assertEquals(shift1, engine.ptsShiftUs)
+
+        val track2AnchorUs = 180_000_000L
+        engine.beginWarmUp(
+            anchorPtsUs = track2AnchorUs,
+            sampleRateHz = 96_000,
+            frameBytes = 8,
+            warmUpMs = 20,
+            generation = 2L,
+            nowMs = 2_000L,
+        )
+        assertEquals(track2AnchorUs + shift1, engine.currentSilencePtsUs())
+        assertEquals(179_980_000L, engine.adjustPositionUs(179_980_000L + shift1))
+        assertEquals(track2AnchorUs, engine.adjustPositionUs(track2AnchorUs + shift1 + 5_000L))
+
+        val chunk2 = engine.computeSilenceChunkBytes()
+        engine.onSilenceConsumed(consumedBytes = chunk2, fullyDrained = true)
+        assertEquals(track2AnchorUs + shift1 + 20_000L, engine.currentSilencePtsUs())
+        engine.markSwitchCompleted(generation = 2L)
+        assertEquals(BtWarmUpAction.COMPLETE_AND_PASS_REAL, engine.nextAction(2_020L))
+
+        val expectedTotalShift = shift1 + 20_000L
+        assertEquals(expectedTotalShift, engine.ptsShiftUs)
+        assertEquals(track2AnchorUs + expectedTotalShift, engine.adjustInputPtsUs(track2AnchorUs))
+        assertEquals(track2AnchorUs + 50_000L, engine.adjustPositionUs(track2AnchorUs + expectedTotalShift + 50_000L))
+    }
 }

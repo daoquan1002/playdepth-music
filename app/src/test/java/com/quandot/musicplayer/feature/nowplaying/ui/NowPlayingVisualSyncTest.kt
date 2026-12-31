@@ -1,4 +1,4 @@
-/** NowPlayingVisualSyncTest — Unit tests for portrait slot math, atomic visual sync, and spam-skip fade gating. */
+/** NowPlayingVisualSyncTest — Unit tests for portrait slot math, atomic visual sync, and track-change fade gating. */
 package com.quandot.musicplayer.feature.nowplaying.ui
 
 import org.junit.Assert.assertEquals
@@ -11,33 +11,11 @@ import org.junit.Test
 class NowPlayingVisualSyncTest {
 
     @Test
-    fun `resolveNextRapidSkipState enters spam within window and resets after cooldown`() {
-        assertFalse(resolveNextRapidSkipState(elapsedSinceLastChangeMs = -1L, wasRapidSkip = false))
-        assertFalse(resolveNextRapidSkipState(elapsedSinceLastChangeMs = 900L, wasRapidSkip = false))
-        assertTrue(resolveNextRapidSkipState(elapsedSinceLastChangeMs = 450L, wasRapidSkip = false))
-        assertTrue(resolveNextRapidSkipState(elapsedSinceLastChangeMs = 120L, wasRapidSkip = false))
-        assertTrue(resolveNextRapidSkipState(elapsedSinceLastChangeMs = 550L, wasRapidSkip = true))
-        assertFalse(resolveNextRapidSkipState(elapsedSinceLastChangeMs = 550L, wasRapidSkip = false))
-        assertFalse(resolveNextRapidSkipState(elapsedSinceLastChangeMs = 601L, wasRapidSkip = true))
-    }
-
-    @Test
-    fun `shouldBypassFadeForTrackChange enables fade only for normal distinct-album switches`() {
+    fun `shouldBypassFadeForTrackChange enables fade for distinct-album switches when visible`() {
         assertFalse(
             shouldBypassFadeForTrackChange(
                 prevAlbumKey = "album_a",
                 nextAlbumKey = "album_b",
-                isRapidSkip = false,
-                animationsEnabled = true,
-                isScreenVisible = true,
-                isMotionTransitioning = false,
-            ),
-        )
-        assertTrue(
-            shouldBypassFadeForTrackChange(
-                prevAlbumKey = "album_a",
-                nextAlbumKey = "album_b",
-                isRapidSkip = true,
                 animationsEnabled = true,
                 isScreenVisible = true,
                 isMotionTransitioning = false,
@@ -47,7 +25,6 @@ class NowPlayingVisualSyncTest {
             shouldBypassFadeForTrackChange(
                 prevAlbumKey = "album_a",
                 nextAlbumKey = "album_a",
-                isRapidSkip = false,
                 animationsEnabled = true,
                 isScreenVisible = true,
                 isMotionTransitioning = false,
@@ -57,7 +34,6 @@ class NowPlayingVisualSyncTest {
             shouldBypassFadeForTrackChange(
                 prevAlbumKey = null,
                 nextAlbumKey = "album_a",
-                isRapidSkip = false,
                 animationsEnabled = true,
                 isScreenVisible = true,
                 isMotionTransitioning = false,
@@ -67,7 +43,6 @@ class NowPlayingVisualSyncTest {
             shouldBypassFadeForTrackChange(
                 prevAlbumKey = "album_a",
                 nextAlbumKey = "album_b",
-                isRapidSkip = false,
                 animationsEnabled = false,
                 isScreenVisible = true,
                 isMotionTransitioning = false,
@@ -77,7 +52,6 @@ class NowPlayingVisualSyncTest {
             shouldBypassFadeForTrackChange(
                 prevAlbumKey = "album_a",
                 nextAlbumKey = "album_b",
-                isRapidSkip = false,
                 animationsEnabled = true,
                 isScreenVisible = false,
                 isMotionTransitioning = false,
@@ -87,7 +61,6 @@ class NowPlayingVisualSyncTest {
             shouldBypassFadeForTrackChange(
                 prevAlbumKey = "album_a",
                 nextAlbumKey = "album_b",
-                isRapidSkip = false,
                 animationsEnabled = true,
                 isScreenVisible = true,
                 isMotionTransitioning = true,

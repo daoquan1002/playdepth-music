@@ -5,10 +5,13 @@
 package com.quandot.musicplayer.core.audio
 
 import androidx.media3.common.Player
+import androidx.media3.session.CommandButton
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+import com.quandot.musicplayer.R
 
 // ═══ Unit Tests ═══
 class ShuffleAndSessionSyncTest {
@@ -98,6 +101,59 @@ class ShuffleAndSessionSyncTest {
             listOf("10#1", "20#2", "30#3", "99#4"),
             insertMediaIdOrderedItem(original, anchorMediaId = "77#7", newItem = "99#4", appendAtEnd = false) { it },
         )
+    }
+
+    @Test
+    fun appendMediaIdOrderedItems_appendsPreservingOrderAndSkipsEmptyInput() {
+        val original = listOf("10#1", "20#2")
+        assertEquals(original, appendMediaIdOrderedItems(original, emptyList()))
+        assertEquals(
+            listOf("10#1", "20#2", "30#3", "40#4"),
+            appendMediaIdOrderedItems(original, listOf("30#3", "40#4")),
+        )
+    }
+
+    @Test
+    fun resolveGenericBatchQueueAppend_handlesEmptyAndNonEmptyQueuesWithShuffle() {
+        val emptyAppended = resolveGenericBatchQueueAppend(
+            existingQueue = emptyList(),
+            existingOriginalQueue = emptyList(),
+            itemsToAdd = listOf("1#1", "2#2"),
+            currentIndex = 0,
+            currentItem = null,
+            isShuffleEnabled = false,
+        )
+        assertTrue(emptyAppended.wasEmpty)
+        assertEquals(listOf("1#1", "2#2"), emptyAppended.queue)
+        assertEquals(listOf("1#1", "2#2"), emptyAppended.originalQueue)
+        assertEquals(0, emptyAppended.currentIndex)
+        assertEquals("1#1", emptyAppended.currentItem)
+
+        val shuffledAppended = resolveGenericBatchQueueAppend(
+            existingQueue = listOf("2#2", "1#1"),
+            existingOriginalQueue = listOf("1#1", "2#2"),
+            itemsToAdd = listOf("3#3", "4#4"),
+            currentIndex = 1,
+            currentItem = "1#1",
+            isShuffleEnabled = true,
+        )
+        assertFalse(shuffledAppended.wasEmpty)
+        assertEquals(listOf("2#2", "1#1", "3#3", "4#4"), shuffledAppended.queue)
+        assertEquals(listOf("1#1", "2#2", "3#3", "4#4"), shuffledAppended.originalQueue)
+        assertEquals(1, shuffledAppended.currentIndex)
+        assertEquals("1#1", shuffledAppended.currentItem)
+
+        val noOp = resolveGenericBatchQueueAppend(
+            existingQueue = listOf("1#1"),
+            existingOriginalQueue = listOf("1#1"),
+            itemsToAdd = emptyList(),
+            currentIndex = 0,
+            currentItem = "1#1",
+            isShuffleEnabled = false,
+        )
+        assertFalse(noOp.wasEmpty)
+        assertEquals(listOf("1#1"), noOp.queue)
+        assertEquals(0, noOp.currentIndex)
     }
 
     @Test
@@ -375,5 +431,104 @@ class ShuffleAndSessionSyncTest {
         assertTrue(shouldPushLocalDesyncedQueueOnReconnect(localQueueMutationPending = true, hasLocalQueue = true))
         assertFalse(shouldPushLocalDesyncedQueueOnReconnect(localQueueMutationPending = false, hasLocalQueue = true))
         assertFalse(shouldPushLocalDesyncedQueueOnReconnect(localQueueMutationPending = true, hasLocalQueue = false))
+    }
+
+    @Test
+    fun resolveGenericShuffleAnchorIndex_prefersLiveControllerTrackOnRepeatTransitionAndFallsBackSafely() {
+        val songIds = longArrayOf(10L, 20L, 10L, 30L)
+        val instanceIds = longArrayOf(1L, 2L, 3L, 4L)
+
+        assertEquals(
+            0,
+            resolveGenericShuffleAnchorIndex(
+                queueSize = songIds.size,
+                idAt = { songIds[it] },
+                instanceIdAt = { instanceIds[it] },
+                liveMediaId = "10#1",
+                controllerIndex = 0,
+                optimisticIndex = 3,
+                currentSongId = 30L,
+                currentInstanceId = 4L,
+            ),
+        )
+        assertEquals(
+            2,
+            resolveGenericShuffleAnchorIndex(
+                queueSize = songIds.size,
+                idAt = { songIds[it] },
+                instanceIdAt = { instanceIds[it] },
+                liveMediaId = "10#3",
+                controllerIndex = -1,
+                optimisticIndex = 0,
+                currentSongId = 10L,
+                currentInstanceId = 1L,
+            ),
+        )
+        assertEquals(
+            3,
+            resolveGenericShuffleAnchorIndex(
+                queueSize = songIds.size,
+                idAt = { songIds[it] },
+                instanceIdAt = { instanceIds[it] },
+                liveMediaId = null,
+                controllerIndex = 0,
+                optimisticIndex = 1,
+                currentSongId = 30L,
+                currentInstanceId = 4L,
+            ),
+        )
+        assertEquals(
+            1,
+            resolveGenericShuffleAnchorIndex(
+                queueSize = songIds.size,
+                idAt = { songIds[it] },
+                instanceIdAt = { instanceIds[it] },
+                liveMediaId = null,
+                controllerIndex = -1,
+                optimisticIndex = 1,
+                currentSongId = 99L,
+                currentInstanceId = 9L,
+            ),
+        )
+        assertEquals(
+            -1,
+            resolveGenericShuffleAnchorIndex(
+                queueSize = 0,
+                idAt = { 0L },
+                instanceIdAt = { 0L },
+                liveMediaId = null,
+                controllerIndex = 0,
+                optimisticIndex = 0,
+                currentSongId = null,
+                currentInstanceId = 0L,
+            ),
+        )
+    }
+
+    @Test
+    fun nextRepeatMode_cyclesOffAllOneOff() {
+        assertEquals(Player.REPEAT_MODE_ALL, nextRepeatMode(Player.REPEAT_MODE_OFF))
+        assertEquals(Player.REPEAT_MODE_ONE, nextRepeatMode(Player.REPEAT_MODE_ALL))
+        assertEquals(Player.REPEAT_MODE_OFF, nextRepeatMode(Player.REPEAT_MODE_ONE))
+    }
+
+    @Test
+    fun resolveMediaSessionButtonIcons_mapsPlayerIconVariantsForAllStates() {
+        val offOff = resolveMediaSessionButtonIcons(shuffleEnabled = false, repeatMode = Player.REPEAT_MODE_OFF)
+        assertEquals(R.drawable.ic_shuffle, offOff.shuffleIconRes)
+        assertEquals(CommandButton.ICON_SHUFFLE_OFF, offOff.shuffleIconConst)
+        assertEquals(R.drawable.ic_repeat, offOff.repeatIconRes)
+        assertEquals(CommandButton.ICON_REPEAT_OFF, offOff.repeatIconConst)
+
+        val onAll = resolveMediaSessionButtonIcons(shuffleEnabled = true, repeatMode = Player.REPEAT_MODE_ALL)
+        assertEquals(R.drawable.ic_shuffle_on, onAll.shuffleIconRes)
+        assertEquals(CommandButton.ICON_SHUFFLE_ON, onAll.shuffleIconConst)
+        assertEquals(R.drawable.ic_repeat_all, onAll.repeatIconRes)
+        assertEquals(CommandButton.ICON_REPEAT_ALL, onAll.repeatIconConst)
+
+        val onOne = resolveMediaSessionButtonIcons(shuffleEnabled = true, repeatMode = Player.REPEAT_MODE_ONE)
+        assertEquals(R.drawable.ic_shuffle_on, onOne.shuffleIconRes)
+        assertEquals(R.drawable.ic_repeat_one, onOne.repeatIconRes)
+        assertEquals(CommandButton.ICON_REPEAT_ONE, onOne.repeatIconConst)
     }
 }

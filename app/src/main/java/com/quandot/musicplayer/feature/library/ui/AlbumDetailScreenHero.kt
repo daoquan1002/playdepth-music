@@ -6,7 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,12 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,8 +24,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,10 +46,12 @@ import com.quandot.musicplayer.core.model.Album
 import com.quandot.musicplayer.core.model.AlbumSortOption
 import com.quandot.musicplayer.core.model.NATURAL_TEXT_COMPARATOR
 import com.quandot.musicplayer.core.model.Song
+import com.quandot.musicplayer.feature.library.ui.components.CollectionPlaybackActionBar
 import com.quandot.musicplayer.feature.library.ui.components.SONG_ROW_DURATION_END_OFFSET
 import com.quandot.musicplayer.feature.library.ui.components.SONG_ROW_ITEM_GAP
 import com.quandot.musicplayer.feature.library.ui.components.SongDurationColumn
 import com.quandot.musicplayer.feature.library.ui.components.SongRowMoreButton
+import com.quandot.musicplayer.feature.library.ui.components.showAddedSongsToQueueToast
 
 // ═══ Constants & Shapes ═══
 internal const val NO_TRACK_NUMBER_LABEL = "-"
@@ -74,6 +70,8 @@ internal val ALBUM_HERO_SHAPE_LANDSCAPE = RoundedCornerShape(16.dp)
 
 internal val ALBUM_HERO_SHAPE_PHONE = RoundedCornerShape(18.dp)
 
+internal val ALBUM_ACTION_BAR_MAX_WIDTH = 520.dp
+
 // ═══ Album Centered Hero ═══
 @Composable
 internal fun AlbumCenteredHeroContent(
@@ -84,11 +82,14 @@ internal fun AlbumCenteredHeroContent(
     isCompactHeight: Boolean,
     isLandscapePane: Boolean,
     isTablet: Boolean,
+    albumTheme: AlbumDetailClassicTheme,
     viewModel: MusicViewModel,
     onArtistClick: ((String) -> Unit)?,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
+    val context = LocalContext.current
+    val resources = LocalResources.current
     val artSize = when {
         isTablet && isCompactHeight -> 208.dp
         isTablet -> 244.dp
@@ -126,7 +127,7 @@ internal fun AlbumCenteredHeroContent(
             modifier = Modifier
                 .size(artSize)
                 .background(colorScheme.surfaceContainerLow, artShape)
-                .border(1.dp, colorScheme.outlineVariant.copy(alpha = 0.24f), artShape),
+                .border(1.dp, albumTheme.coverBorderColor, artShape),
         ) {
             AlbumArtImage(
                 album = album,
@@ -146,7 +147,7 @@ internal fun AlbumCenteredHeroContent(
                 else -> typography.headlineSmall
             },
             fontWeight = FontWeight.Bold,
-            color = colorScheme.onSurface,
+            color = albumTheme.primaryInk,
             textAlign = TextAlign.Center,
             modifier = Modifier
                 .fillMaxWidth()
@@ -183,7 +184,7 @@ internal fun AlbumCenteredHeroContent(
         Text(
             text = metaSummary,
             style = typography.bodySmall,
-            color = colorScheme.onSurfaceVariant,
+            color = albumTheme.secondaryInk,
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -194,63 +195,30 @@ internal fun AlbumCenteredHeroContent(
 
         Spacer(modifier = Modifier.height(if (isLandscapePane) 12.dp else 18.dp))
 
-        val btnModifier = if (isTablet) {
-            Modifier.widthIn(min = 152.dp).height(44.dp)
+        val actionBarModifier = if (isTablet) {
+            Modifier.widthIn(max = ALBUM_ACTION_BAR_MAX_WIDTH).fillMaxWidth()
         } else {
-            Modifier.weight(1f).height(if (isLandscapePane) 40.dp else 44.dp)
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = if (isLandscapePane) 0.dp else 4.dp)
         }
-        val btnContentPadding = PaddingValues(
-            horizontal = if (isLandscapePane) 12.dp else 18.dp,
-            vertical = if (isLandscapePane) 8.dp else 10.dp,
-        )
-        Row(
-            modifier = if (isTablet) {
-                Modifier.fillMaxWidth()
-            } else {
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = if (isLandscapePane) 0.dp else 4.dp)
+        CollectionPlaybackActionBar(
+            onAddAllToQueue = {
+                if (sortedSongs.isNotEmpty()) {
+                    val addedCount = viewModel.addSongsToQueue(sortedSongs, sourceName = album.title)
+                    showAddedSongsToQueueToast(context, resources, addedCount)
+                }
             },
-            horizontalArrangement = Arrangement.spacedBy(
-                space = if (isLandscapePane) 8.dp else 12.dp,
-                alignment = Alignment.CenterHorizontally,
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Button(
-                onClick = { if (sortedSongs.isNotEmpty()) viewModel.playAll(sortedSongs, sourceName = album.title) },
-                enabled = sortedSongs.isNotEmpty(),
-                shape = ALBUM_BUTTON_PILL_SHAPE,
-                contentPadding = btnContentPadding,
-                modifier = btnModifier,
-            ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = stringResource(R.string.action_play_all),
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            FilledTonalButton(
-                onClick = { if (sortedSongs.isNotEmpty()) viewModel.shuffleAll(sortedSongs, sourceName = album.title) },
-                enabled = sortedSongs.isNotEmpty(),
-                shape = ALBUM_BUTTON_PILL_SHAPE,
-                contentPadding = btnContentPadding,
-                modifier = btnModifier,
-            ) {
-                Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = stringResource(if (isLandscapePane) R.string.action_shuffle_short else R.string.action_shuffle),
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+            onPlayAll = { if (sortedSongs.isNotEmpty()) viewModel.playAll(sortedSongs, sourceName = album.title) },
+            onShuffleAll = { if (sortedSongs.isNotEmpty()) viewModel.shuffleAll(sortedSongs, sourceName = album.title) },
+            enabled = sortedSongs.isNotEmpty(),
+            buttonHeight = if (isLandscapePane) 40.dp else 44.dp,
+            buttonSpacing = if (isLandscapePane) 8.dp else 12.dp,
+            buttonShape = ALBUM_BUTTON_PILL_SHAPE,
+            tonalContainerColor = albumTheme.chipContainerColor,
+            tonalContentColor = albumTheme.chipContentColor,
+            modifier = actionBarModifier,
+        )
     }
 }
 
@@ -263,6 +231,7 @@ internal fun AlbumSongRow(
     moreDesc: String,
     constrainWidth: Boolean,
     maxListContentWidth: Dp,
+    albumTheme: AlbumDetailClassicTheme,
     onSongClick: (Song) -> Unit,
     onMoreClick: (Song) -> Unit,
 ) {
@@ -287,7 +256,7 @@ internal fun AlbumSongRow(
             modifier = Modifier
                 .size(34.dp)
                 .then(
-                    if (isCurrent) Modifier.background(colorScheme.primaryContainer, ALBUM_SONG_THUMB_SHAPE)
+                    if (isCurrent) Modifier.background(albumTheme.currentBadgeContainerColor, ALBUM_SONG_THUMB_SHAPE)
                     else Modifier,
                 ),
             contentAlignment = Alignment.Center,
@@ -295,7 +264,7 @@ internal fun AlbumSongRow(
             if (isCurrent) {
                 QueueEqualizerIndicator(
                     isPlaying = isCurrentPlaying,
-                    barColor = colorScheme.onPrimaryContainer,
+                    barColor = albumTheme.currentBadgeContentColor,
                     modifier = Modifier.size(16.dp),
                 )
             } else {
@@ -303,7 +272,7 @@ internal fun AlbumSongRow(
                     text = if (song.trackNumber > 0) "${song.trackNumber}" else NO_TRACK_NUMBER_LABEL,
                     style = typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
-                    color = colorScheme.onSurfaceVariant,
+                    color = albumTheme.secondaryInk,
                 )
             }
         }
@@ -315,14 +284,14 @@ internal fun AlbumSongRow(
                 text = song.title,
                 style = typography.bodyLarge,
                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                color = if (isCurrent) colorScheme.primary else colorScheme.onSurface,
+                color = if (isCurrent) colorScheme.primary else albumTheme.primaryInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = localizedArtistName(song.artist),
                 style = typography.bodySmall,
-                color = colorScheme.onSurfaceVariant,
+                color = albumTheme.secondaryInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -331,7 +300,7 @@ internal fun AlbumSongRow(
         SongDurationColumn(
             song = song,
             durationStyle = typography.labelMedium,
-            durationColor = if (isCurrent) colorScheme.primary else colorScheme.onSurfaceVariant,
+            durationColor = if (isCurrent) colorScheme.primary else albumTheme.secondaryInk,
             modifier = Modifier
                 .padding(start = (SONG_ROW_ITEM_GAP - SONG_ROW_DURATION_END_OFFSET).coerceAtLeast(0.dp))
                 .offset(x = SONG_ROW_DURATION_END_OFFSET),
@@ -339,7 +308,7 @@ internal fun AlbumSongRow(
 
         SongRowMoreButton(
             contentDescription = moreDesc,
-            tint = if (isCurrent) colorScheme.primary else colorScheme.onSurfaceVariant,
+            tint = if (isCurrent) colorScheme.primary else albumTheme.secondaryInk,
             onClick = onMoreItem,
         )
     }

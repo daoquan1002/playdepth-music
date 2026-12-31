@@ -123,7 +123,7 @@ internal fun FoldersVolumeLazyList(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.fillMaxSize(),
     ) {
-        if (activeVolume == null || currentDirLevel == null) {
+        if (activeVolume == null || currentBrowsePath.isBlank()) {
             if (storageVolumes.isNotEmpty()) {
                 item(key = "local_storage_root_header", contentType = "section_header") {
                     Row(
@@ -213,7 +213,7 @@ internal fun FoldersVolumeLazyList(
                     }
                 }
             }
-        } else {
+        } else if (currentDirLevel != null) {
             items(
                 items = currentDirLevel.subDirectories,
                 key = { "dir_${it.path}" },

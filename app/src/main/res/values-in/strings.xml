@@ -120,6 +120,8 @@
     <string name="playlist_delete_title">Hapus playlist?</string>
     <string name="playlist_delete_msg">Yakin ingin menghapus "%1$s"? Lagu di perangkat Anda tidak akan dihapus.</string>
     <string name="playlist_removed_song_toast">Lagu dihapus dari playlist</string>
+    <string name="playlist_edit_done">Selesai mengedit</string>
+    <string name="playlist_saved_toast">Perubahan playlist disimpan</string>
 
     <!-- Song Actions & Dialogs -->
     <string name="song_action_play_now">Putar sekarang</string>
@@ -390,8 +392,6 @@
     <string name="settings_cat_library_title">Pengelolaan pustaka</string>
     <string name="settings_cat_debug_title">Debugging</string>
     <string name="settings_cat_backup_title">Cadangan &amp; Pemulihan</string>
-    <string name="settings_backup_section_title">Cadangan &amp; Pemulihan data</string>
-    <string name="settings_backup_info">Mencakup setelan aplikasi, profil equalizer (DSP) &amp; konfigurasi kustom, terjemahan lirik &amp; kunci API BYOK, server &amp; kata sandi WebDAV, wallpaper kustom, playlist, favorit, dan riwayat pemutaran.</string>
     <string name="settings_backup_create_title">Buat file cadangan</string>
     <string name="settings_backup_restore_title">Pulihkan dari cadangan</string>
     <string name="toast_backup_saved">Cadangan berhasil disimpan</string>
@@ -467,12 +467,6 @@
     </plurals>
     <plurals name="folder_count">
         <item quantity="other">%1$d folder</item>
-    </plurals>
-    <plurals name="playlist_count">
-        <item quantity="other">%1$d playlist</item>
-    </plurals>
-    <plurals name="favorite_count">
-        <item quantity="other">%1$d favorit</item>
     </plurals>
     <plurals name="album_card_subtitle">
         <item quantity="other">%1$s • %2$d lagu</item>
@@ -680,15 +674,6 @@
     <string name="dsp_device_switch_back">Gunakan %1$s</string>
 
     <!-- Playback Options Sub-Page -->
-    <string name="settings_playback_bypassed_note">Dilewati untuk Bit-Perfect / DSD</string>
-    <string name="settings_pb_card_playback_title">Transisi &amp; Pemutaran</string>
-    <string name="settings_pb_gapless_title">Pemutaran Tanpa Jeda</string>
-    <string name="settings_pb_gapless_desc">Putar trek berurutan dengan mulus tanpa jeda.</string>
-    <string name="settings_pb_fade_play_pause_title">Fade saat Putar / Jeda</string>
-    <string name="settings_pb_fade_play_pause_desc">Peningkatan volume singkat (~200 ms) untuk mencegah bunyi letupan.</string>
-    <string name="settings_pb_skip_silence_title">Lewati Hening</string>
-    <string name="settings_pb_skip_silence_desc">Potong bagian hening otomatis di antara atau di dalam trek.</string>
-
     <string name="settings_pb_card_queue_title">Antrean &amp; Kontrol</string>
     <string name="settings_pb_restore_title">Pulihkan Sesi Pemutaran</string>
     <string name="settings_pb_restore_off">Nonaktif</string>
@@ -742,17 +727,10 @@
     <string name="song_action_remove_history">Hapus dari riwayat pemutaran</string>
     <string name="lyrics_attribution_provider">Lirik dari %1$s</string>
     <string name="lyrics_attribution_submitter">Dikurasi oleh %1$s</string>
-    <string name="toast_backup_restored_summary">Cadangan dipulihkan (%1$s)</string>
-    <string name="toast_backup_restored_eq_item">Equalizer</string>
+    <string name="toast_backup_restored_summary">Cadangan dipulihkan</string>
     <string name="toast_backup_error_empty">File cadangan yang dipilih kosong</string>
     <string name="toast_backup_error_invalid">File cadangan tidak valid atau tidak didukung</string>
     <string name="toast_backup_error_corrupt">File cadangan rusak atau tidak dapat dibaca</string>
-    <plurals name="webdav_account_count">
-        <item quantity="other">%1$d server WebDAV</item>
-    </plurals>
-    <plurals name="lyrics_byok_key_count">
-        <item quantity="other">%1$d kunci API</item>
-    </plurals>
 
     <!-- Listening History Play Count -->
     <string name="sort_option_most_played">Paling sering diputar</string>
@@ -761,9 +739,6 @@
         <item quantity="other">Diputar %d kali</item>
     </plurals>
 
-    <string name="welcome_perm_notif_title">Notifikasi Pemutaran</string>
-    <string name="welcome_perm_notif_desc">Menampilkan kontrol pemutaran di panel notifikasi dan layar kunci saat musik diputar di latar belakang.</string>
-    <string name="welcome_perm_notif_optional">Opsional</string>
 
     <!-- Bluetooth A2DP Codec Control & LDAC Auto-Match -->
     <string name="bt_perm_grant_btn">Berikan Izin</string>
@@ -771,25 +746,11 @@
     <string name="bt_connected_device_title">Perangkat terhubung</string>
     <string name="bt_settings_card_title">Pengaturan Bluetooth</string>
     <string name="bt_auto_card_title">Auto-Match</string>
-    <string name="bt_device_none">Tidak ada perangkat Bluetooth yang terhubung</string>
     <string name="bt_device_battery">Baterai %d%%</string>
-    <string name="bt_device_volume">Volume Media %1$d / %2$d</string>
-    <string name="bt_refresh">Muat ulang</string>
-    <string name="bt_diag_card_title">Diagnostik</string>
-    <string name="bt_diag_access_rw">Baca / Tulis</string>
-    <string name="bt_diag_access_ro">Hanya Baca</string>
-    <string name="bt_diag_access_none">Tidak Tersedia</string>
-    <string name="bt_diag_switching">Menerapkan &amp; memverifikasi…</string>
-    <string name="bt_result_applied">Diterapkan (terverifikasi)</string>
-    <string name="bt_result_partial">Dikembalikan / sebagian: %s</string>
-    <string name="bt_result_restricted">Diblokir oleh sistem: %s</string>
-    <string name="bt_result_failed">Gagal: %s</string>
-    <string name="bt_manual_card_title">Kontrol Codec Manual</string>
     <string name="bt_manual_codec">Codec Audio</string>
     <string name="bt_manual_sample_rate">Sample Rate Audio</string>
     <string name="bt_manual_bit_depth">Bit-Depth Audio</string>
     <string name="bt_manual_channel_mode">Mode Kanal Audio</string>
-    <string name="bt_manual_ldac_quality">Kualitas Pemutaran LDAC</string>
     <string name="bt_manual_playback_quality">Kualitas Pemutaran</string>
     <string name="bt_quality_high">Tinggi (%s)</string>
     <string name="bt_quality_mid">Seimbang (%s)</string>
@@ -806,9 +767,7 @@
     <string name="bt_auto_bits_policy_title">Kebijakan Bit-Depth</string>
     <string name="bt_policy_exact">Persis (16→16, 24→24, 32→32)</string>
     <string name="bt_policy_cap_24">Batasi di 24-bit (Direkomendasikan)</string>
-    <string name="bt_policy_min_24">Minimum 24-bit (Headroom DSP)</string>
     <string name="bt_policy_min_32">Minimum 32-bit (Ruang DSP)</string>
-    <string name="bt_auto_ldac_quality_title">Kualitas LDAC Pilihan</string>
     <string name="bt_auto_preferred_quality_title">Kualitas Pemutaran Pilihan</string>
     <string name="bt_auto_force_stereo_title">Paksa Stereo</string>
     <string name="bt_auto_force_stereo_desc">Selalu minta Stereo jika didukung oleh headset</string>
@@ -832,4 +791,11 @@
     <string name="webdav_ssl_reconfirm_badge">Verifikasi SSL</string>
     <string name="webdav_ssl_pin_required_hint">Uji koneksi atau simpan untuk memverifikasi dan menyematkan sertifikat.</string>
     <string name="webdav_ssl_pinned_status">Sertifikat tersemat: %1$s</string>
+
+    <!-- Notification Channels -->
+    <string name="notification_channel_now_playing">Sedang diputar</string>
+    <string name="action_add_list_to_queue">Tambahkan daftar ke antrean</string>
+    <plurals name="toast_added_songs_to_queue">
+        <item quantity="other">%1$d lagu ditambahkan ke antrean</item>
+    </plurals>
 </resources>

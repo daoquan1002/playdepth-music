@@ -181,6 +181,7 @@ data class BackupRestoreResult(
     val equalizerRestored: Boolean = false,
     val equalizerPresetsCount: Int = 0,
     val lyricsByokKeysCount: Int = 0,
+    val bluetoothRestored: Boolean = false,
 )
 
 @Immutable

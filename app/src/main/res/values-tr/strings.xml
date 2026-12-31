@@ -120,6 +120,8 @@
     <string name="playlist_delete_title">Çalma listesi silinsin mi?</string>
     <string name="playlist_delete_msg">"%1$s" çalma listesini silmek istediğinizden emin misiniz? Cihazınızdaki şarkılar silinmeyecektir.</string>
     <string name="playlist_removed_song_toast">Şarkı çalma listesinden kaldırıldı</string>
+    <string name="playlist_edit_done">Düzenlemeyi bitir</string>
+    <string name="playlist_saved_toast">Çalma listesi değişiklikleri kaydedildi</string>
 
     <!-- Song Actions & Dialogs -->
     <string name="song_action_play_now">Şimdi oynat</string>
@@ -390,8 +392,6 @@
     <string name="settings_cat_library_title">Kitaplık yönetimi</string>
     <string name="settings_cat_debug_title">Hata ayıklama</string>
     <string name="settings_cat_backup_title">Yedekleme &amp; Geri yükleme</string>
-    <string name="settings_backup_section_title">Veri yedekleme &amp; Geri yükleme</string>
-    <string name="settings_backup_info">Uygulama ayarlarını, ekolayzer (DSP) profillerini ve özel yapılandırmaları, şarkı sözü çevirisini ve BYOK API anahtarlarını, WebDAV sunucularını ve parolalarını, özel duvar kağıdını, çalma listelerini, favorileri ve dinleme geçmişini içerir.</string>
     <string name="settings_backup_create_title">Yedekleme dosyası oluştur</string>
     <string name="settings_backup_restore_title">Yedekten geri yükle</string>
     <string name="toast_backup_saved">Yedek başarıyla kaydedildi</string>
@@ -470,14 +470,6 @@
     <plurals name="folder_count">
         <item quantity="one">%1$d klasör</item>
         <item quantity="other">%1$d klasör</item>
-    </plurals>
-    <plurals name="playlist_count">
-        <item quantity="one">%1$d çalma listesi</item>
-        <item quantity="other">%1$d çalma listesi</item>
-    </plurals>
-    <plurals name="favorite_count">
-        <item quantity="one">%1$d favori</item>
-        <item quantity="other">%1$d favori</item>
     </plurals>
     <plurals name="album_card_subtitle">
         <item quantity="one">%1$s • %2$d şarkı</item>
@@ -695,15 +687,6 @@
     <string name="dsp_device_switch_back">%1$s kullan</string>
 
     <!-- Playback Options Sub-Page -->
-    <string name="settings_playback_bypassed_note">Bit-Perfect / DSD için atlanır</string>
-    <string name="settings_pb_card_playback_title">Geçişler ve Oynatma</string>
-    <string name="settings_pb_gapless_title">Kesintisiz Oynatma</string>
-    <string name="settings_pb_gapless_desc">Ardışık parçaları boşluk olmadan akıcı şekilde oynatın.</string>
-    <string name="settings_pb_fade_play_pause_title">Oynat / Duraklat Geçişi</string>
-    <string name="settings_pb_fade_play_pause_desc">Ses patlamalarını önlemek için kısa ses geçişi (~200 ms).</string>
-    <string name="settings_pb_skip_silence_title">Sessizliği Atla</string>
-    <string name="settings_pb_skip_silence_desc">Parçalar arasındaki veya içindeki sessiz bölümleri otomatik kes.</string>
-
     <string name="settings_pb_card_queue_title">Sıra ve Kontroller</string>
     <string name="settings_pb_restore_title">Oynatma Oturumunu Geri Yükle</string>
     <string name="settings_pb_restore_off">Kapalı</string>
@@ -757,19 +740,10 @@
     <string name="song_action_remove_history">Dinleme geçmişinden kaldır</string>
     <string name="lyrics_attribution_provider">%1$s kaynaklı şarkı sözleri</string>
     <string name="lyrics_attribution_submitter">%1$s tarafından düzenlendi</string>
-    <string name="toast_backup_restored_summary">Yedek geri yüklendi (%1$s)</string>
-    <string name="toast_backup_restored_eq_item">Ekolayzer</string>
+    <string name="toast_backup_restored_summary">Yedek geri yüklendi</string>
     <string name="toast_backup_error_empty">Seçilen yedekleme dosyası boş</string>
     <string name="toast_backup_error_invalid">Geçersiz veya desteklenmeyen yedekleme dosyası</string>
     <string name="toast_backup_error_corrupt">Yedekleme dosyası bozuk veya okunamıyor</string>
-    <plurals name="webdav_account_count">
-        <item quantity="one">%1$d WebDAV sunucusu</item>
-        <item quantity="other">%1$d WebDAV sunucusu</item>
-    </plurals>
-    <plurals name="lyrics_byok_key_count">
-        <item quantity="one">%1$d API anahtarı</item>
-        <item quantity="other">%1$d API anahtarı</item>
-    </plurals>
 
     <!-- Listening History Play Count -->
     <string name="sort_option_most_played">En çok dinlenenler</string>
@@ -779,9 +753,6 @@
         <item quantity="other">%d kez dinlendi</item>
     </plurals>
 
-    <string name="welcome_perm_notif_title">Oynatma Bildirimleri</string>
-    <string name="welcome_perm_notif_desc">Müzik arka planda çalarken bildirim panelinde ve kilit ekranında oynatma denetimlerini gösterir.</string>
-    <string name="welcome_perm_notif_optional">İsteğe bağlı</string>
 
     <!-- Bluetooth A2DP Codec Control & LDAC Auto-Match -->
     <string name="bt_perm_grant_btn">İzin Ver</string>
@@ -789,25 +760,11 @@
     <string name="bt_connected_device_title">Bağlı Cihaz</string>
     <string name="bt_settings_card_title">Bluetooth Ayarları</string>
     <string name="bt_auto_card_title">Auto-Match</string>
-    <string name="bt_device_none">Bağlı Bluetooth cihazı yok</string>
     <string name="bt_device_battery">Pil %d%%</string>
-    <string name="bt_device_volume">Medya Sesi %1$d / %2$d</string>
-    <string name="bt_refresh">Yenile</string>
-    <string name="bt_diag_card_title">Tanılama</string>
-    <string name="bt_diag_access_rw">Okuma / Yazma</string>
-    <string name="bt_diag_access_ro">Salt Okunur</string>
-    <string name="bt_diag_access_none">Kullanılamıyor</string>
-    <string name="bt_diag_switching">Uygulanıyor ve doğrulanıyor…</string>
-    <string name="bt_result_applied">Uygulandı (doğrulandı)</string>
-    <string name="bt_result_partial">Geri alındı / kısmi: %s</string>
-    <string name="bt_result_restricted">Sistem tarafından engellendi: %s</string>
-    <string name="bt_result_failed">Başarısız: %s</string>
-    <string name="bt_manual_card_title">Manuel Kodek Kontrolü</string>
     <string name="bt_manual_codec">Ses Kodeği</string>
     <string name="bt_manual_sample_rate">Ses Örnekleme Hızı</string>
     <string name="bt_manual_bit_depth">Ses Bit Derinliği</string>
     <string name="bt_manual_channel_mode">Ses Kanal Modu</string>
-    <string name="bt_manual_ldac_quality">LDAC Oynatma Kalitesi</string>
     <string name="bt_manual_playback_quality">Oynatma Kalitesi</string>
     <string name="bt_quality_high">Yüksek (%s)</string>
     <string name="bt_quality_mid">Dengeli (%s)</string>
@@ -824,9 +781,7 @@
     <string name="bt_auto_bits_policy_title">Bit Derinliği İlkesi</string>
     <string name="bt_policy_exact">Tam Eşleşme (16→16, 24→24, 32→32)</string>
     <string name="bt_policy_cap_24">24-bit Sınırı (Önerilen)</string>
-    <string name="bt_policy_min_24">En az 24-bit (DSP Payı)</string>
     <string name="bt_policy_min_32">Minimum 32-bit (DSP Payı)</string>
-    <string name="bt_auto_ldac_quality_title">Tercih Edilen LDAC Kalitesi</string>
     <string name="bt_auto_preferred_quality_title">Tercih Edilen Oynatma Kalitesi</string>
     <string name="bt_auto_force_stereo_title">Stereoyu Zorla</string>
     <string name="bt_auto_force_stereo_desc">Kulaklık desteklediğinde her zaman Stereo iste</string>
@@ -850,4 +805,12 @@
     <string name="webdav_ssl_reconfirm_badge">SSL Doğrula</string>
     <string name="webdav_ssl_pin_required_hint">Sertifikayı doğrulamak ve sabitlemek için bağlantıyı test edin veya kaydedin.</string>
     <string name="webdav_ssl_pinned_status">Sabitlenen sertifika: %1$s</string>
+
+    <!-- Notification Channels -->
+    <string name="notification_channel_now_playing">Şimdi oynatılıyor</string>
+    <string name="action_add_list_to_queue">Listeyi sıraya ekle</string>
+    <plurals name="toast_added_songs_to_queue">
+        <item quantity="one">%1$d şarkı sıraya eklendi</item>
+        <item quantity="other">%1$d şarkı sıraya eklendi</item>
+    </plurals>
 </resources>

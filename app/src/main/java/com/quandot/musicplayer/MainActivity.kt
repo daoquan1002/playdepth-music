@@ -20,7 +20,6 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.LocaleList
-import android.text.TextUtils
 import android.view.KeyEvent
 import android.view.View
 import android.view.Window
@@ -57,6 +56,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.IntentCompat
+import androidx.core.text.layoutDirection
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -66,6 +66,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -74,8 +75,11 @@ import kotlinx.coroutines.launch
 
 import com.quandot.musicplayer.core.artwork.AlbumArtManager
 import com.quandot.musicplayer.core.audio.MusicViewModel
+import com.quandot.musicplayer.core.audio.PlaybackNotificationChannelSync
 import com.quandot.musicplayer.core.audio.PlaybackServiceGateway
 import com.quandot.musicplayer.core.audio.UsbDacManager
+import com.quandot.musicplayer.core.bluetooth.PlayDepthBluetoothCodecManager
+import com.quandot.musicplayer.core.common.AppDispatchers
 import com.quandot.musicplayer.core.common.LocaleUtils
 import com.quandot.musicplayer.core.common.PDLog
 import com.quandot.musicplayer.core.common.PermissionHelper
@@ -99,6 +103,7 @@ private const val STARTUP_UPDATE_CHECK_DELAY_MS = 1_500L
 private const val PENDING_AUDIO_CLIP_LABEL = "audio"
 
 private val hasWarmedProcessCaches = AtomicBoolean(false)
+private val activeMainHostCount = AtomicInteger(0)
 
 // ═══ Policy Contracts ═══
 internal enum class DirectUsbVolumeAction {
@@ -131,6 +136,7 @@ private class SystemBarAppliedState {
 // ═══ Activity Host ═══
 class MainActivity : ComponentActivity() {
     private var isHostInitialized = false
+    private var isRegisteredActiveHost = false
     private var uiHiddenTrimJob: Job? = null
 
     private val isUiForegroundState = mutableStateOf(value = true)
@@ -140,10 +146,21 @@ class MainActivity : ComponentActivity() {
         ViewModelProvider(this)[MusicViewModel::class.java]
     }
 
-    private val notificationPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        PDLog.i(PDLog.UI, "NOTIF_PERM_RESULT", "granted=$granted")
+    @SuppressLint("InlinedApi")
+    private val postWelcomePermissionsLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { results ->
+        val notifGranted = results[Manifest.permission.POST_NOTIFICATIONS]
+        val btConnectGranted = results[Manifest.permission.BLUETOOTH_CONNECT]
+        val btScanGranted = results[Manifest.permission.BLUETOOTH_SCAN]
+        PDLog.i(
+            PDLog.UI,
+            "POST_WELCOME_PERM_RESULT",
+            "notif=$notifGranted btConnect=$btConnectGranted btScan=$btScanGranted",
+        )
+        if ((btConnectGranted == true) || (btScanGranted == true)) {
+            PlayDepthBluetoothCodecManager.refreshPermissionStateIfInitialized(this)
+        }
     }
 
     override fun attachBaseContext(newBase: Context) {
@@ -182,16 +199,25 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        val allowAutoScanOnLaunch = shouldRunAutoLibraryScanOnLaunch(
+            isFreshLaunch = savedInstanceState == null,
+            hasRunningService = PlaybackServiceGateway.isServiceRunning(),
+            hasActiveActivity = activeMainHostCount.get() > 0,
+        )
         isHostInitialized = true
+        if (!isRegisteredActiveHost) {
+            activeMainHostCount.incrementAndGet()
+            isRegisteredActiveHost = true
+        }
         installLegacyBackToBackgroundHandler()
         fullyDrawnReporter.addOnReportDrawnListener { isFullyDrawnState.value = true }
         UsbDacManager.init(this)
-        musicViewModel.onPermissionGranted()
+        musicViewModel.onPermissionGranted(allowAutoScan = allowAutoScanOnLaunch)
 
         if (savedInstanceState == null) {
             dispatchExternalIntentIfValid(incoming)
             handleUsbDeviceAttachedIntent(incoming)
-            lifecycleScope.launch { maybePromptNotifications() }
+            lifecycleScope.launch { maybePromptPostWelcomePermissions() }
         }
         scheduleOneTimeProcessWarmup()
 
@@ -211,6 +237,7 @@ class MainActivity : ComponentActivity() {
         uiHiddenTrimJob = null
         isUiForegroundState.value = true
         musicViewModel.setUiVisible(visible = true)
+        PlayDepthBluetoothCodecManager.refreshPermissionStateIfInitialized(this)
     }
 
     override fun onStop() {
@@ -228,6 +255,9 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         if (!isHostInitialized) return
         UsbDacManager.onActivityResumed()
+        lifecycleScope.launch(AppDispatchers.backgroundWorker) {
+            PlaybackNotificationChannelSync.sync(this@MainActivity, forceChannelLookup = false)
+        }
     }
 
     override fun onPause() {
@@ -243,6 +273,16 @@ class MainActivity : ComponentActivity() {
         if (isHostInitialized && !hasFocus) {
             UsbDacManager.notifyUiInteractionBurst()
         }
+    }
+
+    override fun onDestroy() {
+        if (isRegisteredActiveHost) {
+            activeMainHostCount.decrementAndGet()
+            isRegisteredActiveHost = false
+        }
+        uiHiddenTrimJob?.cancel()
+        uiHiddenTrimJob = null
+        super.onDestroy()
     }
 
     @SuppressLint("RestrictedApi")
@@ -340,16 +380,25 @@ class MainActivity : ComponentActivity() {
         UsbDacManager.onUsbDeviceAttachedIntent(device)
     }
 
-    private fun maybePromptNotifications() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        val shouldPrompt = PermissionHelper.shouldPromptNotificationPermission(
+    @SuppressLint("InlinedApi")
+    private fun maybePromptPostWelcomePermissions() {
+        val permissions = PermissionHelper.resolvePostWelcomeRuntimePermissions(
             sdkInt = Build.VERSION.SDK_INT,
-            granted = PermissionHelper.hasNotificationPermission(this),
-            alreadyPrompted = PermissionHelper.hasPromptedNotificationPermission(this),
+            notificationsGranted = PermissionHelper.hasNotificationPermission(this),
+            notificationsPrompted = PermissionHelper.hasPromptedNotificationPermission(this),
+            nearbyDevicesGranted = PermissionHelper.hasNearbyDevicesPermission(this),
+            nearbyDevicesPrompted = PermissionHelper.hasPromptedNearbyDevicesPermission(this),
         )
-        if (!shouldPrompt) return
-        PermissionHelper.markNotificationPermissionPrompted(this)
-        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        if (permissions.isEmpty()) return
+        if (Manifest.permission.POST_NOTIFICATIONS in permissions) {
+            PermissionHelper.markNotificationPermissionPrompted(this)
+        }
+        if ((Manifest.permission.BLUETOOTH_CONNECT in permissions) ||
+            (Manifest.permission.BLUETOOTH_SCAN in permissions)
+        ) {
+            PermissionHelper.markNearbyDevicesPermissionPrompted(this)
+        }
+        postWelcomePermissionsLauncher.launch(permissions)
     }
 
     private fun scheduleUiHiddenTrim() {
@@ -404,7 +453,7 @@ private fun MainActivityRoot(
         LocaleUtils.getResolvedLocale(baseContext)
     }
     val expectedLayoutDir = remember(targetLocale) {
-        TextUtils.getLayoutDirectionFromLocale(targetLocale)
+        targetLocale.layoutDirection
     }
     val currentLocale = remember(composeConfig) {
         if (!composeConfig.locales.isEmpty) composeConfig.locales[0] else null
@@ -613,6 +662,12 @@ internal fun shouldFinishDuplicateLauncherTask(
     action: String?,
     hasLauncherCategory: Boolean,
 ): Boolean = !isTaskRoot && action == Intent.ACTION_MAIN && hasLauncherCategory
+
+internal fun shouldRunAutoLibraryScanOnLaunch(
+    isFreshLaunch: Boolean,
+    hasRunningService: Boolean,
+    hasActiveActivity: Boolean,
+): Boolean = isFreshLaunch && !hasRunningService && !hasActiveActivity
 
 internal fun classifyDirectUsbVolumeKey(
     keyCode: Int,

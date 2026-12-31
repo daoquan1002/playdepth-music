@@ -1,6 +1,7 @@
 /** AppLogManager — Ring-buffered diagnostics logger, native UAC log drainer, and report exporter. */
 package com.quandot.musicplayer.core.common
 
+import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -40,6 +41,8 @@ import com.quandot.musicplayer.core.audio.UsbDacManager
 import com.quandot.musicplayer.core.audio.UsbDacNative
 import com.quandot.musicplayer.core.audio.UsbDacState
 import com.quandot.musicplayer.core.audio.UsbDacStatus
+import com.quandot.musicplayer.core.bluetooth.PlayDepthBluetoothCodecManager
+import com.quandot.musicplayer.core.bluetooth.hiddenapi.LdacBitrateFormatter
 import com.quandot.musicplayer.core.model.PlaybackOptionsStore
 
 // ═══ Models ═══
@@ -147,6 +150,12 @@ private val DSP_FLAG_NAMES = listOf(
     UsbDacNative.DSP_FLAG_DOP_PACKING to "DOP_PACKING",
     UsbDacNative.DSP_FLAG_ZERO_PADDING to "ZERO_PADDING",
     UsbDacNative.DSP_FLAG_FLOAT_TO_PCM to "FLOAT_TO_PCM",
+    UsbDacNative.DSP_FLAG_PEQ to "PEQ",
+    UsbDacNative.DSP_FLAG_CROSSFEED to "CROSSFEED",
+    UsbDacNative.DSP_FLAG_STEREO_TOOLS to "STEREO_TOOLS",
+    UsbDacNative.DSP_FLAG_LIMITER to "LIMITER",
+    UsbDacNative.DSP_FLAG_COMPRESSOR to "COMPRESSOR",
+    UsbDacNative.DSP_FLAG_SURROUND to "SURROUND",
 )
 
 private val OUTPUT_MODE_NAMES = mapOf(
@@ -194,11 +203,13 @@ private val AUDIO_MODE_NAMES = mapOf(
     AudioManager.MODE_IN_COMMUNICATION to "MODE_IN_COMMUNICATION",
 )
 
+@SuppressLint("InlinedApi")
 private val MIXER_BEHAVIOR_NAMES = mapOf(
     AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT to "BIT_PERFECT",
     AudioMixerAttributes.MIXER_BEHAVIOR_DEFAULT to "DEFAULT",
 )
 
+@SuppressLint("InlinedApi")
 private val AUDIO_DEVICE_TYPE_NAMES = mapOf(
     AudioDeviceInfo.TYPE_BUILTIN_EARPIECE to "BUILTIN_EARPIECE",
     AudioDeviceInfo.TYPE_BUILTIN_SPEAKER to "BUILTIN_SPEAKER",
@@ -223,6 +234,7 @@ private val AUDIO_DEVICE_TYPE_NAMES = mapOf(
     AudioDeviceInfo.TYPE_HDMI_EARC to "HDMI_EARC",
 )
 
+@SuppressLint("InlinedApi")
 private val AUDIO_ENCODING_NAMES = mapOf(
     AudioFormat.ENCODING_PCM_16BIT to "PCM_16",
     AudioFormat.ENCODING_PCM_8BIT to "PCM_8",
@@ -445,6 +457,8 @@ object AppLogManager {
             appendDeviceAndOutputOverview(context, this)
             appendLine()
             appendUsbAndNativeSection(context, this)
+            appendLine()
+            appendBluetoothA2dpSection(this)
             appendLine()
             appendPlaybackSessionSection(this)
             appendLine()
@@ -912,6 +926,63 @@ object AppLogManager {
         }
     }
 
+    private fun appendBluetoothA2dpSection(sb: StringBuilder) {
+        val uiState = PlayDepthBluetoothCodecManager.uiState.value
+        val perm = uiState.permissionState
+        val snap = uiState.snapshot
+        val diag = uiState.diagnostics
+        val dev = snap.device
+        val cfg = snap.currentConfig
+        val settings = uiState.settings
+
+        sb.appendLine("=== BLUETOOTH A2DP & CODEC CONTROL ===")
+        sb.appendLine(
+            "Permission: sdk=${perm.sdkInt}, ready=${perm.isReady}, connect=${perm.connectGranted}, scan=${perm.scanGranted}",
+        )
+        sb.appendLine(
+            "Routing: strictA2dpActive=${PlayDepthBluetoothCodecManager.isStrictA2dpOutputActive}, " +
+                "isSwitching=${uiState.isSwitching}, readSource=${diag.readSource}, " +
+                "canRead=${diag.canRead}, canWrite=${diag.canWrite}",
+        )
+        if (dev == null) {
+            sb.appendLine("Device: none")
+        } else {
+            sb.appendLine(
+                "Device: '${dev.name}' (mac=${maskBluetoothAddress(dev.address)}, " +
+                    "battery=${dev.batteryLevel?.let { "$it%" } ?: "unknown"}, " +
+                    "mediaVol=${dev.mediaVolume}/${dev.mediaMaxVolume})",
+            )
+        }
+        sb.appendLine(
+            "CurrentCodec: ${LdacBitrateFormatter.formatSummary(cfg)} " +
+                "(rawType=${cfg?.rawCodecType ?: -1}, ext='${cfg?.extendedCodecName.orEmpty()}', " +
+                "extId=${cfg?.extendedCodecId ?: -1L}, sp1=0x${(cfg?.codecSpecific1 ?: 0L).toString(16)})",
+        )
+        val capsSummary = if (snap.selectableCapabilities.isEmpty()) {
+            "none"
+        } else {
+            snap.selectableCapabilities.joinToString("; ") { cap ->
+                val name = cap.extendedCodecName?.takeIf { it.isNotBlank() } ?: cap.codecType.displayLabel
+                val rates = cap.sampleRates.joinToString(",") { "${it.rateHz}" }
+                val bits = cap.bitsPerSample.joinToString(",") { "${it.bits}" }
+                val chs = cap.channelModes.joinToString(",") { it.displayLabel }
+                "$name(raw=${cap.rawCodecType}, rates=[$rates], bits=[$bits], ch=[$chs])"
+            }
+        }
+        sb.appendLine("SelectableCapabilities (${snap.selectableCapabilities.size}): $capsSummary")
+        sb.appendLine(
+            "Diagnostics: lastStatus='${diag.lastStatusReason ?: snap.lastReadError ?: "none"}', " +
+                "lastResult=${diag.lastResult?.javaClass?.simpleName ?: "none"}",
+        )
+        sb.appendLine(
+            "AutoMatchSettings: enabled=${settings.autoMatchEnabled}, matchRate=${settings.matchSampleRate}, " +
+                "matchBits=${settings.matchBitDepth}, policy=${settings.bitDepthPolicy}, " +
+                "prefQuality=${settings.preferredLdacQuality}, forceStereo=${settings.forceStereo}, " +
+                "warmUpMs=${settings.warmUpMs}, keepConfig=${settings.keepConfigEnabled}, " +
+                "autoSwitchHiRes=${settings.autoSwitchToLdac}",
+        )
+    }
+
     private fun appendPlaybackSessionSection(sb: StringBuilder) {
         sb.appendLine("=== PLAYBACK SERVICE & MEDIASESSION ===")
         val snap = runCatching { serviceSnapshotProvider?.invoke() }.getOrNull()
@@ -1057,10 +1128,21 @@ object AppLogManager {
         else -> "N/A"
     }
 
-    private fun formatDspFlags(flags: Int): String {
+    internal fun formatDspFlags(flags: Int): String {
         if (flags == UsbDacNative.DSP_FLAG_NONE) return "NONE"
         val names = DSP_FLAG_NAMES.mapNotNull { (mask, label) -> label.takeIf { (flags and mask) != 0 } }
         return if (names.isEmpty()) "UNKNOWN(0x${flags.toString(16)})" else names.joinToString("|")
+    }
+
+    internal fun maskBluetoothAddress(address: String): String {
+        val trimmed = address.trim()
+        if (trimmed.isEmpty()) return "none"
+        val octets = trimmed.split(':')
+        if (octets.size == 6) {
+            return "${octets[0]}:${octets[1]}:**:**:${octets[4]}:${octets[5]}"
+        }
+        if (trimmed.length <= 4) return "****"
+        return "${trimmed.take(2)}****${trimmed.takeLast(2)}"
     }
 
     private fun formatUtcOffset(offsetMs: Int): String {
